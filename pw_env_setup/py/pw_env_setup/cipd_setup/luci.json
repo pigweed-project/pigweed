@@ -10,7 +10,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:1eb027ea5e01a9ed11508b88c751f485b752c77d"
+        "git_revision:022657403ffb5e2090b6f28dc8cced4619a51619"
       ],
       "version_file": ".versions/bb.cipd_version"
     },
@@ -80,7 +80,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:1eb027ea5e01a9ed11508b88c751f485b752c77d"
+        "git_revision:022657403ffb5e2090b6f28dc8cced4619a51619"
       ],
       "version_file": ".versions/led.cipd_version"
     },
@@ -94,7 +94,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:1eb027ea5e01a9ed11508b88c751f485b752c77d"
+        "git_revision:022657403ffb5e2090b6f28dc8cced4619a51619"
       ],
       "version_file": ".versions/swarming.cipd_version"
     },
@@ -146,7 +146,7 @@
         "mac-arm64"
       ],
       "tags": [
-        "git_revision:1eb027ea5e01a9ed11508b88c751f485b752c77d"
+        "git_revision:022657403ffb5e2090b6f28dc8cced4619a51619"
       ],
       "version_file": ".versions/luci-cv.cipd_version"
     }
