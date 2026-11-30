@@ -91,8 +91,10 @@ TEST(MyDeviceTest, ConnectResolvesAsync) {
 
 ## 4. Mocking inputs with value providers (optional)
 
-When building mock dependencies that return futures, `ValueProvider<T>` allows
-resolving futures manually during a test:
+When building mock dependencies in unit tests that return futures,
+`ValueProvider<T>` allows resolving futures manually during a test (use this
+strictly for test mocks, not to implement production operations — see
+[pw_async2/contract.rst](../../../../pw_async2/contract.rst)):
 
 - `provider.Get()`: Returns a `ValueFuture<T>` to return from mock methods.
 - `provider.Resolve(args...)`: Resolves the pending future, constructing its

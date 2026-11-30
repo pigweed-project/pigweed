@@ -170,9 +170,13 @@ these six Pigweed dimensions:
 - **Error Handling**: Recoverable errors must use `pw::Status` / `pw::Result<T>`
   (no C++ exceptions). Fatal invariant violations must use `PW_CHECK` /
   `PW_ASSERT`.
-- **`pw_async2` (if applicable)**: Verify `Pend(Context&)` implementations
-  properly register a `Waker` (`PW_ASYNC_STORE_WAKER`) whenever returning
-  `Pending()`, and never hold locks across yield points.
+- **`pw_async2` (if applicable)**: Read `pw_async2/contract.rst` at review time
+  and audit changed futures, providers, tasks, and dispatchers against its
+  rules (laziness, synchronous cancellation/unlisting/DMA safety, provider
+  lifetime, inert on `Ready`, composite cancellation, waker conservation and
+  readiness/lock races, single-threaded confinement, and teardown order); cite
+  findings as `https://pigweed.dev/pw_async2/contract.html#<anchor>` (for
+  example `#module-pw_async2-contract-waker-conservation`).
 - **Rust / `pw_kernel` (if applicable)**: Verify `no_std` compliance, minimal
   `unsafe` blocks with explicit `// SAFETY:` justifications, and panic-free
   error propagation.

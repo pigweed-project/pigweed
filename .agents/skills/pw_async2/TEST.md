@@ -29,19 +29,30 @@ ls .agents/skills/pw_async2/references/*.md
 
 Verify:
 
-- Files for channels, coroutines, testing, and top-down design exist.
+- Files for channels, coroutines, leaf futures, testing, and top-down design
+  exist.
 
-### 3. Check async2 code is idiomatic
+### 3. Check async2 code is idiomatic and contract-compliant
 
 Prompt: Ask the agent to write an async2 library, e.g. for a hardware
-peripheral. Ideally as a middleware layer so that everything isn't just a
-ValueFuture directly.
+peripheral with a custom leaf driver layer and a composite middleware layer.
 
 Verify:
 
-- All user-facing APIs return futures.
-- Every future definition satisfies the `Future` concept.
-- There is no coroutine-based code at all.
+- All user-facing APIs return futures directly (no `Result<Future>` or
+  `ValueFuture` for new operations).
+- Every future definition satisfies the `Future` concept (`static_assert`).
+- There is no coroutine-based code unless requested.
 - Pendable functions either do not exist or are limited to one or two small,
   low-level internal helpers.
-- Tests correctly use a DispatcherForTest and step it through wakes.
+- Operations are lazy (no resource work started before first `Pend()`), and
+  dropping or overwriting a running future cancels synchronously with no
+  borrowed-buffer/DMA hazard or dangling `FutureCore` list membership.
+- Providers document their lifetime contract and single-threaded vs. thread/ISR
+  boundaries, and never strand running futures.
+- Futures are inert after returning `Ready` (release provider associations and
+  wakers; return value does not borrow internal future storage; assert on
+  invalid re-`Pend()`).
+- Composites cancel unfinished children on `Ready` and do not leak wakes.
+- Tests correctly use `DispatcherForTest`, step through wakes, and uphold
+  task/dispatcher teardown ordering.

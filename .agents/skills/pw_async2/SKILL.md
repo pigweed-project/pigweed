@@ -1,14 +1,102 @@
 ---
 name: pw_async2
 description: >-
-  Best practices for pw_async2 development and testing, covering
-  futures, values, tasks, dispatchers, polling, and coroutines.
+  Use when writing, reviewing, refactoring, or testing pw_async2 code —
+  covering behavioral contracts, composite and leaf futures, providers,
+  channels, tasks, dispatchers, polling, wakers, and coroutines. Do not use for
+  legacy pw_async or unrelated synchronous C++ code.
 ---
 
 # pw_async2 development instructions and skill guide
 
 Use this skill when writing, reviewing, refactoring, or testing code that uses
 Pigweed's pw_async2 cooperative asynchronous framework.
+
+---
+
+## Contracts
+
+The normative behavioral contract for `pw_async2` futures, providers, wakers,
+tasks, and dispatchers is defined in
+[pw_async2/contract.rst](../../../pw_async2/contract.rst). Read it before
+adding or modifying `pw_async2` futures, providers, tasks, or dispatchers.
+
+Condensed rules:
+
+1. **Futures are lazy.** Creating or dropping a future before its first `Pend()`
+   has no observable effect on any underlying resource (no I/O started, no timer
+   armed, no buffered item consumed). Parameters (e.g. request arguments or
+   relative timer deadlines) are fixed at creation; for unbuffered event
+   sources, whether the observation window opens at creation or on the first
+   `Pend()` is documented per API. Internal provider bookkeeping at creation is
+   permitted as long as no work starts.
+2. **Dropping a future cancels it.** Destroying or move-assigning over a future
+   (e.g. `future = {}`) cancels any active operation synchronously before
+   returning: no provider, ISR, background thread, or DMA transfer may still
+   touch the future or any borrowed caller memory afterward. If hardware cannot
+   be quiesced synchronously, take owned or reference-counted buffers instead of
+   borrowing. Late completions from a cancelled operation must never be
+   delivered to a different future.
+3. **A provider never strands its futures.** Choose and document one contract
+   for running futures — either *provider outlives its futures* (asserted in
+   `~Provider()`) or *provider/resource may go away* (wakes running futures to
+   return `Ready` with an error/closed outcome, using a fallible `value_type`) —
+   and document whether unstarted futures may outlive the provider.
+4. **A future is inert once it returns `Ready`.** Before returning `Ready`,
+   transition to complete (`!is_pendable() && is_complete()`) and release all
+   provider associations and stored wakers. The returned value must not
+   reference internal storage of the future, and the future must be safe to
+   destroy immediately or after its provider is gone. Calling `Pend()` on an
+   empty or complete future is invalid (assert via `PW_ASSERT`/`PW_DASSERT`).
+5. **Composites cancel unfinished children on `Ready`.** When a composite future
+   returns `Ready`, immediately destroy (cancel) every child future that has not
+   returned `Ready`.
+6. **Conservation of pends and wakers.**
+   - *Composites and tasks driving futures*: Pend every child you are waiting on
+     before returning `Pending`; re-pend or drop every previously pended child
+     that is still pendable (`PW_SELECT`/`PW_CO_SELECT` poll every pendable
+     branch); check `Poll` results rather than assuming readiness.
+   - *Leaf futures*: Store a waker whenever returning `Pending` (with no race
+     window against readiness checks) such that the provider or event source is
+     guaranteed to call `Wake()` when progress can be made; clear the waker on
+     `Ready` and drop; handle spurious polls idempotently; do not poll an active
+     leaf future from a different task without clearing or cancelling first.
+   - *Bare tasks* (direct `Waker` use): Never return `Pending` without a
+     registered waker (unless calling `Context::Unschedule()`), and re-store,
+     clear, or destroy every fired waker before returning `Pending` (enforced by
+     crashing when `PW_ASYNC2_CONFIG_ASSERT_LEAKED_WAKES` is enabled).
+   - *Dispatcher subclasses*: Drain ready tasks (`PopAndRunAllReadyTasks()` or
+     `PopTaskToRun()` to `nullptr`) before sleeping for the next `DoWake()`.
+7. **Futures and dispatchers are single-threaded.** A `Dispatcher` runs on one
+   thread, and a future is only ever pended from a single dispatcher thread.
+   Off-dispatcher create, move, or destroy is permitted only when it cannot race
+   with pending the future or the dispatcher thread accessing an unsynchronized
+   provider (for example, before the dispatcher starts, after it stops, or after
+   the task is deregistered if the provider is thread-safe). Provider APIs are
+   single-dispatcher by default unless documented thread-safe or ISR-safe; cross
+   thread/dispatcher boundaries through synchronized primitives (channels,
+   `Notification`, `Waker`), not by sharing futures.
+8. **Tasks are deregistered and dispatchers are terminated before destruction.**
+   Complete or deregister (`Task::Deregister()` / `Task::BlockingJoin()`) every
+   posted task before destroying it (never call `Deregister()` from inside the
+   task's own `DoPend()` or while holding a lock `DoPend()` acquires). Ensure
+   all tasks are removed (`Dispatcher::Terminate()`) before destroying a
+   `Dispatcher`, and always destroy tasks before providers whose futures cannot
+   outlive them (declare providers, then tasks, then a self-terminating
+   dispatcher last, or complete/deregister tasks explicitly).
+
+### Self-review requirement
+
+Before finalizing any change that adds or modifies `pw_async2` futures,
+providers, tasks, or dispatchers, verify the code against every applicable
+contract rule above — *laziness*, *cancellation on drop*, *provider lifetime*,
+*inert on `Ready`*, *composite cancellation*, *waker conservation*,
+*single-threaded confinement*, and *teardown order* (read
+[pw_async2/contract.rst](../../../pw_async2/contract.rst) for edge cases and
+known exceptions, and [references/leaf_futures.md](./references/leaf_futures.md)
+for custom leaf futures or providers). Fix any violations before finishing, and
+briefly state the audit result (including any documented exceptions or
+unresolved issues) in your final response.
 
 ---
 
@@ -24,9 +112,10 @@ Structure pw_async2 systems using a strict 3-tier execution graph:
    - NO `FutureCore`, NO `Waker`s, NO providers, NO dynamic allocation.
    - Composes subfutures inline, transitively passing `Context&`.
 3. **Leaf level: Primitive wakeable futures**
-   - `ValueFuture<T>`, `TimeFuture<Clock>`, channel `SendFuture` /
-     `ReceiveFuture`.
-   - Uses `FutureCore` / `Waker` / Provider; interacts with ISRs/timers.
+   - Channel `SendFuture` / `ReceiveFuture`, `TimeFuture<Clock>`,
+     `Notification`, or custom driver futures.
+   - Holds a `Waker` directly (optionally via `FutureCore`) and interacts with
+     providers, ISRs, or timers.
 
 ### Directives
 
@@ -36,9 +125,9 @@ Structure pw_async2 systems using a strict 3-tier execution graph:
 - **Mid-level logic**: Implement mid-level logic as **composite futures**
   returned by **factory functions**. Store child futures inline as member
   variables.
-- **Leaf futures**: Use primitive futures (`ValueFuture`, `TimeFuture`,
-  channel futures) or `FutureCore` **only** when interfacing directly with
-  hardware, timers, or event providers.
+- **Leaf futures**: Write leaf futures (or use built-in primitives like
+  channels, `Notification`, or `TimeFuture`) **only** when interfacing directly
+  with hardware, timers, queues, or external event providers.
 
 ### Top-down design and the coroutine mental model
 
@@ -80,7 +169,7 @@ concrete type `F` is a `Future` if it exposes:
 - `Poll<value_type> Pend(Context& cx)`: Advances the operation. Returns
   `Ready(T)` when complete or `Pending()` when blocked.
 - `bool is_pendable() const`: Returns `true` if active/pollable (`false` when
-  default-constructed / uninitialized or completed).
+  default-constructed, moved-from, or completed).
 - `bool is_complete() const`: Returns `true` if completed.
 - Special member functions: Default-constructible (initializes to an empty,
   non-pendable state), destructible, movable.
@@ -95,21 +184,12 @@ concrete type `F` is a `Future` if it exposes:
 > static_assert(pw::async2::Future<MyCustomFuture>);
 > ```
 
-### Fundamental invariants
+### Behavioral invariants
 
-1. **Empty default state**: Default-constructing a future initializes it to an
-   empty, uninitialized state where `is_pendable()` and `is_complete()` return
-   `false`. Polling an uninitialized future is an error (`PW_CRASH`).
-2. **Lazy execution**: Creating a future executes no work. Work occurs only when
-   polled via `Pend(Context& cx)`.
-3. **Explicit single ownership**: The caller owns the `Future` by value on the
-   stack or inline inside a parent struct. There is no `std::shared_ptr` or
-   hidden heap allocation.
-4. **Zero-cost RAII cancellation**: Destructing a future cancels the operation
-   immediately and synchronously. Leaf futures unlist from providers and drop
-   wakers; composite futures recursively destruct child subfutures inline.
-5. **Single-use completion**: Once `Pend()` returns `Ready()`, the operation is
-   final. **Do NOT poll a completed future again.**
+See [Contracts](#contracts) above and
+[pw_async2/contract.rst](../../../pw_async2/contract.rst) for the full state
+model (`empty`, `unstarted`, `running`, `ready to complete`, `complete`) and
+the eight normative rules all futures must satisfy.
 
 ---
 
@@ -160,43 +240,19 @@ returned by value.
 
 ### A. Leaf futures (external event signals)
 
-Leaf futures interact directly with event providers (hardware interrupts,
-timers, etc.) and manage waker registration.
+Leaf futures are woken directly by external events or providers (hardware
+interrupts, timers, queues) and hold a `Waker`.
 
-> [!NOTE] > **Prefer pre-built primitives**: In most cases, do NOT write a custom leaf
-> future from scratch. Use existing primitives like `ValueFuture<T>` (with
-> `ValueProvider` or `ValueListProvider`), `Notification`, or a channel.
-> Pre-built primitives handle synchronization, thread safety, and waker
-> management automatically.
+Prefer a channel (`Sender` / `Receiver`), `Notification`, or `TimeFuture` when
+they fit. Do **not** use `ValueFuture` / `ValueProvider` for new operations
+(eager factory work and multi-shot provider reuse after cancellation violate the
+contract); implement a dedicated leaf future instead.
 
-When a custom leaf future **is** required (e.g. interfacing with a low-level
-hardware driver):
-
-1. Store a `pw::async2::FutureCore` member to manage wakers, intrusive list
-   membership, and state tracking.
-2. **Movability and intrusive relocation**: Leaf futures must be
-   move-constructible and move-assignable (`ButtonFuture(ButtonFuture&&) =
-default;`). `FutureCore` handles movability automatically: when a future is
-   moved by value (e.g. returned from a factory function or stored in a task
-   member), `FutureCore` automatically updates its intrusive list pointers in
-   the provider's `FutureList` and transfers the `Waker` to the new memory
-   location. Note that `FutureCore` itself is lock-free; synchronizing access
-   across threads or ISR contexts is the responsibility of the user (e.g. via
-   spinlocks, mutexes, or global locks).
-3. Delegate public `Pend(cx)` to `core_.DoPend(*this, cx)`.
-4. Implement a private `DoPend(Context& cx)` callback friended by `FutureCore`,
-   and define a `static constexpr const char kWaitReason[]` member, which
-   `FutureCore::DoPend` requires.
-5. Store pending futures in a `pw::async2::FutureList` inside the provider
-   class.
-
-For full implementation patterns, see:
-
-- Documentation:
-  [pw_async2/futures.rst](../../../pw_async2/futures.rst) (Section:
-  _Implementing a future_)
-- Complete Example:
-  [custom_future.cc](../../../pw_async2/examples/custom_future.cc)
+When writing a custom leaf future, view
+[references/leaf_futures.md](./references/leaf_futures.md) and
+[pw_async2/contract.rst](../../../pw_async2/contract.rst) for provider-lifetime
+strategies, locking rules, and `FutureCore` requirements (notably, every
+`FutureCore` future must unlist in its destructor, locked or unlocked).
 
 ### B. Composite futures (mid-level operations)
 
@@ -249,6 +305,10 @@ wrap futures in `pw::Result<Future>` or `std::optional<Future>`.
 - **Synchronous failures**: If an operation fails synchronously during factory
   argument validation, return a future that immediately resolves to that error
   state rather than failing out-of-band.
+- **No implicit heap allocation**: Return concrete value futures on the stack;
+  for virtual interfaces that require type erasure and have an explicit
+  `pw::Allocator`, `pw::async2::BoxedFuture<T>` is valid (or prefer a named
+  concrete handle future with zero per-op allocation).
 
 ```cpp
 // ✅ CORRECT: Returns Future directly; fallibility lives inside value_type
@@ -328,12 +388,13 @@ class SensorReaderTask : public pw::async2::Task {
 };
 ```
 
-> [!IMPORTANT] > **Lazy Future Provisioning**: Do **NOT** construct futures in a `Task`'s
-> constructor. Constructing futures eagerly in constructors can trigger side
-> effects (e.g. initiating hardware transactions or timer registrations) before
-> the task is posted to or polled by a dispatcher, defeating lazy execution
-> invariants. Always provision subfutures lazily inside `DoPend(Context& cx)`
-> when `!subfuture_.is_pendable()`.
+Prefer provisioning subfutures inside `DoPend(Context& cx)` (when
+`!subfuture_.is_pendable()`) rather than in a `Task`'s constructor: creation
+still fixes parameters like relative timer deadlines and observation windows,
+single-dispatcher provider APIs must not be called from another thread while
+the dispatcher is running (single-threaded confinement), and some existing
+primitives such as `TimeFuture` are still eager today (see
+[pw_async2/contract.rst](../../../pw_async2/contract.rst)).
 
 ### Task deregistration requirement (CRITICAL)
 
@@ -361,7 +422,7 @@ thread other than the one running the dispatcher; otherwise it deadlocks.
 > [!NOTE]
 > Prefer manual state machines using composite futures and `PW_AWAIT` by default.
 > C++20 coroutines require dynamic allocation for coroutine frames via
-> `CoroContext` / `pw::Allocator`, introducing a opaque allocations whose sizes
+> `CoroContext` / `pw::Allocator`, introducing opaque allocations whose sizes
 > vary by toolchain, causing heap fragmentation risks and runtime allocation
 > failure paths. Handwritten futures provide deterministic inline storage.
 >
@@ -391,41 +452,5 @@ If working with channels for message passing or sync-to-async bridging, view
 If writing unit tests for pw_async2 tasks, futures, channels, or
 time-dependent operations, view [references/testing.md](./references/testing.md)
 for deterministic unit testing patterns with `DispatcherForTest` and
-`SimulatedTimeProvider`.
-
----
-
-## 10. Rules and anti-pattern checklist
-
-- [ ] **Top-down design & memory layout**: Draft APIs top-down using the
-      coroutine mental model before implementing manual composite futures; group
-      disjoint transient subfutures in `std::variant` to minimize struct size.
-- [ ] **Verify Future concept**: Always verify custom future types with
-      `static_assert(pw::async2::Future<MyCustomFuture>);`.
-- [ ] **Prefer manual state machines**: Use composite futures and `PW_AWAIT` by
-      default to avoid opaque dynamic coroutine frame allocations. Only use C++20
-      coroutines (`Coro<T>`) if explicitly requested or already established in the
-      codebase.
-- [ ] **Avoid pendable functions**: Do not write functions accepting `Context&`
-      and returning `Poll<T>` for general application logic. Construct and return a
-      concrete `Future` type by value instead (except for low-level internal
-      helpers private to a single caller).
-- [ ] **No implicit dynamic allocation**: Core futures and tasks must be
-      stack/inline allocated; channels support both allocator-backed
-      (`pw::allocator::Allocator`) and static (`ChannelStorage`) allocation.
-- [ ] **No `Async` naming**: Name functions `Read()`, not `AsyncRead()`.
-- [ ] **Direct future return**: Return `Future<T>` directly by value, not
-      `Result<Future>`.
-- [ ] **Task deregistration**: A task must not be registered when it is
-      destroyed. Call `task.Deregister()` unless the task has completed.
-- [ ] **Lazy future provisioning**: Provision subfutures lazily inside
-      `DoPend()` (when `!future.is_pendable()`), never eagerly in constructors.
-- [ ] **Completed future invariant**: Never call `Pend()` on a future after it
-      returns `Ready()`.
-- [ ] **State machine loop-through**: Loop state transitions in `Pend()`
-      immediately (`while (true) switch`) to ensure newly created subfutures are
-      pended immediately so their wakers get registered.
-- [ ] **TimeProvider injection**: Inject `TimeProvider<Clock>&` for time
-      operations; never use static wall-clock sleeps.
-- [ ] **Deterministic tests**: Use `DispatcherForTest::RunUntilStalled()` and
-      `SimulatedTimeProvider::AdvanceUntilNextExpiration()`.
+`SimulatedTimeProvider` (inject `TimeProvider<Clock>&` rather than using static
+wall-clock sleeps).

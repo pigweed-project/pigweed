@@ -16,7 +16,7 @@ over-engineered and tightly-coupled architectures:
 - **Waker obsession**: Assuming that every asynchronous operation requires a
   custom leaf future with `FutureCore`, intrusive lists, and manual `Waker`
   management. In reality, the vast majority of operations are composite futures
-  or can be built using existing primitives (`Channel`, `ValueFuture`,
+  or can be built using existing primitives (channels, `Notification`,
   `TimeFuture`).
 - **Pendable function sprawl**: Creating loose `Poll<T>(Context&, ...)` helper
   functions instead of concrete future types. This scatters state across
