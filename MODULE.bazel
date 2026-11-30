@@ -36,7 +36,6 @@ bazel_dep(name = "gazelle", version = "0.52.2", repo_name = "bazel_gazelle")
 
 # When this version is bumped, remove the patch in //bazel:resolve.MODULE.bazel if included
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2", repo_name = "com_google_googletest")
-bazel_dep(name = "grpc-java", version = "1.69.0")
 bazel_dep(name = "nanopb", version = "0.4.9.1.bcr.3")
 bazel_dep(name = "mbedtls", version = "3.6.5")
 bazel_dep(name = "pico-sdk", version = "2.2.2-develop.bcr.20260420-79b38e95")
@@ -47,7 +46,6 @@ bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")
 # LINT.ThenChange(pw_env_setup/py/pw_env_setup/cipd_setup/pigweed.json,pw_env_setup/py/pw_env_setup/virtualenv_setup/constraint.list:protobuf,pw_build/workflows_launcher/MODULE.bazel:protobuf,pw_build/bazel_tests/non_root_test/MODULE.bazel:protobuf)
 
-bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
 bazel_dep(name = "rules_android", version = "0.8.0")
 bazel_dep(name = "rules_cc", version = "0.2.22")
 bazel_dep(name = "rules_fuzzing", version = "0.8.0")
@@ -80,11 +78,6 @@ bazel_dep(name = "rules_mypy", version = "0.41.0", dev_dependency = True)
 # These bazel_deps are here only to force a minimum version of certain packages
 # so that downstream projects that use Bazel 9 can use Pigweed without having
 # similar overrides. If Pigweed does them, then everyone benefits.
-
-# Require rules_foreign_cc to be at least 0.13.0, to resolve a `rule() got
-# unexpected keyword argument 'incompatible_use_toolchain_transition'` error.
-# rules_foreign_cc@0.13.0 removes that keyword argument.
-bazel_dep(name = "rules_foreign_cc", version = "0.15.1")
 
 # Require aspect_rules_esbuild to be at least 0.25.1, to resolve a `rule() got
 # unexpected keyword argument 'incompatible_use_toolchain_transition'` error.

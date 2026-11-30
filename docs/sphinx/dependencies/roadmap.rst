@@ -4,7 +4,7 @@
 Roadmap & status
 ================
 This page captures Pigweed's dependency implementation status and roadmap
-(current as of **November 25, 2026**) for its
+(current as of **November 30, 2026**) for its
 :ref:`dependency architecture <docs-build-dependency-architecture>`.
 
 .. note::
@@ -89,9 +89,9 @@ milestones:
    ``envsubst`` retained on ``pip.parse``, and move upstream-only dependencies
    into the Dev Module File (``bazel/dev.MODULE.bazel``):
 
-   * **Bzlmod**: Move **13** more upstream-only modules to the Dev Module
-     File, reducing Core Module File ``bazel_dep`` entries from **37 to 24**
-     (**41** total), and expand non-root CI leak checks.
+   * **Bzlmod**: Move **10** more upstream-only modules to the Dev Module
+     File, reducing Core Module File ``bazel_dep`` entries from **34 to 24**
+     (**38** total), and expand non-root CI leak checks.
    * **crates.io**: Split upstream-only test, CLI, and board-example crates out
      of ``crates_std`` (**32** crates) and ``crates_no_std`` (**13** crates)
      into ``crates_std_dev`` and ``crates_no_std_dev`` inside the Dev Module
