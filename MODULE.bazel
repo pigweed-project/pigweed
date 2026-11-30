@@ -69,7 +69,6 @@ bazel_dep(name = "rules_rust", version = "0.70.0")
 bazel_dep(name = "rules_rust_bindgen", version = "0.70.0")
 bazel_dep(name = "rules_rust_prost", version = "0.68.1")
 bazel_dep(name = "rules_shell", version = "0.6.1")
-bazel_dep(name = "sphinxdocs", version = "2.2.0")
 
 # TODO: https://pwbug.dev/301336229 - Move rules_mypy and its types extension to
 # //bazel:dev.MODULE.bazel alongside the Python dependency split.
@@ -245,6 +244,11 @@ crate.annotation(
 
 pw_rust_crates = use_extension("@pigweed//pw_build:pw_rust_crates_extension.bzl", "pw_rust_crates_extension")
 use_repo(pw_rust_crates, "rust_crates")
+
+# Stub @pw_docs_rules for downstream builds; //bazel:dev.MODULE.bazel overrides
+# it with @sphinxdocs for pigweed.dev.
+pw_docs_rules = use_extension("//pw_build:pw_docs_rules_extension.bzl", "pw_docs_rules")
+use_repo(pw_docs_rules, "pw_docs_rules")
 
 # Get probe-rs
 # ============

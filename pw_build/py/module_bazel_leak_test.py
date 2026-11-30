@@ -68,7 +68,6 @@ _ALLOWED_NON_DEV_BAZEL_DEPS = frozenset(
         'rules_rust_bindgen',
         'rules_rust_prost',
         'rules_shell',
-        'sphinxdocs',
     }
 )
 
@@ -109,6 +108,7 @@ _ALLOWED_NON_DEV_EXTENSION_HANDLES = frozenset(
         'pip',
         'probe_rs',
         'pw_cxx_toolchain',
+        'pw_docs_rules',
         'pw_rust',
         'pw_rust_crates',
         'pw_zephyr_config',

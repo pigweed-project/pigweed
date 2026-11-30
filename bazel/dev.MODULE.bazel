@@ -22,6 +22,7 @@
 # See https://pigweed.dev/build/dependency_architecture.html.
 
 bazel_dep(name = "rules_doxygen", version = "2.4.2", dev_dependency = True)
+bazel_dep(name = "sphinxdocs", version = "2.2.0", dev_dependency = True)
 
 # Dev-only repositories not in the BCR
 # ====================================
@@ -245,6 +246,14 @@ doxygen_extension.configuration(
     platform = "windows",
 )
 use_repo(doxygen_extension, "doxygen")
+
+# Replace the @pw_docs_rules stub from //MODULE.bazel with @sphinxdocs.
+pw_docs_rules_dev = use_extension("//pw_build:pw_docs_rules_extension.bzl", "pw_docs_rules", dev_dependency = True)
+
+override_repo(
+    pw_docs_rules_dev,
+    pw_docs_rules = "sphinxdocs",
+)
 
 # Configure Node.js dependencies
 # ==============================

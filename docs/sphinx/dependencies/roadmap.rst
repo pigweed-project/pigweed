@@ -4,7 +4,7 @@
 Roadmap & status
 ================
 This page captures Pigweed's dependency implementation status and roadmap
-(current as of **November 24, 2026**) for its
+(current as of **November 25, 2026**) for its
 :ref:`dependency architecture <docs-build-dependency-architecture>`.
 
 .. note::
@@ -32,8 +32,8 @@ Pigweed:
   ``dev_dependency = True`` toolchain registrations, ``override_repo`` escape
   hatches, and **7** dev-only ``cipd_dev_ext`` repositories.
 * **Bzlmod hygiene**: Initial ``dev_dependency = True`` module declarations
-  (``rules_doxygen``, ``rules_mypy``) and non-root consumer CI testing
-  (:cs:`pw_build/bazel_tests/non_root_test`).
+  (``rules_doxygen``, ``rules_mypy``, ``sphinxdocs``) and non-root consumer CI
+  testing (:cs:`pw_build/bazel_tests/non_root_test`).
 * **Module file layout**: Root :cs:`MODULE.bazel` split via ``include()``
   into the Resolution Module File (:cs:`bazel/resolve.MODULE.bazel`, every
   module override) and Dev Module File (:cs:`bazel/dev.MODULE.bazel`, every
@@ -89,9 +89,9 @@ milestones:
    ``envsubst`` retained on ``pip.parse``, and move upstream-only dependencies
    into the Dev Module File (``bazel/dev.MODULE.bazel``):
 
-   * **Bzlmod**: Move **14** upstream-only modules to the Dev Module File,
-     reducing Core Module File ``bazel_dep`` entries from **38 to 24** (**41**
-     total), and expand non-root CI leak checks.
+   * **Bzlmod**: Move **13** more upstream-only modules to the Dev Module
+     File, reducing Core Module File ``bazel_dep`` entries from **37 to 24**
+     (**41** total), and expand non-root CI leak checks.
    * **crates.io**: Split upstream-only test, CLI, and board-example crates out
      of ``crates_std`` (**32** crates) and ``crates_no_std`` (**13** crates)
      into ``crates_std_dev`` and ``crates_no_std_dev`` inside the Dev Module

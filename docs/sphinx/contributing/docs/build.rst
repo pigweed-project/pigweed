@@ -94,7 +94,7 @@ Add reStructuredText files to Sphinx
 
    .. code-block:: py
 
-      load("@sphinxdocs//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
+      load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
       load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
 
       sphinx_docs_library(
@@ -106,6 +106,10 @@ Add reStructuredText files to Sphinx
           target_compatible_with = incompatible_with_mcu(),
           visibility = ["//visibility:public"],
       )
+
+   ``@pw_docs_rules`` resolves to ``sphinxdocs`` in upstream Pigweed builds and
+   to a ``filegroup`` stub in downstream projects; see
+   :ref:`docs-build-dependency-architecture`.
 
 #. Update ``content`` in ``//docs/sphinx/BUILD.bazel`` to take a dependency on
    your new ``sphinx_docs_library``:

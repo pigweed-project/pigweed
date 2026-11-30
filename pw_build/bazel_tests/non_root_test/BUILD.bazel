@@ -12,6 +12,7 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@pigweed//pw_build:python.bzl", "pw_py_test")
 load("@pigweed//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
 load(":canary_test.bzl", "no_leaked_mcu_toolchain_test", "probe_mcu_cc_toolchain")
@@ -36,6 +37,12 @@ no_leaked_mcu_toolchain_test(
     name = "no_leaked_mcu_toolchain_test",
     size = "small",
     target_under_test = ":mcu_cc_toolchain_probe",
+)
+
+# Verify sphinx_docs_library targets build under the @pw_docs_rules stub.
+build_test(
+    name = "docs_rules_stub_test",
+    targets = ["@pigweed//pw_status:docs"],
 )
 
 pw_cc_test(

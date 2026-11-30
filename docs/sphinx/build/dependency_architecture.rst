@@ -172,6 +172,31 @@ non-registry override (such as ``git_override``, ``archive_override``, or
 ``local_path_override``), so publishing ``@pigweed`` itself as a module in PBR
 requires stripping the two ``include()`` lines during registry packaging.
 
+A ``load()`` from a ``dev_dependency = True`` module fails when Pigweed is
+consumed as ``@pigweed``. Because nearly every module's ``BUILD.bazel`` loads
+``sphinx_docs_library``, those files load it from ``@pw_docs_rules``
+(:cs:`pw_build/pw_docs_rules_extension.bzl`) instead:
+
+* **Downstream**, ``@pw_docs_rules`` is a stub whose ``sphinx_docs_library``
+  wraps ``filegroup``, keeping ``sphinxdocs`` out of the downstream module
+  graph.
+* **Upstream**, the Dev Module File declares ``sphinxdocs`` with
+  ``dev_dependency = True`` and binds it over ``@pw_docs_rules`` via
+  ``override_repo`` to build pigweed.dev.
+
+A downstream root that builds its own Sphinx site from Pigweed's
+``sphinx_docs_library`` targets can bind its own ``sphinxdocs`` the same way:
+
+.. code-block:: bazel
+
+   bazel_dep(name = "sphinxdocs", version = "2.2.0")
+
+   pw_docs_rules = use_extension(
+       "@pigweed//pw_build:pw_docs_rules_extension.bzl",
+       "pw_docs_rules",
+   )
+   override_repo(pw_docs_rules, pw_docs_rules = "sphinxdocs")
+
 Rust crates (crates.io)
 =======================
 Pigweed manages third-party crates using

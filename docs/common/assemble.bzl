@@ -15,7 +15,7 @@
 
 load("//pw_build:python.bzl", "pw_py_binary")
 
-_SPHINX_SERVE_SRC = Label("@sphinxdocs//sphinxdocs/private:sphinx_server.py")
+_SPHINX_SERVE_SRC = Label("@pw_docs_rules//sphinxdocs/private:sphinx_server.py")
 
 def _assemble_site_impl(ctx):
     sphinx_html = ctx.attr.sphinx[OutputGroupInfo].html.to_list()[0]
