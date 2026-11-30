@@ -13,10 +13,10 @@
 # the License.
 """Tests that Pigweed's MODULE.bazel does not leak dev-only declarations.
 
-Root MODULE.bazel declarations must either be explicitly allowlisted as consumer
-dependencies or be ignored by Bazel when @pigweed is consumed as a non-root
-module. Files pulled in via include() have an empty non-dev allowlist, so every
-declaration in them must be root-only (an override or `dev_dependency = True`).
+Non-dev declarations in MODULE.bazel must be allowlisted; included files
+(//bazel:resolve.MODULE.bazel, //bazel:dev.MODULE.bazel) only allow
+`dev_dependency = True` declarations and per-file root-only overrides (no
+overrides in MODULE.bazel, and module overrides only in resolve).
 """
 
 import ast
@@ -129,24 +129,22 @@ _ALLOWED_NON_DEV_TOOLCHAINS = frozenset(
     }
 )
 
-# Root-only module segments included from MODULE.bazel.
-_ALLOWED_INCLUDES = frozenset(
-    {
-        '//bazel:dev.MODULE.bazel',
-        '//bazel:resolve.MODULE.bazel',
-    }
-)
-
-# Directives that Bazel ignores when the module is not the root module.
-_ROOT_ONLY_DIRECTIVES = frozenset(
+# Root-only module overrides, restricted to //bazel:resolve.MODULE.bazel.
+_MODULE_OVERRIDES = frozenset(
     {
         'archive_override',
         'git_override',
-        'inject_repo',
         'local_path_override',
         'multiple_version_override',
-        'override_repo',
         'single_version_override',
+    }
+)
+
+# Root-only extension repository overrides, allowed in included files.
+_REPO_OVERRIDES = frozenset(
+    {
+        'inject_repo',
+        'override_repo',
     }
 )
 
@@ -160,6 +158,19 @@ class _Allowlist:
     extension_handles: frozenset[str] = frozenset()
     toolchains: frozenset[str] = frozenset()
     includes: frozenset[str] = frozenset()
+    module_overrides: bool = False
+    repo_overrides: bool = False
+
+
+# Included root-only files and the overrides allowed in each.
+_INCLUDED_ALLOWLISTS: Mapping[str, _Allowlist] = {
+    '//bazel:dev.MODULE.bazel': _Allowlist(repo_overrides=True),
+    '//bazel:resolve.MODULE.bazel': _Allowlist(
+        module_overrides=True, repo_overrides=True
+    ),
+}
+
+_ALLOWED_INCLUDES = frozenset(_INCLUDED_ALLOWLISTS)
 
 
 _ROOT_ALLOWLIST = _Allowlist(
@@ -171,8 +182,6 @@ _ROOT_ALLOWLIST = _Allowlist(
     toolchains=_ALLOWED_NON_DEV_TOOLCHAINS,
     includes=_ALLOWED_INCLUDES,
 )
-
-_INCLUDED_ALLOWLIST = _Allowlist()
 
 
 @dataclasses.dataclass
@@ -465,7 +474,7 @@ def _check_include(
     sub_errors, _ = _check_segment(
         includes[label],
         filename=label,
-        allowlist=_INCLUDED_ALLOWLIST,
+        allowlist=_INCLUDED_ALLOWLISTS[label],
         includes=None,
     )
     errors.extend(f'{label}: {err}' for err in sub_errors)
@@ -483,10 +492,21 @@ def _check_name_call(
 ) -> None:
     if func_name == 'module' and allowlist.allow_module:
         return
-    if func_name in _ROOT_ONLY_DIRECTIVES or func_name in (
-        'use_extension',
-        'use_repo_rule',
-    ):
+    if func_name in ('use_extension', 'use_repo_rule'):
+        return
+    if func_name in _MODULE_OVERRIDES:
+        if not allowlist.module_overrides:
+            errors.append(
+                f'Line {lineno}: `{func_name}(...)` is a module override; '
+                'declare it in //bazel:resolve.MODULE.bazel.'
+            )
+        return
+    if func_name in _REPO_OVERRIDES:
+        if not allowlist.repo_overrides:
+            errors.append(
+                f'Line {lineno}: `{func_name}(...)` only applies when Pigweed '
+                'is the root module; declare it in an included module file.'
+            )
         return
     if func_name == 'include':
         _check_include(call, lineno, allowlist, includes, state, errors)
@@ -860,13 +880,11 @@ use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")(
                 self.assertIn('assigned more than once', leaks[0])
 
     def test_accepts_root_only_included_segment(self) -> None:
-        """Verifies overrides and dev declarations pass in an included file."""
+        """Verifies dev declarations pass in an included file."""
         label = '//bazel:dev.MODULE.bazel'
         segment = """
 VERSION = "1.2.3"
 bazel_dep(name = "rules_doxygen", version = "2.4.2", dev_dependency = True)
-single_version_override(module_name = "rules_rust", patches = [])
-git_override(module_name = "fuchsia_infra", commit = "abc", remote = "x")
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 http_archive(name = "dev_sdk", dev_dependency = True)
 cipd_dev_ext = use_extension("//pw_env_setup/bazel/cipd:defs.bzl", "cipd", dev_dependency = True)
@@ -880,6 +898,55 @@ register_execution_platforms("//pw_grpc:test_platform", dev_dependency = True)
             f'include("{label}")', includes={label: segment}
         )
         self.assertEqual(leaks, [])
+
+    def test_accepts_module_overrides_in_resolution_file(self) -> None:
+        """Verifies every kind of override passes in the Resolution file."""
+        label = '//bazel:resolve.MODULE.bazel'
+        segment = """
+single_version_override(module_name = "rules_rust", patches = [])
+git_override(module_name = "fuchsia_infra", commit = "abc", remote = "x")
+archive_override(module_name = "a", urls = [])
+local_path_override(module_name = "b", path = "x")
+multiple_version_override(module_name = "c", versions = [])
+crate = use_extension("//x:defs.bzl", "crate", dev_dependency = True)
+override_repo(crate, "crates_std")
+inject_repo(crate, "other")
+"""
+        leaks = find_module_bazel_leaks(
+            f'include("{label}")', includes={label: segment}
+        )
+        self.assertEqual(leaks, [])
+
+    def test_detects_misplaced_overrides(self) -> None:
+        """Verifies overrides fail outside the file they belong in."""
+        leaks = find_module_bazel_leaks(
+            'single_version_override(module_name = "rules_rust")\n'
+            'ext = use_extension("//x:x.bzl", "ext", dev_dependency = True)\n'
+            'override_repo(ext, "repo")\n'
+            'inject_repo(ext, "repo")\n'
+        )
+        self.assertEqual(len(leaks), 3, leaks)
+        self.assertIn(
+            'Line 1: `single_version_override(...)` is a module override',
+            leaks[0],
+        )
+        self.assertIn('Line 3: `override_repo(...)` only applies', leaks[1])
+        self.assertIn('Line 4: `inject_repo(...)` only applies', leaks[2])
+
+        label = '//bazel:dev.MODULE.bazel'
+        segment = (
+            'git_override(module_name = "x", commit = "abc", remote = "y")\n'
+            'ext = use_extension("//x:x.bzl", "ext", dev_dependency = True)\n'
+            'override_repo(ext, "repo")\n'
+        )
+        leaks = find_module_bazel_leaks(
+            f'include("{label}")', includes={label: segment}
+        )
+        self.assertEqual(len(leaks), 1, leaks)
+        self.assertIn(
+            f'{label}: Line 1: `git_override(...)` is a module override',
+            leaks[0],
+        )
 
     def test_detects_leaks_in_included_segment(self) -> None:
         """Verifies non-root-only declarations fail in an included file."""

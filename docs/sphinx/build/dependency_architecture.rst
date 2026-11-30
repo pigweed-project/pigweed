@@ -172,6 +172,10 @@ non-registry override (such as ``git_override``, ``archive_override``, or
 ``local_path_override``), so publishing ``@pigweed`` itself as a module in PBR
 requires stripping the two ``include()`` lines during registry packaging.
 
+:cs:`pw_build/py/module_bazel_leak_test.py` enforces these per-file rules,
+rejecting unallowlisted non-dev declarations and overrides in the Core Module
+File and module overrides outside the Resolution Module File.
+
 A ``load()`` from a ``dev_dependency = True`` module fails when Pigweed is
 consumed as ``@pigweed``. Because nearly every module's ``BUILD.bazel`` loads
 ``sphinx_docs_library``, those files load it from ``@pw_docs_rules``
