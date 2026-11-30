@@ -45,13 +45,13 @@ void BloatThisBinary() {
   // Making the copy size large forces the compiler to generate a memcpy
   // function instead of inlining it.
   constexpr int kRandomLargeNumber = 2398;
-  std::memcpy(non_optimizable_pointer,
-              non_optimizable_pointer + std::strlen(s),
-              kRandomLargeNumber);
+  char* dst = non_optimizable_pointer;
+  const char* src = non_optimizable_pointer + std::strlen(s);
+  std::memcpy(dst, src, kRandomLargeNumber);
 
-  std::memmove(non_optimizable_pointer + 18,
-               non_optimizable_pointer,
-               kRandomLargeNumber);
+  dst = non_optimizable_pointer + 18;
+  src = non_optimizable_pointer;
+  std::memmove(dst, src, kRandomLargeNumber);
 
   *non_optimizable_pointer =
       static_cast<char>(std::strlen(non_optimizable_pointer));
