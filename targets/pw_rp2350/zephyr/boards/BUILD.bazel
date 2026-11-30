@@ -12,7 +12,6 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
-load("@zephyr//:defs.bzl", "dts_cc_library", "dts_library")
 load("@zephyr//:flags.bzl", "flags_from_dict")
 
 package(default_visibility = ["//visibility:public"])
@@ -20,35 +19,6 @@ package(default_visibility = ["//visibility:public"])
 constraint_value(
     name = "raspberrypi_pw_rp2350",
     constraint_setting = "@zephyr//boards:board_name",
-)
-
-dts_library(
-    name = "devicetree_lib",
-    includes = [
-        "@zephyr//dts:dts_includes",
-        "@zephyr//include:include_includes",
-    ],
-    overlay = "pw_rp2350_rp2350a_m33.dts",
-    references = [
-        "@zephyr//boards/raspberrypi/common:rpi_pico-led.dtsi",
-        "@zephyr//boards/raspberrypi/common:rpi_pico-pinctrl-common.dtsi",
-        "@zephyr//boards/raspberrypi/rpi_pico2:dts_files",
-        "@zephyr//dts/arm/raspberrypi/rpi_pico",
-        "@zephyr//dts/common",
-        "@zephyr//dts/vendor",
-        "@zephyr//include:dt_bindings",
-    ],
-    target_compatible_with = ["@zephyr//constraints:zephyr_autoconf_force_included"],
-)
-
-dts_cc_library(
-    name = "devicetree_generated",
-    bindings = ["@zephyr//dts:bindings"],
-    dts_lib = ":devicetree_lib",
-    target_compatible_with = [
-        ":raspberrypi_pw_rp2350",
-        "@zephyr//constraints:zephyr_autoconf_force_included",
-    ],
 )
 
 platform(
@@ -65,7 +35,6 @@ platform(
     flags = flags_from_dict({
         "@zephyr//:board_deps": "@zephyr//boards/raspberrypi/rpi_pico2:hal_soc_library",
         "@zephyr//:board_runner_config": "@zephyr//boards/raspberrypi/rpi_pico2:rp2350a_m33_runner",
-        "@zephyr//:dts_cc_library": "//boards:devicetree_generated",
         "@zephyr//:hal_soc_headers_library": "@zephyr//boards/raspberrypi/rpi_pico2:hal_soc_headers_library",
         "@zephyr//:soc": "@zephyr//soc/raspberrypi/rpi_pico/rp2350:rp2350",
     }),
