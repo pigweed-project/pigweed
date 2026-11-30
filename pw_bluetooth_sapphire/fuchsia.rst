@@ -60,12 +60,12 @@ Flags can also be passed to the test binary:
    If the test is unable to connect to the emulator, run ``pw ffx target
    remove --all`` first to clean your machine's target list.
 
-You can also run the presubmit step that will start an emulator and run
-all tests, but this is slow:
+You can also run the workflow step that will start an emulator and run
+all tests (or ``./pw bthost`` for the full CI workflow), but this is slow:
 
 .. code-block:: console
 
-   pw presubmit --step bthost_package
+   ./pw bthost_tests
 
 Emulator
 ========
@@ -262,7 +262,8 @@ Presubmits for ``bt-host`` are captured in a dedicated separate builder,
 On the builder invocation console, there are a number of useful artifacts for
 examining the environment during test failures. Here are some notable examples:
 
-* ``bt_host_package`` ``stdout``: Combined ``stdout``/``stderr`` of the entire test orchestration and execution.
+* ``bthost_tests`` ``stdout``: Combined ``stdout``/``stderr`` of the entire
+  test orchestration and execution.
 * ``subrunner.log``: Combined test ``stdout``/``stderr`` of test execution only.
 * ``target.log``: The ``ffx`` target device's logs.
 * ``ffx_config.txt``: The ``ffx`` configuration used for provisioning and testing.
