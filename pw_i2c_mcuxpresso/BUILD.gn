@@ -14,6 +14,8 @@
 import("//build_overrides/pigweed.gni")
 
 import("$dir_pw_build/target_types.gni")
+import("$dir_pw_chrono/backend.gni")
+import("$dir_pw_sync/backend.gni")
 import("$dir_pw_unit_test/test.gni")
 import("$pw_external_mcuxpresso/mcuxpresso.gni")
 
@@ -136,6 +138,74 @@ pw_test("flexio_initiator_test") {
   ]
 }
 
+# Stand-ins for the MCUXpresso SDK headers and functions, for host tests.
+config("test_mocks_config") {
+  include_dirs = [ "test_mocks" ]
+  visibility = [ ":*" ]
+}
+
+pw_source_set("test_mocks") {
+  testonly = pw_unit_test_TESTONLY
+  public_configs = [ ":test_mocks_config" ]
+  public = [
+    "test_mocks/fsl_clock.h",
+    "test_mocks/fsl_i2c.h",
+    "test_mocks/mocks.h",
+  ]
+  public_deps = [ "$dir_pw_bytes" ]
+  sources = [ "test_mocks/mocks.cc" ]
+  deps = [ "$dir_pw_assert:check" ]
+  visibility = [ ":*" ]
+}
+
+# The initiator built against the mock SDK instead of the real one.
+pw_source_set("pw_i2c_mcuxpresso_testing") {
+  testonly = pw_unit_test_TESTONLY
+  public_configs = [ ":default_config" ]
+  public = [ "public/pw_i2c_mcuxpresso/initiator.h" ]
+  public_deps = [
+    ":test_mocks",
+    "$dir_pw_chrono:system_clock",
+    "$dir_pw_clock_tree",
+    "$dir_pw_i2c:initiator",
+    "$dir_pw_status",
+    "$dir_pw_sync:interrupt_spin_lock",
+    "$dir_pw_sync:lock_annotations",
+    "$dir_pw_sync:mutex",
+    "$dir_pw_sync:timed_thread_notification",
+  ]
+  sources = [ "initiator.cc" ]
+  deps = [
+    "$dir_pw_assert:check",
+    "$dir_pw_function:scope_guard",
+    "$dir_pw_i2c:address",
+    "$dir_pw_log",
+  ]
+  visibility = [ ":*" ]
+}
+
+pw_test("initiator_host_test") {
+  enable_if = pw_third_party_mcuxpresso_SDK == "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
+              pw_sync_MUTEX_BACKEND != "" &&
+              pw_sync_TIMED_THREAD_NOTIFICATION_BACKEND != "" &&
+              defined(pw_toolchain_SCOPE.is_host_toolchain) &&
+              pw_toolchain_SCOPE.is_host_toolchain
+  sources = [ "initiator_host_test.cc" ]
+  deps = [
+    ":pw_i2c_mcuxpresso_testing",
+    ":test_mocks",
+    "$dir_pw_chrono:system_clock",
+    "$dir_pw_clock_tree",
+    "$dir_pw_i2c:address",
+    "$dir_pw_status",
+  ]
+}
+
 pw_test_group("tests") {
-  tests = [ ":initiator_test" ]
+  tests = [
+    ":initiator_host_test",
+    ":initiator_test",
+  ]
 }

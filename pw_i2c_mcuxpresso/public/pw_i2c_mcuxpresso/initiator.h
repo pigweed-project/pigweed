@@ -54,13 +54,15 @@ class McuxpressoInitiator final : public Initiator {
                       pw::clock_tree::Element& clock_tree_element)
       : Initiator(Initiator::Feature::kStandard),
         config_(config),
-        base_(reinterpret_cast<I2C_Type*>(config_.flexcomm_address)),
+        base_(reinterpret_cast<I2C_Type*>(
+            static_cast<uintptr_t>(config_.flexcomm_address))),
         clock_tree_element_(clock_tree_element) {}
 
   McuxpressoInitiator(const Config& config)
       : Initiator(Initiator::Feature::kStandard),
         config_(config),
-        base_(reinterpret_cast<I2C_Type*>(config_.flexcomm_address)) {}
+        base_(reinterpret_cast<I2C_Type*>(
+            static_cast<uintptr_t>(config_.flexcomm_address))) {}
 
   // Should be called before attempting any transfers.
   void Enable() PW_LOCKS_EXCLUDED(mutex_);
@@ -89,7 +91,7 @@ class McuxpressoInitiator final : public Initiator {
   // inclusive-language: disable
   Status InitiateNonBlockingTransferUntil(
       chrono::SystemClock::time_point deadline, i2c_master_transfer_t* transfer)
-      PW_LOCKS_EXCLUDED(callback_isl_);
+      PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_) PW_LOCKS_EXCLUDED(callback_isl_);
 
   // Non-blocking I2C transfer callback.
   static void TransferCompleteCallback(I2C_Type* base,
@@ -103,7 +105,7 @@ class McuxpressoInitiator final : public Initiator {
   Config const config_;
   I2C_Type* const base_;
   pw::clock_tree::OptionalElement clock_tree_element_;
-  bool enabled_ PW_GUARDED_BY(mutex_);
+  bool enabled_ PW_GUARDED_BY(mutex_) = false;
 
   // Transfer completion status for non-blocking I2C transfer.
   sync::TimedThreadNotification callback_complete_notification_;

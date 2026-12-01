@@ -137,7 +137,8 @@ Status McuxpressoInitiator::InitiateNonBlockingTransferUntil(
         std::chrono::duration_cast<std::chrono::milliseconds>(
             deadline - chrono::SystemClock::now())
             .count();
-    const uint8_t deadline_ms = std::clamp(time_left_ms, 0LL, 255LL);
+    const uint8_t deadline_ms =
+        static_cast<uint8_t>(std::clamp<int64_t>(time_left_ms, 0, 255));
     const uint32_t clockfreq = CLOCK_GetFreq(config_.clock_name);
     I2C_MasterSetTimeoutValue(base_, deadline_ms, clockfreq);
 
