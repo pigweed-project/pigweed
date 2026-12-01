@@ -33,6 +33,23 @@ Run the following command to fix it:
 
    bazelisk mod deps --lockfile_mode=update
 
+-----------------
+Nested workspaces
+-----------------
+Pigweed also checks in a ``MODULE.bazel.lock`` for every nested Bazel workspace
+whose lockfile is not in ``.gitignore``, such as :cs:`zephyr/pw_tests`.
+Changes to Pigweed's module files can make these lockfiles stale, and a
+``bazelisk`` command only updates the lockfile of the workspace it runs in. To
+update every checked-in lockfile in place, run:
+
+.. code-block:: console
+
+   pw presubmit --step lockfile_check
+
+:cs:`pw_build/bazel_tests/non_root_test/MODULE.bazel.lock` records what a
+downstream project resolves when depending on Pigweed, so diffs there show
+downstream module graph changes in review.
+
 ---------------------------------
 Complex case: platform-dependency
 ---------------------------------

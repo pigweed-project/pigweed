@@ -1137,6 +1137,7 @@ def lockfile_check(ctx: PresubmitContext) -> None:
     bazel_checks.lockfile_check(
         ctx,
         additional_lockfiles=(
+            'pw_build/bazel_tests/non_root_test/MODULE.bazel.lock',
             'pw_kernel/examples/adventure/MODULE.bazel.lock',
             'targets/pw_rp2350/zephyr/MODULE.bazel.lock',
             'zephyr/pw_tests/MODULE.bazel.lock',
