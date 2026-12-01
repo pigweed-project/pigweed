@@ -12,7 +12,6 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 
-use core::mem::{self, MaybeUninit};
 use core::ptr::NonNull;
 
 use foreign_box::ForeignBox;
@@ -42,36 +41,8 @@ pub struct PriorityQueueSet<K: Kernel> {
 impl<K: Kernel> PriorityQueueSet<K> {
     #[must_use]
     pub const fn new() -> Self {
-        // Initialize the array of ForeignLists. There are a few limitations
-        // from running in a `const` context that make this more complicated
-        // than usual.
-        // - ForeignList does not implement `Copy`
-        // - `Default::default` and `core::array::from_fn` don't support `const`
-        // - `const` `for` loops are an unstable feature
-        //
-        // Instead a combination of `MaybeUninit`, `while`, and `transmute` are
-        // used.
-        let run_queues = {
-            let mut queues =
-                [const { MaybeUninit::<RunQueue<K>>::uninit() }; Priority::NUM_PRIORITIES];
-
-            let mut i = 0;
-            while i < Priority::NUM_PRIORITIES {
-                queues[i].write(ForeignList::new());
-                i += 1;
-            }
-
-            // SAFETY: All elements have been initialized in the loop above.
-            unsafe {
-                mem::transmute::<
-                    [MaybeUninit<RunQueue<K>>; Priority::NUM_PRIORITIES],
-                    [RunQueue<K>; Priority::NUM_PRIORITIES],
-                >(queues)
-            }
-        };
-
         Self {
-            run_queues,
+            run_queues: [const { ForeignList::new() }; Priority::NUM_PRIORITIES],
             ready_bitmask: PriorityBitmask::new(),
         }
     }
