@@ -16,14 +16,17 @@ load("@fuchsia_infra//infra:infra.bzl", "fuchsia_cipd_releases")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(
     "@rules_fuchsia//fuchsia:defs.bzl",
+    "COMPATIBILITY",
     "fuchsia_cc_binary",
     "fuchsia_cc_test",
     "fuchsia_component",
     "fuchsia_component_manifest",
     "fuchsia_package",
+    "fuchsia_package_resource",
     "fuchsia_platforms",
     "fuchsia_structured_config_cpp_elf_lib",
     "fuchsia_unittest_package",
+    "get_fuchsia_api_levels",
 )
 load(
     "@rules_fuchsia//fuchsia:licenses.bzl",
@@ -32,6 +35,8 @@ load(
 )
 load("//pw_bluetooth_sapphire/fuchsia:cipd.bzl", "CIPD_ROOT")
 load("//pw_bluetooth_sapphire/fuchsia:fuchsia_api_level.bzl", "FUCHSIA_API_LEVEL")
+load("//pw_bluetooth_sapphire/fuchsia/bt_host:pw_bt_host_build_info.bzl", "pw_bt_host_build_info")
+load("//pw_build:python.bzl", "pw_py_binary", "pw_py_test")
 
 package(
     default_applicable_licenses = ["//pw_bluetooth_sapphire/fuchsia:license_fuchsia"],
@@ -109,6 +114,53 @@ fuchsia_component_manifest(
 fuchsia_structured_config_cpp_elf_lib(
     name = "bt_host_config",
     cm_label = ":manifest",
+)
+
+pw_py_binary(
+    name = "generate_build_info",
+    srcs = ["generate_build_info.py"],
+    imports = ["."],
+)
+
+pw_py_test(
+    name = "generate_build_info_test",
+    size = "small",
+    srcs = ["generate_build_info_test.py"],
+    deps = [":generate_build_info"],
+)
+
+# Mirrors Bazel's --stamp flag so build_info_file can follow it. Without
+# --stamp, build_info.txt records build_timestamp=unknown; the git and SDK
+# fields are always populated.
+config_setting(
+    name = "stamp_enabled",
+    values = {"stamp": "true"},
+)
+
+pw_bt_host_build_info(
+    name = "build_info_file",
+    fuchsia_api_level = select({
+        "@fuchsia_sdk//constraints:api_level_%s" % info.api_level: info.api_level
+        for info in get_fuchsia_api_levels()
+    } | {
+        "//conditions:default": "unknown",
+    }),
+    sdk_manifest = select({
+        "@platforms//os:fuchsia": "@fuchsia_sdk//:meta/manifest.json",
+        "//conditions:default": None,
+    }),
+    stamp = select({
+        ":stamp_enabled": True,
+        "//conditions:default": False,
+    }),
+    target_compatible_with = COMPATIBILITY.FUCHSIA_CONDITION,
+)
+
+fuchsia_package_resource(
+    name = "build_info_resource",
+    src = ":build_info_file",
+    dest = "data/build_info.txt",
+    target_compatible_with = COMPATIBILITY.FUCHSIA_CONDITION,
 )
 
 fuchsia_component(
