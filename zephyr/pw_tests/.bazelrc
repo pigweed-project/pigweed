@@ -13,3 +13,6 @@
 # the License.
 
 import %workspace%/common.bazelrc
+
+# Pull python packages from AirLock rather than pypi.org.
+import %workspace%/../../pw_build/airlock.bazelrc

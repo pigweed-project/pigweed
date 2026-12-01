@@ -25,3 +25,6 @@ build --extra_toolchains=@pigweed//pw_build:pw_python_proto_toolchain_toolchain
 
 # Disable third-party ruleset telemetry (e.g. aspect_tools_telemetry).
 common --repo_env=DO_NOT_TRACK=1
+
+# Pull python packages from AirLock rather than pypi.org.
+import %workspace%/../airlock.bazelrc

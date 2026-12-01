@@ -17,3 +17,6 @@ test --test_env=DOCS_PATH=../../bazel-bin/docs/sphinx/docs
 
 # Disable third-party ruleset telemetry (e.g. aspect_tools_telemetry).
 common --repo_env=DO_NOT_TRACK=1
+
+# Pull python packages from AirLock rather than pypi.org.
+import %workspace%/../../pw_build/airlock.bazelrc

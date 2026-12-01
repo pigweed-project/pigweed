@@ -39,3 +39,6 @@ build --@pigweed//pw_unit_test:main=//unit_test_app:unit_test_boot
 # Config to run tests on target
 build:pw_rp2350_zephyr --platforms=//boards:rp2350a_m33
 test:pw_rp2350_zephyr --run_under=@pigweed//targets/rp2040/py:unit_test_client
+
+# Pull python packages from AirLock rather than pypi.org.
+import %workspace%/../../../pw_build/airlock.bazelrc

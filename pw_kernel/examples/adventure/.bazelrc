@@ -35,6 +35,9 @@ common --host_per_file_copt=.*external.*,.*\.pb\.cc@-w
 # Host platform configuration
 build:host --platforms=@pigweed//pw_kernel/target/host:host
 
+# Pull python packages from AirLock rather than pypi.org.
+import %workspace%/../../../pw_build/airlock.bazelrc
+
 # Remote execution config definitions
 # ===================================
 # Use the remote cache. This will only work for users who have permission to access it.

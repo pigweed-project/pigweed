@@ -30,3 +30,6 @@ common:remote_cache --legacy_important_outputs
 common:remote_cache --remote_cache=grpcs://remotebuildexecution.googleapis.com
 common:remote_cache --remote_instance_name=projects/pigweed-rbe-open/instances/default-instance
 common:remote_cache --remote_upload_local_results=false
+
+# Pull python packages from AirLock rather than pypi.org.
+import %workspace%/../../airlock.bazelrc
