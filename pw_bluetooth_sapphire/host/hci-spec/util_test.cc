@@ -58,5 +58,20 @@ TEST(UtilTest, LinkKeyTypeToString) {
   EXPECT_EQ("(Unknown)", link_key_type);
 }
 
+TEST(UtilTest, HCIVersionToString) {
+  using pw::bluetooth::emboss::CoreSpecificationVersion;
+  EXPECT_EQ("1.0b", HCIVersionToString(CoreSpecificationVersion::V1_0B));
+  EXPECT_EQ("2.1 + EDR",
+            HCIVersionToString(CoreSpecificationVersion::V2_1_EDR));
+  EXPECT_EQ("5.4", HCIVersionToString(CoreSpecificationVersion::V5_4));
+  EXPECT_EQ("6.0", HCIVersionToString(CoreSpecificationVersion::V6_0));
+  EXPECT_EQ("6.1", HCIVersionToString(CoreSpecificationVersion::V6_1));
+  EXPECT_EQ("6.2", HCIVersionToString(CoreSpecificationVersion::V6_2));
+  EXPECT_EQ("6.3", HCIVersionToString(CoreSpecificationVersion::V6_3));
+  EXPECT_EQ("7.0", HCIVersionToString(CoreSpecificationVersion::V7_0));
+  EXPECT_EQ("(unknown)",
+            HCIVersionToString(static_cast<CoreSpecificationVersion>(0xFF)));
+}
+
 }  // namespace
 }  // namespace bt::hci_spec

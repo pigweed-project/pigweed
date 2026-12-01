@@ -49,6 +49,16 @@ std::string HCIVersionToString(
       return "5.3";
     case pw::bluetooth::emboss::CoreSpecificationVersion::V5_4:
       return "5.4";
+    case pw::bluetooth::emboss::CoreSpecificationVersion::V6_0:
+      return "6.0";
+    case pw::bluetooth::emboss::CoreSpecificationVersion::V6_1:
+      return "6.1";
+    case pw::bluetooth::emboss::CoreSpecificationVersion::V6_2:
+      return "6.2";
+    case pw::bluetooth::emboss::CoreSpecificationVersion::V6_3:
+      return "6.3";
+    case pw::bluetooth::emboss::CoreSpecificationVersion::V7_0:
+      return "7.0";
     default:
       break;
   }

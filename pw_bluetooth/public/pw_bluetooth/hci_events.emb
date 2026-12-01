@@ -40,6 +40,11 @@ enum CoreSpecificationVersion:
   V5_2     = 0x0B  # v5.2
   V5_3     = 0x0C  # v5.3
   V5_4     = 0x0D  # v5.4
+  V6_0     = 0x0E  # v6.0
+  V6_1     = 0x0F  # v6.1
+  V6_2     = 0x10  # v6.2
+  V6_3     = 0x11  # v6.3
+  V7_0     = 0x12  # v7.0
 
 
 enum LinkType:
