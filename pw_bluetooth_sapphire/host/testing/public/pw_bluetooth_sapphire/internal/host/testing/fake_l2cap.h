@@ -15,6 +15,7 @@
 #pragma once
 #include <lib/fit/function.h>
 
+#include <memory>
 #include <unordered_map>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
@@ -70,44 +71,51 @@ class FakeL2cap final {
   // Calls |send_frame_callback| to send packets through the device
   // instantiating the FakeL2cap instance.
   // Calls |unexpected_pdu_callback| for packets received that don't have a
-  // handler registered. Defaults to a no-op if no callback provided.
+  // handler registered. Omitting |unexpected_pdu_callback| uses a default
+  // no-op handler.
   // Assumes the largest possible dynamic channel ID is
   // l2cap::kLastACLDynamicChannelId.
+  // Preconditions: |send_frame_callback| and |unexpected_pdu_callback| must be
+  // non-empty, and |largest_channel_id| must be >=
+  // l2cap::kFirstDynamicChannelId.
   explicit FakeL2cap(
       SendFrameCallback send_frame_callback,
       UnexpectedPduCallback unexpected_pdu_callback = [](auto, auto&) {},
       l2cap::ChannelId largest_channel_id = l2cap::kLastACLDynamicChannelId);
+  ~FakeL2cap();
 
   // Public methods for services/clients that operate over L2CAP channels:
-  // TODO(fxbug.dev/42135392) Add Unit tests for public methods
 
   // Register |callback| to be called when a Service Data Unit (SDU) is
-  // received on an L2CAP channel identified by |cid|. |callback| will be
+  // received on an L2CAP fixed channel identified by |cid|. |callback| will be
   // retained until overwritten by another RegisterHandler call or this
   // class is destroyed. To remove a specific |callback|, overwrite it by
   // registering a no-op (or other handler) on the corresponding |cid|.
-  // This should only be used for registering fixed channel handlers - use
-  // RegisterDynamicChannel for dynamic channel management.
+  // Preconditions: |cid| must be a valid fixed channel ID (not
+  // l2cap::kInvalidChannelId and < l2cap::kFirstDynamicChannelId) and
+  // |callback| must be non-empty. Use RegisterDynamicChannel for dynamic
+  // channel management.
   void RegisterHandler(l2cap::ChannelId cid, ChannelReceiveCallback callback);
 
   // Register a |callback| function that configures a FakeDynamicChannel which
-  // operates over a Protocol Service Multiplexer |psm|. When
-  // RegisterDynamicChannelWithPsm() will call this FakeDynamicChannelCallback
-  // if the channel is open.
+  // operates over a Protocol Service Multiplexer |psm|.
+  // RegisterDynamicChannelWithPsm() calls this FakeDynamicChannelCallback once
+  // the channel is open.
+  // Precondition: |callback| must be non-empty.
   void RegisterService(l2cap::Psm psm, FakeDynamicChannelCallback callback);
 
   // The following methods are generally for use by the FakeSignalingServer when
   // creating and managing individual FakeDynamicChannel instances.
 
   // Register a new FakeDynamicChannel with an associated connection handle
-  // |conn|, Protocol Service Multiplexer PSM, remote Channel ID
+  // |conn|, Protocol Service Multiplexer |psm|, remote Channel ID
   // |remote_cid|, and local Channel ID |local_cid|.
-  // This channel will be closed, as this function only allocates
-  // a local ID for the channel. This function also does not register the
-  // channel with the service associated with the channel's PSM, as this
-  // happens after the channel is open.
-  // Return status of if the registration was successful.
-  // This should only be used for registering dynamic channels - use
+  // This channel starts closed, as this function only allocates |local_cid|
+  // for the channel without invoking the service callback registered for |psm|.
+  // Returns false if |local_cid| exceeds the |largest_channel_id| configured on
+  // construction, |local_cid| is already registered on |conn|, or no service is
+  // registered for |psm|.
+  // Precondition: |local_cid| must be >= l2cap::kFirstDynamicChannelId. Use
   // RegisterHandler for fixed channel management.
   bool RegisterDynamicChannel(hci_spec::ConnectionHandle conn,
                               l2cap::Psm psm,
@@ -154,46 +162,27 @@ class FakeL2cap final {
   FakeDynamicChannel::WeakPtr FindDynamicChannelByRemoteId(
       hci_spec::ConnectionHandle conn, l2cap::ChannelId remote_cid);
 
-  // Remove a dynamic channel associated with the connection handle |conn| and
-  // locassigned |local_cid|. Will call the channel's ChannelClosedCallback if
-  // it has one, set the channel to closed, and then delete the value from the
-  // map FakeL2cap uses to store the channels (which should also destroy the
-  // channel itself), This is the only way that dynamic channels should be
-  // deleted - if they are torn down individually, FakeL2cap will incorrectly
-  // hold that local_cid.
+  // Remove the dynamic channel for |conn| and |local_cid| from the map, mark
+  // it closed, and destroy it (invoking its ChannelDeletedCallback if set).
+  // Dynamic channels must be deleted through this method so FakeL2cap releases
+  // |local_cid|.
   void DeleteDynamicChannelByLocalId(hci_spec::ConnectionHandle conn,
                                      l2cap::ChannelId local_cid);
 
-  // Routes the |pdu| to the appropriate calllback function by extracting the
-  // ChannelID of the received packet |pdu| and calling the corresponding
-  // registered handler function (and providing it with the |handle| the packet
-  // was received on and the payload Service Data Unit |sdu|.
+  // Validates |pdu|'s BasicHeader and routes its Service Data Unit payload to
+  // the handler registered for |conn| and the header's ChannelId. Drops
+  // malformed packets whose size or BasicHeader::length is invalid, and
+  // forwards intact PDUs for unregistered, closed, or handlerless channels to
+  // |unexpected_pdu_callback|.
   void HandlePdu(hci_spec::ConnectionHandle conn, const ByteBuffer& pdu);
 
   // Return the SendFrameCallback associated with this FakeL2cap instance.
   SendFrameCallback& send_frame_callback() { return send_frame_callback_; }
 
  private:
-  // Map of channel IDs and corresponding functions. Use an unordered map for
-  // constant-time (in the best case) for search/insertion/deletion when
-  // accessing calllbacks associated with specific channel IDs.
-  std::unordered_map<l2cap::ChannelId, ChannelReceiveCallback> callbacks_;
-
-  // Map of dynamically allocated Channel IDs and corresponding channels. Use
-  // an unordered map for constant-time search/insertion/deletion when
-  // accessing channels associated with specific channel IDs.
-  std::unordered_map<
-      hci_spec::ConnectionHandle,
-      std::unordered_map<l2cap::ChannelId, std::unique_ptr<FakeDynamicChannel>>>
-      dynamic_channels_;
-
-  // Map of individual channel configuration callbacks associated with
-  // individual services
-  std::unordered_map<l2cap::Psm, FakeDynamicChannelCallback>
-      registered_services_;
-
   // Function provided by the device that instantiates the FakeL2cap instance
   // that adds PDU header information and actually sends the packet.
+  // Declared before dynamic_channels_ so callbacks outlive channel teardown.
   SendFrameCallback send_frame_callback_;
 
   // Handler function associated with unexpected PDUs. Defaults to a no-op.
@@ -202,6 +191,25 @@ class FakeL2cap final {
   // Largest dynamic channel ID this FakeL2cap instance can allocate IDs for.
   // Defaults to l2cap::kLastACLDynamicChannelId.
   l2cap::ChannelId largest_channel_id_;
+
+  // Map of channel IDs and corresponding functions. Use an unordered map for
+  // constant-time (in the best case) for search/insertion/deletion when
+  // accessing callbacks associated with specific channel IDs.
+  std::unordered_map<l2cap::ChannelId, ChannelReceiveCallback> callbacks_;
+
+  // Map of individual channel configuration callbacks associated with
+  // individual services.
+  std::unordered_map<l2cap::Psm, FakeDynamicChannelCallback>
+      registered_services_;
+
+  // Map of dynamically allocated Channel IDs and corresponding channels.
+  // Declared last so ~FakeDynamicChannel() runs while callbacks above are still
+  // valid.
+  std::unordered_map<
+      hci_spec::ConnectionHandle,
+      std::unordered_map<l2cap::ChannelId, std::unique_ptr<FakeDynamicChannel>>>
+      dynamic_channels_;
+
   BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(FakeL2cap);
 };
 
