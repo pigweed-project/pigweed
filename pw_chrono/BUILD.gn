@@ -29,6 +29,12 @@ pw_source_set("epoch") {
   public_configs = [ ":public_include_path" ]
 }
 
+pw_source_set("time_interval") {
+  public = [ "public/pw_chrono/time_interval.h" ]
+  public_configs = [ ":public_include_path" ]
+  public_deps = [ "$dir_pw_assert:assert" ]
+}
+
 pw_source_set("virtual_clock") {
   public = [ "public/pw_chrono/virtual_clock.h" ]
   public_configs = [ ":public_include_path" ]
@@ -81,7 +87,13 @@ pw_test_group("tests") {
     ":simulated_system_clock_test",
     ":system_clock_facade_test",
     ":system_timer_facade_test",
+    ":time_interval_test",
   ]
+}
+
+pw_test("time_interval_test") {
+  sources = [ "time_interval_test.cc" ]
+  deps = [ ":time_interval" ]
 }
 
 pw_test("simulated_system_clock_test") {

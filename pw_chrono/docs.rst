@@ -448,6 +448,14 @@ resulting in faster and more reliable tests.
 See also :cc:`pw::async2::TimeProvider` for creating testable
 time-sensitive code using asynchronous timers.
 
+TimeInterval
+============
+:cc:`pw::chrono::TimeInterval` represents a closed interval ``[start, end]`` on
+a given ``Clock`` (inclusive of both endpoints, so a zero-duration interval
+``[t, t]`` represents a single point in time). It can be constructed from either
+``(start, end)`` or ``(start, duration)`` and provides ``start()``, ``end()``,
+``duration()``, and ``contains()``.
+
 Protobuf
 ========
 Sometimes it's desirable to communicate high resolution time points and

@@ -24,6 +24,15 @@ pw_add_library(pw_chrono.epoch INTERFACE
     public
 )
 
+pw_add_library(pw_chrono.time_interval INTERFACE
+  HEADERS
+    public/pw_chrono/time_interval.h
+  PUBLIC_INCLUDES
+    public
+  PUBLIC_DEPS
+    pw_assert.assert
+)
+
 pw_add_library(pw_chrono.virtual_clock INTERFACE
   HEADERS
     public/pw_chrono/virtual_clock.h
@@ -83,6 +92,16 @@ pw_proto_library(pw_chrono.protos
     pw_chrono_protos
   DEPS
     pw_tokenizer.proto
+)
+
+pw_add_test(pw_chrono.time_interval_test
+  SOURCES
+    time_interval_test.cc
+  PRIVATE_DEPS
+    pw_chrono.time_interval
+  GROUPS
+    modules
+    pw_chrono
 )
 
 if((NOT "${pw_chrono.system_clock_BACKEND}" STREQUAL "") AND

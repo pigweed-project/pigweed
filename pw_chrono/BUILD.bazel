@@ -35,6 +35,17 @@ cc_library(
 )
 
 cc_library(
+    name = "time_interval",
+    hdrs = [
+        "public/pw_chrono/time_interval.h",
+    ],
+    strip_include_prefix = "public",
+    deps = [
+        "//pw_assert:assert",
+    ],
+)
+
+cc_library(
     name = "virtual_clock",
     hdrs = [
         "public/pw_chrono/virtual_clock.h",
@@ -136,6 +147,16 @@ cc_library(
 )
 
 pw_cc_test(
+    name = "time_interval_test",
+    srcs = [
+        "time_interval_test.cc",
+    ],
+    deps = [
+        ":time_interval",
+    ],
+)
+
+pw_cc_test(
     name = "simulated_system_clock_test",
     srcs = [
         "simulated_system_clock_test.cc",
@@ -205,6 +226,7 @@ filegroup(
         "public/pw_chrono/simulated_system_clock.h",
         "public/pw_chrono/system_clock.h",
         "public/pw_chrono/system_timer.h",
+        "public/pw_chrono/time_interval.h",
         "public/pw_chrono/virtual_clock.h",
     ],
 )
