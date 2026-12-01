@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -102,7 +103,7 @@ func runGitWithAuthFallback(
 			if scheme == failedScheme {
 				continue
 			}
-			candCtx := withGitConfigEnv(baseCtx, remoteSchemeOverrideGitConfig(remote, scheme, info.tenant, info.project)...)
+			candCtx := withGitConfigEnv(baseCtx, remoteSchemeOverrideGitConfig(info, scheme)...)
 			var candOut, candErr bytes.Buffer
 			runErr := gc.Run(candCtx, &candOut, &candErr, args...)
 			if runErr == nil {
@@ -135,7 +136,7 @@ func runGitWithAuthFallback(
 	}
 
 	kv := append(
-		remoteSchemeOverrideGitConfig(remote, "https", info.tenant, info.project),
+		remoteSchemeOverrideGitConfig(info, "https"),
 		fmt.Sprintf("http.%s.extraHeader", httpsBase), "Authorization: Bearer "+res.token,
 	)
 	var httpsOut, httpsBuf bytes.Buffer
@@ -190,10 +191,12 @@ func preferredCorpGitSchemes() []string {
 }
 
 type gerritGitRemote struct {
-	scheme    string
-	tenant    string
-	project   string
-	canonHost string
+	scheme     string
+	tenant     string
+	project    string
+	canonHost  string
+	rawURL     string
+	rawPushURL string
 }
 
 func parseGerritGitRemote(raw string) (gerritGitRemote, bool) {
@@ -225,15 +228,25 @@ func resolveGerritGitRemote(ctx context.Context, gc GitClient, cfg *Config, remo
 		return gerritGitRemote{}, false
 	}
 	info, ok := parseGerritGitRemote(remote)
+	if ok {
+		info.rawURL = remote
+	}
 	if isValidRemoteName(remote) {
 		u, _ := gc.RemoteURL(ctx, remote)
 		pu, _ := gc.RemotePushURL(ctx, remote)
-		urls := []string{u, pu}
-		if forPush {
-			urls = []string{pu, u}
+		urls := []struct {
+			raw    string
+			isPush bool
+		}{
+			{raw: u},
+			{raw: pu, isPush: true},
 		}
-		for _, raw := range urls {
-			cand, candOK := parseGerritGitRemote(strings.TrimSpace(raw))
+		if forPush {
+			urls[0], urls[1] = urls[1], urls[0]
+		}
+		for _, entry := range urls {
+			trimmed := strings.TrimSpace(entry.raw)
+			cand, candOK := parseGerritGitRemote(trimmed)
 			if !candOK {
 				continue
 			}
@@ -243,8 +256,12 @@ func resolveGerritGitRemote(ctx context.Context, gc GitClient, cfg *Config, remo
 				// Inherit project when pushurl is bare-tenant (e.g. "sso://pigweed/").
 				info.project = cand.project
 			}
-			if info.project != "" {
-				break
+			if cand.tenant == info.tenant {
+				if entry.isPush {
+					info.rawPushURL = trimmed
+				} else {
+					info.rawURL = trimmed
+				}
 			}
 		}
 	}
@@ -270,28 +287,33 @@ func gerritGitURL(scheme, tenant, project string) string {
 }
 
 // remoteSchemeOverrideGitConfig returns per-invocation GIT_CONFIG_COUNT pairs
-// that steer remote to targetScheme ("rpc", "sso", or "https") and outrank
-// tenant-level insteadOf/pushInsteadOf rules in ~/.gitconfig via longer
-// full-repository prefix rules.
-func remoteSchemeOverrideGitConfig(remote, targetScheme, tenant, project string) []string {
-	targetFullURL := gerritGitURL(targetScheme, tenant, project)
-	if !isValidRemoteName(remote) {
-		return []string{
-			fmt.Sprintf("url.%s.insteadOf", targetFullURL), remote,
-			fmt.Sprintf("url.%s.pushInsteadOf", targetFullURL), remote,
+// that steer the resolved remote URLs to targetScheme ("rpc", "sso", or
+// "https") and outrank tenant-level insteadOf/pushInsteadOf rules in
+// ~/.gitconfig via longer full-repository prefix rules.
+//
+// It uses url.<base>.{insteadOf,pushInsteadOf} exclusively rather than clearing
+// remote.<name>.{url,pushurl} with empty values, which older Git versions (such
+// as Apple Git 2.39.5 on macOS) do not support.
+func remoteSchemeOverrideGitConfig(info gerritGitRemote, targetScheme string) []string {
+	targetFullURL := gerritGitURL(targetScheme, info.tenant, info.project)
+	var sources []string
+	for _, raw := range []string{info.rawURL, info.rawPushURL} {
+		raw = strings.TrimSpace(raw)
+		if raw != "" && !slices.Contains(sources, raw) {
+			sources = append(sources, raw)
 		}
 	}
-	// Empty values clear multi-valued url/pushurl entries from .git/config (Git 2.29+),
-	// and mapping targetFullURL to itself wins Git's longest-prefix match over shorter
-	// tenant-level insteadOf/pushInsteadOf rules in ~/.gitconfig.
-	return []string{
-		fmt.Sprintf("remote.%s.url", remote), "",
-		fmt.Sprintf("remote.%s.url", remote), targetFullURL,
-		fmt.Sprintf("remote.%s.pushurl", remote), "",
-		fmt.Sprintf("remote.%s.pushurl", remote), targetFullURL,
-		fmt.Sprintf("url.%s.insteadOf", targetFullURL), targetFullURL,
-		fmt.Sprintf("url.%s.pushInsteadOf", targetFullURL), targetFullURL,
+
+	insteadOfKey := fmt.Sprintf("url.%s.insteadOf", targetFullURL)
+	pushInsteadOfKey := fmt.Sprintf("url.%s.pushInsteadOf", targetFullURL)
+	kv := make([]string, 0, len(sources)*4)
+	for _, src := range sources {
+		kv = append(kv,
+			insteadOfKey, src,
+			pushInsteadOfKey, src,
+		)
 	}
+	return kv
 }
 
 // isTerminalPushRejection reports whether git push stderr shows Gerrit

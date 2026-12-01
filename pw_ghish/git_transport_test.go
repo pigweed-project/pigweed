@@ -123,33 +123,68 @@ func TestClassifyGitTransportAuthError(t *testing.T) {
 }
 
 func TestRemoteSchemeOverrideGitConfig_BeatsGlobalInsteadOf(t *testing.T) {
-	repoDir := initTestRepo(t)
-	runTestGit(t, repoDir, "remote", "add", "origin", "https://pigweed.googlesource.com/pigweed/pigweed")
-	runTestGit(t, repoDir, "remote", "set-url", "--add", "--push", "origin", "sso://pigweed/pigweed/pigweed")
-	for _, prefix := range []string{"https://pigweed.googlesource.com/", "rpc://pigweed/"} {
-		runTestGit(t, repoDir, "config", "--add", "url.sso://pigweed/.insteadOf", prefix)
-		runTestGit(t, repoDir, "config", "--add", "url.sso://pigweed/.pushInsteadOf", prefix)
-	}
-
-	r := &RealGitRunner{Dir: repoDir}
-	for _, tc := range []struct{ scheme, wantURL string }{
-		{"rpc", "rpc://pigweed/pigweed/pigweed"},
-		{"sso", "sso://pigweed/pigweed/pigweed"},
-		{"https", "https://pigweed.googlesource.com/pigweed/pigweed"},
+	for _, scenario := range []struct {
+		name    string
+		url     string
+		pushURL string
+	}{
+		{
+			name:    "explicit pushurl",
+			url:     "https://pigweed.googlesource.com/pigweed/pigweed",
+			pushURL: "sso://pigweed/pigweed/pigweed",
+		},
+		{
+			name: "no pushurl uses pushInsteadOf",
+			url:  "https://pigweed.googlesource.com/pigweed/pigweed",
+		},
+		{
+			name:    "review host with /a/ and .git suffix",
+			url:     "https://pigweed-review.googlesource.com/a/pigweed/pigweed.git",
+			pushURL: "https://pigweed" + gobCorpDomainSuffix + "/pigweed/pigweed",
+		},
 	} {
-		ctx := withGitConfigEnv(t.Context(), remoteSchemeOverrideGitConfig("origin", tc.scheme, "pigweed", "pigweed/pigweed")...)
-		for _, args := range [][]string{
-			{"remote", "get-url", "origin"},
-			{"remote", "get-url", "--push", "origin"},
-		} {
-			var out, stderr strings.Builder
-			if err := r.Run(ctx, &out, &stderr, args...); err != nil {
-				t.Fatalf("git %v: %v (%s)", args, err, stderr.String())
+		t.Run(scenario.name, func(t *testing.T) {
+			repoDir := initTestRepo(t)
+			runTestGit(t, repoDir, "remote", "add", "origin", scenario.url)
+			if scenario.pushURL != "" {
+				runTestGit(t, repoDir, "remote", "set-url", "--add", "--push", "origin", scenario.pushURL)
 			}
-			if got := strings.TrimSpace(out.String()); got != tc.wantURL {
-				t.Errorf("%s %v = %q, want %q", tc.scheme, args, got, tc.wantURL)
+			for _, prefix := range []string{"https://pigweed.googlesource.com/", "rpc://pigweed/"} {
+				runTestGit(t, repoDir, "config", "--add", "url.sso://pigweed/.insteadOf", prefix)
+				runTestGit(t, repoDir, "config", "--add", "url.sso://pigweed/.pushInsteadOf", prefix)
 			}
-		}
+
+			r := &RealGitRunner{Dir: repoDir}
+			info, ok := resolveGerritGitRemote(t.Context(), NewGitClient(r), nil, "origin", false)
+			if !ok {
+				t.Fatalf("resolveGerritGitRemote(origin) = (%+v, false), want ok", info)
+			}
+			for _, tc := range []struct{ scheme, wantURL string }{
+				{"rpc", "rpc://pigweed/pigweed/pigweed"},
+				{"sso", "sso://pigweed/pigweed/pigweed"},
+				{"https", "https://pigweed.googlesource.com/pigweed/pigweed"},
+			} {
+				kv := remoteSchemeOverrideGitConfig(info, tc.scheme)
+				for i := 0; i < len(kv); i += 2 {
+					if strings.HasPrefix(kv[i], "remote.") {
+						t.Fatalf("remoteSchemeOverrideGitConfig emitted %q; must use url.* rules for older Git compatibility", kv[i])
+					}
+				}
+				ctx := withGitConfigEnv(t.Context(), kv...)
+				for _, args := range [][]string{
+					{"remote", "get-url", "origin"},
+					{"remote", "get-url", "--push", "origin"},
+				} {
+					var out, stderr strings.Builder
+					if err := r.Run(ctx, &out, &stderr, args...); err != nil {
+						t.Fatalf("git %v: %v (%s)", args, err, stderr.String())
+					}
+					if got := strings.TrimSpace(out.String()); got != tc.wantURL {
+						t.Errorf("%s %v = %q, want %q", tc.scheme, args, got, tc.wantURL)
+					}
+				}
+			}
+		})
 	}
 }
 
