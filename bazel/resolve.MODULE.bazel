@@ -55,12 +55,6 @@ git_override(
     module_name = "fuchsia_infra",
     # ROLL: Warning: this is automatically updated by
     # ROLL: https://cr-buildbucket.appspot.com/build/8663594730343634529
-    commit = "2049b366522aa715bb740feca83d5b377b65c873",
-    patch_strip = 1,
-    patches = [
-        # Resolves relative symlinks in run_tests.py against the link's directory.
-        # TODO: https://pwbug.dev/592213734 - Upstream below patch
-        "//pw_build/bazel_patches:0002-Resolve-symlinks-in-fuchsia_infra-run_tests.patch",
-    ],
+    commit = "396dfa1fa39df7db1fe6475b9df9b11fa68c793f",
     remote = "https://fuchsia.googlesource.com/fuchsia-infra-bazel-rules",
 )
