@@ -409,6 +409,67 @@ TEST_F(AclDataChannelTest, ReceiveOversizedAclPacketDropsAndDisconnects) {
   RunUntilIdle();
 }
 
+TEST_F(AclDataChannelTest,
+       ReceiveOversizedAclPacketWithInvalidHandleDropsWithoutDisconnecting) {
+  InitializeACLDataChannel(DataBufferInfo(kMaxMtu, kBufferMaxNumPackets),
+                           DataBufferInfo(kMaxMtu, kBufferMaxNumPackets));
+
+  constexpr hci_spec::ConnectionHandle kInvalidHandle = 0x0F00;
+  const size_t kPayloadSize = 1025;
+  const size_t kTotalSize = kPayloadSize + sizeof(hci_spec::ACLDataHeader);
+
+  DynamicByteBuffer packet(kTotalSize);
+  packet.Write(StaticByteBuffer(0x00,
+                                0x0F,  // invalid handle 0x0F00 (> 0x0EFF)
+                                0x01,
+                                0x04  // length 0x0401 = 1025
+                                ));
+  packet.mutable_view(sizeof(hci_spec::ACLDataHeader)).Fill(0);
+
+  int rx_count = 0;
+  acl_data_channel()->SetDataRxHandler([&](ACLDataPacketPtr) { rx_count++; });
+
+  // No HCI_Disconnect command should be sent for an out-of-range handle, and
+  // the packet should be dropped rather than forwarded or tracked.
+  test_device()->SendACLDataChannelPacket(packet);
+  RunUntilIdle();
+
+  EXPECT_EQ(rx_count, 0);
+  EXPECT_FALSE(
+      acl_data_channel()->GetLastPacketTime(kInvalidHandle).has_value());
+}
+
+TEST_F(AclDataChannelTest, ReceiveAclPacketWithInvalidHandleDrops) {
+  InitializeACLDataChannel(DataBufferInfo(kMaxMtu, kBufferMaxNumPackets),
+                           DataBufferInfo(kMaxMtu, kBufferMaxNumPackets));
+
+  int rx_count = 0;
+  acl_data_channel()->SetDataRxHandler([&](ACLDataPacketPtr) { rx_count++; });
+
+  constexpr std::array<hci_spec::ConnectionHandle, 2> kInvalidHandles = {
+      0x0F00,
+      0x0FFF,
+  };
+  for (hci_spec::ConnectionHandle handle : kInvalidHandles) {
+    const StaticByteBuffer packet(LowerBits(handle),
+                                  UpperBits(handle),
+                                  0x04,
+                                  0x00,  // length = 4 (<= kMaxACLPayloadSize)
+                                  0x01,
+                                  0x02,
+                                  0x03,
+                                  0x04);
+
+    // MockController fails the test if any unexpected command (such as
+    // HCI_Disconnect) is sent.
+    test_device()->SendACLDataChannelPacket(packet);
+    RunUntilIdle();
+
+    EXPECT_EQ(rx_count, 0);
+    EXPECT_FALSE(acl_data_channel()->GetLastPacketTime(handle).has_value());
+  }
+}
+
 TEST_F(AclDataChannelTest, ReceiveAclPacketWithTrailingPaddingAccepted) {
   InitializeACLDataChannel(DataBufferInfo(kMaxMtu, kBufferMaxNumPackets),
                            DataBufferInfo(kMaxMtu, kBufferMaxNumPackets));

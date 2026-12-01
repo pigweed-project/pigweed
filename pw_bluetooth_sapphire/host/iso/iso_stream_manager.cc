@@ -162,7 +162,11 @@ void IsoStreamManager::OnCisRequest(const hci::EventPacket& event) {
   PW_CHECK(conn_.is_peripheral());
 
   auto event_view =
-      event.view<pw::bluetooth::emboss::LECISRequestSubeventView>();
+      event.unchecked_view<pw::bluetooth::emboss::LECISRequestSubeventView>();
+  if (!event_view.Ok()) {
+    bt_log(WARN, "iso", "Malformed LE CIS Request event received, ignoring");
+    return;
+  }
   PW_CHECK(event_view.le_meta_event().subevent_code().Read() ==
            hci_spec::kLECISRequestSubeventCode);
 

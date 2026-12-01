@@ -656,11 +656,18 @@ void AclDataChannelImpl::OnRxPacket(pw::span<const std::byte> buffer) {
     return;
   }
 
+  const hci_spec::ConnectionHandle handle = view.handle().Read();
+  if (handle > hci_spec::kConnectionHandleMax) {
+    bt_log(ERROR,
+           "hci",
+           "ACL packet has invalid handle (%#.4x), dropping",
+           handle);
+    return;
+  }
+
   const uint16_t data_total_length = view.data_total_length().Read();
 
   if (data_total_length > hci_spec::kMaxACLPayloadSize) {
-    hci_spec::ConnectionHandle handle = view.handle().Read();
-
     bt_log(ERROR,
            "hci",
            "ACL packet payload too large (%hu bytes > %zu), dropping and "

@@ -492,4 +492,24 @@ TEST_F(IsoStreamManagerTest,
   EXPECT_TRUE(cb_invoked);
 }
 
+TEST_F(IsoStreamManagerTest, TruncatedCisRequestIgnored) {
+  bool cb_invoked = false;
+  EXPECT_EQ(CallAcceptCis(kCigCisId, &cb_invoked), AcceptCisStatus::kSuccess);
+  ASSERT_TRUE(iso_stream_manager()->HandlerRegistered(kCigCisId));
+
+  // Truncated HCI_LE_CIS_Request event: contains the subevent code but is
+  // shorter than LECISRequestSubeventView::SizeInBytes().
+  const StaticByteBuffer kTruncatedEvent(
+      hci_spec::kLEMetaEventCode,
+      0x02,  // parameter_total_size (truncated; expected 7)
+      hci_spec::kLECISRequestSubeventCode,
+      0x00);
+  test_device()->SendCommandChannelPacket(kTruncatedEvent);
+  RunUntilIdle();
+
+  EXPECT_FALSE(cb_invoked);
+  EXPECT_TRUE(iso_stream_manager()->HandlerRegistered(kCigCisId));
+  EXPECT_TRUE(iso_stream_manager()->registered_handles().empty());
+}
+
 }  // namespace bt::iso
