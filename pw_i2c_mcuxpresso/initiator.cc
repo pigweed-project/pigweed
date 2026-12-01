@@ -50,9 +50,32 @@ Status HalStatusToPwStatus(status_t status) {
       return Status::Unknown();
   }
 }
-}  // namespace
 
 // inclusive-language: disable
+// Masks all transfer and timeout interrupts on the I2C peripheral and waits for
+// the disable to take effect before returning. This guarantees the Flexcomm ISR
+// cannot fire after thread mode checks completion or releases the peripheral
+// clock.
+inline void DisableTransferInterrupts(I2C_Type* base) {
+  constexpr uint32_t kTransferInterrupts = kI2C_MasterAllInterruptEnable |
+                                           kI2C_EventTimeoutInterruptEnable |
+                                           kI2C_SclTimeoutInterruptEnable;
+  I2C_DisableInterrupts(base, kTransferInterrupts);
+  // Read back from the peripheral so the posted APB write lands before any
+  // subsequent barrier or completion check.
+  static_cast<void>(I2C_GetEnabledInterrupts(base));
+#if defined(__CORTEX_M)
+  // On Cortex-M, __DSB() ensures the peripheral readback completes on the bus
+  // and __ISB() flushes the pipeline so any interrupt that was already pending
+  // in the NVIC before INTENCLR took effect is taken here rather than after the
+  // caller checks completion or gates off the peripheral clock.
+  __DSB();
+  __ISB();
+#endif
+}
+
+}  // namespace
+
 void McuxpressoInitiator::Enable() {
   std::lock_guard lock(mutex_);
   EnableLocked();
@@ -92,6 +115,7 @@ void McuxpressoInitiator::DisableLocked() {
   PW_CHECK_OK(clock_tree_element_.Acquire());
   pw::ScopeGuard guard([this] { clock_tree_element_.Release().IgnoreError(); });
 
+  DisableTransferInterrupts(base_);
   I2C_MasterDeinit(base_);
   enabled_ = false;
 }
@@ -100,6 +124,45 @@ void McuxpressoInitiator::ResetLocked() {
   PW_LOG_WARN("Resetting I2C interface");
   DisableLocked();
   EnableLocked();
+}
+
+void McuxpressoInitiator::SendStopLocked() {
+  PW_CHECK_OK(clock_tree_element_.Acquire());
+  pw::ScopeGuard guard([this] { clock_tree_element_.Release().IgnoreError(); });
+
+  // Send STOP by polling so transfer interrupts stay masked and the ISR never
+  // runs or posts a completion.
+  if (I2C_MasterStop(base_) == kStatus_Success) {
+    // I2C_MasterStop() writes MSTSTOP without waiting for STOP to finish on
+    // the wire. Poll until the controller is pending and idle, or fall back
+    // to a reset if STOP errors out or does not complete in time.
+    constexpr uint32_t kStopCompleteFlags =
+        kI2C_MasterPendingFlag | kI2C_MasterIdleFlag;
+    constexpr uint32_t kStopErrorFlags =
+        kI2C_MasterArbitrationLostFlag | kI2C_MasterStartStopErrorFlag |
+        kI2C_EventTimeoutFlag | kI2C_SclTimeoutFlag;
+    const chrono::SystemClock::time_point stop_deadline =
+        chrono::SystemClock::TimePointAfterAtLeast(
+            chrono::SystemClock::for_at_least(std::chrono::milliseconds(1)));
+    while (true) {
+      const uint32_t flags = I2C_GetStatusFlags(base_);
+      if ((flags & kStopErrorFlags) != 0) {
+        break;
+      }
+      if ((flags & kStopCompleteFlags) == kStopCompleteFlags) {
+        return;
+      }
+      if (chrono::SystemClock::now() >= stop_deadline) {
+        break;
+      }
+    }
+  }
+
+  // With auto_restart_interface, DoTransferFor() resets the interface on the
+  // DeadlineExceeded return immediately following this call.
+  if (!config_.auto_restart_interface) {
+    ResetLocked();
+  }
 }
 
 McuxpressoInitiator::~McuxpressoInitiator() { Disable(); }
@@ -121,11 +184,6 @@ void McuxpressoInitiator::TransferCompleteCallback(I2C_Type*,
 
 Status McuxpressoInitiator::InitiateNonBlockingTransferUntil(
     chrono::SystemClock::time_point deadline, i2c_master_transfer_t* transfer) {
-  // Bail out if our deadline has already passed
-  if ((deadline - chrono::SystemClock::now()).count() < 0) {
-    return Status::DeadlineExceeded();
-  }
-
   // Acquire the clock_tree_element. Use a scoped guard so it's released from
   // any function return.
   PW_CHECK_OK(clock_tree_element_.Acquire());
@@ -138,7 +196,7 @@ Status McuxpressoInitiator::InitiateNonBlockingTransferUntil(
             deadline - chrono::SystemClock::now())
             .count();
     const uint8_t deadline_ms =
-        static_cast<uint8_t>(std::clamp<int64_t>(time_left_ms, 0, 255));
+        static_cast<uint8_t>(std::clamp<int64_t>(time_left_ms, 1, 255));
     const uint32_t clockfreq = CLOCK_GetFreq(config_.clock_name);
     I2C_MasterSetTimeoutValue(base_, deadline_ms, clockfreq);
 
@@ -150,6 +208,9 @@ Status McuxpressoInitiator::InitiateNonBlockingTransferUntil(
     soft_deadline += kDeadlineFudgeFactor;
   }
 
+  // Clear any unexpected leftover completion before starting a new transfer.
+  static_cast<void>(callback_complete_notification_.try_acquire());
+
   const status_t status =
       I2C_MasterTransferNonBlocking(base_, &handle_, transfer);
   if (status != kStatus_Success) {
@@ -157,27 +218,48 @@ Status McuxpressoInitiator::InitiateNonBlockingTransferUntil(
   }
 
   if (!callback_complete_notification_.try_acquire_until(soft_deadline)) {
-    // If we're going to restart the interface for this bus, ignore trying to
-    // abort the transfer. Otherwise, we need to keep things synced, so wait
-    // for the transfer to abort.
-    if (!config_.auto_restart_interface) {
-      // Caveat emptor: this busy-waits for the controller to reset to the
-      // idle state, which means potentially this could be an unbounded wait
-      // if a peripheral is stuck! See also I2C_RETRY_WAIT.
-      I2C_MasterTransferAbort(base_, &handle_);
+    // Mask the transfer's interrupts so that it can no longer complete, then
+    // check whether it completed just after the wait timed out. The interrupts
+    // must be masked before the Flexcomm clock is released on return: an
+    // interrupt that fires without the clock can neither be handled nor
+    // masked, and repeats forever.
+    DisableTransferInterrupts(base_);
+    if (!callback_complete_notification_.try_acquire()) {
+      // If we're going to restart the interface for this bus, ignore trying to
+      // abort the transfer. Otherwise, we need to keep things synced, so wait
+      // for the transfer to abort.
+      //
+      // Caveat emptor: the abort busy-waits for the controller. The SDK bounds
+      // that wait with I2C_RETRY_TIMES, whose default of 0 means an unbounded
+      // wait if a peripheral is stuck. When a bounded wait runs out, the abort
+      // gives up without sending STOP, so reset the interface rather than
+      // leave it mid-transfer.
+      if (!config_.auto_restart_interface &&
+          I2C_MasterTransferAbort(base_, &handle_) != kStatus_Success) {
+        ResetLocked();
+      }
+      return Status::DeadlineExceeded();
     }
-
-    return Status::DeadlineExceeded();
+    // The transfer completed after all, so report its real status.
   }
 
   callback_isl_.lock();
   const status_t transfer_status = transfer_status_;
   callback_isl_.unlock();
 
-  if (transfer_status == kStatus_I2C_EventTimeout) {
-    PW_LOG_WARN("I2C event timeout! Possible stuck Flexcomm!");
-  } else if (transfer_status == kStatus_I2C_SclLowTimeout) {
-    PW_LOG_WARN("SCL stuck low timeout! Is a peripheral misbehaving?");
+  if (transfer_status == kStatus_I2C_EventTimeout ||
+      transfer_status == kStatus_I2C_SclLowTimeout) {
+    if (transfer_status == kStatus_I2C_EventTimeout) {
+      PW_LOG_WARN("I2C event timeout! Possible stuck Flexcomm!");
+    } else {
+      PW_LOG_WARN("SCL stuck low timeout! Is a peripheral misbehaving?");
+    }
+    // Without FSL_FEATURE_I2C_TIMEOUT_RECOVERY (such as on RT595), the SDK
+    // interrupt handler clears the flag and idles the handle without sending
+    // STOP or resetting the controller.
+    if (!config_.auto_restart_interface) {
+      ResetLocked();
+    }
   }
 
   if (config_.treat_arb_loss_on_full_read_as_ok &&
@@ -193,6 +275,19 @@ Status McuxpressoInitiator::InitiateNonBlockingTransferUntil(
 Status McuxpressoInitiator::TransferSequenceUntilLocked(
     span<const Message> messages, chrono::SystemClock::time_point deadline) {
   for (unsigned int i = 0; i < messages.size(); ++i) {
+    // Bail out if our deadline has already been reached (matching
+    // try_acquire_until(), which returns immediately when now() >= deadline).
+    if (chrono::SystemClock::now() >= deadline) {
+      // The earlier messages left the bus held without a STOP. Send it now so
+      // the target and any other controller on the bus see the transaction end
+      // (ResetLocked() alone only clears MSTEN without putting STOP on the
+      // wire).
+      if (i > 0) {
+        SendStopLocked();
+      }
+      return Status::DeadlineExceeded();
+    }
+
     const Message& msg = messages[i];
 
     uint32_t i2c_flags = kI2C_TransferDefaultFlag;

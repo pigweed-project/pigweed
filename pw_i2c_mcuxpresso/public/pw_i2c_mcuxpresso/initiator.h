@@ -36,6 +36,12 @@ class McuxpressoInitiator final : public Initiator {
     // Automatically restart the I2C interface when a transaction has timed
     // out. This usually indicates the host interface has become stuck and
     // will require a restart.
+    //
+    // Even when this is false, the interface is restarted if a timed-out
+    // transfer cannot be aborted, if a hardware timeout
+    // (kStatus_I2C_EventTimeout or kStatus_I2C_SclLowTimeout with
+    // use_hardware_timeouts) leaves the controller mid-transfer, or if a
+    // mid-sequence STOP after deadline expiry fails.
     bool auto_restart_interface = false;
 
     // Use hardware timeout registers for deadlines. This will cause I2C
@@ -79,6 +85,12 @@ class McuxpressoInitiator final : public Initiator {
   void EnableLocked() PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
   void DisableLocked() PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
   void ResetLocked() PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+
+  // Sends a STOP condition by polling with interrupts masked to end a
+  // multi-message transaction whose earlier message used
+  // kI2C_TransferNoStopFlag, leaving the bus held with the SDK handle idle.
+  // Resets the interface on failure when auto_restart_interface is false.
+  void SendStopLocked() PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
   Status DoTransferFor(span<const Message> messages,
                        chrono::SystemClock::duration timeout) override

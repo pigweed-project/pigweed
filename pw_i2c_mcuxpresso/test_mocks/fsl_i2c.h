@@ -43,6 +43,15 @@ typedef struct _I2C_Type {
 #define I2C11_BASE 0x4020C000U
 
 // inclusive-language: disable
+enum _i2c_status_flags {
+  kI2C_MasterPendingFlag = 1U << 0,
+  kI2C_MasterArbitrationLostFlag = 1U << 4,
+  kI2C_MasterIdleFlag = 1U << 5,
+  kI2C_MasterStartStopErrorFlag = 1U << 6,
+  kI2C_EventTimeoutFlag = 1U << 24,
+  kI2C_SclTimeoutFlag = 1U << 25,
+};
+
 enum _i2c_interrupt_enable {
   kI2C_MasterPendingInterruptEnable = 1U << 0,
   kI2C_MasterArbitrationLostInterruptEnable = 1U << 4,
@@ -103,6 +112,10 @@ void I2C_MasterInit(I2C_Type* base,
                     const i2c_master_config_t* master_config,
                     uint32_t src_clock_hz);
 void I2C_MasterDeinit(I2C_Type* base);
+void I2C_DisableInterrupts(I2C_Type* base, uint32_t interrupt_mask);
+uint32_t I2C_GetEnabledInterrupts(I2C_Type* base);
+uint32_t I2C_GetStatusFlags(I2C_Type* base);
+status_t I2C_MasterStop(I2C_Type* base);
 void I2C_MasterSetTimeoutValue(I2C_Type* base,
                                uint8_t timeout_ms,
                                uint32_t src_clock_hz);

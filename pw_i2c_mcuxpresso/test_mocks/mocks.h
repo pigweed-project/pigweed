@@ -26,8 +26,22 @@ enum class Completion {
   // Before the call that starts the transfer returns, as for a transfer that
   // finishes within its deadline.
   kOnTime,
+  // Right after the software wait times out, before interrupts are masked.
+  kJustAfterWaitTimeout,
   // Never (the transfer hangs on the bus).
   kNever,
+};
+
+// Outcome of a polled STOP sequence.
+enum class StopOutcome {
+  // Issuing STOP succeeds and status polling reaches pending + idle.
+  kComplete,
+  // Issuing STOP times out before the STOP command can be written.
+  kFailStop,
+  // Issuing STOP succeeds, but status polling stays busy past the poll bound.
+  kPollTimeout,
+  // Issuing STOP succeeds, then status polling reports a bus error flag.
+  kPollError,
 };
 
 struct TransferPlan {
@@ -45,10 +59,20 @@ class MockI2cSdk {
   void SetClockEnabled(bool enabled);
   void ExpectTransfer(const TransferPlan& plan);
 
+  // Makes the next abort of an active transfer return kStatus_I2C_Timeout
+  // without sending STOP, matching the SDK when I2C_RETRY_TIMES runs out.
+  void FailNextAbort();
+
+  // Controls how the next polled STOP sequence behaves.
+  void SetNextStopOutcome(StopOutcome outcome);
+
   uint32_t init_count() const;
   uint32_t abort_count() const;
+  uint32_t stop_count() const;
+  uint32_t stop_poll_count() const;
   uint32_t transfer_count() const;
   size_t remaining_plans() const;
+  uint8_t last_timeout_ms() const;
   uint32_t transfer_flags(size_t index) const;
 
   bool controller_enabled() const;
