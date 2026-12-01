@@ -193,8 +193,10 @@ pw_add_test(pw_async2.future_task_test
     future_task_test.cc
   PRIVATE_DEPS
     pw_async2
+    pw_async2._in_place_testing
     pw_async2.testing
     pw_async2.value_future
+    pw_compilation_testing._pigweed_only_negative_compilation
 )
 
 pw_add_library(pw_async2.future_timeout INTERFACE

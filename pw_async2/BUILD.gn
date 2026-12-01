@@ -252,10 +252,12 @@ pw_test("future_test") {
 pw_test("future_task_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != ""
   deps = [
+    ":in_place_testing",
     ":pw_async2",
     ":testing",
     ":value_future",
   ]
+  negative_compilation_tests = true
   sources = [ "future_task_test.cc" ]
 }
 

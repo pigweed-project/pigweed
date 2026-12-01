@@ -346,7 +346,9 @@ pw_cc_test(
 pw_cc_test(
     name = "future_task_test",
     srcs = ["future_task_test.cc"],
+    has_nc_test = True,
     deps = [
+        ":in_place_testing",
         ":pw_async2",
         ":testing",
         ":value_future",

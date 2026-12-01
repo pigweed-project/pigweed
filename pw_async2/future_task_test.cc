@@ -24,6 +24,8 @@
 #include "pw_async2/poll.h"
 #include "pw_async2/task.h"
 #include "pw_async2/value_future.h"
+#include "pw_async2_private/in_place_test_util.h"
+#include "pw_compilation_testing/negative_compilation.h"
 #include "pw_unit_test/framework.h"
 
 namespace {
@@ -37,6 +39,9 @@ using pw::async2::ReturnValuePolicy;
 using pw::async2::ValueFuture;
 using pw::async2::ValueProvider;
 using pw::async2::VoidFuture;
+using pw::async2::test::InnerInPlaceFuture;
+using pw::async2::test::MoveCounters;
+using pw::async2::test::MoveCountingFuture;
 
 TEST(FutureTask, ReadyFuture) {
   DispatcherForTest dispatcher;
@@ -439,7 +444,7 @@ class CustomSumFuture {
 
 static_assert(pw::async2::Future<CustomSumFuture>);
 
-TEST(FutureTask, EmplaceFutureInPlace) {
+TEST(FutureTask, EmplaceFutureInPlaceKeep) {
   DispatcherForTest dispatcher;
 
   FutureTask<CustomSumFuture> task;
@@ -455,6 +460,10 @@ TEST(FutureTask, EmplaceFutureInPlace) {
   task.reset();
   EXPECT_FALSE(task.is_pendable());
   EXPECT_FALSE(task.has_value());
+}
+
+TEST(FutureTask, EmplaceFutureInPlaceDiscard) {
+  DispatcherForTest dispatcher;
 
   FutureTask<CustomSumFuture, ReturnValuePolicy::kDiscard> discard_task;
   discard_task.emplace_future(3, 4);
@@ -463,5 +472,235 @@ TEST(FutureTask, EmplaceFutureInPlace) {
   dispatcher.RunUntilStalled();
   EXPECT_TRUE(discard_task.is_complete());
 }
+
+TEST(FutureTask, InPlaceFactoryKeepExplicitTypeZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask<MoveCountingFuture<int>> task(
+        std::in_place, [&] { return MoveCountingFuture<int>(counters, 42); });
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 42);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTask, InPlaceFactoryKeepCtadZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask task(std::in_place,
+                    [&] { return MoveCountingFuture<int>(counters, 99); });
+    static_assert(
+        std::is_same_v<decltype(task), FutureTask<MoveCountingFuture<int>>>);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 99);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTask, InPlaceFactoryKeepCtadPrvalueTagZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask task(std::in_place_t{},
+                    [&] { return MoveCountingFuture<int>(counters, 101); });
+    static_assert(
+        std::is_same_v<decltype(task), FutureTask<MoveCountingFuture<int>>>);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 101);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTask, InPlaceFactoryVoidCtadZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask task(std::in_place,
+                    [&] { return MoveCountingFuture<void>(counters, 0); });
+    static_assert(
+        std::is_same_v<
+            decltype(task),
+            FutureTask<MoveCountingFuture<void>, ReturnValuePolicy::kDiscard>>);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_TRUE(task.is_complete());
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTask, InPlaceFactoryDiscardExplicitTypeZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask<MoveCountingFuture<int>, ReturnValuePolicy::kDiscard> task(
+        std::in_place, [&] { return MoveCountingFuture<int>(counters, 7); });
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_TRUE(task.is_complete());
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTask, EmplaceFutureKeepZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask<MoveCountingFuture<int>> task;
+    task.emplace_future(counters, 10);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 10);
+    EXPECT_EQ(counters.moved, 0);
+
+    task.emplace_future(std::in_place,
+                        [&] { return MoveCountingFuture<int>(counters, 20); });
+    EXPECT_EQ(counters.constructed, 2);
+    EXPECT_EQ(counters.destroyed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    EXPECT_FALSE(task.has_value());
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 20);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 2);
+}
+
+TEST(FutureTask, EmplaceFutureDiscardZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask<MoveCountingFuture<void>> task;
+    task.emplace_future(counters, 0);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_TRUE(task.is_complete());
+    EXPECT_EQ(counters.moved, 0);
+
+    task.emplace_future(std::in_place,
+                        [&] { return MoveCountingFuture<void>(counters, 0); });
+    EXPECT_EQ(counters.constructed, 2);
+    EXPECT_EQ(counters.destroyed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_TRUE(task.is_complete());
+    EXPECT_EQ(counters.moved, 0);
+
+    task.reset();
+    EXPECT_FALSE(task.is_pendable());
+    EXPECT_EQ(counters.destroyed, 2);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 2);
+}
+
+TEST(FutureTask, ConstructForwardsInnerInPlaceArgsZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask<InnerInPlaceFuture> task(std::in_place, counters, 12);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 12);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTask, EmplaceFutureForwardsInnerInPlaceArgsZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask<InnerInPlaceFuture> task;
+    task.emplace_future(std::in_place, counters, 34);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 34);
+    EXPECT_EQ(counters.moved, 0);
+
+    task.reset();
+    EXPECT_EQ(counters.destroyed, 1);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTask, EmplaceFutureForwardsInnerInPlaceFactoryZeroMoves) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask<InnerInPlaceFuture> task;
+    task.emplace_future(std::in_place, [&] {
+      return InnerInPlaceFuture(std::in_place, counters, 56);
+    });
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 56);
+    EXPECT_EQ(counters.moved, 0);
+
+    task.reset();
+    EXPECT_EQ(counters.destroyed, 1);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+#if PW_NC_TEST(FutureTaskRejectsNonFuture)
+PW_NC_EXPECT("FutureTask requires a Future type");
+void ShouldRejectNonFuture() { [[maybe_unused]] FutureTask<int> task; }
+#elif PW_NC_TEST(FutureTaskInPlaceRejectsNonCallable)
+PW_NC_EXPECT("zero-argument factory callable");
+void ShouldRejectNonCallable() {
+  [[maybe_unused]] FutureTask task(std::in_place, 42);
+}
+#elif PW_NC_TEST(FutureTaskInPlaceRejectsNonFutureReturn)
+PW_NC_EXPECT("FutureTask requires a Future type");
+void ShouldRejectNonFutureReturn() {
+  [[maybe_unused]] FutureTask task(std::in_place, [] { return 42; });
+}
+#elif PW_NC_TEST(FutureTaskInPlaceRejectsReferenceReturn)
+PW_NC_EXPECT("factories must return a Future by value");
+void ShouldRejectReferenceReturn(ValueFuture<int>& future) {
+  [[maybe_unused]] FutureTask task(
+      std::in_place, [&]() -> ValueFuture<int>& { return future; });
+}
+#elif PW_NC_TEST(FutureTaskInPlaceRejectsConstFutureReturn)
+PW_NC_EXPECT("Futures in FutureTask must not be const");
+void ShouldRejectConstFutureReturn() {
+  [[maybe_unused]] FutureTask task(
+      std::in_place, []() -> const ValueFuture<int> { return {}; });
+}
+#endif  // PW_NC_TEST
 
 }  // namespace

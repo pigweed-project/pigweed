@@ -107,7 +107,9 @@ sequence of futures, such as :ref:`coroutines <module-pw_async2-coro>`.
 
 * Assign a future: ``task = std::move(future);``
 * Construct a future in place: :cc:`task.emplace_future(args...)
-  <pw::async2::FutureTask::emplace_future>`
+  <pw::async2::FutureTask::emplace_future>` or
+  ``task.emplace_future(std::in_place, factory)`` (or ``FutureTask
+  task(std::in_place, factory)``)
 * Reset to an empty future: :cc:`task.reset() <pw::async2::FutureTask::reset>`
 
 Assigning to a ``FutureTask`` that is registered with a dispatcher is a fatal
