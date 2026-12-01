@@ -18,7 +18,8 @@ package pw.i2c;
 message I2cWriteRequest {
   // Which I2C initiator bus to communicate on.
   uint32 bus_index = 1;
-  // 7-bit I2C target address to write to.
+  // 7-bit I2C target address to write to. Values above 0x7F are rejected
+  // with INVALID_ARGUMENT.
   uint32 target_address = 2;
   // Register address to write. Follow the endianness required by the
   // responder for multi-byte address.
@@ -32,7 +33,8 @@ message I2cWriteResponse {}
 message I2cReadRequest {
   // Which I2C initiator bus to communicate on.
   uint32 bus_index = 1;
-  // 7-bit I2C target address to read from.
+  // 7-bit I2C target address to read from. Values above 0x7F are rejected
+  // with INVALID_ARGUMENT.
   uint32 target_address = 2;
   // Register address to write. Follow the endianness required by the
   // responder for multi-byte address.

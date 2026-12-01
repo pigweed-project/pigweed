@@ -34,6 +34,11 @@ constexpr auto kI2cTimeout =
 void I2cService::I2cWrite(
     const pwpb::I2cWriteRequest::Message& request,
     rpc::PwpbUnaryResponder<pwpb::I2cWriteResponse::Message>& responder) {
+  if (request.target_address > Address::kMaxSevenBitAddress) {
+    responder.Finish({}, Status::InvalidArgument()).IgnoreError();
+    return;
+  }
+
   Initiator* initiator = initiator_selector_(request.bus_index);
   if (initiator == nullptr) {
     responder.Finish({}, Status::InvalidArgument()).IgnoreError();
@@ -61,8 +66,14 @@ void I2cService::I2cRead(
     rpc::PwpbUnaryResponder<pwpb::I2cReadResponse::Message>& responder) {
   constexpr auto kMaxReadSize = pwpb::I2cReadResponse::kValueMaxSize;
 
+  if (request.target_address > Address::kMaxSevenBitAddress ||
+      request.read_size > kMaxReadSize) {
+    responder.Finish({}, Status::InvalidArgument()).IgnoreError();
+    return;
+  }
+
   Initiator* initiator = initiator_selector_(request.bus_index);
-  if (initiator == nullptr || request.read_size > kMaxReadSize) {
+  if (initiator == nullptr) {
     responder.Finish({}, Status::InvalidArgument()).IgnoreError();
     return;
   }

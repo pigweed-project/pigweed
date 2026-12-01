@@ -14,7 +14,9 @@
 #include "pw_i2c/i2c_service.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstdint>
 
 #include "pw_chrono/system_clock.h"
 #include "pw_i2c/address.h"
@@ -33,6 +35,11 @@ auto MakeSingletonSelector(Initiator* initiator) {
 
 constexpr auto kI2cTransactionTimeout =
     chrono::SystemClock::for_at_least(std::chrono::milliseconds(100));
+
+// Out-of-range 7-bit target addresses, including 0x10001 whose low 16 bits
+// match a valid 7-bit address (0x01) to verify upper bits are not truncated.
+constexpr std::array<uint32_t, 5> kInvalidTargetAddresses = {
+    0x80u, 0xFFu, 0xFFFFu, 0x10001u, 0xFFFFFFFFu};
 
 TEST(I2cServiceTest, I2cWriteSingleByteOk) {
   Vector<std::byte, 4> register_addr{};
@@ -241,6 +248,95 @@ TEST(I2cServiceTest, I2cReadInvalidBusIndex) {
 
   EXPECT_TRUE(context.done());
   EXPECT_EQ(context.status(), Status::InvalidArgument());
+  EXPECT_EQ(i2c_initiator.Finalize(), OkStatus());
+}
+
+TEST(I2cServiceTest, I2cWriteMaxSevenBitAddressOk) {
+  Vector<std::byte, 4> register_addr{};
+  Vector<std::byte, 4> register_value{};
+  constexpr auto kExpectWrite = bytes::Array<0x02, 0x03>();
+  register_addr.push_back(kExpectWrite[0]);
+  register_value.push_back(kExpectWrite[1]);
+  auto transactions = MakeExpectedTransactionArray(
+      {Transaction(OkStatus(),
+                   Address::SevenBit<Address::kMaxSevenBitAddress>(),
+                   kExpectWrite,
+                   {},
+                   kI2cTransactionTimeout)});
+  MockInitiator i2c_initiator(transactions);
+
+  PW_PWPB_TEST_METHOD_CONTEXT(I2cService, I2cWrite)
+  context{MakeSingletonSelector(&i2c_initiator)};
+
+  context.call({.bus_index = 0,
+                .target_address = Address::kMaxSevenBitAddress,
+                .register_address = register_addr,
+                .value = register_value});
+  EXPECT_TRUE(context.done());
+  EXPECT_EQ(context.status(), OkStatus());
+  EXPECT_EQ(i2c_initiator.Finalize(), OkStatus());
+}
+
+TEST(I2cServiceTest, I2cWriteInvalidTargetAddress) {
+  Vector<std::byte, 4> register_addr{std::byte{0x02}};
+  Vector<std::byte, 4> register_value{std::byte{0x03}};
+  MockInitiator i2c_initiator({});
+
+  for (uint32_t target_address : kInvalidTargetAddresses) {
+    PW_PWPB_TEST_METHOD_CONTEXT(I2cService, I2cWrite)
+    context{MakeSingletonSelector(&i2c_initiator)};
+
+    context.call({.bus_index = 0,
+                  .target_address = target_address,
+                  .register_address = register_addr,
+                  .value = register_value});
+    EXPECT_TRUE(context.done());
+    EXPECT_EQ(context.status(), Status::InvalidArgument());
+  }
+  EXPECT_EQ(i2c_initiator.Finalize(), OkStatus());
+}
+
+TEST(I2cServiceTest, I2cReadMaxSevenBitAddressOk) {
+  constexpr auto kExpectWrite = bytes::Array<0x02>();
+  constexpr auto kExpectRead = bytes::Array<0x03>();
+  Vector<std::byte, 4> register_addr{kExpectWrite[0]};
+  auto transactions = MakeExpectedTransactionArray(
+      {Transaction(OkStatus(),
+                   Address::SevenBit<Address::kMaxSevenBitAddress>(),
+                   kExpectWrite,
+                   kExpectRead,
+                   kI2cTransactionTimeout)});
+  MockInitiator i2c_initiator(transactions);
+
+  PW_PWPB_TEST_METHOD_CONTEXT(I2cService, I2cRead)
+  context{MakeSingletonSelector(&i2c_initiator)};
+
+  context.call({.bus_index = 0,
+                .target_address = Address::kMaxSevenBitAddress,
+                .register_address = register_addr,
+                .read_size = static_cast<uint32_t>(kExpectRead.size())});
+  EXPECT_TRUE(context.done());
+  EXPECT_EQ(context.status(), OkStatus());
+  ASSERT_EQ(context.response().value.size(), kExpectRead.size());
+  EXPECT_EQ(context.response().value[0], kExpectRead[0]);
+  EXPECT_EQ(i2c_initiator.Finalize(), OkStatus());
+}
+
+TEST(I2cServiceTest, I2cReadInvalidTargetAddress) {
+  Vector<std::byte, 4> register_addr{std::byte{0x02}};
+  MockInitiator i2c_initiator({});
+
+  for (uint32_t target_address : kInvalidTargetAddresses) {
+    PW_PWPB_TEST_METHOD_CONTEXT(I2cService, I2cRead)
+    context{MakeSingletonSelector(&i2c_initiator)};
+
+    context.call({.bus_index = 0,
+                  .target_address = target_address,
+                  .register_address = register_addr,
+                  .read_size = 1});
+    EXPECT_TRUE(context.done());
+    EXPECT_EQ(context.status(), Status::InvalidArgument());
+  }
   EXPECT_EQ(i2c_initiator.Finalize(), OkStatus());
 }
 
