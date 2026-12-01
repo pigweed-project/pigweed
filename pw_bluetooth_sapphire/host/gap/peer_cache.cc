@@ -44,10 +44,12 @@ Peer* PeerCache::NewPeer(const DeviceAddress& address, bool connectable) {
   MakeRoomForTemporaryPeer();
   auto* const peer = InsertPeerRecord(RandomPeerId(), address, connectable);
   if (peer) {
+    Peer::WeakPtr weak_peer = peer->GetWeakPtr();
     UpdateExpiry(*peer);
     NotifyPeerUpdated(*peer, Peer::NotifyListenersChange::kBondNotUpdated);
+    return weak_peer.is_alive() ? &weak_peer.get() : nullptr;
   }
-  return peer;
+  return nullptr;
 }
 
 void PeerCache::ForEach(PeerCallback f) {

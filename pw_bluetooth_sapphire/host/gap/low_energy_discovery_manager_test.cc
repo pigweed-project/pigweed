@@ -2328,5 +2328,85 @@ TEST_F(LowEnergyDiscoveryManagerTest,
   EXPECT_EQ(32u, spawned_sessions.size());
 }
 
+TEST_F(LowEnergyDiscoveryManagerTest,
+       ActiveDiscoveryResultCallbackRemovesPeerDoesNotUseAfterFree) {
+  auto session1 = StartDiscoverySession(/*active=*/true);
+  auto session2 = StartDiscoverySession(/*active=*/true);
+  ASSERT_TRUE(session1);
+  ASSERT_TRUE(session2);
+
+  size_t callbacks_invoked = 0;
+  auto remove_on_found = [&](const Peer& found_peer) {
+    ++callbacks_invoked;
+    EXPECT_TRUE(peer_cache()->RemoveDisconnectedPeer(found_peer.identifier()));
+  };
+  session1->SetResultCallback(remove_on_found);
+  session2->SetResultCallback(remove_on_found);
+
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  test_device()->AddPeer(std::move(fake_peer));
+  RunUntilIdle();
+
+  EXPECT_EQ(1u, callbacks_invoked);
+  EXPECT_EQ(nullptr, peer_cache()->FindByAddress(kAddress0));
+}
+
+TEST_F(LowEnergyDiscoveryManagerTest,
+       ConnectableCallbackRemovingPeerDuringPassiveScanStopsDelivery) {
+  Peer* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  ASSERT_NE(nullptr, peer);
+  peer->MutLe();
+
+  bool connectable_called = false;
+  discovery_manager()->set_peer_connectable_callback([&](Peer* cb_peer) {
+    connectable_called = true;
+    EXPECT_TRUE(peer_cache()->RemoveDisconnectedPeer(cb_peer->identifier()));
+  });
+
+  auto passive_session = StartDiscoverySession(/*active=*/false);
+  ASSERT_TRUE(passive_session);
+  size_t passive_results = 0;
+  passive_session->SetResultCallback([&](const Peer&) { ++passive_results; });
+
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  test_device()->AddPeer(std::move(fake_peer));
+  RunUntilIdle();
+
+  EXPECT_TRUE(connectable_called);
+  EXPECT_EQ(0u, passive_results);
+  EXPECT_EQ(nullptr, peer_cache()->FindByAddress(kAddress0));
+}
+
+TEST_F(LowEnergyDiscoveryManagerTest,
+       DirectedAdvertisementCallbackRemovesPeerDoesNotUseAfterFree) {
+  Peer* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  ASSERT_NE(nullptr, peer);
+  peer->MutLe();
+
+  auto session1 = StartDiscoverySession(/*active=*/false);
+  auto session2 = StartDiscoverySession(/*active=*/false);
+  ASSERT_TRUE(session1);
+  ASSERT_TRUE(session2);
+
+  size_t callbacks_invoked = 0;
+  auto remove_on_found = [&](const Peer& found_peer) {
+    ++callbacks_invoked;
+    EXPECT_TRUE(peer_cache()->RemoveDisconnectedPeer(found_peer.identifier()));
+  };
+  session1->SetResultCallback(remove_on_found);
+  session2->SetResultCallback(remove_on_found);
+
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0,
+                                              dispatcher(),
+                                              /*connectable=*/true,
+                                              /*scannable=*/false);
+  fake_peer->set_directed_advertising_enabled(true);
+  test_device()->AddPeer(std::move(fake_peer));
+  RunUntilIdle();
+
+  EXPECT_EQ(1u, callbacks_invoked);
+  EXPECT_EQ(nullptr, peer_cache()->FindByAddress(kAddress0));
+}
+
 }  // namespace
 }  // namespace bt::gap

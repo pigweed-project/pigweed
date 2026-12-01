@@ -385,7 +385,9 @@ void LowEnergyDiscoveryManager::RemoveSession(
 void LowEnergyDiscoveryManager::OnPeerFound(
     const std::unordered_set<uint16_t>& scan_ids,
     const hci::LowEnergyScanResult& result) {
+  auto self = GetWeakPtr();
   auto peer = peer_cache_->FindByAddress(result.address());
+  Peer::WeakPtr weak_peer = peer ? peer->GetWeakPtr() : Peer::WeakPtr();
 
   if (peer && peer->connectable() && peer->le() && connectable_cb_) {
     bt_log(TRACE,
@@ -393,6 +395,10 @@ void LowEnergyDiscoveryManager::OnPeerFound(
            "found connectable peer (id: %s)",
            bt_str(peer->identifier()));
     connectable_cb_(peer);
+    if (!self.is_alive()) {
+      return;
+    }
+    peer = weak_peer.is_alive() ? &weak_peer.get() : nullptr;
   }
 
   // Don't notify sessions of unknown LE peers during passive scan.
@@ -403,7 +409,10 @@ void LowEnergyDiscoveryManager::OnPeerFound(
   // Create a new entry if we found the device during general discovery.
   if (!peer) {
     peer = peer_cache_->NewPeer(result.address(), result.connectable());
-    PW_CHECK(peer);
+    if (!self.is_alive() || !peer) {
+      return;
+    }
+    weak_peer = peer->GetWeakPtr();
   } else if (!peer->connectable() && result.connectable()) {
     bt_log(DEBUG,
            "gap-le",
@@ -414,6 +423,9 @@ void LowEnergyDiscoveryManager::OnPeerFound(
            bt_str(result.address()),
            bt_str(peer->identifier()));
     peer->set_connectable(true);
+    if (!self.is_alive() || !weak_peer.is_alive()) {
+      return;
+    }
   }
 
   peer->MutLe().SetAdvertisingData(result.rssi(),
@@ -421,10 +433,16 @@ void LowEnergyDiscoveryManager::OnPeerFound(
                                    dispatcher_.now(),
                                    result.advertising_sid(),
                                    result.periodic_advertising_interval());
+  if (!self.is_alive() || !weak_peer.is_alive()) {
+    return;
+  }
 
   for (uint16_t scan_id : scan_ids) {
-    if (sessions_.count(scan_id) != 0) {
-      sessions_[scan_id]->NotifyDiscoveryResult(*peer);
+    if (!self.is_alive() || !weak_peer.is_alive()) {
+      return;
+    }
+    if (auto iter = sessions_.find(scan_id); iter != sessions_.end()) {
+      iter->second->NotifyDiscoveryResult(*peer);
     }
   }
 }
@@ -455,9 +473,10 @@ void LowEnergyDiscoveryManager::OnDirectedAdvertisement(
   }
 
   auto self = GetWeakPtr();
+  Peer::WeakPtr weak_peer = peer->GetWeakPtr();
   if (peer->connectable() && connectable_cb_) {
     connectable_cb_(peer);
-    if (!self.is_alive()) {
+    if (!self.is_alive() || !weak_peer.is_alive()) {
       return;
     }
   }
@@ -473,7 +492,7 @@ void LowEnergyDiscoveryManager::OnDirectedAdvertisement(
   }
 
   for (uint16_t scan_id : passive_scan_ids) {
-    if (!self.is_alive()) {
+    if (!self.is_alive() || !weak_peer.is_alive()) {
       return;
     }
     if (auto iter = sessions_.find(scan_id); iter != sessions_.end()) {
