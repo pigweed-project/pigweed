@@ -54,8 +54,8 @@ single_version_override(
 git_override(
     module_name = "fuchsia_infra",
     # ROLL: Warning: this is automatically updated by
-    # ROLL: https://cr-buildbucket.appspot.com/build/8671446753110151665
-    commit = "92f962505781b37a190d7f9e7ebd45cbc1c347cd",
+    # ROLL: https://cr-buildbucket.appspot.com/build/8663594730343634529
+    commit = "2049b366522aa715bb740feca83d5b377b65c873",
     patch_strip = 1,
     patches = [
         # Resolves relative symlinks in run_tests.py against the link's directory.
