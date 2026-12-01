@@ -45,6 +45,7 @@ from pw_presubmit import (
     cli,
     cpp_checks,
     format_code,
+    git_repo,
     gitmodules,
     javascript_checks,
     module_owners,
@@ -1134,14 +1135,17 @@ SOURCE_FILES_FILTER_CMAKE_EXCLUDE = FileFilter(
 
 
 def lockfile_check(ctx: PresubmitContext) -> None:
+    """Checks every MODULE.bazel.lock that is checked in to the repo."""
+    repo = git_repo.find_git_repo(ctx.root)
+    lockfiles = repo.list_files(pathspecs=(':(glob)**/MODULE.bazel.lock',))
     bazel_checks.lockfile_check(
         ctx,
-        additional_lockfiles=(
-            'pw_build/bazel_tests/non_root_test/MODULE.bazel.lock',
-            'pw_kernel/examples/adventure/MODULE.bazel.lock',
-            'targets/pw_rp2350/zephyr/MODULE.bazel.lock',
-            'zephyr/pw_tests/MODULE.bazel.lock',
-        ),
+        # bazel_checks.lockfile_check() always checks the root lockfile.
+        additional_lockfiles=[
+            str(lockfile.relative_to(repo.root()))
+            for lockfile in lockfiles
+            if lockfile.parent != repo.root()
+        ],
     )
 
 
