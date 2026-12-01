@@ -108,6 +108,10 @@ The handshake uses a dedicated 8-byte packet.
      - ``reserved`` (``uint16_t``)
      - Written as ``0``, ignored on receipt
 
+A receiver also ignores any bytes that follow these 8 bytes, so that later
+protocol versions can extend the packet. A packet shorter than 8 bytes is
+invalid.
+
 -----------
 RPC packets
 -----------
@@ -264,7 +268,7 @@ independent properties, and each packet combines them:
      - Must be ``0``.
 
 Only the following 14 combinations are valid. A packet of any other type is
-rejected as malformed.
+rejected as :ref:`malformed <module-pw_rpc2-protocol-malformed-packets>`.
 
 .. list-table::
    :widths: 10 35 55
@@ -438,6 +442,30 @@ error could bounce between the endpoints forever.
   without replying, and still applies any stream end or terminal status in the
   same packet.
 
+.. _module-pw_rpc2-protocol-malformed-packets:
+
+Malformed packets
+-----------------
+An RPC packet is malformed if any of the following is true:
+
+* It is shorter than the header that its type requires, or too short to have a
+  type.
+* Its type is not one of the 14 valid combinations.
+* It lacks ``HAS_PAYLOAD`` but has bytes after its header.
+
+Nothing in a malformed packet can be trusted, including its ``call_id``, so
+the receiver cannot attribute the packet to a call or reply to it. Instead,
+the receiver closes the connection, which ends every active call with a
+protocol error.
+
+A receiver checks that a packet is well formed before it considers what the
+packet means. For example, a truncated ``START`` packet that arrives at a
+client is malformed, not a packet for the wrong endpoint.
+
+An error packet with an invalid error code is not malformed, because its
+header is intact. It ends only the call that it names; see
+:ref:`module-pw_rpc2-protocol-error-codes`.
+
 Packet structures
 =================
 The fields of each RPC packet are listed below.
@@ -543,7 +571,9 @@ The top two bits of a code identify which endpoint may send it:
 Each protocol version defines a set of error codes. An endpoint must not send
 an error code that the negotiated protocol version does not define. A receiver
 treats any code it does not recognize, any code that the sender may not send,
-and zero as a protocol violation.
+and zero as a protocol violation: the call that the packet names ends with a
+protocol error. The packet is otherwise well formed, so the connection stays
+open.
 
 As a result, a well-behaved peer never sends a code that the receiver does not
 know. A later protocol version may add codes. When the negotiated version is
