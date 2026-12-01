@@ -1242,8 +1242,9 @@ TEST_F(PeerCacheTestBondingTest, StoreBrEdrBond) {
   ASSERT_TRUE(peer()->bredr());
   ASSERT_FALSE(peer()->bredr()->bonded());
 
-  EXPECT_TRUE(cache()->StoreBrEdrBond(kAddrBrEdr, kBrEdrKey));
+  EXPECT_TRUE(peer()->MutBrEdr().StoreBond(kBrEdrKey));
 
+  EXPECT_TRUE(bonded_callback_called());
   EXPECT_FALSE(peer()->temporary());
   EXPECT_TRUE(peer()->bonded());
   EXPECT_TRUE(peer()->bredr()->bonded());
@@ -1264,7 +1265,7 @@ TEST_F(PeerCacheTestBondingTest, StoreBondsForBothTech) {
   // Without Secure Connections cross-transport key generation, bonding on one
   // technology does not bond on the other.
   ASSERT_FALSE(kBrEdrKey.security().secure_connections());
-  EXPECT_TRUE(cache()->StoreBrEdrBond(kAddrBrEdr, kBrEdrKey));
+  EXPECT_TRUE(peer()->MutBrEdr().StoreBond(kBrEdrKey));
   EXPECT_TRUE(peer()->bonded());
   EXPECT_FALSE(peer()->le()->bonded());
 
@@ -1285,7 +1286,7 @@ TEST_F(PeerCacheTestBondingTest, BondsUpdatedWhenNewServicesAdded) {
   ASSERT_FALSE(peer()->bonded());
 
   ASSERT_FALSE(kBrEdrKey.security().secure_connections());
-  EXPECT_TRUE(cache()->StoreBrEdrBond(kAddrBrEdr, kBrEdrKey));
+  EXPECT_TRUE(peer()->MutBrEdr().StoreBond(kBrEdrKey));
   EXPECT_TRUE(peer()->bredr()->bonded());
   EXPECT_EQ(1, bonded_callback_count());
 
@@ -1944,7 +1945,7 @@ TEST_F(PeerCacheExpirationTest,
        BrEdrBondedPeerRemainsNonTemporaryOnDisconnect) {
   Peer* peer = NewPeer(kAddrBrEdr2, /*connectable=*/true);
   ASSERT_TRUE(peer);
-  ASSERT_TRUE(cache().StoreBrEdrBond(kAddrBrEdr2, kBrEdrKey));
+  ASSERT_TRUE(peer->MutBrEdr().StoreBond(kBrEdrKey));
   ASSERT_TRUE(peer->bonded());
   PeerId peer_id = peer->identifier();
 
@@ -2250,7 +2251,7 @@ TEST_F(PeerCacheTestBondingTest,
     EXPECT_FALSE(cache()->RemoveDisconnectedPeer(p.identifier()));
   });
 
-  EXPECT_TRUE(cache()->StoreBrEdrBond(kAddrBrEdr, kBrEdrKey));
+  EXPECT_TRUE(peer()->MutBrEdr().StoreBond(kBrEdrKey));
   EXPECT_GT(update_attempts, 0u);
   EXPECT_TRUE(bonded_cb_invoked);
   EXPECT_EQ(peer(), cache()->FindById(peer()->identifier()));

@@ -229,6 +229,11 @@ class SecurityProperties final {
 };
 
 // Represents a reusable long term key for a specific transport.
+//
+// `security().enc_key_size()` is variable only for LE LTKs, whose key size
+// (7-16 bytes) is negotiated during SMP pairing. Stored BR/EDR link keys are
+// always 16 bytes (`hci_spec::kBrEdrLinkKeySize`); BR/EDR encryption key size
+// is negotiated per session and tracked on the active connection, not here.
 class LTK final {
  public:
   LTK() = default;

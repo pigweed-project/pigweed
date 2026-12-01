@@ -168,6 +168,10 @@ class PeerCache final {
     }
   }
 
+  // Records a BR/EDR bonding failure when a link key notification is rejected
+  // before reaching Peer::BrEdrData::StoreBond.
+  void LogBrEdrBondFailureEvent() { peer_metrics_.LogBrEdrBondFailureEvent(); }
+
  private:
   class PeerRecord final {
    public:

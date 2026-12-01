@@ -53,6 +53,7 @@ class Peer final {
   enum class NotifyListenersChange {
     kBondNotUpdated,  // No persistent data has changed
     kBondUpdated,     // Persistent data has changed
+    kNewBond,         // A new or upgraded bond was established
   };
   using NotifyListenersCallback =
       fit::function<void(const Peer&, NotifyListenersChange)>;
@@ -546,7 +547,9 @@ class Peer final {
     // BR/EDR link keys are "long term" (reusable across sessions).
     // Returns false and DOES NOT set the bond data if doing so would downgrade
     // the security of an existing key.
-    [[nodiscard]] bool SetBondData(const sm::LTK& link_key);
+    [[nodiscard]] bool SetBondData(const sm::LTK& link_key,
+                                   NotifyListenersChange notify_listeners =
+                                       NotifyListenersChange::kBondNotUpdated);
 
     // Removes any stored link key. Does not make the device temporary, even if
     // it is disconnected. Does not notify listeners.
@@ -556,6 +559,18 @@ class Peer final {
     // This bypasses the check in SetBondData which rejects smaller key sizes.
     [[nodiscard]] bool UpdateBondSecurityProperties(
         const sm::SecurityProperties& security);
+
+    // Stores a link key resulting from pairing, logs the bonding metric event,
+    // and notifies PeerCache listeners of the bond update. Returns false and
+    // DOES NOT set the bond data if doing so would downgrade the security of an
+    // existing key.
+    [[nodiscard]] bool StoreBond(const sm::LTK& link_key);
+
+    // Records a BR/EDR bonding failure metric when an accepted link key is
+    // discarded before encryption completes.
+    void RecordBondFailure() {
+      peer_->peer_metrics_->LogBrEdrBondFailureEvent();
+    }
 
     // Adds a service discovered on the peer, identified by |uuid|, then
     // notifies listeners. No-op if already present.

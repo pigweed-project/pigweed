@@ -603,7 +603,8 @@ bool Peer::BrEdrData::SetEirData(const ByteBuffer& eir) {
   return changed;
 }
 
-bool Peer::BrEdrData::SetBondData(const sm::LTK& link_key) {
+bool Peer::BrEdrData::SetBondData(const sm::LTK& link_key,
+                                  NotifyListenersChange notify_listeners) {
   PW_DCHECK(peer_->connectable());
 
   // Do not overwrite an existing key that has greater strength or
@@ -620,8 +621,10 @@ bool Peer::BrEdrData::SetBondData(const sm::LTK& link_key) {
   link_key_ = link_key;
   link_key_.value().AttachInspect(node_, BrEdrData::kInspectLinkKeyName);
 
-  // PeerCache notifies listeners of new bonds, so no need to request that here.
-  peer_->UpdatePeerAndNotifyListeners(NotifyListenersChange::kBondNotUpdated);
+  if (notify_listeners == NotifyListenersChange::kNewBond) {
+    peer_->peer_metrics_->LogBrEdrBondSuccessEvent();
+  }
+  peer_->UpdatePeerAndNotifyListeners(notify_listeners);
   return true;
 }
 
@@ -642,6 +645,18 @@ bool Peer::BrEdrData::UpdateBondSecurityProperties(
     }
   }
   return false;
+}
+
+bool Peer::BrEdrData::StoreBond(const sm::LTK& link_key) {
+  if (!SetBondData(link_key, NotifyListenersChange::kNewBond)) {
+    bt_log(ERROR,
+           "gap-bredr",
+           "failed to cache bonding data (peer: %s)",
+           bt_str(peer_->identifier()));
+    peer_->peer_metrics_->LogBrEdrBondFailureEvent();
+    return false;
+  }
+  return true;
 }
 
 void Peer::BrEdrData::AddService(UUID uuid) {

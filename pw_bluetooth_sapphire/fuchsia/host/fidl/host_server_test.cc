@@ -1778,7 +1778,7 @@ TEST_F(HostServerTest, OnNewBondingData) {
       });
   RunLoopUntilIdle();
 
-  adapter()->peer_cache()->StoreBrEdrBond(kBredrTestAddr, kTestLtk);
+  EXPECT_TRUE(peer->MutBrEdr().StoreBond(kTestLtk));
   RunLoopUntilIdle();
 
   ASSERT_TRUE(data);

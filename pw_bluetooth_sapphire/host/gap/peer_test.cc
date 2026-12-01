@@ -194,6 +194,20 @@ class PeerTest : public pw::async::test::FakeDispatcherFixture {
     PW_CHECK(val);
     return *val;
   }
+
+  uint64_t MetricsBrEdrBondSuccessEvents() {
+    std::optional<uint64_t> val = GetInspectValue<inspect::UintPropertyValue>(
+        metrics_inspector_, {"metrics", "bredr", "bond_success_events"});
+    PW_CHECK(val);
+    return *val;
+  }
+
+  uint64_t MetricsBrEdrBondFailureEvents() {
+    std::optional<uint64_t> val = GetInspectValue<inspect::UintPropertyValue>(
+        metrics_inspector_, {"metrics", "bredr", "bond_failure_events"});
+    PW_CHECK(val);
+    return *val;
+  }
 #endif  // NINSPECT
 
   void set_notify_listeners_cb(Peer::NotifyListenersCallback cb) {
@@ -1910,35 +1924,78 @@ TEST_F(PeerTest, DowngradingLowEnergyBondFails) {
             secure_data.peer_ltk->key().value());
 }
 
-TEST_F(PeerTest, UpdateBondSecurityPropertiesPreventsDowngrade) {
+TEST_F(PeerTest, StoreBondPreventsDowngrade) {
+  int bond_updated_count = 0;
+  set_notify_listeners_cb([&](const Peer&, Peer::NotifyListenersChange change) {
+    if (change == Peer::NotifyListenersChange::kNewBond) {
+      bond_updated_count++;
+    }
+  });
+
   // Initialize BrEdrData and set strong bond data.
-  EXPECT_TRUE(peer().MutBrEdr().SetBondData(kSecureBrEdrKey));
+  EXPECT_TRUE(peer().MutBrEdr().StoreBond(kSecureBrEdrKey2));
+  EXPECT_EQ(bond_updated_count, 1);
   ASSERT_TRUE(peer().bredr()->bonded());
   ASSERT_TRUE(peer().bredr()->link_key().has_value());
-  EXPECT_TRUE(peer().bredr()->link_key()->security().secure_connections());
+  EXPECT_EQ(*peer().bredr()->link_key(), kSecureBrEdrKey2);
 
-  // Try to update with weaker security properties.
-  EXPECT_FALSE(peer().MutBrEdr().UpdateBondSecurityProperties(
-      kLessSecureBrEdrKey.security()));
-
-  // Verify that security properties were NOT downgraded.
-  EXPECT_TRUE(peer().bredr()->link_key()->security().secure_connections());
+  // Try to update with weaker security level.
+  EXPECT_FALSE(peer().MutBrEdr().StoreBond(kLessSecureBrEdrKey));
+  EXPECT_EQ(bond_updated_count, 1);
+  EXPECT_EQ(*peer().bredr()->link_key(), kSecureBrEdrKey2);
 }
 
-TEST_F(PeerTest, UpdateBondSecurityPropertiesSucceeds) {
+TEST_F(PeerTest, StoreBondUpgradesKeyAndSecurityProperties) {
+  int bond_updated_count = 0;
+  set_notify_listeners_cb([&](const Peer&, Peer::NotifyListenersChange change) {
+    if (change == Peer::NotifyListenersChange::kNewBond) {
+      bond_updated_count++;
+    }
+  });
+
   // Initialize BrEdrData and set weak bond data.
-  EXPECT_TRUE(peer().MutBrEdr().SetBondData(kLessSecureBrEdrKey));
+  EXPECT_TRUE(peer().MutBrEdr().StoreBond(kLessSecureBrEdrKey));
+  EXPECT_EQ(bond_updated_count, 1);
   ASSERT_TRUE(peer().bredr()->bonded());
   ASSERT_TRUE(peer().bredr()->link_key().has_value());
-  EXPECT_FALSE(peer().bredr()->link_key()->security().secure_connections());
+  EXPECT_EQ(*peer().bredr()->link_key(), kLessSecureBrEdrKey);
 
-  // Try to update with stronger security properties.
-  EXPECT_TRUE(peer().MutBrEdr().UpdateBondSecurityProperties(
-      kSecureBrEdrKey.security()));
-
-  // Verify that security properties WERE updated.
-  EXPECT_TRUE(peer().bredr()->link_key()->security().secure_connections());
+  // Upgrade with stronger security properties and new link key value.
+  EXPECT_TRUE(peer().MutBrEdr().StoreBond(kSecureBrEdrKey2));
+  EXPECT_EQ(bond_updated_count, 2);
+  EXPECT_EQ(*peer().bredr()->link_key(), kSecureBrEdrKey2);
 }
+
+#ifndef NINSPECT
+TEST_F(PeerTest, BrEdrBondMetrics) {
+  EXPECT_EQ(MetricsBrEdrBondSuccessEvents(), 0u);
+  EXPECT_EQ(MetricsBrEdrBondFailureEvents(), 0u);
+
+  EXPECT_TRUE(peer().MutBrEdr().SetBondData(kLessSecureBrEdrKey));
+  EXPECT_EQ(MetricsBrEdrBondSuccessEvents(), 0u);
+  EXPECT_EQ(MetricsBrEdrBondFailureEvents(), 0u);
+
+  bool listener_notified = false;
+  set_notify_listeners_cb([&](const Peer&, Peer::NotifyListenersChange change) {
+    if (change == Peer::NotifyListenersChange::kNewBond) {
+      listener_notified = true;
+      EXPECT_EQ(MetricsBrEdrBondSuccessEvents(), 1u);
+    }
+  });
+  EXPECT_TRUE(peer().MutBrEdr().StoreBond(kSecureBrEdrKey2));
+  EXPECT_TRUE(listener_notified);
+  EXPECT_EQ(MetricsBrEdrBondSuccessEvents(), 1u);
+  EXPECT_EQ(MetricsBrEdrBondFailureEvents(), 0u);
+
+  EXPECT_FALSE(peer().MutBrEdr().StoreBond(kLessSecureBrEdrKey));
+  EXPECT_EQ(MetricsBrEdrBondSuccessEvents(), 1u);
+  EXPECT_EQ(MetricsBrEdrBondFailureEvents(), 1u);
+
+  peer().MutBrEdr().RecordBondFailure();
+  EXPECT_EQ(MetricsBrEdrBondSuccessEvents(), 1u);
+  EXPECT_EQ(MetricsBrEdrBondFailureEvents(), 2u);
+}
+#endif  // NINSPECT
 
 }  // namespace
 }  // namespace bt::gap

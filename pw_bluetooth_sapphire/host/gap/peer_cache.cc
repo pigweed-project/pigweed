@@ -497,7 +497,11 @@ void PeerCache::NotifyPeerUpdated(const Peer& peer,
     cb_iter->second(peer);
   }
 
-  if (change == Peer::NotifyListenersChange::kBondUpdated) {
+  if (change == Peer::NotifyListenersChange::kNewBond) {
+    if (peers_.find(peer.identifier()) != peers_.end()) {
+      NotifyPeerBonded(peer);
+    }
+  } else if (change == Peer::NotifyListenersChange::kBondUpdated) {
     PW_CHECK(peer.bonded());
     bt_log(INFO, "gap", "peer bond updated %s", bt_str(peer));
     if (peer_bonded_callback_) {
