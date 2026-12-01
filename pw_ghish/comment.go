@@ -268,10 +268,10 @@ var commentCmd = &cobra.Command{
 		if commentResolved {
 			resolvedFalse := false
 			unresolved = &resolvedFalse
-		} else if commentFile != "" && inReplyTo == "" && existingDraft == nil {
+		} else if (commentFile != "" || isDraft) && inReplyTo == "" && existingDraft == nil {
 			// Gerrit's REST API defaults root comments with nil Unresolved to false
-			// (already resolved), whereas new inline/file comments should open an
-			// unresolved thread just like the Gerrit Web UI.
+			// (already resolved), whereas new inline/file comments and change-level
+			// drafts should open an unresolved thread just like the Gerrit Web UI.
 			unresolvedTrue := true
 			unresolved = &unresolvedTrue
 		}

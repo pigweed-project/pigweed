@@ -474,7 +474,8 @@ unpublished drafts exist at the same location across different patchsets,
 ``pr comment`` refuses to guess and prompts you to disambiguate with
 ``--patchset <N>`` or ``<id>/<N>``. ``--resolved`` requires ``--path`` (and
 ``--line`` for inline threads) so a change-level comment cannot accidentally
-resolve a thread.
+resolve a thread. New threads, including change-level drafts staged with
+``--draft``, open as unresolved.
 
 Comments written by a coding agent are marked as AI-generated (Gerrit's
 ``is_ai`` comment field), which Gerrit shows with a Gemini icon. ``pr comment``

@@ -357,6 +357,12 @@ func TestCommentCmd_DraftPatchsetLevel(t *testing.T) {
 	if commentInput.Message != "draft top comment" {
 		t.Errorf("Expected Message 'draft top comment', got %q", commentInput.Message)
 	}
+	if commentInput.Unresolved == nil || !*commentInput.Unresolved {
+		t.Errorf("Expected new change-level draft to default to Unresolved=true, got %v", commentInput.Unresolved)
+	}
+	if !strings.Contains(out, "(unresolved)") {
+		t.Errorf("Expected unresolved tag in receipt, got: %q", out)
+	}
 }
 
 func TestCommentCmd_BodyFlagAndDraftsKeep(t *testing.T) {
