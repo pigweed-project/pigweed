@@ -39,10 +39,15 @@ BtHostComponent::BtHostComponent(
       wake_alarm_provider_(std::move(wake_alarm_provider)),
       device_path_(device_path),
       initialize_rng_(initialize_rng),
-      inspector_(inspect::ComponentInspector(dispatcher, {})) {
+      inspector_(dispatcher,
+                 inspect::PublishOptions{
+                     .inspector = inspect::Inspector(inspect::InspectSettings{
+                         .maximum_size = kInspectVmoSizeBytes}),
+                 }) {
   if (initialize_rng) {
     set_random_generator(&random_generator_);
   }
+  inspector_.inspector().CreateStatsNode();
   inspector_.root().RecordString("name", device_path_);
 
   if (activity_governor) {

@@ -198,6 +198,78 @@ TEST_F(PeerCacheTest,
   EXPECT_THAT(hierarchy,
               AllOf(ChildrenMatch(UnorderedElementsAre(peer_cache_matcher1))));
 }
+
+TEST_F(PeerCacheTest, InspectRecordsDualModeBrEdrDataAfterCtkdInLargeCache) {
+  inspect::Inspector inspector(
+      inspect::InspectSettings{.maximum_size = 1024 * 1024});
+  cache()->AttachInspect(inspector.GetRoot());
+
+  // Populate kMaxTemporaryPeers temporary LE peers (exceeding the default
+  // Inspect VMO size) to verify a 1 MiB VMO retains capacity for subsequent
+  // CTKD Inspect updates.
+  const StaticByteBuffer kAdvPayload(0x05, 0x09, 'P', 'e', 'e', 'r');
+  for (size_t i = 0; i < kMaxTemporaryPeers; ++i) {
+    DeviceAddress temp_addr(DeviceAddress::Type::kLERandom,
+                            {static_cast<uint8_t>(i & 0xFF),
+                             static_cast<uint8_t>((i >> 8) & 0xFF),
+                             0x11,
+                             0x22,
+                             0x33,
+                             0xC0});
+    Peer* temp = cache()->NewPeer(temp_addr, /*connectable=*/true);
+    ASSERT_NE(nullptr, temp);
+    temp->MutLe().SetAdvertisingData(
+        /*rssi=*/-60, kAdvPayload, pw::chrono::SystemClock::time_point());
+  }
+
+  // Create an LE RPA peer that upgrades to DualMode via CTKD.
+  const DeviceAddress kRpaAddr(DeviceAddress::Type::kLERandom,
+                               {0xAA, 0xBB, 0xCC, 0x11, 0x22, 0x55});
+  const DeviceAddress kPublicIdentity(DeviceAddress::Type::kLEPublic,
+                                      {0x01, 0x02, 0x03, 0x04, 0x05, 0x06});
+  Peer* ctkd_peer = cache()->NewPeer(kRpaAddr, /*connectable=*/true);
+  ASSERT_NE(nullptr, ctkd_peer);
+  const PeerId ctkd_id = ctkd_peer->identifier();
+
+  sm::PairingData pairing_data;
+  pairing_data.identity_address = kPublicIdentity;
+  pairing_data.peer_ltk = kLTK;
+  pairing_data.local_ltk = kLTK;
+  pairing_data.irk = sm::Key(sm::SecurityProperties(), Random<UInt128>());
+  pairing_data.cross_transport_key = kBrEdrKey;
+  ASSERT_TRUE(cache()->StoreLowEnergyBond(ctkd_id, pairing_data));
+
+  EXPECT_EQ(0u, inspector.GetStats().failed_allocations);
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  const inspect::Hierarchy* peer_cache_node =
+      hierarchy.GetByPath({PeerCache::kInspectNodeName});
+  ASSERT_NE(nullptr, peer_cache_node);
+
+  const inspect::Hierarchy* ctkd_node = nullptr;
+  for (const auto& child : peer_cache_node->children()) {
+    const auto* id_prop =
+        child.node().get_property<inspect::StringPropertyValue>(
+            Peer::kInspectPeerIdName);
+    if (id_prop && id_prop->value() == ctkd_id.ToString()) {
+      ctkd_node = &child;
+      break;
+    }
+  }
+  ASSERT_NE(nullptr, ctkd_node);
+
+  const auto* tech_prop =
+      ctkd_node->node().get_property<inspect::StringPropertyValue>(
+          Peer::kInspectTechnologyName);
+  ASSERT_NE(nullptr, tech_prop);
+  EXPECT_EQ("DualMode", tech_prop->value());
+
+  const inspect::Hierarchy* bredr_node =
+      ctkd_node->GetByPath({Peer::BrEdrData::kInspectNodeName});
+  ASSERT_NE(nullptr, bredr_node);
+  EXPECT_NE(nullptr,
+            bredr_node->GetByPath({Peer::BrEdrData::kInspectLinkKeyName}));
+}
 #endif  // NINSPECT
 
 TEST_F(PeerCacheTest, LookUp) {

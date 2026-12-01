@@ -18,6 +18,8 @@
 #include <lib/inspect/component/cpp/component.h>
 #include <pw_async_fuchsia/dispatcher.h>
 
+#include <cstddef>
+
 #include "fidl/fuchsia.bluetooth.host/cpp/fidl.h"
 #include "fidl/fuchsia.hardware.bluetooth/cpp/fidl.h"
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/activity_governor_lease_provider.h"
@@ -33,6 +35,12 @@ class HostServer;
 
 class BtHostComponent {
  public:
+  // Size the Inspect VMO to fit up to bt::gap::kMaxTemporaryPeers temporary
+  // peers plus bonded and connected peers alongside the adapter, HCI, L2CAP,
+  // and GATT trees without exhausting the default Inspect VMO and silently
+  // dropping allocations.
+  static constexpr size_t kInspectVmoSizeBytes = 1024 * 1024;
+
   // Creates a new Host.
   static std::unique_ptr<BtHostComponent> Create(
       async_dispatcher_t* dispatcher,
@@ -93,6 +101,8 @@ class BtHostComponent {
       uint8_t sco_offload_index);
 
   std::string device_path() { return device_path_; }
+
+  const inspect::Inspector& inspector() const { return inspector_.inspector(); }
 
   using WeakPtr = WeakSelf<BtHostComponent>::WeakPtr;
   WeakPtr GetWeakPtr() { return weak_self_.GetWeakPtr(); }

@@ -20,6 +20,7 @@
 
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/fake_hci_transport_server.h"
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/fake_vendor_server.h"
+#include "pw_bluetooth_sapphire/internal/host/testing/inspect_util.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/loop_fixture.h"
 
 namespace bthost::testing {
@@ -123,6 +124,19 @@ TEST_F(HostComponentTest, InitializeFailsWhenCommandTimesOut) {
   ASSERT_TRUE(init_cb_result.has_value());
   EXPECT_FALSE(*init_cb_result);
   EXPECT_FALSE(error_cb_called);
+}
+
+TEST_F(HostComponentTest, InspectVmoSizedForLargePeerCache) {
+  const inspect::InspectStats stats = host()->inspector().GetStats();
+  EXPECT_EQ(BtHostComponent::kInspectVmoSizeBytes, stats.maximum_size);
+  EXPECT_EQ(0u, stats.failed_allocations);
+  EXPECT_EQ(::bt::testing::GetInspectValue<inspect::UintPropertyValue>(
+                host()->inspector(), {"fuchsia.inspect.Stats", "maximum_size"}),
+            BtHostComponent::kInspectVmoSizeBytes);
+  EXPECT_EQ(
+      ::bt::testing::GetInspectValue<inspect::UintPropertyValue>(
+          host()->inspector(), {"fuchsia.inspect.Stats", "failed_allocations"}),
+      0u);
 }
 
 }  // namespace bthost::testing
