@@ -55,10 +55,12 @@ git_override(
     module_name = "fuchsia_infra",
     # ROLL: Warning: this is automatically updated by
     # ROLL: https://cr-buildbucket.appspot.com/build/8671446753110151665
-    commit = "127a22ce4864f457f6b1b8a6546de13ed4409d18",
+    commit = "92f962505781b37a190d7f9e7ebd45cbc1c347cd",
     patch_strip = 1,
     patches = [
-        "//pw_build/bazel_patches:0002-Watch-ensure_file-in-fuchsia_infra-cipd_repository.patch",
+        # Resolves relative symlinks in run_tests.py against the link's directory.
+        # TODO: https://pwbug.dev/592213734 - Upstream below patch
+        "//pw_build/bazel_patches:0002-Resolve-symlinks-in-fuchsia_infra-run_tests.patch",
     ],
     remote = "https://fuchsia.googlesource.com/fuchsia-infra-bazel-rules",
 )
