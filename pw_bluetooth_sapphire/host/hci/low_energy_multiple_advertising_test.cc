@@ -208,7 +208,8 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest, AdvertisingHandlesExhausted) {
                              kDefaultNoAdvFlags,
                              /*init_extended_pdu=*/false,
                              /*init_anonymous=*/false,
-                             /*init_include_tx_power_level=*/true);
+                             /*init_include_adv_tx_power_level=*/true,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
 
   for (uint8_t i = 0; i < this->advertiser()->MaxAdvertisements(); i++) {
     this->advertiser()->StartAdvertising(
@@ -249,11 +250,13 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest, SimultaneousAdvertisements) {
   AdvertisingData scan_data = this->GetExampleData();
 
   // start public address advertising
-  AdvertisingOptions public_options(kTestInterval,
-                                    kDefaultNoAdvFlags,
-                                    /*init_extended_pdu=*/false,
-                                    /*init_anonymous=*/false,
-                                    /*init_include_tx_power_level=*/false);
+  AdvertisingOptions public_options(
+      kTestInterval,
+      kDefaultNoAdvFlags,
+      /*init_extended_pdu=*/false,
+      /*init_anonymous=*/false,
+      /*init_include_adv_tx_power_level=*/false,
+      /*init_include_scan_rsp_tx_power_level=*/false);
   this->advertiser()->StartAdvertising(kPublicAddress,
                                        ad,
                                        scan_data,
@@ -273,11 +276,13 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest, SimultaneousAdvertisements) {
   constexpr AdvertisingIntervalRange random_interval(
       hci_spec::kLEAdvertisingIntervalMin + 1u,
       hci_spec::kLEAdvertisingIntervalMax - 1u);
-  AdvertisingOptions random_options(random_interval,
-                                    kDefaultNoAdvFlags,
-                                    /*init_extended_pdu=*/false,
-                                    /*init_anonymous=*/false,
-                                    /*init_include_tx_power_level=*/false);
+  AdvertisingOptions random_options(
+      random_interval,
+      kDefaultNoAdvFlags,
+      /*init_extended_pdu=*/false,
+      /*init_anonymous=*/false,
+      /*init_include_adv_tx_power_level=*/false,
+      /*init_include_scan_rsp_tx_power_level=*/false);
   this->advertiser()->StartAdvertising(kRandomAddress,
                                        ad,
                                        scan_data,
@@ -340,7 +345,8 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest, SimultaneousRandomAdvertisements) {
                               kDefaultNoAdvFlags,
                               /*init_extended_pdu=*/false,
                               /*init_anonymous=*/false,
-                              /*init_include_tx_power_level=*/false);
+                              /*init_include_adv_tx_power_level=*/false,
+                              /*init_include_scan_rsp_tx_power_level=*/false);
   this->advertiser()->StartAdvertising(kRandomAddress1,
                                        ad,
                                        scan_data,
@@ -364,7 +370,8 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest, SimultaneousRandomAdvertisements) {
                               kDefaultNoAdvFlags,
                               /*init_extended_pdu=*/false,
                               /*init_anonymous=*/false,
-                              /*init_include_tx_power_level=*/false);
+                              /*init_include_adv_tx_power_level=*/false,
+                              /*init_include_scan_rsp_tx_power_level=*/false);
   this->advertiser()->StartAdvertising(kRandomAddress2,
                                        ad,
                                        scan_data,
@@ -415,11 +422,13 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest,
   AdvertisingData scan_data = this->GetExampleData();
 
   // start public address advertising
-  AdvertisingOptions public_options(kTestInterval,
-                                    kDefaultNoAdvFlags,
-                                    /*init_extended_pdu=*/false,
-                                    /*init_anonymous=*/false,
-                                    /*init_include_tx_power_level=*/false);
+  AdvertisingOptions public_options(
+      kTestInterval,
+      kDefaultNoAdvFlags,
+      /*init_extended_pdu=*/false,
+      /*init_anonymous=*/false,
+      /*init_include_adv_tx_power_level=*/false,
+      /*init_include_scan_rsp_tx_power_level=*/false);
   this->advertiser()->StartAdvertising(kPublicAddress,
                                        ad,
                                        scan_data,
@@ -439,11 +448,13 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest,
   constexpr AdvertisingIntervalRange random_interval(
       hci_spec::kLEAdvertisingIntervalMin + 1u,
       hci_spec::kLEAdvertisingIntervalMax - 1u);
-  AdvertisingOptions random_options(random_interval,
-                                    kDefaultNoAdvFlags,
-                                    /*init_extended_pdu=*/false,
-                                    /*init_anonymous=*/false,
-                                    /*init_include_tx_power_level=*/false);
+  AdvertisingOptions random_options(
+      random_interval,
+      kDefaultNoAdvFlags,
+      /*init_extended_pdu=*/false,
+      /*init_anonymous=*/false,
+      /*init_include_adv_tx_power_level=*/false,
+      /*init_include_scan_rsp_tx_power_level=*/false);
   this->advertiser()->StartAdvertising(kRandomAddress,
                                        ad,
                                        scan_data,
@@ -517,11 +528,13 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest,
   AdvertisingData scan_data = this->GetExampleData();
 
   // start public address advertising
-  AdvertisingOptions public_options(kTestInterval,
-                                    kDefaultNoAdvFlags,
-                                    /*init_extended_pdu=*/false,
-                                    /*init_anonymous=*/false,
-                                    /*init_include_tx_power_level=*/false);
+  AdvertisingOptions public_options(
+      kTestInterval,
+      kDefaultNoAdvFlags,
+      /*init_extended_pdu=*/false,
+      /*init_anonymous=*/false,
+      /*init_include_adv_tx_power_level=*/false,
+      /*init_include_scan_rsp_tx_power_level=*/false);
   this->advertiser()->StartAdvertising(kPublicAddress,
                                        ad,
                                        scan_data,
@@ -540,11 +553,13 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest,
   constexpr AdvertisingIntervalRange random_interval(
       hci_spec::kLEAdvertisingIntervalMin + 1u,
       hci_spec::kLEAdvertisingIntervalMax - 1u);
-  AdvertisingOptions random_options(random_interval,
-                                    kDefaultNoAdvFlags,
-                                    /*init_extended_pdu=*/false,
-                                    /*init_anonymous=*/false,
-                                    /*init_include_tx_power_level=*/false);
+  AdvertisingOptions random_options(
+      random_interval,
+      kDefaultNoAdvFlags,
+      /*init_extended_pdu=*/false,
+      /*init_anonymous=*/false,
+      /*init_include_adv_tx_power_level=*/false,
+      /*init_include_scan_rsp_tx_power_level=*/false);
   this->advertiser()->StartAdvertising(kRandomAddress,
                                        ad,
                                        scan_data,
@@ -664,7 +679,8 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest, SuccessiveAdvertisingCalls) {
                              kDefaultNoAdvFlags,
                              /*init_extended_pdu=*/false,
                              /*init_anonymous=*/false,
-                             /*init_include_tx_power_level=*/false);
+                             /*init_include_adv_tx_power_level=*/false,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
 
   std::optional<Result<AdvertisementId>> start_result_0;
   this->advertiser()->StartAdvertising(
@@ -713,7 +729,8 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest, InterleavedAdvertisingCalls) {
                              kDefaultNoAdvFlags,
                              /*init_extended_pdu=*/false,
                              /*init_anonymous=*/false,
-                             /*init_include_tx_power_level=*/false);
+                             /*init_include_adv_tx_power_level=*/false,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
 
   std::optional<Result<AdvertisementId>> result_0;
   this->advertiser()->StartAdvertising(
@@ -759,7 +776,8 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest, StopWhileStarting) {
                              kDefaultNoAdvFlags,
                              /*init_extended_pdu=*/false,
                              /*init_anonymous=*/false,
-                             /*init_include_tx_power_level=*/false);
+                             /*init_include_adv_tx_power_level=*/false,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
 
   this->advertiser()->StartAdvertising(kPublicAddress,
                                        ad,
@@ -795,7 +813,8 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest,
                                kDefaultNoAdvFlags,
                                /*init_extended_pdu=*/false,
                                /*init_anonymous=*/false,
-                               /*init_include_tx_power_level=*/false);
+                               /*init_include_adv_tx_power_level=*/false,
+                               /*init_include_scan_rsp_tx_power_level=*/false);
   std::optional<Result<AdvertisementId>> result_0;
   std::unique_ptr<LowEnergyConnection> link_0;
   auto conn_cb_0 = [&link_0](auto, auto cb_link) {
@@ -824,7 +843,8 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest,
                                kDefaultNoAdvFlags,
                                /*init_extended_pdu=*/false,
                                /*init_anonymous=*/false,
-                               /*init_include_tx_power_level=*/false);
+                               /*init_include_adv_tx_power_level=*/false,
+                               /*init_include_scan_rsp_tx_power_level=*/false);
   std::optional<Result<AdvertisementId>> result_1;
   std::unique_ptr<LowEnergyConnection> link_1;
   auto conn_cb_1 = [&link_1](auto, auto cb_link) {
@@ -925,7 +945,8 @@ TYPED_TEST(
                              kDefaultNoAdvFlags,
                              /*init_extended_pdu=*/false,
                              /*init_anonymous=*/false,
-                             /*init_include_tx_power_level=*/true);
+                             /*init_include_adv_tx_power_level=*/true,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
 
   this->SimulateSetAdvertisingParametersFailure();
   this->advertiser()->StartAdvertising(
@@ -971,7 +992,8 @@ TYPED_TEST(LowEnergyMultipleAdvertisingTest,
                              kDefaultNoAdvFlags,
                              /*init_extended_pdu=*/false,
                              /*init_anonymous=*/false,
-                             /*init_include_tx_power_level=*/true);
+                             /*init_include_adv_tx_power_level=*/true,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
 
   this->SimulateEnableAdvertisingFailure();
   this->advertiser()->StartAdvertising(
@@ -1018,7 +1040,8 @@ TEST_F(AndroidLowEnergyMultipleAdvertisingTest, StartAndStopWithTxPower) {
                              kDefaultNoAdvFlags,
                              /*init_extended_pdu=*/false,
                              /*init_anonymous=*/false,
-                             /*init_include_tx_power_level=*/true);
+                             /*init_include_adv_tx_power_level=*/true,
+                             /*init_include_scan_rsp_tx_power_level=*/true);
 
   this->advertiser()->StartAdvertising(kPublicAddress,
                                        ad,
@@ -1080,7 +1103,8 @@ TEST_F(AndroidLowEnergyMultipleAdvertisingTest,
                              kDefaultNoAdvFlags,
                              /*init_extended_pdu=*/false,
                              /*init_anonymous=*/false,
-                             /*init_include_tx_power_level=*/true);
+                             /*init_include_adv_tx_power_level=*/true,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
 
   this->test_device()->SetDefaultResponseStatus(
       hci_spec::kLEReadAdvertisingChannelTxPower,
@@ -1106,6 +1130,43 @@ TEST_F(AndroidLowEnergyMultipleAdvertisingTest,
   EXPECT_FALSE(this->advertiser()->IsAdvertising());
 }
 
+TEST_F(AndroidLowEnergyMultipleAdvertisingTest,
+       StartAdvertisingFailureScanRspTxPowerReadError) {
+  this->test_device()->set_num_supported_advertising_sets(1);
+
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*init_extended_pdu=*/false,
+                             /*init_anonymous=*/false,
+                             /*init_include_adv_tx_power_level=*/false,
+                             /*init_include_scan_rsp_tx_power_level=*/true);
+
+  this->test_device()->SetDefaultResponseStatus(
+      hci_spec::kLEReadAdvertisingChannelTxPower,
+      pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE);
+
+  std::optional<Result<AdvertisementId>> last_status;
+  auto result_cb = [&](Result<AdvertisementId> status) {
+    last_status = status;
+  };
+
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       /*connect_callback=*/nullptr,
+                                       result_cb);
+  this->RunUntilIdle();
+
+  ASSERT_TRUE(last_status.has_value());
+  ASSERT_TRUE(last_status->is_error());
+  EXPECT_TRUE(last_status->error_value().is(
+      pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE));
+  EXPECT_FALSE(this->advertiser()->IsAdvertising());
+}
+
 // Ensure that when starting advertising with TX power level included, if the
 // controller returns a malformed (too small) response for the read TX power
 // level command, advertising fails to start and a malformed packet error is
@@ -1120,7 +1181,8 @@ TEST_F(AndroidLowEnergyMultipleAdvertisingTest,
                              kDefaultNoAdvFlags,
                              /*init_extended_pdu=*/false,
                              /*init_anonymous=*/false,
-                             /*init_include_tx_power_level=*/true);
+                             /*init_include_adv_tx_power_level=*/true,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
 
   bool paused = false;
   this->test_device()->pause_responses_for_opcode(

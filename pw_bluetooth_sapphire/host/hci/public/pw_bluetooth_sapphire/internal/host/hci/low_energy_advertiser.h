@@ -121,20 +121,38 @@ class LowEnergyAdvertiser : public LocalAddressClient {
                        AdvFlags init_flags,
                        bool init_extended_pdu,
                        bool init_anonymous,
-                       bool init_include_tx_power_level,
+                       bool init_include_adv_tx_power_level,
+                       bool init_include_scan_rsp_tx_power_level,
                        int8_t init_max_tx_power =
                            hci_spec::kLEExtendedAdvertisingTxPowerNoPreference)
         : interval(init_interval),
           flags(init_flags),
           extended_pdu(init_extended_pdu),
-          include_tx_power_level(init_include_tx_power_level),
+          include_adv_tx_power_level(init_include_adv_tx_power_level),
+          include_scan_rsp_tx_power_level(init_include_scan_rsp_tx_power_level),
           max_tx_power(init_max_tx_power),
           anonymous(init_anonymous) {}
 
     AdvertisingIntervalRange interval;
     AdvFlags flags;
     bool extended_pdu;
-    bool include_tx_power_level;
+
+    // Include the controller's TX power level in the advertising data payload
+    // (and in the extended header on extended PDUs). On a scannable extended
+    // advertising set, AUX_ADV_IND cannot carry advertising data (Core Spec
+    // Version 5.4, Volume 4, Part E, Section 7.8.54 and Volume 6, Part B,
+    // Section 2.3.1.6), so this adds no AD structure to the advertising data
+    // payload, though TX power is still requested in the extended header.
+    bool include_adv_tx_power_level;
+
+    // Include the controller's TX power level in the scan response data
+    // payload. Setting this makes the advertisement scannable even when
+    // |scan_rsp| is empty. On extended PDUs, this is rejected when the
+    // advertisement is connectable or when non-empty advertising data is
+    // provided, and it does not set Include TxPower in the advertising PDU
+    // extended header.
+    bool include_scan_rsp_tx_power_level;
+
     int8_t max_tx_power;
 
     // TODO(b/42157563): anonymous advertising is currently not supported
@@ -305,9 +323,12 @@ class LowEnergyAdvertiser : public LocalAddressClient {
   // available once again.
   virtual void OnCurrentOperationComplete() {}
 
-  // Get the current limit in bytes of the advertisement data supported.
+  // Get the current limit in bytes for an advertising data or scan response
+  // payload. When |include_tx_power_level| is true, reserves
+  // |kTLVTxPowerLevelSize| bytes for a controller TX power AD TLV that will be
+  // injected (callers should pass false if TX power is already present).
   size_t GetSizeLimit(const AdvertisingEventProperties& properties,
-                      const AdvertisingOptions& options) const;
+                      bool include_tx_power_level) const;
 
   // Check whether we can actually start advertising given the combination of
   // input parameters (e.g. check that the requested advertising data and scan

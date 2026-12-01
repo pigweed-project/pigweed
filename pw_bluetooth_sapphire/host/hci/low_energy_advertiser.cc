@@ -32,8 +32,15 @@ LowEnergyAdvertiser::LowEnergyAdvertiser(hci::Transport::WeakPtr hci,
 
 size_t LowEnergyAdvertiser::GetSizeLimit(
     const AdvertisingEventProperties& properties,
-    const AdvertisingOptions& options) const {
+    bool include_tx_power_level) const {
   if (!properties.use_legacy_pdus) {
+    // ExtendedLowEnergyAdvertiser also encodes TX power as an AD TLV inside the
+    // advertising/scan response payload, so reserve space for it when needed.
+    if (include_tx_power_level) {
+      return max_advertising_data_length_ > kTLVTxPowerLevelSize
+                 ? max_advertising_data_length_ - kTLVTxPowerLevelSize
+                 : 0;
+    }
     return max_advertising_data_length_;
   }
 
@@ -50,7 +57,7 @@ size_t LowEnergyAdvertiser::GetSizeLimit(
   // advertising PDUs headers don't have a predesignated field for tx power.
   // Instead, we include it in the Host advertising data itself. Subtract the
   // size it will take up from the allowable remaining data size.
-  if (options.include_tx_power_level) {
+  if (include_tx_power_level) {
     size_limit -= kTLVTxPowerLevelSize;
   }
 
@@ -106,24 +113,42 @@ fit::result<HostError> LowEnergyAdvertiser::CanStartAdvertising(
     return fit::error(HostError::kNotSupported);
   }
 
-  size_t size_limit = GetSizeLimit(properties, options);
+  // Core Spec Version 5.4, Volume 4, Part E, Section 7.8.54 and Volume 6,
+  // Part B, Section 2.3.1.6: Scannable extended advertising sets cannot carry
+  // advertising data in AUX_ADV_IND.
+  if (!properties.use_legacy_pdus && properties.scannable &&
+      data.CalculateBlockSize(/*include_flags=*/false) != 0) {
+    bt_log(WARN,
+           "hci-le",
+           "scannable extended advertising pdus cannot include advertising "
+           "data");
+    return fit::error(HostError::kNotSupported);
+  }
+
+  size_t adv_size_limit = GetSizeLimit(
+      properties,
+      options.include_adv_tx_power_level && !data.tx_power().has_value());
   if (size_t size = data.CalculateBlockSize(/*include_flags=*/true);
-      size > size_limit) {
+      size > adv_size_limit) {
     bt_log(WARN,
            "hci-le",
            "advertising data too large (actual: %zu, max: %zu)",
            size,
-           size_limit);
+           adv_size_limit);
     return fit::error(HostError::kAdvertisingDataTooLong);
   }
 
+  size_t scan_rsp_size_limit =
+      GetSizeLimit(properties,
+                   options.include_scan_rsp_tx_power_level &&
+                       !scan_rsp.tx_power().has_value());
   if (size_t size = scan_rsp.CalculateBlockSize(/*include_flags=*/false);
-      size > size_limit) {
+      size > scan_rsp_size_limit) {
     bt_log(WARN,
            "hci-le",
            "scan response too large (actual: %zu, max: %zu)",
            size,
-           size_limit);
+           scan_rsp_size_limit);
     return fit::error(HostError::kScanResponseTooLong);
   }
 
@@ -142,7 +167,8 @@ GetExtendedAdvertisingEventProperties(
     properties.connectable = true;
   }
 
-  if (scan_rsp.CalculateBlockSize() > 0) {
+  if (scan_rsp.CalculateBlockSize() > 0 ||
+      options.include_scan_rsp_tx_power_level) {
     properties.scannable = true;
   }
 
@@ -159,7 +185,11 @@ GetExtendedAdvertisingEventProperties(
     properties.anonymous_advertising = true;
   }
 
-  if (options.include_tx_power_level) {
+  // Core Spec Version 5.4, Volume 4, Part E, Section 7.8.53 and Volume 6,
+  // Part B, Section 2.3.4.5: Include TxPower applies to the advertising PDU
+  // extended header (AUX_ADV_IND / ADV_EXT_IND). The controller always reports
+  // Selected_TX_Power in the command complete event regardless of this bit.
+  if (options.include_adv_tx_power_level) {
     properties.include_tx_power = true;
   }
 
@@ -170,7 +200,7 @@ static LowEnergyAdvertiser::AdvertisingEventProperties
 GetLegacyAdvertisingEventProperties(
     const AdvertisingData&,
     const AdvertisingData& scan_rsp,
-    const LowEnergyAdvertiser::AdvertisingOptions&,
+    const LowEnergyAdvertiser::AdvertisingOptions& options,
     const LowEnergyAdvertiser::ConnectionCallback& connect_callback) {
   LowEnergyAdvertiser::AdvertisingEventProperties properties;
   properties.use_legacy_pdus = true;
@@ -183,7 +213,8 @@ GetLegacyAdvertisingEventProperties(
   }
 
   // ADV_SCAN_IND
-  if (scan_rsp.CalculateBlockSize() > 0) {
+  if (scan_rsp.CalculateBlockSize() > 0 ||
+      options.include_scan_rsp_tx_power_level) {
     properties.scannable = true;
     return properties;
   }

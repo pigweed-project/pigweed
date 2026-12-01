@@ -229,7 +229,8 @@ void LegacyLowEnergyAdvertiser::StartAdvertising(
   //
   // If advertising was canceled during the TX power level read (either
   // |starting_| was reset or the |result_callback| was moved), return early.
-  if (options.include_tx_power_level) {
+  if (options.include_adv_tx_power_level ||
+      options.include_scan_rsp_tx_power_level) {
     AdvertisingData data_copy;
     data.Copy(&data_copy);
 
@@ -266,8 +267,10 @@ void LegacyLowEnergyAdvertiser::StartAdvertising(
           pw::bluetooth::emboss::
               LEReadAdvertisingChannelTxPowerCommandCompleteEventView>();
       int8_t tx_power = static_cast<int8_t>(view.tx_power_level().Read());
-      staged_params.data.SetTxPower(tx_power);
-      if (staged_params.scan_rsp.CalculateBlockSize()) {
+      if (staged_params.options.include_adv_tx_power_level) {
+        staged_params.data.SetTxPower(tx_power);
+      }
+      if (staged_params.options.include_scan_rsp_tx_power_level) {
         staged_params.scan_rsp.SetTxPower(tx_power);
       }
 

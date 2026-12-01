@@ -173,7 +173,8 @@ TEST_F(LegacyLowEnergyAdvertiserTest, NoAdvertiseTwice) {
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/false);
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
   SetRandomAddress(kRandomAddress);
 
   advertiser()->StartAdvertising(kRandomAddress,
@@ -222,7 +223,8 @@ TEST_F(LegacyLowEnergyAdvertiserTest, AdvertiseWithSameAddressFails) {
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/false);
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
   SetRandomAddress(kRandomAddress);
 
   advertiser()->StartAdvertising(kRandomAddress,
@@ -272,7 +274,8 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartAndStopWithTxPower) {
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/true);
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/true);
   SetRandomAddress(kRandomAddress);
 
   advertiser()->StartAdvertising(kRandomAddress,
@@ -298,7 +301,7 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartAndStopWithTxPower) {
 
   scan_data.SetTxPower(0x9);
   DynamicByteBuffer expected_scan_rsp(
-      ad.CalculateBlockSize(/*include_flags=*/false));
+      scan_data.CalculateBlockSize(/*include_flags=*/false));
   scan_data.WriteBlock(&expected_scan_rsp, std::nullopt);
   EXPECT_TRUE(
       ContainersEqual(test_device()->legacy_advertising_state().scan_rsp_view(),
@@ -321,14 +324,16 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartWhileStartingWithTxPower) {
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/true);
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
   const AdvertisingIntervalRange new_interval(kTestInterval.min() + 1,
                                               kTestInterval.max() - 1);
   AdvertisingOptions new_options(new_interval,
                                  kDefaultNoAdvFlags,
                                  /*extended_pdu=*/false,
                                  /*anonymous=*/false,
-                                 /*include_tx_power_level=*/true);
+                                 /*include_adv_tx_power_level=*/true,
+                                 /*include_scan_rsp_tx_power_level=*/false);
   SetRandomAddress(addr);
 
   std::optional<Result<AdvertisementId>> result_0;
@@ -383,14 +388,16 @@ TEST_F(LegacyLowEnergyAdvertiserTest,
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/true);
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
   const AdvertisingIntervalRange new_interval(kTestInterval.min() + 1,
                                               kTestInterval.max() - 1);
   AdvertisingOptions new_options(new_interval,
                                  kDefaultNoAdvFlags,
                                  /*extended_pdu=*/false,
                                  /*anonymous=*/false,
-                                 /*include_tx_power_level=*/false);
+                                 /*include_adv_tx_power_level=*/false,
+                                 /*include_scan_rsp_tx_power_level=*/false);
   SetRandomAddress(addr);
 
   std::optional<Result<AdvertisementId>> result_0;
@@ -440,14 +447,16 @@ TEST_F(LegacyLowEnergyAdvertiserTest,
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/false);
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
   const AdvertisingIntervalRange new_interval(kTestInterval.min() + 1,
                                               kTestInterval.max() - 1);
   AdvertisingOptions new_options(new_interval,
                                  kDefaultNoAdvFlags,
                                  /*extended_pdu=*/false,
                                  /*anonymous=*/false,
-                                 /*include_tx_power_level=*/true);
+                                 /*include_adv_tx_power_level=*/true,
+                                 /*include_scan_rsp_tx_power_level=*/false);
   SetRandomAddress(addr);
 
   std::optional<Result<AdvertisementId>> result_0;
@@ -500,14 +509,16 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartWhileTxPowerReadSuccess) {
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/true);
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
   const AdvertisingIntervalRange new_interval(kTestInterval.min() + 1,
                                               kTestInterval.max() - 1);
   AdvertisingOptions new_options(new_interval,
                                  kDefaultNoAdvFlags,
                                  /*extended_pdu=*/false,
                                  /*anonymous=*/false,
-                                 /*include_tx_power_level=*/true);
+                                 /*include_adv_tx_power_level=*/true,
+                                 /*include_scan_rsp_tx_power_level=*/false);
 
   // Hold off on responding to the first TX Power Level Read command.
   test_device()->set_tx_power_level_read_response_flag(/*respond=*/false);
@@ -551,15 +562,17 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartWhileTxPowerReadSuccess) {
             test_device()->legacy_advertising_state().interval_max);
 }
 
-// Tests that advertising does not get enabled if the TX Power read fails.
-TEST_F(LegacyLowEnergyAdvertiserTest, StartAdvertisingReadTxPowerFails) {
+// Tests that advertising does not get enabled if the TX Power read fails when
+// requested only for scan response data.
+TEST_F(LegacyLowEnergyAdvertiserTest, StartAdvertisingReadScanRspTxPowerFails) {
   AdvertisingData ad = GetExampleData();
   AdvertisingData scan_data;
   AdvertisingOptions options(kTestInterval,
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/true);
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/true);
 
   // Simulate failure for Read TX Power operation.
   test_device()->SetDefaultResponseStatus(
@@ -576,7 +589,42 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartAdvertisingReadTxPowerFails) {
   auto status = last_status();
   ASSERT_TRUE(status.has_value());
   ASSERT_TRUE(status->is_error());
-  EXPECT_TRUE(status->error_value().is_protocol_error());
+  EXPECT_TRUE(status->error_value().is(
+      pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE));
+  EXPECT_FALSE(test_device()->legacy_advertising_state().enabled);
+  EXPECT_FALSE(advertiser()->IsAdvertising());
+}
+
+// Tests that advertising does not get enabled if the TX Power read fails.
+TEST_F(LegacyLowEnergyAdvertiserTest, StartAdvertisingReadTxPowerFails) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  // Simulate failure for Read TX Power operation.
+  test_device()->SetDefaultResponseStatus(
+      hci_spec::kLEReadAdvertisingChannelTxPower,
+      pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE);
+
+  advertiser()->StartAdvertising(kRandomAddress,
+                                 ad,
+                                 scan_data,
+                                 options,
+                                 nullptr,
+                                 MakeExpectErrorCallback());
+  RunUntilIdle();
+  auto status = last_status();
+  ASSERT_TRUE(status.has_value());
+  ASSERT_TRUE(status->is_error());
+  EXPECT_TRUE(status->error_value().is(
+      pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE));
+  EXPECT_FALSE(test_device()->legacy_advertising_state().enabled);
+  EXPECT_FALSE(advertiser()->IsAdvertising());
 }
 
 // TODO(fsareshwala): This test should really belong in LowEnergyAdvertiser's
@@ -594,7 +642,8 @@ TEST_F(LegacyLowEnergyAdvertiserTest, AllowsRandomAddressChange) {
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/false);
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
 
   // The random address can be changed while not advertising.
   EXPECT_TRUE(advertiser()->AllowsRandomAddressChange());
@@ -636,7 +685,8 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StopWhileStarting) {
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/false);
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
 
   this->advertiser()->StartAdvertising(kPublicAddress,
                                        ad,
@@ -659,7 +709,8 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StopWhileStartingWithId) {
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/false);
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
 
   this->advertiser()->StartAdvertising(kPublicAddress,
                                        ad,
@@ -682,7 +733,8 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartAndStopSendsEnableCommandTwiceOnly) {
                              kDefaultNoAdvFlags,
                              /*extended_pdu=*/false,
                              /*anonymous=*/false,
-                             /*include_tx_power_level=*/true);
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
   SetRandomAddress(kRandomAddress);
 
   advertiser()->StartAdvertising(kRandomAddress,

@@ -322,7 +322,8 @@ void AndroidExtendedLowEnergyAdvertiser::StartAdvertising(
     cb(result.take_value());
   };
 
-  if (options.include_tx_power_level) {
+  if (options.include_adv_tx_power_level ||
+      options.include_scan_rsp_tx_power_level) {
     uint64_t pending_start_id = next_pending_start_id_++;
     pending_starts_.emplace(pending_start_id,
                             PendingStart{address,
@@ -368,8 +369,10 @@ void AndroidExtendedLowEnergyAdvertiser::StartAdvertising(
       }
 
       int8_t tx_power = static_cast<int8_t>(view.tx_power_level().Read());
-      pending_start.data.SetTxPower(tx_power);
-      if (pending_start.scan_rsp.CalculateBlockSize()) {
+      if (pending_start.options.include_adv_tx_power_level) {
+        pending_start.data.SetTxPower(tx_power);
+      }
+      if (pending_start.options.include_scan_rsp_tx_power_level) {
         pending_start.scan_rsp.SetTxPower(tx_power);
       }
 

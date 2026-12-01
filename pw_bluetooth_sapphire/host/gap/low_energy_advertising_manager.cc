@@ -301,6 +301,7 @@ void LowEnergyAdvertisingManager::StartAdvertising(
       extended_pdu,
       anonymous,
       include_tx_power_level,
+      /*init_include_scan_rsp_tx_power_level=*/false,
       tx_power);
 
   auto self = weak_self_.GetWeakPtr();

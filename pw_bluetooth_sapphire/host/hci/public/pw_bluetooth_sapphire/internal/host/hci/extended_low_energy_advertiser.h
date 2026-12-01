@@ -82,14 +82,18 @@ class ExtendedLowEnergyAdvertiser final : public LowEnergyAdvertiser {
   };
 
   struct StagedAdvertisingParameters {
-    bool include_tx_power_level = false;
+    bool include_adv_tx_power_level = false;
+    bool include_scan_rsp_tx_power_level = false;
     int8_t selected_tx_power_level = 0;
     bool extended_pdu = false;
+    bool scannable = false;
 
     void clear() {
-      include_tx_power_level = false;
+      include_adv_tx_power_level = false;
+      include_scan_rsp_tx_power_level = false;
       selected_tx_power_level = 0;
       extended_pdu = false;
+      scannable = false;
     }
   };
 

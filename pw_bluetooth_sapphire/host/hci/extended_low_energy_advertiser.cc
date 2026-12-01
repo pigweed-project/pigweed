@@ -248,7 +248,15 @@ std::vector<CommandPacket> ExtendedLowEnergyAdvertiser::BuildSetAdvertisingData(
     hci::AdvertisementId advertisement_id,
     const AdvertisingData& data,
     AdvFlags flags) const {
-  if (data.CalculateBlockSize() == 0) {
+  // Core Spec Version 5.4, Volume 4, Part E, Section 7.8.54 and Volume 6,
+  // Part B, Section 2.3.1.6: Scannable extended advertising sets cannot carry
+  // advertising data in AUX_ADV_IND. When advertising data is empty on a
+  // scannable extended set, skip synthesizing a TX power AD TLV here; TX power
+  // is still requested in the extended header via Advertising_Event_Properties.
+  if (data.CalculateBlockSize() == 0 &&
+      (!staged_advertising_parameters_.include_adv_tx_power_level ||
+       (staged_advertising_parameters_.extended_pdu &&
+        staged_advertising_parameters_.scannable))) {
     std::vector<CommandPacket> packets;
     return packets;
   }
@@ -258,7 +266,7 @@ std::vector<CommandPacket> ExtendedLowEnergyAdvertiser::BuildSetAdvertisingData(
 
   AdvertisingData adv_data;
   data.Copy(&adv_data);
-  if (staged_advertising_parameters_.include_tx_power_level) {
+  if (staged_advertising_parameters_.include_adv_tx_power_level) {
     adv_data.SetTxPower(staged_advertising_parameters_.selected_tx_power_level);
   }
 
@@ -348,7 +356,8 @@ CommandPacket ExtendedLowEnergyAdvertiser::BuildUnsetAdvertisingData(
 
 std::vector<CommandPacket> ExtendedLowEnergyAdvertiser::BuildSetScanResponse(
     hci::AdvertisementId advertisement_id, const AdvertisingData& data) const {
-  if (data.CalculateBlockSize() == 0) {
+  if (data.CalculateBlockSize() == 0 &&
+      !staged_advertising_parameters_.include_scan_rsp_tx_power_level) {
     std::vector<CommandPacket> packets;
     return packets;
   }
@@ -358,7 +367,7 @@ std::vector<CommandPacket> ExtendedLowEnergyAdvertiser::BuildSetScanResponse(
 
   AdvertisingData scan_rsp;
   data.Copy(&scan_rsp);
-  if (staged_advertising_parameters_.include_tx_power_level) {
+  if (staged_advertising_parameters_.include_scan_rsp_tx_power_level) {
     scan_rsp.SetTxPower(staged_advertising_parameters_.selected_tx_power_level);
   }
 
@@ -485,7 +494,8 @@ void ExtendedLowEnergyAdvertiser::OnSetAdvertisingParamsComplete(
   auto view = event.view<
       pw::bluetooth::emboss::
           LESetExtendedAdvertisingParametersCommandCompleteEventView>();
-  if (staged_advertising_parameters_.include_tx_power_level) {
+  if (staged_advertising_parameters_.include_adv_tx_power_level ||
+      staged_advertising_parameters_.include_scan_rsp_tx_power_level) {
     staged_advertising_parameters_.selected_tx_power_level =
         static_cast<int8_t>(view.selected_tx_power().Read());
   }
@@ -536,10 +546,15 @@ void ExtendedLowEnergyAdvertiser::StartAdvertising(
     return;
   }
 
+  AdvertisingEventProperties properties =
+      GetAdvertisingEventProperties(data, scan_rsp, options, connect_callback);
   staged_advertising_parameters_.clear();
-  staged_advertising_parameters_.include_tx_power_level =
-      options.include_tx_power_level;
+  staged_advertising_parameters_.include_adv_tx_power_level =
+      options.include_adv_tx_power_level;
+  staged_advertising_parameters_.include_scan_rsp_tx_power_level =
+      options.include_scan_rsp_tx_power_level;
   staged_advertising_parameters_.extended_pdu = options.extended_pdu;
+  staged_advertising_parameters_.scannable = properties.scannable;
 
   auto result_cb_wrapper = [this, cb = std::move(result_callback)](
                                StartAdvertisingInternalResult result) {
