@@ -29,6 +29,7 @@
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/fake_adapter_test_fixture.h"
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/helpers.h"
 #include "pw_bluetooth_sapphire/internal/host/common/host_error.h"
+#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/fake_pairing_delegate.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/fake_channel.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/fake_l2cap.h"
@@ -367,6 +368,7 @@ class FakeSearchResults : public fidlbredr::testing::SearchResults_TestBase {
                     ServiceFoundCallback callback) override {
     ++service_found_count_;
     peer_id_ = peer_id;
+    protocol_ = std::move(protocol);
     attributes_ = std::move(attributes);
     if (result_cb_) {
       result_cb_(std::move(callback));
@@ -377,6 +379,9 @@ class FakeSearchResults : public fidlbredr::testing::SearchResults_TestBase {
   size_t service_found_count() const { return service_found_count_; }
   const std::optional<fuchsia::bluetooth::PeerId>& peer_id() const {
     return peer_id_;
+  }
+  const fidl::VectorPtr<fidlbredr::ProtocolDescriptor>& protocol() const {
+    return protocol_;
   }
   const std::optional<std::vector<fidlbredr::Attribute>>& attributes() const {
     return attributes_;
@@ -401,6 +406,7 @@ class FakeSearchResults : public fidlbredr::testing::SearchResults_TestBase {
   bool closed_ = false;
   fidl::Binding<SearchResults> binding_;
   std::optional<fuchsia::bluetooth::PeerId> peer_id_;
+  fidl::VectorPtr<fidlbredr::ProtocolDescriptor> protocol_;
   std::optional<std::vector<fidlbredr::Attribute>> attributes_;
   size_t service_found_count_ = 0;
   ResultCallback result_cb_;
@@ -4064,6 +4070,501 @@ TEST_F(ProfileServerTestFakeAdapter,
   EXPECT_EQ(returned_elem.alternatives()[fidlbredr::MAX_SEQUENCE_LENGTH - 1]
                 ->uint16(),
             fidlbredr::MAX_SEQUENCE_LENGTH - 1);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWithNullAttributeIsSkippedAndDoesNotCrash) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(0x0200, bt::sdp::DataElement());
+  attributes.emplace(0x0201, bt::sdp::DataElement(uint16_t{0x1234}));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.peer_id().has_value());
+  EXPECT_EQ(search_results.peer_id()->value, peer_id.value());
+  ASSERT_TRUE(search_results.attributes().has_value());
+  ASSERT_EQ(search_results.attributes()->size(), 1u);
+  const auto& attr = (*search_results.attributes())[0];
+  ASSERT_TRUE(attr.has_id());
+  EXPECT_EQ(attr.id(), 0x0201u);
+  ASSERT_TRUE(attr.has_element());
+  ASSERT_TRUE(attr.element().is_uint16());
+  EXPECT_EQ(attr.element().uint16(), 0x1234u);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWithNullElementInSequenceAndAlternative) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::vector<bt::sdp::DataElement> seq_elems;
+  seq_elems.emplace_back(uint16_t{1});
+  seq_elems.emplace_back();  // kNull
+  seq_elems.emplace_back(uint16_t{2});
+
+  std::vector<bt::sdp::DataElement> alt_elems;
+  alt_elems.emplace_back(uint16_t{3});
+  alt_elems.emplace_back();  // kNull
+  bt::sdp::DataElement alt_elem;
+  alt_elem.SetAlternative(std::move(alt_elems));
+
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(0x0200, bt::sdp::DataElement(std::move(seq_elems)));
+  attributes.emplace(0x0201, std::move(alt_elem));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.attributes().has_value());
+  ASSERT_EQ(search_results.attributes()->size(), 2u);
+
+  ASSERT_TRUE((*search_results.attributes())[0].has_element());
+  const auto& seq = (*search_results.attributes())[0].element();
+  ASSERT_TRUE(seq.is_sequence());
+  ASSERT_EQ(seq.sequence().size(), 3u);
+  ASSERT_NE(seq.sequence()[0], nullptr);
+  ASSERT_TRUE(seq.sequence()[0]->is_uint16());
+  EXPECT_EQ(seq.sequence()[0]->uint16(), 1u);
+  EXPECT_EQ(seq.sequence()[1], nullptr);
+  ASSERT_NE(seq.sequence()[2], nullptr);
+  ASSERT_TRUE(seq.sequence()[2]->is_uint16());
+  EXPECT_EQ(seq.sequence()[2]->uint16(), 2u);
+
+  ASSERT_TRUE((*search_results.attributes())[1].has_element());
+  const auto& alt = (*search_results.attributes())[1].element();
+  ASSERT_TRUE(alt.is_alternatives());
+  ASSERT_EQ(alt.alternatives().size(), 2u);
+  ASSERT_NE(alt.alternatives()[0], nullptr);
+  ASSERT_TRUE(alt.alternatives()[0]->is_uint16());
+  EXPECT_EQ(alt.alternatives()[0]->uint16(), 3u);
+  EXPECT_EQ(alt.alternatives()[1], nullptr);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWithUnrepresentableProtocolDescriptorParamDoesNotCrash) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::vector<bt::sdp::DataElement> l2cap_desc;
+  l2cap_desc.emplace_back(bt::sdp::protocol::kL2CAP);
+  l2cap_desc.emplace_back(uint16_t{0x0003});
+
+  // Trailing valid param must not be shifted over the dropped kNull param; the
+  // entire descriptor fails conversion and stops list parsing before the next
+  // valid descriptor (OBEX).
+  std::vector<bt::sdp::DataElement> bad_desc;
+  bad_desc.emplace_back(bt::sdp::protocol::kRFCOMM);
+  bad_desc.emplace_back();  // kNull (cannot represent in FIDL)
+  bad_desc.emplace_back(uint8_t{1});
+
+  std::vector<bt::sdp::DataElement> obex_desc;
+  obex_desc.emplace_back(bt::sdp::protocol::kOBEX);
+
+  std::vector<bt::sdp::DataElement> prot_list;
+  prot_list.emplace_back(std::move(l2cap_desc));
+  prot_list.emplace_back(std::move(bad_desc));
+  prot_list.emplace_back(std::move(obex_desc));
+
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(bt::sdp::kProtocolDescriptorList,
+                     bt::sdp::DataElement(std::move(prot_list)));
+  attributes.emplace(0x0200, bt::sdp::DataElement(uint16_t{42}));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.protocol().has_value());
+  ASSERT_EQ(search_results.protocol()->size(), 1u);
+  ASSERT_TRUE(search_results.protocol()->at(0).has_protocol());
+  EXPECT_EQ(search_results.protocol()->at(0).protocol(),
+            fidlbredr::ProtocolIdentifier::L2CAP);
+  ASSERT_TRUE(search_results.attributes().has_value());
+  ASSERT_EQ(search_results.attributes()->size(), 2u);
+  const auto& attr = (*search_results.attributes())[1];
+  ASSERT_TRUE(attr.has_id());
+  EXPECT_EQ(attr.id(), 0x0200u);
+  ASSERT_TRUE(attr.has_element());
+  ASSERT_TRUE(attr.element().is_uint16());
+  EXPECT_EQ(attr.element().uint16(), 42u);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWithEmptyProtocolDescriptorDoesNotCrash) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::vector<bt::sdp::DataElement> prot_list;
+  prot_list.emplace_back(std::vector<bt::sdp::DataElement>{});
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(bt::sdp::kProtocolDescriptorList,
+                     bt::sdp::DataElement(std::move(prot_list)));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.protocol().has_value());
+  EXPECT_TRUE(search_results.protocol()->empty());
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWith32BitProtocolUuidDoesNotCrash) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::vector<bt::sdp::DataElement> desc;
+  desc.emplace_back(bt::UUID(uint32_t{0x12345678}));
+  std::vector<bt::sdp::DataElement> prot_list;
+  prot_list.emplace_back(std::move(desc));
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(bt::sdp::kProtocolDescriptorList,
+                     bt::sdp::DataElement(std::move(prot_list)));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.protocol().has_value());
+  EXPECT_TRUE(search_results.protocol()->empty());
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWith128BitProtocolUuidDoesNotCrash) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  const bt::UUID kCustom128BitUuid(
+      bt::UInt128{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16});
+  std::vector<bt::sdp::DataElement> desc;
+  desc.emplace_back(kCustom128BitUuid);
+  std::vector<bt::sdp::DataElement> prot_list;
+  prot_list.emplace_back(std::move(desc));
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(bt::sdp::kProtocolDescriptorList,
+                     bt::sdp::DataElement(std::move(prot_list)));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.protocol().has_value());
+  EXPECT_TRUE(search_results.protocol()->empty());
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWithMaxProtocolDescriptorParamsSucceeds) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::vector<bt::sdp::DataElement> desc;
+  desc.emplace_back(bt::sdp::protocol::kL2CAP);
+  for (size_t i = 0; i < fidlbredr::MAX_SEQUENCE_LENGTH; ++i) {
+    desc.emplace_back(uint16_t(i));
+  }
+  std::vector<bt::sdp::DataElement> prot_list;
+  prot_list.emplace_back(std::move(desc));
+
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(bt::sdp::kProtocolDescriptorList,
+                     bt::sdp::DataElement(std::move(prot_list)));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.protocol().has_value());
+  ASSERT_EQ(search_results.protocol()->size(), 1u);
+  ASSERT_TRUE(search_results.protocol()->at(0).has_params());
+  EXPECT_EQ(search_results.protocol()->at(0).params().size(),
+            fidlbredr::MAX_SEQUENCE_LENGTH);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWithTooManyProtocolDescriptorParamsDropsDescriptor) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::vector<bt::sdp::DataElement> l2cap_desc;
+  l2cap_desc.emplace_back(bt::sdp::protocol::kL2CAP);
+  l2cap_desc.emplace_back(uint16_t{0x0003});
+
+  std::vector<bt::sdp::DataElement> too_many_params_desc;
+  too_many_params_desc.emplace_back(bt::sdp::protocol::kRFCOMM);
+  for (size_t i = 0; i < fidlbredr::MAX_SEQUENCE_LENGTH + 1; ++i) {
+    too_many_params_desc.emplace_back(uint16_t(i));
+  }
+
+  std::vector<bt::sdp::DataElement> obex_desc;
+  obex_desc.emplace_back(bt::sdp::protocol::kOBEX);
+
+  std::vector<bt::sdp::DataElement> prot_list;
+  prot_list.emplace_back(std::move(l2cap_desc));
+  prot_list.emplace_back(std::move(too_many_params_desc));
+  prot_list.emplace_back(std::move(obex_desc));
+
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(bt::sdp::kProtocolDescriptorList,
+                     bt::sdp::DataElement(std::move(prot_list)));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.protocol().has_value());
+  ASSERT_EQ(search_results.protocol()->size(), 1u);
+  ASSERT_TRUE(search_results.protocol()->at(0).has_protocol());
+  EXPECT_EQ(search_results.protocol()->at(0).protocol(),
+            fidlbredr::ProtocolIdentifier::L2CAP);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWithTooManyProtocolDescriptorsClampsAndDoesNotCrash) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::vector<bt::sdp::DataElement> prot_list;
+  for (size_t i = 0; i < fidlbredr::MAX_SEQUENCE_LENGTH + 1; ++i) {
+    std::vector<bt::sdp::DataElement> desc;
+    desc.emplace_back(bt::sdp::protocol::kL2CAP);
+    desc.emplace_back(uint16_t(i));
+    prot_list.emplace_back(std::move(desc));
+  }
+
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(bt::sdp::kProtocolDescriptorList,
+                     bt::sdp::DataElement(std::move(prot_list)));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.protocol().has_value());
+  ASSERT_EQ(search_results.protocol()->size(), fidlbredr::MAX_SEQUENCE_LENGTH);
+  ASSERT_TRUE(search_results.protocol()->back().has_params());
+  ASSERT_EQ(search_results.protocol()->back().params().size(), 1u);
+  ASSERT_TRUE(search_results.protocol()->back().params()[0].is_uint16());
+  EXPECT_EQ(search_results.protocol()->back().params()[0].uint16(),
+            fidlbredr::MAX_SEQUENCE_LENGTH - 1);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWithTooManyAttributesClampsAndDoesNotCrash) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  for (size_t i = 0; i < fidlbredr::MAX_ATTRIBUTES + 1; ++i) {
+    attributes.emplace(static_cast<bt::sdp::AttributeId>(0x0200 + i),
+                       bt::sdp::DataElement(uint16_t(i)));
+  }
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.attributes().has_value());
+  ASSERT_EQ(search_results.attributes()->size(), fidlbredr::MAX_ATTRIBUTES);
+  EXPECT_EQ(search_results.attributes()->front().id(), 0x0200u);
+  EXPECT_EQ(search_results.attributes()->back().id(),
+            0x0200u + fidlbredr::MAX_ATTRIBUTES - 1);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWithNullAttributeBeforeMaxAttributesDoesNotTruncateEarly) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(0x0200, bt::sdp::DataElement());  // kNull (skipped)
+  for (size_t i = 0; i < fidlbredr::MAX_ATTRIBUTES; ++i) {
+    attributes.emplace(static_cast<bt::sdp::AttributeId>(0x0201 + i),
+                       bt::sdp::DataElement(uint16_t(i)));
+  }
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.attributes().has_value());
+  ASSERT_EQ(search_results.attributes()->size(), fidlbredr::MAX_ATTRIBUTES);
+  EXPECT_EQ(search_results.attributes()->front().id(), 0x0201u);
+  EXPECT_EQ(search_results.attributes()->back().id(),
+            0x0201u + fidlbredr::MAX_ATTRIBUTES - 1);
 }
 
 TEST_F(ProfileServerTestFakeAdapter, SearchResultsFlowControl) {

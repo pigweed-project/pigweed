@@ -21,6 +21,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 
 #include "fuchsia/bluetooth/bredr/cpp/fidl.h"
 #include "lib/fidl/cpp/binding.h"
@@ -102,9 +103,9 @@ fbt::ChannelParameters ChannelInfoToFidlChannelParameters(
 
 // NOLINTNEXTLINE(misc-no-recursion)
 fidlbredr::DataElementPtr DataElementToFidl(const bt::sdp::DataElement* in) {
+  PW_DCHECK(in);
   auto elem = std::make_unique<fidlbredr::DataElement>();
   bt_log(TRACE, "fidl", "DataElementToFidl: %s", in->ToString().c_str());
-  PW_DCHECK(in);
   switch (in->type()) {
     case bt::sdp::DataElement::Type::kUnsignedInt: {
       switch (in->size()) {
@@ -219,6 +220,7 @@ fidlbredr::DataElementPtr DataElementToFidl(const bt::sdp::DataElement* in) {
 
 fidlbredr::ProtocolDescriptorPtr DataElementToProtocolDescriptor(
     const bt::sdp::DataElement* in) {
+  PW_DCHECK(in);
   auto desc = std::make_unique<fidlbredr::ProtocolDescriptor>();
   if (in->type() != bt::sdp::DataElement::Type::kSequence) {
     bt_log(DEBUG,
@@ -227,7 +229,15 @@ fidlbredr::ProtocolDescriptorPtr DataElementToProtocolDescriptor(
            bt_str(*in));
     return nullptr;
   }
-  const auto protocol_uuid = in->At(0)->Get<bt::UUID>();
+  const bt::sdp::DataElement* protocol_elem = in->At(0);
+  if (!protocol_elem) {
+    bt_log(DEBUG,
+           "fidl",
+           "Protocol descriptor sequence is empty (in: %s)",
+           bt_str(*in));
+    return nullptr;
+  }
+  const auto protocol_uuid = protocol_elem->Get<bt::UUID>();
   if (!protocol_uuid) {
     bt_log(DEBUG,
            "fidl",
@@ -235,12 +245,32 @@ fidlbredr::ProtocolDescriptorPtr DataElementToProtocolDescriptor(
            bt_str(*in));
     return nullptr;
   }
-  desc->set_protocol(
-      static_cast<fidlbredr::ProtocolIdentifier>(*protocol_uuid->As16Bit()));
+  const std::optional<uint16_t> protocol_id = protocol_uuid->As16Bit();
+  if (!protocol_id) {
+    bt_log(DEBUG, "fidl", "Protocol UUID is not 16-bit (in: %s)", bt_str(*in));
+    return nullptr;
+  }
+  desc->set_protocol(static_cast<fidlbredr::ProtocolIdentifier>(*protocol_id));
   const bt::sdp::DataElement* it;
   std::vector<fidlbredr::DataElement> params;
   for (size_t idx = 1; (it = in->At(idx)); ++idx) {
-    params.push_back(std::move(*DataElementToFidl(it)));
+    if (params.size() >= fidlbredr::MAX_SEQUENCE_LENGTH) {
+      bt_log(DEBUG,
+             "fidl",
+             "Protocol descriptor exceeds max params (%d) (in: %s)",
+             fidlbredr::MAX_SEQUENCE_LENGTH,
+             bt_str(*in));
+      return nullptr;
+    }
+    fidlbredr::DataElementPtr param = DataElementToFidl(it);
+    if (!param) {
+      bt_log(DEBUG,
+             "fidl",
+             "Protocol descriptor contains unrepresentable param (%s)",
+             bt_str(*it));
+      return nullptr;
+    }
+    params.push_back(std::move(*param));
   }
   desc->set_params(std::move(params));
 
@@ -1194,9 +1224,22 @@ void ProfileServer::OnServiceFound(
     size_t idx = 0;
     auto* sdp_list_element = it->second.At(idx);
     while (sdp_list_element != nullptr) {
+      if (list.size() >= fidlbredr::MAX_SEQUENCE_LENGTH) {
+        bt_log(WARN,
+               "fidl",
+               "Truncating protocol descriptor list to %d elements",
+               fidlbredr::MAX_SEQUENCE_LENGTH);
+        break;
+      }
       fidlbredr::ProtocolDescriptorPtr desc =
           DataElementToProtocolDescriptor(sdp_list_element);
       if (!desc) {
+        bt_log(DEBUG,
+               "fidl",
+               "Truncating protocol descriptor list at index %zu due to "
+               "invalid or unrepresentable descriptor (%s)",
+               idx,
+               bt_str(*sdp_list_element));
         break;
       }
       list.push_back(std::move(*desc));
@@ -1208,11 +1251,27 @@ void ProfileServer::OnServiceFound(
   // Add the rest of the attributes
   std::vector<fidlbredr::Attribute> fidl_attrs;
 
-  for (const auto& it : attributes) {
-    auto attr = std::make_unique<fidlbredr::Attribute>();
-    attr->set_id(it.first);
-    attr->set_element(std::move(*DataElementToFidl(&it.second)));
-    fidl_attrs.emplace_back(std::move(*attr));
+  for (const auto& [attr_id, elem] : attributes) {
+    fidlbredr::DataElementPtr fidl_elem = DataElementToFidl(&elem);
+    if (!fidl_elem) {
+      bt_log(INFO,
+             "fidl",
+             "Skipping SDP attribute 0x%04x: unrepresentable in FIDL (%s)",
+             attr_id,
+             bt_str(elem));
+      continue;
+    }
+    if (fidl_attrs.size() >= fidlbredr::MAX_ATTRIBUTES) {
+      bt_log(WARN,
+             "fidl",
+             "Truncating service attributes to %d elements",
+             fidlbredr::MAX_ATTRIBUTES);
+      break;
+    }
+    fidlbredr::Attribute attr;
+    attr.set_id(attr_id);
+    attr.set_element(std::move(*fidl_elem));
+    fidl_attrs.emplace_back(std::move(attr));
   }
 
   if (search_it->second.unacknowledged_search_results_count >=
