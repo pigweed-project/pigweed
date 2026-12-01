@@ -418,6 +418,22 @@ as runnable modules. For example:
 
 See the ``--help`` options for these tools for full usage information.
 
+-------------------
+Conformance testing
+-------------------
+``pw_tokenizer`` includes a data-driven conformance test suite under
+``pw_tokenizer/conformance_test/`` to verify detokenization behavior against
+shared expected outputs:
+
+* **Test case definitions**: Suites of token databases, text cases, and binary
+  cases are defined in ``detokenize_cases.yaml`` and rendered into per-case unit
+  tests via ``generate_detokenize_cases.py`` and ``detokenize_cases.rs.jinja``.
+* **Rust detokenizer conformance**: A Rust test
+  (``detokenize_conformance_rust_test``) executes each generated case against
+  ``pw_tokenizer::detokenize::Detokenizer`` (in both on-demand and pre-parsed
+  modes), validating binary decoding, Base64 and nested token expansion, domain
+  scoping, collision resolution, and error reporting.
+
 --------
 Appendix
 --------

@@ -1,0 +1,1398 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+suites:
+  - name: "test_database"
+    database:
+      - token: 1
+        format_string: "One"
+      - token: 2
+        format_string: "My arg %s %d"
+      - token: 5
+        format_string: "TWO"
+      - token: 10
+        format_string: "Active message"
+      - token: 10
+        format_string: "Old message"
+        date_removed: "2020-01-01"
+      - token: 11
+        format_string: "Active message 1"
+      - token: 11
+        format_string: "Active message 2"
+      - token: 215
+        format_string: "d7 encodes as 16=="
+      - token: 235
+        format_string: "$64==+"
+      - token: 255
+        format_string: "333"
+      - token: 16777216
+        format_string: "Base64 is valid hexadecimal %d"
+      - token: 3543420371
+        format_string: "Base64 is valid base 10 %d %d %d %d"
+      - token: 3723423487
+        format_string: "FOUR"
+      - token: 4008636142
+        format_string: "$AQAAAA=="
+      - token: 4170688413
+        format_string: "■msg♦This is $AQAAAA== message■module♦■file♦file.txt"
+      - token: 10
+        format_string: "Custom active message"
+        domain: "custom"
+      - token: 20
+        format_string: "domain_b"
+      - token: 30
+        format_string: "Resolved nested value"
+        domain: "domain_b"
+      - token: 40
+        format_string: "Item %s with count %d"
+        domain: "custom"
+      - token: 10
+        format_string: "Should not match leading-digit domain"
+        domain: "123bad"
+      - token: 20
+        format_string: "domain_b"
+        domain: "123bad"
+      - token: 10
+        format_string: "Should not match dotted domain"
+        domain: "bad.domain"
+
+    text_cases:
+      - test_id: "text_01"
+        input_text: "$AQAAAA=="
+        expected_output: "One"
+      - test_id: "text_02"
+        input_text: "$BQAAAA=="
+        expected_output: "TWO"
+      - test_id: "text_03"
+        input_text: "$/wAAAA=="
+        expected_output: "333"
+      - test_id: "text_04"
+        input_text: "$/+7u3Q=="
+        expected_output: "FOUR"
+      - test_id: "text_05"
+        input_text: "$/+7u3Q==$AQAAAA==$AQAAAA=="
+        expected_output: "FOUROneOne"
+      - test_id: "text_06"
+        input_text: "$AQAAAA==$BQAAAA==$/wAAAA==$/+7u3Q=="
+        expected_output: "OneTWO333FOUR"
+      - test_id: "text_07"
+        input_text: "$AQAAAA==\r\n$BQAAAA==\r\n$/wAAAA==\r\n$/+7u3Q==\r\n"
+        expected_output: "One\r\nTWO\r\n333\r\nFOUR\r\n"
+      - test_id: "text_08"
+        input_text: "123$/+7u3Q=="
+        expected_output: "123FOUR"
+      - test_id: "text_09"
+        input_text: "123$/+7u3Q==, 56"
+        expected_output: "123FOUR, 56"
+      - test_id: "text_10"
+        input_text: "12$/wAAAA==$/+7u3Q==, 56"
+        expected_output: "12333FOUR, 56"
+      - test_id: "text_11"
+        input_text: "$0$AQAAAA=="
+        expected_output: "$0One"
+      - test_id: "text_12"
+        input_text: "$/+7u3Q="
+        expected_output: "$/+7u3Q="
+      - test_id: "text_13"
+        input_text: "$123456==$/+7u3Q=="
+        expected_output: "$123456==FOUR"
+      - test_id: "text_14"
+        input_text: "$7u7u7g=="
+        expected_output: "One"
+      - test_id: "text_15"
+        input_text: "$7u7u7g==$7u7u7g==$7u7u7g=="
+        expected_output: "OneOneOne"
+      - test_id: "text_16"
+        input_text: "$/+7u3Q==$$AQAAAA==$7u7u7g==?"
+        expected_output: "FOUR$OneOne?"
+      - test_id: "text_17"
+        input_text: "$16=="
+        expected_output: "d7 encodes as 16=="
+      - test_id: "text_18"
+        input_text: "${unknown domain}16=="
+        expected_output: "${unknown domain}16=="
+      - test_id: "text_19"
+        input_text: "${}16=="
+        expected_output: "d7 encodes as 16=="
+      - test_id: "text_20"
+        input_text: "${ }16=="
+        expected_output: "d7 encodes as 16=="
+      - test_id: "text_21"
+        input_text: "${\r\t\n }16=="
+        expected_output: "d7 encodes as 16=="
+      - test_id: "text_22"
+        input_text: "$64=="
+        expected_output: "$64==++++"
+      - test_id: "text_23"
+        input_text: "$AgAAAA=="
+        expected_output: "My arg %s %d"
+      - test_id: "text_24"
+        input_text: "$#0000000a"
+        expected_output: "Active message"
+      - test_id: "text_25"
+        input_text: "$10#0000000010"
+        expected_output: "Active message"
+      - test_id: "text_26"
+        input_text: "$CgAAAA=="
+        expected_output: "Active message"
+      - test_id: "text_27"
+        input_text: "$#0000000b"
+        expected_output: "$#0000000b"
+      - test_id: "text_28"
+        input_text: "$10#0000000011"
+        expected_output: "$10#0000000011"
+      - test_id: "text_29"
+        input_text: "$CwAAAA=="
+        expected_output: "$CwAAAA=="
+      - test_id: "text_30"
+        input_text: "$AAAAAaAA"
+        expected_output: "Base64 is valid hexadecimal 16"
+      - test_id: "text_31"
+        input_text: "$64#AAAAAaAA"
+        expected_output: "Base64 is valid hexadecimal 16"
+      - test_id: "text_32"
+        input_text: "$000000000000"
+        expected_output: "Base64 is valid base 10 -39 26 -4970 26"
+      - test_id: "text_33"
+        input_text: "$64#000000000000"
+        expected_output: "Base64 is valid base 10 -39 26 -4970 26"
+      - test_id: "text_key_value_file_txt"
+        input_text: "$naeX+A=="
+        expected_output: "■msg♦This is One message■module♦■file♦file.txt"
+      - test_id: "custom_prefix_tilde"
+        input_text: "~AQAAAA== and $AQAAAA=="
+        expected_output: "One and $AQAAAA=="
+        prefix: "~"
+      - test_id: "radix_16_01"
+        input_text: "$16#0000000a"
+        expected_output: "Active message"
+      - test_id: "radix_16_02"
+        input_text: "$16#00000001"
+        expected_output: "One"
+      - test_id: "radix_16_03"
+        input_text: "$16#00000005"
+        expected_output: "TWO"
+      - test_id: "radix_10_01"
+        input_text: "$10#0000000001"
+        expected_output: "One"
+      - test_id: "radix_10_02"
+        input_text: "$10#0000000005"
+        expected_output: "TWO"
+      - test_id: "radix_64_01"
+        input_text: "$64#AQAAAA=="
+        expected_output: "One"
+      - test_id: "radix_64_02"
+        input_text: "$64#BQAAAA=="
+        expected_output: "TWO"
+      - test_id: "radix_64_03"
+        input_text: "$64#CgAAAA=="
+        expected_output: "Active message"
+      - test_id: "nested_domain_hex_default"
+        input_text: "${custom}#0000000a"
+        expected_output: "Custom active message"
+      - test_id: "nested_domain_hex_16"
+        input_text: "${custom}16#0000000a"
+        expected_output: "Custom active message"
+      - test_id: "nested_domain_dec_10"
+        input_text: "${custom}10#0000000010"
+        expected_output: "Custom active message"
+      - test_id: "nested_domain_b64_64"
+        input_text: "${custom}64#CgAAAA=="
+        expected_output: "Custom active message"
+      - test_id: "nested_domain_b64_direct"
+        input_text: "${custom}CgAAAA=="
+        expected_output: "Custom active message"
+      - test_id: "nested_domain_doubly_nested_default"
+        input_text: "${$#00000014}#0000001e"
+        expected_output: "Resolved nested value"
+      - test_id: "nested_domain_doubly_nested_16"
+        input_text: "${$16#00000014}16#0000001e"
+        expected_output: "Resolved nested value"
+      - test_id: "nested_domain_doubly_nested_10"
+        input_text: "${$10#0000000020}10#0000000030"
+        expected_output: "Resolved nested value"
+      - test_id: "nested_domain_doubly_nested_64"
+        input_text: "${$64#FAAAAA==}64#HgAAAA=="
+        expected_output: "Resolved nested value"
+      - test_id: "nested_domain_doubly_nested_b64_direct"
+        input_text: "${$FAAAAA==}HgAAAA=="
+        expected_output: "Resolved nested value"
+      - test_id: "nested_b64_args_64"
+        input_text: "${custom}64#KAAAAAVhcHBsZQ4="
+        expected_output: "Item apple with count 7"
+      - test_id: "nested_b64_args_direct"
+        input_text: "${custom}KAAAAAVhcHBsZQ4="
+        expected_output: "Item apple with count 7"
+      - test_id: "malformed_incomplete_prefix_dollar"
+        input_text: "Prefix: $"
+        expected_output: "Prefix: $"
+      - test_id: "malformed_incomplete_prefix_hash"
+        input_text: "Prefix: $#"
+        expected_output: "Prefix: $#"
+      - test_id: "malformed_incomplete_prefix_10"
+        input_text: "Prefix: $10#"
+        expected_output: "Prefix: $10#"
+      - test_id: "malformed_incomplete_prefix_16"
+        input_text: "Prefix: $16#"
+        expected_output: "Prefix: $16#"
+      - test_id: "malformed_incomplete_prefix_64"
+        input_text: "Prefix: $64#"
+        expected_output: "Prefix: $64#"
+      - test_id: "malformed_dec_digits_too_few"
+        input_text: "$10#123"
+        expected_output: "$10#123"
+      - test_id: "malformed_dec_digits_nine"
+        input_text: "$10#000000001"
+        expected_output: "$10#000000001"
+      - test_id: "malformed_dec_digits_eleven"
+        input_text: "$10#00000000001"
+        expected_output: "$10#00000000001"
+      - test_id: "malformed_dec_invalid_char"
+        input_text: "$10#000000001a"
+        expected_output: "$10#000000001a"
+      - test_id: "malformed_hex_digits_too_few"
+        input_text: "$#123"
+        expected_output: "$#123"
+      - test_id: "malformed_hex_digits_seven"
+        input_text: "$16#0000001"
+        expected_output: "$16#0000001"
+      - test_id: "malformed_hex_digits_nine"
+        input_text: "$16#000000001"
+        expected_output: "$16#000000001"
+      - test_id: "malformed_hex_16_invalid_char"
+        input_text: "$16#0000000z"
+        expected_output: "$16#0000000z"
+      - test_id: "malformed_hex_default_invalid_char"
+        input_text: "$#0000000z"
+        expected_output: "$#0000000z"
+      - test_id: "malformed_b64_invalid_len"
+        input_text: "$64#ABC"
+        expected_output: "$64#ABC"
+      - test_id: "malformed_b64_invalid_char"
+        input_text: "$64#ABC!"
+        expected_output: "$64#ABC!"
+      - test_id: "malformed_b64_too_short"
+        input_text: "$64#AA=="
+        expected_output: "$64#AA=="
+      - test_id: "malformed_domain_empty"
+        input_text: "${}"
+        expected_output: "${}"
+      - test_id: "malformed_domain_unclosed"
+        input_text: "${domain"
+        expected_output: "${domain"
+      - test_id: "malformed_domain_no_token"
+        input_text: "${domain}xyz"
+        expected_output: "${domain}xyz"
+      - test_id: "malformed_domain_truncated_hex"
+        input_text: "${domain}#123"
+        expected_output: "${domain}#123"
+      - test_id: "malformed_domain_truncated_dec"
+        input_text: "${domain}10#123"
+        expected_output: "${domain}10#123"
+      - test_id: "malformed_domain_truncated_16"
+        input_text: "${domain}16#123"
+        expected_output: "${domain}16#123"
+      - test_id: "malformed_domain_truncated_64"
+        input_text: "${domain}64#ABC"
+        expected_output: "${domain}64#ABC"
+      - test_id: "malformed_nested_domain_unclosed"
+        input_text: "${$#ffffffff"
+        expected_output: "${$#ffffffff"
+      - test_id: "malformed_nested_domain_unclosed_inner_resolved"
+        input_text: "${$#00000014"
+        expected_output: "${domain_b"
+      - test_id: "malformed_nested_domain_truncated_inner_hex"
+        input_text: "${$#123}#0000001e"
+        expected_output: "${$#123}#0000001e"
+      - test_id: "malformed_nested_domain_truncated_inner_dec"
+        input_text: "${$10#123}#0000001e"
+        expected_output: "${$10#123}#0000001e"
+      - test_id: "malformed_nested_domain_truncated_inner_16"
+        input_text: "${$16#123}#0000001e"
+        expected_output: "${$16#123}#0000001e"
+      - test_id: "malformed_nested_domain_truncated_inner_64"
+        input_text: "${$64#123}#0000001e"
+        expected_output: "${$64#123}#0000001e"
+      - test_id: "malformed_domain_leading_digit"
+        input_text: "${123bad}#0000000a"
+        expected_output: "${123bad}#0000000a"
+      - test_id: "malformed_domain_whitespace_leading_digit"
+        input_text: "${ 123bad}#0000000a"
+        expected_output: "${ 123bad}#0000000a"
+      - test_id: "malformed_nested_domain_leading_digit_inner"
+        input_text: "${${123bad}#00000014}#0000001e"
+        expected_output: "${${123bad}#00000014}#0000001e"
+      - test_id: "malformed_domain_bad_dot"
+        input_text: "${bad.domain}#0000000a"
+        expected_output: "${bad.domain}#0000000a"
+
+    binary_cases:
+      - test_id: "optionally_tokenized_01"
+        input_data: "\x01\x00\x00\x00"
+        expected_output: "One"
+        is_ok: true
+      - test_id: "binary_16bit_token_ok"
+        input_data: "\x01\x00"
+        expected_output: "One"
+        is_ok: true
+      - test_id: "binary_malformed_empty"
+        input_data: ""
+        expected_output: ""
+        expected_output_with_errors: "<[missing token]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 0
+      - test_id: "binary_malformed_truncated_args"
+        input_data: "\x28\x00\x00\x00"
+        domain: "custom"
+        expected_output: "Item %s with count %d"
+        expected_output_with_errors: "Item <[%s MISSING]> with count <[%d SKIPPED]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 2
+      - test_id: "binary_malformed_unknown_token"
+        input_data: "\xfe\xfe\xfe\xfe"
+        expected_output: ""
+        expected_output_with_errors: "<[unknown token fefefefe]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 0
+      - test_id: "binary_malformed_unknown_token_with_args"
+        input_data: "\xfe\xfe\xfe\xfe\x01\x02\x03"
+        expected_output: ""
+        expected_output_with_errors: "<[unknown token fefefefe]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 0
+      - test_id: "binary_malformed_extra_trailing_bytes"
+        input_data: "\x01\x00\x00\x00\x01\x02\x03"
+        expected_output: "One"
+        expected_output_with_errors: "One"
+        is_ok: false
+        expected_remaining_bytes: 3
+        expected_decoding_errors: 0
+  - name: "arguments"
+    database:
+      - token: 16781070
+        format_string: "Now there are %d of %s!"
+      - token: 218893066
+        format_string: "Use the %s, %s."
+      - token: 1008254742
+        format_string: "%.*s"
+      - token: 1061613571
+        format_string: "%**d"
+      - token: 1098718948
+        format_string: "%*d"
+      - token: 1803774944
+        format_string: "%*.*f"
+      - token: 2917538142
+        format_string: "%*.*.*f"
+      - token: 3149642683
+        format_string: "%hhu!"
+      - token: 3722304989
+        format_string: "%u!"
+      - token: 4027383809
+        format_string: "%f"
+      - token: 4027383888
+        format_string: "Char %c"
+      - token: 4027383904
+        format_string: "String %s"
+      - token: 4027383920
+        format_string: "%hhd!"
+      - token: 4027383921
+        format_string: "%hd!"
+      - token: 4027383922
+        format_string: "%ld!"
+      - token: 4027383923
+        format_string: "%lld!"
+      - token: 4027383939
+        format_string: "%hhd %hd %hhu %hu"
+      - token: 1787548206
+        format_string: "TI%d: CCI=0x%x"
+      - token: 4294967295
+        format_string: "%llu!"
+      - token: 4027383952
+        format_string: "Value: ${type}#%08x"
+      - token: 4027383954
+        format_string: "Nested: $#%08x"
+      - token: 4027383955
+        format_string: "Fallback: $#%08x"
+      - token: 4027383956
+        format_string: "Nested radix 10: ${custom}10#%010d"
+      - token: 4027383957
+        format_string: "Nested radix 16: ${custom}16#%08x"
+      - token: 4027383958
+        format_string: "Nested doubly 10: ${$10#%010d}10#%010d"
+      - token: 4027383959
+        format_string: "Nested doubly 16: ${$16#%08x}16#%08x"
+      - token: 4027383960
+        format_string: "Parent: ${custom}#0000000a"
+      - token: 4027383961
+        format_string: "Parent b64 data: ${custom}64#KAAAAAVhcHBsZQ4="
+      - token: 4027383962
+        format_string: "Child expects arg: %d"
+        domain: "custom"
+      - token: 4027383964
+        format_string: "Parent calling child: ${custom}#%08x"
+      - token: 4027383965
+        format_string: "Parent calling multi: ${custom}#%08x"
+      - token: 4027383966
+        format_string: "Parent literal child: ${custom}#f00d009a"
+      - token: 4027383967
+        format_string: "Var domain 10 literal child: ${$10#%010d}#0000000a"
+      - token: 4027383968
+        format_string: "Var domain 16 literal child: ${$16#%08x}#0000000a"
+      - token: 4027383969
+        format_string: "Var custom domain literal child: ${${custom}#%08x}#0000000a"
+      - token: 4027383970
+        format_string: "%q %d"
+      - token: 25
+        format_string: "custom"
+        domain: "custom"
+      - token: 10
+        format_string: "Custom target 10"
+        domain: "custom"
+      - token: 20
+        format_string: "custom"
+      - token: 30
+        format_string: "Custom target 30"
+        domain: "custom"
+      - token: 40
+        format_string: "Item %s with count %d"
+        domain: "custom"
+      - token: 50
+        format_string: "Child expects arg: %d"
+        domain: "custom"
+      - token: 60
+        format_string: "Child multiple args: %s = %d"
+        domain: "custom"
+      - token: 100
+        format_string: "zigzag_resolved"
+      - token: 200
+        format_string: "unsigned_resolved"
+      - token: 202
+        format_string: "unsigned_fallback_resolved"
+      - token: 1
+        format_string: "%lld"
+        domain: "type"
+      - token: 3
+        format_string: "%s"
+        domain: "type"
+      - token: 4
+        format_string: "%f"
+        domain: "type"
+      - token: 5
+        format_string: "%c"
+        domain: "type"
+      - token: 6
+        format_string: "%p"
+        domain: "type"
+      - token: 7
+        format_string: "Point { %d, %d }"
+        domain: "type"
+      - token: 8
+        format_string: "Some(${type}#%08x)"
+        domain: "type"
+      - token: 9
+        format_string: "None"
+        domain: "type"
+
+    binary_cases:
+      - test_id: "with_args_force_luke"
+        input_data: "\x0a\x0b\x0c\x0d\x05\x66\x6f\x72\x63\x65\x04\x4c\x75\x6b\x65"
+        expected_output: "Use the force, Luke."
+        is_ok: true
+      - test_id: "with_args_now_2"
+        input_data: "\x0e\x0f\x00\x01\x04\x04\x74\x68\x65\x6d"
+        expected_output: "Now there are 2 of them!"
+        is_ok: true
+      - test_id: "with_args_now_64"
+        input_data: "\x0e\x0f\x00\x01\x80\x01\x04\x74\x68\x65\x6d"
+        expected_output: "Now there are 64 of them!"
+        is_ok: true
+      - test_id: "with_args_float_pi"
+        input_data: "\x01\x00\x0d\xf0\xd0\x0f\x49\x40"
+        expected_output: "3.141590"
+        is_ok: true
+      - test_id: "with_args_float_neg_pi"
+        input_data: "\x01\x00\x0d\xf0\xd0\x0f\x49\xc0"
+        expected_output: "-3.141590"
+        is_ok: true
+      - test_id: "with_args_float_zero"
+        input_data: "\x01\x00\x0d\xf0\x00\x00\x00\x00"
+        expected_output: "0.000000"
+        is_ok: true
+      - test_id: "with_args_char_a"
+        input_data: "\x50\x00\x0d\xf0\x82\x01"
+        expected_output: "Char A"
+        is_ok: true
+      - test_id: "with_args_string_empty"
+        input_data: "\x60\x00\x0d\xf0\x00"
+        expected_output: "String "
+        is_ok: true
+      - test_id: "with_args_string_hello"
+        input_data: "\x60\x00\x0d\xf0\x05\x68\x65\x6c\x6c\x6f"
+        expected_output: "String hello"
+        is_ok: true
+      - test_id: "with_args_string_truncated"
+        input_data: "\x60\x00\x0d\xf0\x83\x61\x62\x63"
+        expected_output: "String abc[...]"
+        is_ok: true
+      - test_id: "with_args_int_neg_5"
+        input_data: "\x70\x00\x0d\xf0\x09"
+        expected_output: "-5!"
+        is_ok: true
+      - test_id: "with_args_int_127"
+        input_data: "\x70\x00\x0d\xf0\xfe\x01"
+        expected_output: "127!"
+        is_ok: true
+      - test_id: "with_args_int_neg_32768"
+        input_data: "\x71\x00\x0d\xf0\xff\xff\x03"
+        expected_output: "-32768!"
+        is_ok: true
+      - test_id: "with_args_int_100000"
+        input_data: "\x72\x00\x0d\xf0\xc0\x9a\x0c"
+        expected_output: "100000!"
+        is_ok: true
+      - test_id: "with_args_multi_int"
+        input_data: "\x83\x00\x0d\xf0\x01\xe7\x07\xfe\x03\xfe\xff\x07"
+        expected_output: "-1 -500 255 65535"
+        is_ok: true
+      - test_id: "with_args_pointer"
+        input_data: "\x2e\xd2\x8b\x6a\x04\xff\xbf\xff\xff\x0f"
+        expected_output: "TI2: CCI=0x80001000"
+        is_ok: true
+      - test_id: "with_args_uint_255"
+        input_data: "\xbb\xbb\xbb\xbb\xfe\x03"
+        expected_output: "255!"
+        is_ok: true
+      - test_id: "with_args_uint_65535"
+        input_data: "\xdd\xdd\xdd\xdd\xfe\xff\x07"
+        expected_output: "65535!"
+        is_ok: true
+      - test_id: "with_args_uint_4294967295"
+        input_data: "\xdd\xdd\xdd\xdd\xfe\xff\xff\xff\x1f"
+        expected_output: "4294967295!"
+        is_ok: true
+      - test_id: "star_width_pos"
+        input_data: "\xe4\x1e\x7d\x41\x0a\x54"
+        expected_output: "   42"
+        is_ok: true
+      - test_id: "star_width_neg"
+        input_data: "\xe4\x1e\x7d\x41\x09\x54"
+        expected_output: "42   "
+        is_ok: true
+      - test_id: "star_prec_str"
+        input_data: "\x16\xbf\x18\x3c\x06\x05\x68\x65\x6c\x6c\x6f"
+        expected_output: "hel"
+        is_ok: true
+      - test_id: "star_width_prec_float"
+        input_data: "\xe0\x6b\x83\x6b\x10\x04\xd0\x0f\x49\x40"
+        expected_output: "    3.14"
+        is_ok: true
+      - test_id: "star_double_star"
+        input_data: "\x03\xf0\x46\x3f\x0a\x54"
+        expected_output: "%**d"
+        is_ok: false
+        expected_remaining_bytes: 2
+        expected_decoding_errors: 0
+      - test_id: "star_triple_star"
+        input_data: "\x5e\x19\xe6\xad\x10\x04\xd0\x0f\x49\x40"
+        expected_output: "%*.*.*f"
+        is_ok: false
+        expected_remaining_bytes: 6
+        expected_decoding_errors: 0
+      - test_id: "invalid_spec_before_valid_int"
+        input_data: "\xa2\x00\x0d\xf0\x0a"
+        expected_output: "%q 5"
+        is_ok: true
+      - test_id: "star_float_pi"
+        input_data: "\xe0\x6b\x83\x6b\x10\x03\xd0\x0f\x49\x40"
+        expected_output: "3.141590"
+        is_ok: true
+      - test_id: "nested_type_00"
+        input_data: "\x90\x00\x0d\xf0"
+        expected_output: "Value: ${type}#%08x"
+        expected_output_with_errors: "Value: <[${type}#%08x MISSING]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_type_01"
+        input_data: "\x90\x00\x0d\xf0\xff\x01"
+        expected_output: "Value: ${type}#%08x"
+        expected_output_with_errors: "Value: <[${type}#%08x ERROR]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_type_02"
+        input_data: "\x90\x00\x0d\xf0\x02"
+        expected_output: "Value: %lld"
+        expected_output_with_errors: "Value: <[%lld MISSING]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_type_03"
+        input_data: "\x90\x00\x0d\xf0\x02\x00"
+        expected_output: "Value: 0"
+        is_ok: true
+      - test_id: "nested_type_04"
+        input_data: "\x90\x00\x0d\xf0\x02\x01"
+        expected_output: "Value: -1"
+        is_ok: true
+      - test_id: "nested_type_05"
+        input_data: "\x90\x00\x0d\xf0\x02\x02"
+        expected_output: "Value: 1"
+        is_ok: true
+      - test_id: "nested_type_06"
+        input_data: "\x90\x00\x0d\xf0\x02\x09"
+        expected_output: "Value: -5"
+        is_ok: true
+      - test_id: "nested_type_07"
+        input_data: "\x90\x00\x0d\xf0\x02\x7e"
+        expected_output: "Value: 63"
+        is_ok: true
+      - test_id: "nested_type_08"
+        input_data: "\x90\x00\x0d\xf0\x02\x7f"
+        expected_output: "Value: -64"
+        is_ok: true
+      - test_id: "nested_type_09"
+        input_data: "\x90\x00\x0d\xf0\x02\x80\x01"
+        expected_output: "Value: 64"
+        is_ok: true
+      - test_id: "nested_type_10"
+        input_data: "\x90\x00\x0d\xf0\x02\xfe\x01"
+        expected_output: "Value: 127"
+        is_ok: true
+      - test_id: "nested_type_11"
+        input_data: "\x90\x00\x0d\xf0\x02\xff\x01"
+        expected_output: "Value: -128"
+        is_ok: true
+      - test_id: "nested_type_12"
+        input_data: "\x90\x00\x0d\xf0\x02\xe7\x07"
+        expected_output: "Value: -500"
+        is_ok: true
+      - test_id: "nested_type_13"
+        input_data: "\x90\x00\x0d\xf0\x02\x80\x80\x01"
+        expected_output: "Value: 8192"
+        is_ok: true
+      - test_id: "nested_type_14"
+        input_data: "\x90\x00\x0d\xf0\x02\xff\xff\x03"
+        expected_output: "Value: -32768"
+        is_ok: true
+      - test_id: "nested_type_15"
+        input_data: "\x90\x00\x0d\xf0\x02\xc0\x9a\x0c"
+        expected_output: "Value: 100000"
+        is_ok: true
+      - test_id: "nested_type_16"
+        input_data: "\x90\x00\x0d\xf0\x02\x80\x80\x80\x04"
+        expected_output: "Value: 4194304"
+        is_ok: true
+      - test_id: "nested_type_17"
+        input_data: "\x90\x00\x0d\xf0\x02\xff\xd9\xc4\x09"
+        expected_output: "Value: -10000000"
+        is_ok: true
+      - test_id: "nested_type_18"
+        input_data: "\x90\x00\x0d\xf0\x02\xfe\xff\xff\xff\x0f"
+        expected_output: "Value: 2147483647"
+        is_ok: true
+      - test_id: "nested_type_19"
+        input_data: "\x90\x00\x0d\xf0\x02\xff\xff\xff\xff\x0f"
+        expected_output: "Value: -2147483648"
+        is_ok: true
+      - test_id: "nested_type_20"
+        input_data: "\x90\x00\x0d\xf0\x02\x80\x80\x80\x80\x80\x04"
+        expected_output: "Value: 68719476736"
+        is_ok: true
+      - test_id: "nested_type_21"
+        input_data: "\x90\x00\x0d\xf0\x02\xff\xff\xff\xff\xff\xff\x03"
+        expected_output: "Value: -8796093022208"
+        is_ok: true
+      - test_id: "nested_type_22"
+        input_data: "\x90\x00\x0d\xf0\x02\x80\x80\x80\x80\x80\x80\x80\x04"
+        expected_output: "Value: 1125899906842624"
+        is_ok: true
+      - test_id: "nested_type_23"
+        input_data: "\x90\x00\x0d\xf0\x02\xff\xff\xff\xff\xff\xff\xff\xff\x03"
+        expected_output: "Value: -144115188075855872"
+        is_ok: true
+      - test_id: "nested_type_24"
+        input_data: "\x90\x00\x0d\xf0\x02\xfe\xff\xff\xff\xff\xff\xff\xff\xff\x01"
+        expected_output: "Value: 9223372036854775807"
+        is_ok: true
+      - test_id: "nested_type_25"
+        input_data: "\x90\x00\x0d\xf0\x02\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01"
+        expected_output: "Value: -9223372036854775808"
+        is_ok: true
+      - test_id: "nested_type_26"
+        input_data: "\x90\x00\x0d\xf0\x06\x05\x77\x6f\x72\x6c\x64"
+        expected_output: "Value: world"
+        is_ok: true
+      - test_id: "nested_type_27"
+        input_data: "\x90\x00\x0d\xf0\x08\xd0\x0f\x49\x40"
+        expected_output: "Value: 3.141590"
+        is_ok: true
+      - test_id: "nested_type_28"
+        input_data: "\x90\x00\x0d\xf0\x0a\x84\x01"
+        expected_output: "Value: B"
+        is_ok: true
+      - test_id: "nested_type_29"
+        input_data: "\x90\x00\x0d\xf0\x0c\x80\x20"
+        expected_output: "Value: 0x800"
+        is_ok: true
+      - test_id: "nested_type_30"
+        input_data: "\x90\x00\x0d\xf0\x0e\x14\x28"
+        expected_output: "Value: Point { 10, 20 }"
+        is_ok: true
+      - test_id: "nested_type_31"
+        input_data: "\x90\x00\x0d\xf0\x10\x02\x54"
+        expected_output: "Value: Some(42)"
+        is_ok: true
+      - test_id: "nested_type_32"
+        input_data: "\x90\x00\x0d\xf0\x12"
+        expected_output: "Value: None"
+        is_ok: true
+      - test_id: "nested_type_corrupt_varint_unterminated"
+        input_data: "\x90\x00\x0d\xf0\x02\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80"
+        expected_output: "Value: %lld"
+        expected_output_with_errors: "Value: <[%lld ERROR]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_type_corrupt_varint_overflow"
+        input_data: "\x90\x00\x0d\xf0\x02\x80\x80\x80\x80\x80\x80\x80\x80\x80\x02"
+        expected_output: "Value: %lld"
+        expected_output_with_errors: "Value: <[%lld ERROR]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_type_recursion_depth_16_ok"
+        input_data: "\x90\x00\x0d\xf0\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x02\x54"
+        expected_output: "Value: Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(42)))))))))))))))"
+        is_ok: true
+      - test_id: "nested_type_recursion_depth_17_exceeded"
+        input_data: "\x90\x00\x0d\xf0\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x02\x54"
+        expected_output: "Value: Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(${type}#%08x))))))))))))))))"
+        expected_output_with_errors: "Value: Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(<[${type}#%08x ERROR]>))))))))))))))))"
+        is_ok: false
+        expected_remaining_bytes: 2
+        expected_decoding_errors: 1
+      - test_id: "nested_type_recursion_unbounded_cycle"
+        input_data: "\x90\x00\x0d\xf0\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10\x10"
+        expected_output: "Value: Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(${type}#%08x))))))))))))))))"
+        expected_output_with_errors: "Value: Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(<[${type}#%08x ERROR]>))))))))))))))))"
+        is_ok: false
+        expected_remaining_bytes: 4
+        expected_decoding_errors: 1
+      - test_id: "varint_00"
+        input_data: "\x73\x00\x0d\xf0\x00"
+        expected_output: "0!"
+        is_ok: true
+      - test_id: "varint_01"
+        input_data: "\x73\x00\x0d\xf0\x01"
+        expected_output: "-1!"
+        is_ok: true
+      - test_id: "varint_02"
+        input_data: "\x73\x00\x0d\xf0\x02"
+        expected_output: "1!"
+        is_ok: true
+      - test_id: "varint_03"
+        input_data: "\x73\x00\x0d\xf0\x09"
+        expected_output: "-5!"
+        is_ok: true
+      - test_id: "varint_04"
+        input_data: "\x73\x00\x0d\xf0\x7e"
+        expected_output: "63!"
+        is_ok: true
+      - test_id: "varint_05"
+        input_data: "\x73\x00\x0d\xf0\x7f"
+        expected_output: "-64!"
+        is_ok: true
+      - test_id: "varint_06"
+        input_data: "\x73\x00\x0d\xf0\x80\x01"
+        expected_output: "64!"
+        is_ok: true
+      - test_id: "varint_07"
+        input_data: "\x73\x00\x0d\xf0\x81\x01"
+        expected_output: "-65!"
+        is_ok: true
+      - test_id: "varint_08"
+        input_data: "\x73\x00\x0d\xf0\xfe\x7f"
+        expected_output: "8191!"
+        is_ok: true
+      - test_id: "varint_09"
+        input_data: "\x73\x00\x0d\xf0\xff\x7f"
+        expected_output: "-8192!"
+        is_ok: true
+      - test_id: "varint_10"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x01"
+        expected_output: "8192!"
+        is_ok: true
+      - test_id: "varint_11"
+        input_data: "\x73\x00\x0d\xf0\x81\x80\x01"
+        expected_output: "-8193!"
+        is_ok: true
+      - test_id: "varint_12"
+        input_data: "\x73\x00\x0d\xf0\xfe\xff\x7f"
+        expected_output: "1048575!"
+        is_ok: true
+      - test_id: "varint_13"
+        input_data: "\x73\x00\x0d\xf0\xff\xff\x7f"
+        expected_output: "-1048576!"
+        is_ok: true
+      - test_id: "varint_14"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x01"
+        expected_output: "1048576!"
+        is_ok: true
+      - test_id: "varint_15"
+        input_data: "\x73\x00\x0d\xf0\x81\x80\x80\x01"
+        expected_output: "-1048577!"
+        is_ok: true
+      - test_id: "varint_16"
+        input_data: "\x73\x00\x0d\xf0\xfe\xff\xff\x7f"
+        expected_output: "134217727!"
+        is_ok: true
+      - test_id: "varint_17"
+        input_data: "\x73\x00\x0d\xf0\xff\xff\xff\x7f"
+        expected_output: "-134217728!"
+        is_ok: true
+      - test_id: "varint_18"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x01"
+        expected_output: "134217728!"
+        is_ok: true
+      - test_id: "varint_19"
+        input_data: "\x73\x00\x0d\xf0\x81\x80\x80\x80\x01"
+        expected_output: "-134217729!"
+        is_ok: true
+      - test_id: "varint_20"
+        input_data: "\x73\x00\x0d\xf0\xfe\xff\xff\xff\x7f"
+        expected_output: "17179869183!"
+        is_ok: true
+      - test_id: "varint_21"
+        input_data: "\x73\x00\x0d\xf0\xff\xff\xff\xff\x7f"
+        expected_output: "-17179869184!"
+        is_ok: true
+      - test_id: "varint_22"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x80\x01"
+        expected_output: "17179869184!"
+        is_ok: true
+      - test_id: "varint_23"
+        input_data: "\x73\x00\x0d\xf0\x81\x80\x80\x80\x80\x01"
+        expected_output: "-17179869185!"
+        is_ok: true
+      - test_id: "varint_24"
+        input_data: "\x73\x00\x0d\xf0\xfe\xff\xff\xff\xff\x7f"
+        expected_output: "2199023255551!"
+        is_ok: true
+      - test_id: "varint_25"
+        input_data: "\x73\x00\x0d\xf0\xff\xff\xff\xff\xff\x7f"
+        expected_output: "-2199023255552!"
+        is_ok: true
+      - test_id: "varint_26"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "2199023255552!"
+        is_ok: true
+      - test_id: "varint_27"
+        input_data: "\x73\x00\x0d\xf0\x81\x80\x80\x80\x80\x80\x01"
+        expected_output: "-2199023255553!"
+        is_ok: true
+      - test_id: "varint_28"
+        input_data: "\x73\x00\x0d\xf0\xfe\xff\xff\xff\xff\xff\x7f"
+        expected_output: "281474976710655!"
+        is_ok: true
+      - test_id: "varint_29"
+        input_data: "\x73\x00\x0d\xf0\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "-281474976710656!"
+        is_ok: true
+      - test_id: "varint_30"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "281474976710656!"
+        is_ok: true
+      - test_id: "varint_31"
+        input_data: "\x73\x00\x0d\xf0\x81\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "-281474976710657!"
+        is_ok: true
+      - test_id: "varint_32"
+        input_data: "\x73\x00\x0d\xf0\xfe\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "36028797018963967!"
+        is_ok: true
+      - test_id: "varint_33"
+        input_data: "\x73\x00\x0d\xf0\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "-36028797018963968!"
+        is_ok: true
+      - test_id: "varint_34"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "36028797018963968!"
+        is_ok: true
+      - test_id: "varint_35"
+        input_data: "\x73\x00\x0d\xf0\x81\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "-36028797018963969!"
+        is_ok: true
+      - test_id: "varint_36"
+        input_data: "\x73\x00\x0d\xf0\xfe\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "4611686018427387903!"
+        is_ok: true
+      - test_id: "varint_37"
+        input_data: "\x73\x00\x0d\xf0\xff\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "-4611686018427387904!"
+        is_ok: true
+      - test_id: "varint_38"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "4611686018427387904!"
+        is_ok: true
+      - test_id: "varint_39"
+        input_data: "\x73\x00\x0d\xf0\x81\x80\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "-4611686018427387905!"
+        is_ok: true
+      - test_id: "varint_40"
+        input_data: "\x73\x00\x0d\xf0\xfe\xff\xff\xff\xff\xff\xff\xff\xff\x01"
+        expected_output: "9223372036854775807!"
+        is_ok: true
+      - test_id: "varint_41"
+        input_data: "\x73\x00\x0d\xf0\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01"
+        expected_output: "-9223372036854775808!"
+        is_ok: true
+      - test_id: "varint_42"
+        input_data: "\xff\xff\xff\xff\x00"
+        expected_output: "0!"
+        is_ok: true
+      - test_id: "varint_43"
+        input_data: "\xff\xff\xff\xff\x01"
+        expected_output: "18446744073709551615!"
+        is_ok: true
+      - test_id: "varint_44"
+        input_data: "\xff\xff\xff\xff\x02"
+        expected_output: "1!"
+        is_ok: true
+      - test_id: "varint_45"
+        input_data: "\xff\xff\xff\xff\x7e"
+        expected_output: "63!"
+        is_ok: true
+      - test_id: "varint_46"
+        input_data: "\xff\xff\xff\xff\x7f"
+        expected_output: "18446744073709551552!"
+        is_ok: true
+      - test_id: "varint_47"
+        input_data: "\xff\xff\xff\xff\x80\x01"
+        expected_output: "64!"
+        is_ok: true
+      - test_id: "varint_48"
+        input_data: "\xff\xff\xff\xff\x81\x01"
+        expected_output: "18446744073709551551!"
+        is_ok: true
+      - test_id: "varint_49"
+        input_data: "\xff\xff\xff\xff\xfe\x7f"
+        expected_output: "8191!"
+        is_ok: true
+      - test_id: "varint_50"
+        input_data: "\xff\xff\xff\xff\xff\x7f"
+        expected_output: "18446744073709543424!"
+        is_ok: true
+      - test_id: "varint_51"
+        input_data: "\xff\xff\xff\xff\x80\x80\x01"
+        expected_output: "8192!"
+        is_ok: true
+      - test_id: "varint_52"
+        input_data: "\xff\xff\xff\xff\x81\x80\x01"
+        expected_output: "18446744073709543423!"
+        is_ok: true
+      - test_id: "varint_53"
+        input_data: "\xff\xff\xff\xff\xfe\xff\x7f"
+        expected_output: "1048575!"
+        is_ok: true
+      - test_id: "varint_54"
+        input_data: "\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "18446744073708503040!"
+        is_ok: true
+      - test_id: "varint_55"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x01"
+        expected_output: "1048576!"
+        is_ok: true
+      - test_id: "varint_56"
+        input_data: "\xff\xff\xff\xff\x81\x80\x80\x01"
+        expected_output: "18446744073708503039!"
+        is_ok: true
+      - test_id: "varint_57"
+        input_data: "\xff\xff\xff\xff\xfe\xff\xff\x7f"
+        expected_output: "134217727!"
+        is_ok: true
+      - test_id: "varint_58"
+        input_data: "\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "18446744073575333888!"
+        is_ok: true
+      - test_id: "varint_59"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x80\x01"
+        expected_output: "134217728!"
+        is_ok: true
+      - test_id: "varint_60"
+        input_data: "\xff\xff\xff\xff\x81\x80\x80\x80\x01"
+        expected_output: "18446744073575333887!"
+        is_ok: true
+      - test_id: "varint_61"
+        input_data: "\xff\xff\xff\xff\xfe\xff\xff\xff\x7f"
+        expected_output: "17179869183!"
+        is_ok: true
+      - test_id: "varint_62"
+        input_data: "\xff\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "18446744056529682432!"
+        is_ok: true
+      - test_id: "varint_63"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x80\x80\x01"
+        expected_output: "17179869184!"
+        is_ok: true
+      - test_id: "varint_64"
+        input_data: "\xff\xff\xff\xff\x81\x80\x80\x80\x80\x01"
+        expected_output: "18446744056529682431!"
+        is_ok: true
+      - test_id: "varint_65"
+        input_data: "\xff\xff\xff\xff\xfe\xff\xff\xff\xff\x7f"
+        expected_output: "2199023255551!"
+        is_ok: true
+      - test_id: "varint_66"
+        input_data: "\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "18446741874686296064!"
+        is_ok: true
+      - test_id: "varint_67"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "2199023255552!"
+        is_ok: true
+      - test_id: "varint_68"
+        input_data: "\xff\xff\xff\xff\x81\x80\x80\x80\x80\x80\x01"
+        expected_output: "18446741874686296063!"
+        is_ok: true
+      - test_id: "varint_69"
+        input_data: "\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\x7f"
+        expected_output: "281474976710655!"
+        is_ok: true
+      - test_id: "varint_70"
+        input_data: "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "18446462598732840960!"
+        is_ok: true
+      - test_id: "varint_71"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "281474976710656!"
+        is_ok: true
+      - test_id: "varint_72"
+        input_data: "\xff\xff\xff\xff\x81\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "18446462598732840959!"
+        is_ok: true
+      - test_id: "varint_73"
+        input_data: "\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "36028797018963967!"
+        is_ok: true
+      - test_id: "varint_74"
+        input_data: "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "18410715276690587648!"
+        is_ok: true
+      - test_id: "varint_75"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "36028797018963968!"
+        is_ok: true
+      - test_id: "varint_76"
+        input_data: "\xff\xff\xff\xff\x81\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "18410715276690587647!"
+        is_ok: true
+      - test_id: "varint_77"
+        input_data: "\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "4611686018427387903!"
+        is_ok: true
+      - test_id: "varint_78"
+        input_data: "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7f"
+        expected_output: "13835058055282163712!"
+        is_ok: true
+      - test_id: "varint_79"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "4611686018427387904!"
+        is_ok: true
+      - test_id: "varint_80"
+        input_data: "\xff\xff\xff\xff\x81\x80\x80\x80\x80\x80\x80\x80\x80\x01"
+        expected_output: "13835058055282163711!"
+        is_ok: true
+      - test_id: "varint_81"
+        input_data: "\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xff\xff\xff\x01"
+        expected_output: "9223372036854775807!"
+        is_ok: true
+      - test_id: "varint_82"
+        input_data: "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01"
+        expected_output: "9223372036854775808!"
+        is_ok: true
+      - test_id: "varint_83"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80"
+        expected_output: "%lld!"
+        expected_output_with_errors: "<[%lld ERROR]>!"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "varint_84"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x80\x80\x80\x80\x80\x81"
+        expected_output: "%lld!"
+        expected_output_with_errors: "<[%lld ERROR]>!"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "varint_85"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80"
+        expected_output: "%llu!"
+        expected_output_with_errors: "<[%llu ERROR]>!"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "varint_86"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x80\x80\x80\x80\x80\x02"
+        expected_output: "%lld!"
+        expected_output_with_errors: "<[%lld ERROR]>!"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "varint_87"
+        input_data: "\x73\x00\x0d\xf0\x80\x80\x80\x80\x80\x80\x80\x80\x80\x7e"
+        expected_output: "%lld!"
+        expected_output_with_errors: "<[%lld ERROR]>!"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "varint_88"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x80\x80\x80\x80\x80\x80\x02"
+        expected_output: "%llu!"
+        expected_output_with_errors: "<[%llu ERROR]>!"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "varint_89"
+        input_data: "\xff\xff\xff\xff\x80\x80\x80\x80\x80\x80\x80\x80\x80\x7e"
+        expected_output: "%llu!"
+        expected_output_with_errors: "<[%llu ERROR]>!"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "ambiguous_nested_token_zigzag_precedence"
+        input_data: "\x92\x00\x0d\xf0\xc8\x01"
+        expected_output: "Nested: zigzag_resolved"
+        is_ok: true
+      - test_id: "ambiguous_nested_token_unsigned_fallback"
+        input_data: "\x93\x00\x0d\xf0\xca\x01"
+        expected_output: "Fallback: unsigned_fallback_resolved"
+        is_ok: true
+      - test_id: "nested_radix_10_ok"
+        input_data: "\x94\x00\x0d\xf0\x14"
+        expected_output: "Nested radix 10: Custom target 10"
+        is_ok: true
+      - test_id: "nested_radix_16_ok"
+        input_data: "\x95\x00\x0d\xf0\x14"
+        expected_output: "Nested radix 16: Custom target 10"
+        is_ok: true
+      - test_id: "nested_doubly_10_ok"
+        input_data: "\x96\x00\x0d\xf0\x28\x3c"
+        expected_output: "Nested doubly 10: Custom target 30"
+        is_ok: true
+      - test_id: "nested_doubly_16_ok"
+        input_data: "\x97\x00\x0d\xf0\x28\x3c"
+        expected_output: "Nested doubly 16: Custom target 30"
+        is_ok: true
+      - test_id: "nested_literal_token_ok"
+        input_data: "\x98\x00\x0d\xf0"
+        expected_output: "Parent: Custom target 10"
+        is_ok: true
+      - test_id: "nested_literal_b64_data_ok"
+        input_data: "\x99\x00\x0d\xf0"
+        expected_output: "Parent b64 data: Item apple with count 7"
+        is_ok: true
+      - test_id: "nested_literal_token_with_percent_ok"
+        input_data: "\x9e\x00\x0d\xf0"
+        expected_output: "Parent literal child: Child expects arg: %d"
+        is_ok: true
+      - test_id: "nested_var_domain_10_ok"
+        input_data: "\x9f\x00\x0d\xf0\x28"
+        expected_output: "Var domain 10 literal child: Custom target 10"
+        is_ok: true
+      - test_id: "nested_var_domain_16_ok"
+        input_data: "\xa0\x00\x0d\xf0\x28"
+        expected_output: "Var domain 16 literal child: Custom target 10"
+        is_ok: true
+      - test_id: "nested_var_custom_domain_ok"
+        input_data: "\xa1\x00\x0d\xf0\x32"
+        expected_output: "Var custom domain literal child: Custom target 10"
+        is_ok: true
+      - test_id: "nested_var_domain_missing_arg"
+        input_data: "\xa0\x00\x0d\xf0"
+        expected_output: "Var domain 16 literal child: ${$16#%08x}#0000000a"
+        expected_output_with_errors: "Var domain 16 literal child: <[${$16#%08x}#0000000a MISSING]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_var_domain_unknown_domain_token"
+        input_data: "\xa0\x00\x0d\xf0\x7e"
+        expected_output: "Var domain 16 literal child: ${$16#%08x}#0000000a"
+        expected_output_with_errors: "Var domain 16 literal child: <[${$16#%08x}#0000000a ERROR]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_variable_child_with_arg_ok"
+        input_data: "\x9c\x00\x0d\xf0\x64\x54"
+        expected_output: "Parent calling child: Child expects arg: 42"
+        is_ok: true
+      - test_id: "nested_variable_child_multi_args_ok"
+        input_data: "\x9d\x00\x0d\xf0\x78\x03\x76\x61\x6c\x0e"
+        expected_output: "Parent calling multi: Child multiple args: val = 7"
+        is_ok: true
+      - test_id: "nested_missing_token_arg"
+        input_data: "\x94\x00\x0d\xf0"
+        expected_output: "Nested radix 10: ${custom}10#%010d"
+        expected_output_with_errors: "Nested radix 10: <[${custom}10#%010d MISSING]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_corrupt_varint_token_arg"
+        input_data: "\x94\x00\x0d\xf0\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80"
+        expected_output: "Nested radix 10: ${custom}10#%010d"
+        expected_output_with_errors: "Nested radix 10: <[${custom}10#%010d ERROR]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_unknown_token_arg"
+        input_data: "\x94\x00\x0d\xf0\x9e\x9c\x01"
+        expected_output: "Nested radix 10: ${custom}10#%010d"
+        expected_output_with_errors: "Nested radix 10: <[${custom}10#%010d ERROR]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_child_missing_arg"
+        input_data: "\x9c\x00\x0d\xf0\x64"
+        expected_output: "Parent calling child: Child expects arg: %d"
+        expected_output_with_errors: "Parent calling child: Child expects arg: <[%d MISSING]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "nested_child_unconsumed_trailing_bytes"
+        input_data: "\x9c\x00\x0d\xf0\x64\x54\x01\x02\x03"
+        expected_output: "Parent calling child: Child expects arg: 42"
+        expected_output_with_errors: "Parent calling child: Child expects arg: 42"
+        is_ok: false
+        expected_remaining_bytes: 3
+        expected_decoding_errors: 0
+      - test_id: "binary_varint_truncated"
+        input_data: "\x72\x00\x0d\xf0\x80"
+        expected_output: "%ld!"
+        expected_output_with_errors: "<[%ld ERROR]>!"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "binary_string_truncated"
+        input_data: "\x60\x00\x0d\xf0\x05\x68\x69"
+        expected_output: "String %s"
+        expected_output_with_errors: "String <[%s ERROR (hi)]>"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+  - name: "collisions"
+    database:
+      - token: 0
+        format_string: "Four args %d %d %d %d"
+      - token: 0
+        format_string: "One arg %d"
+      - token: 0
+        format_string: "One arg %s"
+      - token: 0
+        format_string: "This string is removed"
+        date_removed: "1027-02-01"
+      - token: 0
+        format_string: "This string is present"
+      - token: 0
+        format_string: "Two args %s %s %% %% %%"
+      - token: 0
+        format_string: "Two args %s %u"
+      - token: 2863311530
+        format_string: "This one is removed"
+        date_removed: "0001-01-01"
+      - token: 2863311530
+        format_string: "This one is present"
+      - token: 3149642683
+        format_string: "Three ints %d %d %d"
+      - token: 3149642683
+        format_string: "Two ints %d %d"
+      - token: 3435973836
+        format_string: "Three strings %s %s %s"
+      - token: 3435973836
+        format_string: "Two strings %s %s"
+      - token: 3722304989
+        format_string: "Three %s %s %s"
+      - token: 3722304989
+        format_string: "Five %d %d %d %d %s"
+      - token: 4008636142
+        format_string: "Float %f"
+      - token: 4008636142
+        format_string: "Three ints %d %d %d"
+
+    binary_cases:
+      - test_id: "collision_00"
+        input_data: "\x00\x00\x00\x00"
+        expected_output: "This string is present"
+        is_ok: true
+      - test_id: "collision_01"
+        input_data: "\x00\x00\x00\x00\x01"
+        expected_output: "One arg -1"
+        is_ok: true
+      - test_id: "collision_02"
+        input_data: "\x00\x00\x00\x00\x80"
+        expected_output: "One arg [...]"
+        is_ok: true
+      - test_id: "collision_03"
+        input_data: "\x00\x00\x00\x00\x04\x48\x65\x79\x21\x04"
+        expected_output: "Two args Hey! 2"
+        is_ok: true
+      - test_id: "collision_04"
+        input_data: "\x00\x00\x00\x00\x80\x80\x80\x80\x00"
+        expected_output: "Two args [...] 0"
+        is_ok: true
+      - test_id: "collision_05"
+        input_data: "\x00\x00\x00\x00\x08\x3f"
+        expected_output: "One arg %s"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "collision_06"
+        input_data: "\x00\x00\x00\x00\x01\x21\x02\xce\xb1"
+        expected_output: "Two args ! α % % %"
+        is_ok: true
+      - test_id: "collision_07"
+        input_data: "\xbb\xbb\xbb\xbb\x00"
+        expected_output: "Two ints 0 %d"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "collision_08"
+        input_data: "\xcc\xcc\xcc\xcc\x02\x59\x6f\x05\x3f"
+        expected_output: "Two strings Yo %s"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "collision_09"
+        input_data: "\x00\x00\x00\x00\x01\x00\x01\x02"
+        expected_output: "Four args -1 0 -1 1"
+        is_ok: true
+      - test_id: "collision_10"
+        input_data: "\xaa\xaa\xaa\xaa"
+        expected_output: "This one is present"
+        is_ok: true
+      - test_id: "collision_11"
+        input_data: "\xdd\xdd\xdd\xdd\x01\x02\x01\x04\x05"
+        expected_output: "Five -1 1 -1 2 %s"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "collision_12"
+        input_data: "\xee\xee\xee\xee\x02\x04\x06\x08\x0a"
+        expected_output: "Three ints 1 2 3"
+        is_ok: false
+        expected_remaining_bytes: 2
+        expected_decoding_errors: 0

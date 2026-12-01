@@ -1,0 +1,91 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
+load("//pw_build:python.bzl", "pw_py_binary", "pw_py_library", "pw_py_test")
+
+package(default_visibility = ["//visibility:public"])
+
+pw_py_library(
+    name = "generate_detokenize_cases_lib",
+    testonly = True,
+    srcs = ["generate_detokenize_cases.py"],
+    imports = ["."],
+    deps = [
+        "//pw_build/py:pw_build",
+        "//pw_codegen/py:pw_codegen",
+        "@pigweed_python_packages//pyyaml",
+    ],
+)
+
+pw_py_binary(
+    name = "generate_detokenize_cases",
+    testonly = True,
+    srcs = ["generate_detokenize_cases.py"],
+    main = "generate_detokenize_cases.py",
+    deps = [
+        ":generate_detokenize_cases_lib",
+        "//pw_build/py:pw_build",
+        "//pw_codegen/py:pw_codegen",
+        "@pigweed_python_packages//pyyaml",
+    ],
+)
+
+pw_py_test(
+    name = "generate_detokenize_cases_test",
+    size = "small",
+    srcs = ["generate_detokenize_cases_test.py"],
+    deps = [
+        ":generate_detokenize_cases_lib",
+    ],
+)
+
+run_binary(
+    name = "generate_detokenize_cases_rs",
+    testonly = True,
+    srcs = [
+        "detokenize_cases.rs.jinja",
+        "detokenize_cases.yaml",
+    ],
+    outs = ["detokenize_cases.rs"],
+    args = [
+        "--yaml",
+        "$(execpath detokenize_cases.yaml)",
+        "--template",
+        "$(execpath detokenize_cases.rs.jinja)",
+        "--output",
+        "$(execpath detokenize_cases.rs)",
+    ],
+    tool = ":generate_detokenize_cases",
+)
+
+# Rust conformance test: tests the Rust detokenizer implementation against
+# the conformance test data.
+rust_test(
+    name = "detokenize_conformance_rust_test",
+    srcs = ["detokenize_conformance_test.rs"],
+    compile_data = [
+        ":generate_detokenize_cases_rs",
+    ],
+    edition = "2021",
+    target_compatible_with = incompatible_with_mcu() + select({
+        "//pw_build/constraints/rust:std": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//pw_tokenizer/rust:pw_tokenizer",
+    ],
+)
