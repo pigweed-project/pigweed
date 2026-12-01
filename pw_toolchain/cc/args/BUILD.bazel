@@ -442,6 +442,12 @@ cc_feature(
 )
 
 cc_feature(
+    name = "external_include_paths_feature",
+    args = ["@rules_cc//cc/toolchains/args/external_include_paths"],
+    feature_name = "external_include_paths",
+)
+
+cc_feature(
     name = "c++17_feature",
     args = [":c++17"],
     feature_name = "c++17",

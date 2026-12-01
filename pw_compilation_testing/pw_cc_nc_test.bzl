@@ -69,6 +69,9 @@ def _pw_cc_nc_test_impl(ctx):
                 comp_context.defines,
                 comp_context.local_defines,
             ]),
+            variables_extension = {
+                "external_include_paths": comp_context.external_includes,
+            },
         )
 
         cc_compile_flags = cc_common.get_memory_inefficient_command_line(

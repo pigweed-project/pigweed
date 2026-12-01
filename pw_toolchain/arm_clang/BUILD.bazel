@@ -324,6 +324,7 @@ cc_toolchain(
         "//conditions:default": [],
     }),
     known_features = [
+        "//pw_toolchain/cc/args:external_include_paths_feature",
         "//pw_toolchain/cc/capability:known_toolchain_types",
     ],
     tags = ["manual"],  # Don't try to build this in wildcard builds.
@@ -434,6 +435,7 @@ cc_toolchain(
         "//conditions:default": [],
     }),
     known_features = [
+        "//pw_toolchain/cc/args:external_include_paths_feature",
         "//pw_toolchain/cc/capability:known_toolchain_types",
     ],
     tags = ["manual"],  # Don't try to build this in wildcard builds.

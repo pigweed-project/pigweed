@@ -56,9 +56,6 @@ common:cxx26 --//pw_toolchain/cc:cxx_standard=26
 common --//pw_toolchain/arm_gcc:freestanding=True
 
 # Silence compiler warnings from external repositories.
-#
-# TODO: https://pwbug.dev/347317581 - This is supported by Bazel's default C++
-# toolchain, but not yet by Pigweed's own toolchains.
 common --features=external_include_paths
 
 # Turn on internal warnings for upstream Pigweed. DO NOT enable in downstream

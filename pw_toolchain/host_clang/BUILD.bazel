@@ -489,6 +489,7 @@ cc_toolchain(
         ":verbose_compiler_output",
         "//pw_toolchain/cc/args:ctad_warnings_feature",
         "//pw_toolchain/cc/args:dbg_feature",
+        "//pw_toolchain/cc/args:external_include_paths_feature",
         "//pw_toolchain/cc/args:fastbuild_feature",
         "//pw_toolchain/cc/args:opt_feature",
         "//pw_toolchain/cc/capability:known_toolchain_types",
