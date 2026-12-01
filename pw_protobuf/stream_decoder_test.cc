@@ -1765,5 +1765,93 @@ TEST(StreamDecoder, Decode_ReaderWithNoData) {
   EXPECT_EQ(reader.calls, 0u);
 }
 
+// Field 1, length-delimited, length 0, as the last field in the input.
+constexpr std::array<std::byte, 2> kEmptyDelimitedLastField = {std::byte{0x0a},
+                                                               std::byte{0x00}};
+
+TEST(StreamDecoder, ReadString_EmptyLastField) {
+  stream::MemoryReader reader(kEmptyDelimitedLastField);
+  StreamDecoder decoder(reader);
+  ASSERT_EQ(decoder.Next(), OkStatus());
+
+  std::array<char, 8> buffer{};
+  const StatusWithSize result = decoder.ReadString(buffer);
+  EXPECT_EQ(result.status(), OkStatus());
+  EXPECT_EQ(result.size(), 0u);
+  EXPECT_EQ(decoder.Next(), Status::OutOfRange());
+}
+
+TEST(StreamDecoder, ReadBytes_EmptyLastField) {
+  stream::MemoryReader reader(kEmptyDelimitedLastField);
+  StreamDecoder decoder(reader);
+  ASSERT_EQ(decoder.Next(), OkStatus());
+
+  std::array<std::byte, 8> buffer{};
+  const StatusWithSize result = decoder.ReadBytes(buffer);
+  EXPECT_EQ(result.status(), OkStatus());
+  EXPECT_EQ(result.size(), 0u);
+  EXPECT_EQ(decoder.Next(), Status::OutOfRange());
+}
+
+TEST(StreamDecoder, ReadPackedFixed32_EmptyLastField) {
+  stream::MemoryReader reader(kEmptyDelimitedLastField);
+  StreamDecoder decoder(reader);
+  ASSERT_EQ(decoder.Next(), OkStatus());
+
+  std::array<uint32_t, 2> values{};
+  const StatusWithSize result = decoder.ReadPackedFixed32(values);
+  EXPECT_EQ(result.status(), OkStatus());
+  EXPECT_EQ(result.size(), 0u);
+  EXPECT_EQ(decoder.Next(), Status::OutOfRange());
+}
+
+TEST(StreamDecoder, ReadRepeatedFixed32_EmptyLastField) {
+  stream::MemoryReader reader(kEmptyDelimitedLastField);
+  StreamDecoder decoder(reader);
+  ASSERT_EQ(decoder.Next(), OkStatus());
+
+  pw::Vector<uint32_t, 2> values{};
+  EXPECT_EQ(decoder.ReadRepeatedFixed32(values), OkStatus());
+  EXPECT_TRUE(values.empty());
+  EXPECT_EQ(decoder.Next(), Status::OutOfRange());
+}
+
+// Forwards to a MemoryReader and counts DoRead() calls.
+class CountingReader final : public stream::SeekableReader {
+ public:
+  explicit CountingReader(ConstByteSpan data) : reader_(data) {}
+
+  size_t reads = 0;
+
+ private:
+  size_t ConservativeLimit(LimitType type) const final {
+    return type == LimitType::kRead ? reader_.ConservativeReadLimit() : 0;
+  }
+  StatusWithSize DoRead(ByteSpan destination) final {
+    reads++;
+    Result<ByteSpan> result = reader_.Read(destination);
+    if (!result.ok()) {
+      return StatusWithSize(result.status(), 0);
+    }
+    return StatusWithSize(result.value().size());
+  }
+  Status DoSeek(ptrdiff_t offset, Whence origin) final {
+    return reader_.Seek(offset, origin);
+  }
+
+  stream::MemoryReader reader_;
+};
+
+TEST(StreamDecoder, ReadDelimitedField_EmptyDoesNotReadStream) {
+  CountingReader reader(kEmptyDelimitedLastField);
+  StreamDecoder decoder(reader);
+  ASSERT_EQ(decoder.Next(), OkStatus());
+
+  const size_t reads_before = reader.reads;
+  std::array<std::byte, 8> buffer{};
+  EXPECT_EQ(decoder.ReadBytes(buffer).status(), OkStatus());
+  EXPECT_EQ(reader.reads, reads_before);
+}
+
 }  // namespace
 }  // namespace pw::protobuf

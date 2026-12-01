@@ -599,6 +599,43 @@ TEST(CodegenMessage, Read) {
   EXPECT_EQ(message.bungle, -111);
 }
 
+TEST(CodegenMessage, ReadEmptyStringLastField) {
+  // clang-format off
+  constexpr uint8_t proto_data[] = {
+    // pigweed.magic_number
+    0x08, 0x49,
+    // pigweed.error_message, empty
+    0x2a, 0x00,
+  };
+  // clang-format on
+
+  stream::MemoryReader reader(as_bytes(span(proto_data)));
+  Pigweed::StreamDecoder pigweed(reader);
+
+  Pigweed::Message message{};
+  ASSERT_EQ(pigweed.Read(message), OkStatus());
+  EXPECT_EQ(message.magic_number, 0x49u);
+  EXPECT_TRUE(message.error_message.empty());
+}
+
+TEST(CodegenMessage, ReadEmptyFixedBytesLastField) {
+  // clang-format off
+  constexpr uint8_t proto_data[] = {
+    // pigweed.magic_number
+    0x08, 0x49,
+    // pigweed.data, empty
+    0x5a, 0x00,
+  };
+  // clang-format on
+
+  stream::MemoryReader reader(as_bytes(span(proto_data)));
+  Pigweed::StreamDecoder pigweed(reader);
+
+  Pigweed::Message message{};
+  ASSERT_EQ(pigweed.Read(message), OkStatus());
+  EXPECT_EQ(message.magic_number, 0x49u);
+}
+
 TEST(CodegenMessage, ReadNonPackedScalar) {
   // clang-format off
   constexpr uint8_t proto_data[] = {

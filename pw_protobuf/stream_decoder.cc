@@ -406,6 +406,13 @@ StatusWithSize StreamDecoder::ReadDelimitedField(span<std::byte> out) {
     return StatusWithSize(status, 0);
   }
 
+  // An empty field has no payload to read. Don't call Read() on the underlying
+  // stream, which may report OUT_OF_RANGE if it is exhausted.
+  if (delimited_field_size_ == 0) {
+    field_consumed_ = true;
+    return StatusWithSize(0);
+  }
+
   if (reader_.ConservativeReadLimit() < delimited_field_size_) {
     status_ = Status::DataLoss();
     return StatusWithSize(status_, 0);
@@ -432,6 +439,13 @@ StatusWithSize StreamDecoder::ReadPackedFixedField(span<std::byte> out,
                                                    size_t elem_size) {
   if (Status status = CheckOkToRead(WireType::kDelimited); !status.ok()) {
     return StatusWithSize(status, 0);
+  }
+
+  // An empty field has no payload to read. Don't call Read() on the underlying
+  // stream, which may report OUT_OF_RANGE if it is exhausted.
+  if (delimited_field_size_ == 0) {
+    field_consumed_ = true;
+    return StatusWithSize(0);
   }
 
   if (reader_.ConservativeReadLimit() < delimited_field_size_) {
