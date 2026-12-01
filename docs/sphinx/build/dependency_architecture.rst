@@ -4,9 +4,10 @@
 Dependency architecture
 =======================
 This document describes Pigweed's architecture for managing external
-dependencies in Bazel across **Bzlmod**, **crates.io**, **PyPI**, and **CIPD**,
-covering the build mechanisms and operational workflows for upstream Pigweed
-developers, downstream product developers, and downstream platform builders.
+dependencies in Bazel across **Bzlmod**, **crates.io**, **PyPI**, **CIPD**,
+**Go**, **Maven**, **pnpm**, and prebuilt SDKs, covering the build mechanisms
+and operational workflows for upstream Pigweed developers, downstream product
+developers, and downstream platform builders.
 
 .. note::
 
@@ -40,12 +41,12 @@ around three ideas:
   three named files joined unconditionally at Pigweed's root via Bazel's
   ``include()`` directive (which release packaging strips when publishing to
   PBR): the **Core Module File** (downstream consumer requirements), the
-  **Resolution Module File** (Pigweed's root-only Cargo and Python lockfile
-  bindings), and the **Dev Module File** (upstream-only lint, docs, and test
-  tools). Downstream builds using PBR evaluate only the Core Module File (and
-  non-registry overrides ignore the ``dev_dependency = True`` tags and
-  overrides in the other two files), while Pigweed contributors evaluate all
-  three.
+  **Resolution Module File** (Pigweed's default Cargo, ``pip``, and Maven
+  lockfile bindings plus root-only overrides), and the **Dev Module File**
+  (upstream-only lint, docs, and test tools). Downstream builds using PBR
+  evaluate only the Core Module File (and non-registry overrides ignore the
+  ``dev_dependency = True`` tags and overrides in the other two files), while
+  Pigweed contributors evaluate all three.
 * **Overridable language and toolchain repositories**: Pigweed build definitions
   reference shared logical repository names rather than hardcoding upstream
   lockfiles or URLs. Downstream roots can supply Pigweed's exported lockfiles,
@@ -60,17 +61,18 @@ around three ideas:
 
        subgraph PW["@pigweed"]
            direction LR
-           Dev["Dev Module File<br/>bazel/dev.MODULE.bazel<br/>Upstream-only tools"]
-           Res["Resolution Module File<br/>bazel/resolve.MODULE.bazel<br/>Default Cargo & pip bindings"]
-           Mod["Core Module File<br/>MODULE.bazel<br/>Consumer bazel_dep & extensions"]
+           Dev["Dev Module File<br/>bazel/dev.MODULE.bazel<br/>Upstream-only tools &amp; pnpm"]
+           Res["Resolution Module File<br/>bazel/resolve.MODULE.bazel<br/>Default Cargo, pip, and Maven bindings"]
+           Mod["Core Module File<br/>MODULE.bazel<br/>Consumer bazel_dep &amp; extensions"]
        end
 
        subgraph Eco["External Package Sources"]
            direction LR
-           Bzl["Bzlmod<br/>Pigweed Bazel Registry (PBR)<br/>or local --registry"]
+           Bzl["Bzlmod &amp; SDKs<br/>Pigweed Bazel Registry (PBR),<br/>pw_zephyr_config, --registry"]
            Crates["crates.io (@rust_crates)<br/>pw_rust_crates +<br/>override_repo"]
            PyPI["PyPI (@pigweed_python_packages)<br/>PIGWEED_PIP_INDEX_URL or<br/>pw_py_packages + override_repo"]
-           CIPD["CIPD (pw_cxx_toolchain, pw_rust, cipd)<br/>SHA-256 packages, custom<br/>cc_toolchain, or override_repo"]
+           Lang["Go &amp; Maven<br/>go.sum, pw_maven_deps,<br/>maven_install.json"]
+           CIPD["CIPD &amp; rule runtimes<br/>SHA-256 packages, custom<br/>toolchains, override_repo"]
        end
 
        Up -->|"activates"| Dev
@@ -80,6 +82,7 @@ around three ideas:
        Mod --> Bzl
        Mod --> Crates
        Mod --> PyPI
+       Mod --> Lang
        Mod --> CIPD
 
 ----------------------
@@ -110,7 +113,8 @@ Registry (PBR)**:
 * **Vetted boundary, retention, and quarantine**: Disabling ``bcr.bazel.build``
   (for example, ``common --registry=https://<mirror>/pigweed-registry`` in
   ``.bazelrc``) prevents silent fallback to unvetted transitive modules or
-  versions while preserving MVS checks across the curated graph. Published
+  versions while still running Minimum Version Selection (MVS) across the
+  curated graph. Published
   versions stay available for fixed release branches and are removed only for
   emergency security revocations. Paired with
   ``common --incompatible_autoload_externally=`` (disabling legacy implicit rule
@@ -128,22 +132,23 @@ overrides), giving each file a clear role:
 * **Core Module File** (:cs:`MODULE.bazel`): Declares ``module(name =
   "pigweed")``, minimum compatible consumer ``bazel_dep()`` versions, Pigweed's
   wrapper and toolchain extensions (``pw_rust_crates``, ``pw_py_packages``,
-  ``pw_cxx_toolchain``, ``pw_rust``, and ``cipd``), ``use_repo(...)`` bindings,
-  and ``include()`` calls to the Resolution Module File and Dev Module File.
-  Every downstream project evaluates this file.
+  ``pw_maven_deps``, ``pw_cxx_toolchain``, ``pw_rust``, and ``cipd``),
+  ``use_repo(...)`` bindings, and ``include()`` calls to the Resolution Module
+  File and Dev Module File. Every downstream project evaluates this file.
 * **Resolution Module File** (``bazel/resolve.MODULE.bazel``): Holds Pigweed's
-  root-only module overrides along with ``crate`` (``crate.from_cargo``) and
-  ``pip`` (``pip.default`` / ``pip.parse``) initialized via
-  ``use_extension(..., dev_dependency = True)``. Because ``include()`` files are
-  lexically scoped, it binds its own ``dev_dependency = True`` handles to
-  ``pw_rust_crates`` and ``pw_py_packages`` and connects Pigweed's resolved
-  hubs via ``override_repo``. Bazel skips ``dev_dependency = True`` extension
-  usages and ignores overrides when Pigweed is consumed as ``@pigweed``, so
-  downstream builds never evaluate Pigweed's Cargo or ``pip`` manifests or hit
+  root-only module overrides along with ``crate`` (``crate.from_cargo``),
+  ``pip`` (``pip.default`` / ``pip.parse``), and ``maven`` (``maven.install``)
+  initialized via ``use_extension(..., dev_dependency = True)``. Because
+  ``include()`` files are lexically scoped, it binds its own
+  ``dev_dependency = True`` handles to ``pw_rust_crates``, ``pw_py_packages``,
+  and ``pw_maven_deps`` and connects Pigweed's resolved hubs via
+  ``override_repo``. Bazel skips ``dev_dependency = True`` extension usages and
+  ignores overrides when Pigweed is consumed as ``@pigweed``, so downstream
+  builds never evaluate Pigweed's Cargo, ``pip``, or Maven manifests or hit
   extension hub conflicts. Downstream projects cannot ``include()`` this file
-  directly; to reuse Pigweed's Rust or Python pins, pass ``@pigweed//...``
-  lockfile targets to ``crate.from_cargo`` or ``pip.parse`` in your own
-  ``MODULE.bazel``.
+  directly; to reuse Pigweed's Rust, Python, or Maven pins, pass
+  ``@pigweed//...`` lockfile targets to ``crate.from_cargo``, ``pip.parse``,
+  or ``maven.install`` in your own ``MODULE.bazel``.
 * **Dev Module File** (``bazel/dev.MODULE.bazel``): Holds
   ``bazel_dep(..., dev_dependency = True)``,
   ``use_extension(..., dev_dependency = True)``, and dev-only toolchains
@@ -258,6 +263,9 @@ vendored repository:
    # Or replace @rust_crates directly with a single custom repository:
    # override_repo(pw_rust_crates, rust_crates = "local_rust_crates")
 
+Downstream projects that use additional Cargo workspaces can follow this same
+wrapper extension and ``override_repo`` pattern for each one.
+
 Python packages (PyPI)
 ======================
 Pigweed resolves Python packages through ``rules_python``'s ``pip`` extension
@@ -279,10 +287,12 @@ available; ``sdist``-only packages are built locally with ``--no-index`` and
      common --repo_env=PIGWEED_PIP_INDEX_URL=https://<mirror>/simple
      common --credential_helper=<mirror-host>=%workspace%/tools/cred_helper
 
-  Note that ``rules_python`` evaluates ``pip.default`` tags only in the root
-  module: downstream roots reusing Pigweed's lockfiles must also declare
-  ``pip.default`` in their root ``MODULE.bazel`` when overriding ``index_url``
-  or mapping Pigweed's ``none_any_mcu`` platform for MCU builds.
+  ``PIGWEED_PIP_INDEX_URL`` applies only to Pigweed's own ``pip.parse``.
+  Because ``rules_python`` 2.4+ ignores ``pip.default`` outside the root
+  module, your root ``MODULE.bazel`` must also call ``pip.default`` to map
+  ``none_any_mcu`` and set a fallback ``index_url`` for any transitive
+  ``pip.parse`` that omits ``experimental_index_url``. (For Python
+  interpreters, see *Prebuilt runtimes and rule toolchains* below.)
 * **Consumer vs. dev split**: Consumer build, code-generation, and host
   library packages (``@pigweed_python_packages``) are exposed via a thin
   ``pw_py_packages`` wrapper extension (``pw_build/pw_py_packages_extension.bzl``)
@@ -366,12 +376,78 @@ extensions—``cipd`` (:cs:`pw_env_setup/bazel/cipd/defs.bzl`),
        )
        override_repo(cipd_ext, **{"pigweed.linux_sysroot": "local_linux_sysroot"})
 
+Go modules (go.mod)
+===================
+Pigweed manages Go dependencies with ``gazelle``'s ``go_deps`` extension, using
+:cs:`go.mod` and :cs:`go.sum`. ``go_deps`` runs MVS across all Bazel modules and
+verifies downloads against the SHA-256 ``h1:`` checksums in :cs:`go.sum`.
+
+You can redirect Go module downloads to a mirror or offline directory with
+``--repo_env=GOPROXY=...`` without editing build files. Contributor-only Go
+tools remain in the Dev Module File, and Go targets and formatters share one
+``go_sdk`` toolchain.
+
+Java and Android packages (Maven)
+=================================
+Pigweed manages JVM libraries with ``rules_jvm_external`` through
+``@pigweed_maven_deps``. Artifacts are pinned in ``maven_install.json`` with
+``strict_visibility = True``, allowing Bazel to download verified JARs directly
+rather than invoking unpinned external Maven resolution subprocesses, while
+catching undeclared transitive imports.
+
+Pigweed's default ``maven.install`` configuration is declared in the Resolution
+Module File through a ``pw_maven_deps`` wrapper extension, while test JARs are
+in the Dev Module File. Projects that do not build Java skip Maven evaluation
+entirely. Java and Android consumers can override ``@pigweed_maven_deps`` with
+``override_repo(pw_maven_deps, ...)``—for example, to select the ``-android``
+variant of ``guava``—or mirror downloads with ``--downloader_config``.
+
+JavaScript and TypeScript (pnpm)
+================================
+Pigweed manages Node packages with ``aspect_rules_js`` and ``pnpm``. Packages
+are pinned in ``pnpm-lock.yaml`` with SHA-512 digests, paired with
+``pnpm-workspace.yaml`` lifecycle-script allowlists (``allowBuilds``) and
+release-age policies (``minimumReleaseAge``).
+
+All Node rules (``rules_nodejs``, ``aspect_rules_js``, ``aspect_rules_esbuild``)
+and toolchains are declared in the Dev Module File, so downstream firmware
+builds never download Node toolchains or JavaScript bundlers. Projects behind a
+corporate proxy can redirect registry requests with ``--downloader_config`` (or
+configure ``npm.npm_translate_lock`` to read a ``.npmrc``).
+
+Prebuilt runtimes and rule toolchains
+=====================================
+Some Bazel rulesets download runtimes or build helpers outside CIPD, such as
+``python.toolchain`` (from GitHub and ``releases.astral.sh``), ``go_sdk``,
+``node.toolchain``, ``remotejdk``, ``prebuilt_protoc``, and
+``rules_probe_rs``.
+
+Runtimes required only for Pigweed linting, documentation, or hardware tests
+belong in the Dev Module File so downstream builds skip them. For active
+runtimes, you can redirect download URLs through PBR or
+``--downloader_config``. You can also pin custom Python interpreter archives
+with ``python.single_version_override`` or register custom toolchains in your
+root ``MODULE.bazel``.
+
+Vendor and platform SDKs
+========================
+Silicon HALs, board support packages, and platform SDKs are typically not
+distributed through public language package registries. Consumer HALs and C/C++
+libraries are hosted in PBR with reviewed ``BUILD.bazel`` overlays, patches,
+and SHA-256 digests, while contributor-only SDKs (such as Fuchsia) remain in the
+Dev Module File.
+
+Configurable hardware and SDK bindings follow the same wrapper extension and
+``override_repo`` pattern as Rust, Python, and Maven. For example,
+``pw_zephyr_config`` (:cs:`zephyr/config/pw_zephyr_config.bzl`) exposes
+``@kconfig``, ``@zephyr``, and ``@zephyr_version``.
+
 Enforcing zero-network builds
 =============================
-Air-gapped CI pipelines and network-jailed AI agent sandboxes can
-deterministically verify zero external network access—and block unvetted package
-names at resolution time—by combining a local PBR checkout, repository
-overrides, and Bazel's downloader controls:
+Air-gapped CI pipelines and network-isolated sandboxes can deterministically
+verify zero external network access—and block unvetted package names at
+resolution time—by combining a local PBR checkout, repository overrides, and
+Bazel's downloader controls:
 
 .. code-block:: output
 
@@ -392,10 +468,22 @@ require ``"type": "local_path"`` or local ``"type": "git_repository"`` PBR
 entries (alongside vendored or local crate, wheel, and toolchain repositories)
 or a pre-populated ``--repository_cache`` / ``--distdir``.
 
+On workstations and connected CI builds, you can also configure a host
+allowlist in ``--downloader_config`` (``allow <host>`` followed by ``block *``)
+and run presubmit checks on ``MODULE.bazel`` and lockfiles to catch unapproved
+URLs.
+
+Bazel's downloader flags only restrict HTTP fetches performed by Bazel itself.
+Repository rules that invoke external subprocesses (such as ``cipd``,
+``git_repository``, ``go mod download``, or unpinned ``maven.install`` calls)
+bypass ``block *``. Complete zero-network enforcement therefore requires running
+CI in an environment with network access disabled (such as an isolated
+container).
+
 Ecosystem summary
 =================
 The table below summarizes the repository bindings, default sources, integrity
-controls, and override mechanisms across all four ecosystems:
+controls, and override mechanisms across Pigweed's dependency ecosystems:
 
 .. list-table::
    :header-rows: 1
@@ -429,6 +517,26 @@ controls, and override mechanisms across all four ecosystems:
        provenance
      - Custom ``cc_toolchain`` registration, toolchain tag overrides, or local
        repos via ``override_repo(...)`` on active CIPD extensions
+   * - **Go**
+     - ``go_deps``, ``go_sdk``
+     - :cs:`go.mod` + SHA-256 :cs:`go.sum` ``h1:`` checksums
+     - ``--repo_env=GOPROXY=...`` or custom ``go_sdk`` / ``override_repo``
+   * - **Maven (JVM)**
+     - ``@pigweed_maven_deps`` (``pw_maven_deps``)
+     - Pinned ``maven_install.json`` + ``strict_visibility = True``
+     - ``override_repo(pw_maven_deps, ...)`` or ``--downloader_config``
+   * - **JS / TS (pnpm)**
+     - ``pnpm``, ``aspect_rules_js`` (Dev Module File)
+     - ``pnpm-lock.yaml`` (SHA-512 digests) + ``pnpm-workspace.yaml``
+       (``allowBuilds``, release-age policies)
+     - Internal npm registry (``--downloader_config`` or repo ``.npmrc``) or
+       local store; skipped downstream
+   * - **Runtimes & SDKs**
+     - ``python.toolchain``, ``remotejdk``, ``prebuilt_protoc``,
+       ``pw_zephyr_config``
+     - PBR overlays, rule checksums, or upstream CIPD
+     - ``--downloader_config`` host rewrites,
+       ``python.single_version_override``, PBR overlays, or ``override_repo``
 
 -------------------------------
 Operating across user workflows
@@ -529,13 +637,18 @@ Adding a package
      regenerate the SHA-256 hash-pinned platform lockfiles.
    * **CIPD**: Declare the SHA-256 package digest in ``cipd_ext`` (non-dev) or
      ``cipd_dev_ext`` (dev-only).
+   * **Go**: Update :cs:`go.mod` and :cs:`go.sum`.
+   * **Maven**: Declare the artifact coordinate and regenerate
+     ``maven_install.json``.
+   * **pnpm**: Update ``package.json`` and regenerate ``pnpm-lock.yaml``.
 
 Updating a package
 ==================
 * **Upstream Pigweed and fast-rolling downstream projects**: Admit the new
   version to PBR or regenerate the lockfile (``MODULE.bazel.lock``,
-  ``Cargo.lock``, or Python lockfiles), bump the minimum ``bazel_dep()`` floor
-  in ``MODULE.bazel`` only if the code requires newer APIs, and verify host,
+  ``Cargo.lock``, Python lockfiles, :cs:`go.sum`, ``maven_install.json``, or
+  ``pnpm-lock.yaml``), bump the minimum ``bazel_dep()`` floor in
+  ``MODULE.bazel`` only if the code requires newer APIs, and verify host,
   target, and non-root CI builds.
 * **Controlled-cadence projects**: Update pinned versions in your root
   ``MODULE.bazel`` and lockfiles directly against PBR (or promote versions into
@@ -550,13 +663,14 @@ Swapping or overriding a package
   ``--registry`` entry in ``.bazelrc``, or use ``single_version_override`` /
   ``archive_override`` / ``local_path_override`` in the root ``MODULE.bazel``
   for local testing.
-* **crates.io, PyPI, and CIPD**: Use the extension ``override_repo`` hooks,
-  ``--repo_env=PIGWEED_PIP_INDEX_URL=...``, or custom toolchain options
-  summarized in *Ecosystem summary* above.
+* **Language packages, CIPD, and runtimes**: Use the extension
+  ``override_repo`` hooks, ``--repo_env=PIGWEED_PIP_INDEX_URL=...``,
+  ``--repo_env=GOPROXY=...``, ``--downloader_config`` host rewrites, or custom
+  toolchain options from *Ecosystem summary* above.
 
 Removing a package
 ==================
-Remove the declaration from the Core Module File (or Dev Module File)
-and the corresponding ``Cargo.toml``, requirements file, or CIPD extension
-declaration, regenerate lockfiles, and retire any temporary PBR patches once
-upstream fixes land.
+Remove the entry from ``MODULE.bazel`` (or ``bazel/dev.MODULE.bazel``) and its
+upstream manifest—such as ``Cargo.toml``, requirements files, ``cipd`` tags,
+:cs:`go.mod`, ``maven.install``, or ``package.json``—then regenerate the
+lockfiles and drop any PBR patches that are no longer needed.

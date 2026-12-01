@@ -4,14 +4,15 @@
 Roadmap & status
 ================
 This page captures Pigweed's dependency implementation status and roadmap
-(current as of **November 30, 2026**) for its
+(current as of **December 1, 2026**) for its
 :ref:`dependency architecture <docs-build-dependency-architecture>`.
 
 .. note::
 
    Full hermetic dependency management targets Bazel, Pigweed's primary build
-   system. GN and CMake builds continue to use :ref:`module-pw_env_setup`,
-   :ref:`module-pw_package`, and project-managed source checkouts.
+   system. GN and CMake builds continue to use :ref:`module-pw_env_setup` and
+   :ref:`module-pw_package`, while Android Soong (``Android.bp``) builds rely
+   on project-managed source checkouts.
 
 --------------
 Current status
@@ -42,6 +43,15 @@ Pigweed:
   :cs:`pw_build/py/module_bazel_leak_test.py`. :ref:`module-pw_fortifier`
   scanners and :cs:`pw_build/py/pw_build/bazel_to_gn.py` follow ``include()``
   into both files.
+* **Go and JavaScript workspaces**: Go dependencies resolve through
+  :cs:`go.mod` and :cs:`go.sum` using ``gazelle`` ``go_deps``. ``pw_web``
+  pins packages in :cs:`pw_web/pnpm-lock.yaml` (with SHA-512 hashes), and
+  :cs:`pw_web/pnpm-workspace.yaml` configures ``allowBuilds`` and
+  ``minimumReleaseAgeExclude``.
+* **Configurable platform hooks**: ``pw_zephyr_config``
+  (:cs:`zephyr/config/pw_zephyr_config.bzl`) already uses this
+  ``override_repo`` pattern in production to expose ``@kconfig``,
+  ``@zephyr``, and ``@zephyr_version``.
 
 -------------------
 Current limitations
@@ -62,6 +72,28 @@ Current limitations
   resolves Bazel modules directly against ``bcr.bazel.build``, and a number of
   upstream-only build rules, Python packages, crates, and CIPD tools have not
   yet been isolated behind ``dev_dependency = True``.
+* **Unpinned Maven dependencies**: ``@pigweed_maven_deps`` still evaluates in
+  the Core Module File without a pinned ``maven_install.json`` lockfile or
+  wrapper extension. Test JARs are mixed with consumer JARs, and
+  ``pw_rpc/java`` relies on an undeclared ``error_prone_annotations``
+  dependency.
+* **JS/TS build isolation and lockfile gaps**: ``aspect_rules_js``,
+  ``aspect_rules_esbuild``, and ``rules_nodejs`` remain non-dev dependencies.
+  Duplicate ``package-lock.json`` files remain alongside ``pnpm-lock.yaml``,
+  :cs:`pw_presubmit/py/pw_presubmit/npm_presubmit.py` still runs
+  ``npm install``, :ref:`module-pw_fortifier` does not yet parse
+  ``pnpm-lock.yaml``, and ``minimumReleaseAge`` is not configured alongside
+  ``minimumReleaseAgeExclude``.
+* **Go manifest exports and duplicate toolchains**: Root :cs:`BUILD.bazel`
+  does not yet export :cs:`go.mod` and :cs:`go.sum`, dev-only Go tools are
+  still declared in the non-dev ``go_deps`` configuration, and CIPD's
+  ``pigweed.go`` (``gofmt``) duplicates ``go_sdk``.
+* **Mutable CIPD tags and version checks**: CIPD pins still use mutable tags
+  (``git_revision:`` and ``version:``) instead of SHA-256 instance IDs.
+  :cs:`pw_env_setup/bazel/cipd/private/versions/classify.bzl` checks for
+  64-character hex instead of CIPD's 44-character base64url instance IDs
+  (and treats key-value tags as immutable), while ``pw_cxx_toolchain`` and
+  ``pw_rust`` still use ``cipd_rules.bzl``.
 
 -------
 Roadmap
@@ -71,44 +103,60 @@ Pigweed is completing the
 milestones:
 
 #. **Split MODULE.bazel into Core, Resolution, and Dev Module Files and prune
-   dev dependencies**: The three-file layout and its tooling support are in
-   place (see `Current status`_); populating the files remains. Expose
-   ``@rust_crates`` (with stub ``crates_std`` and ``crates_no_std`` hubs on
-   ``pw_rust_crates``) and
-   ``@pigweed_python_packages`` (via a ``pw_py_packages`` wrapper extension) in
-   the Core Module File. Isolate Pigweed's default ``crate`` and ``pip``
-   extensions under ``use_extension(..., dev_dependency = True)`` in the
-   Resolution Module File (``bazel/resolve.MODULE.bazel``) wired with
-   ``override_repo`` so downstream projects skip upstream manifest evaluation,
-   use ``@rules_rust`` ``crate`` or ``@rules_python`` ``pip`` independently, or
-   bind their own hubs uniformly with ``override_repo``. Also export
+   dev dependencies**: The three-file layout and its tooling checks are in place
+   (see `Current status`_); next is moving the bindings into those files. Expose
+   ``@rust_crates`` (via ``pw_rust_crates`` with ``crates_std`` and
+   ``crates_no_std`` stubs), ``@pigweed_python_packages`` (via
+   ``pw_py_packages``), and ``@pigweed_maven_deps`` (via ``pw_maven_deps``) in
+   the Core Module File. Move Pigweed's default ``crate``, ``pip``, and
+   ``maven`` extensions into :cs:`bazel/resolve.MODULE.bazel` as
+   ``dev_dependency = True`` usages wired with ``override_repo``. That way,
+   downstream projects avoid evaluating Pigweed's manifests and can run those
+   package managers independently or substitute their own hubs. Also export
    ``Cargo.toml`` and ``Cargo.lock`` from
-   ``third_party/crates_io/crates_{std,no_std}/BUILD.bazel`` (matching the
-   already-exported Python lockfiles in :cs:`pw_env_setup/py/BUILD.bazel`),
-   migrate ``pip`` index configuration to ``pip.default(index_url = ...)`` with
-   ``envsubst`` retained on ``pip.parse``, and move upstream-only dependencies
-   into the Dev Module File (``bazel/dev.MODULE.bazel``):
+   ``third_party/crates_io/crates_{std,no_std}/BUILD.bazel`` (matching
+   :cs:`pw_env_setup/py/BUILD.bazel`), move ``pip`` index configuration to
+   ``pip.default(index_url = ...)`` with ``envsubst`` on ``pip.parse``, and
+   isolate upstream-only dependencies in ``bazel/dev.MODULE.bazel``:
 
-   * **Bzlmod**: Move **10** more upstream-only modules to the Dev Module
-     File, reducing Core Module File ``bazel_dep`` entries from **34 to 24**
-     (**38** total), and expand non-root CI leak checks.
+   * **Bzlmod**: Move **10** more non-dev upstream modules (including
+     ``rules_probe_rs``, ``rules_libusb``, ``picotool``, and the JS/TS rule
+     sets below) to the Dev Module File, reducing Core Module File non-dev
+     ``bazel_dep`` entries from **34 to 24** (**38** total), and expand
+     non-root CI leak checks.
    * **crates.io**: Split upstream-only test, CLI, and board-example crates out
      of ``crates_std`` (**32** crates) and ``crates_no_std`` (**13** crates)
-     into ``crates_std_dev`` and ``crates_no_std_dev`` inside the Dev Module
-     File.
-   * **PyPI**: Split documentation, lint, and test packages out of the main
-     lockfile, reducing locked consumer Python packages from **130 to 56**.
-   * **CIPD**: Move **4** remaining upstream-only formatter, GN, and emulator
-     repositories (``qemu``, ``buildifier``, ``gn``, ``go``) from ``cipd_ext``
-     to ``cipd_dev_ext`` (keeping ``bloaty`` in ``cipd_ext`` because public
-     :cs:`pw_bloat/py/BUILD.bazel` depends on it), standardize SHA-256 instance
-     digests with SLSA provenance, and align multi-tier root-wins tag precedence
-     across CIPD and toolchain extensions.
+     into ``crates_std_dev`` and ``crates_no_std_dev``, and audit the
+     transitive ``@crates`` hub (**18** crates).
+   * **PyPI**: Split documentation, lint, and test packages out of the
+     **130**-package main lockfile into a dev lockfile.
+   * **CIPD**: Update
+     :cs:`pw_env_setup/bazel/cipd/private/versions/classify.bzl` for
+     44-character base64url instance IDs, migrate ``pw_cxx_toolchain`` and
+     ``pw_rust`` off ``cipd_rules.bzl``, and move the **4** remaining dev-only
+     tools (``qemu``, ``buildifier``, ``gn``, ``go``) to ``cipd_dev_ext`` while
+     updating ``pw_presubmit/py`` defaults and ``pw_kernel/examples/adventure``.
+     (``bloaty`` stays in ``cipd_ext`` for :cs:`pw_bloat/py/BUILD.bazel`.)
+     Standardize SHA-256 instance IDs with SLSA provenance and align root-wins
+     tag precedence.
+   * **Maven**: Pin ``maven_install.json`` with ``strict_visibility = True``,
+     declare ``error_prone_annotations``, move test JARs to the Dev Module File,
+     and bind ``@pigweed_maven_deps`` through ``pw_maven_deps``.
+   * **Go**: Export :cs:`go.mod` and :cs:`go.sum` from root :cs:`BUILD.bazel`,
+     move dev-only Go tools to the Dev Module File, and standardize on
+     ``go_sdk``.
+   * **JS / TS**: Remove legacy ``package-lock.json`` files, set
+     ``minimumReleaseAge``, add ``pnpm`` support to :ref:`module-pw_fortifier`,
+     generate TS protobufs with Bazel's ``protoc``, pin or bundle
+     ``pw_console`` HTML scripts, and retire ``docker/Dockerfile.cache``.
 
-#. **Launch the Pigweed Bazel Registry and static archive mirror**: Stand up the
-   Git-reviewed PBR repository and automated CI publishing pipeline to immutable
-   static storage (stripping root-only ``include()`` lines when publishing
-   ``@pigweed`` itself to PBR), migrate ``single_version_override`` patches
-   and third-party ``BUILD.bazel`` overlays into PBR ``source.json`` metadata,
-   and switch Pigweed's ``.bazelrc`` to resolve exclusively from PBR with
-   ``bcr.bazel.build`` disabled.
+#. **Launch the Pigweed Bazel Registry and static archive mirror**: Set up the
+   Git-reviewed PBR repository and CI publishing pipeline to immutable static
+   storage (stripping root-only ``include()`` lines when publishing ``@pigweed``
+   itself). Move ``single_version_override`` patches, ``BUILD.bazel`` overlays,
+   nested workspace patches, and consumer SDKs (``stm32cube``, ``cmsis``,
+   ``mcuxpresso``, ``smartfusion_mss``) into PBR ``source.json`` metadata,
+   keeping dev-only SDKs like ``fuchsia_infra`` in the Dev Module File. Then
+   switch Pigweed's ``.bazelrc`` to resolve exclusively from PBR with
+   ``bcr.bazel.build`` disabled, and add ``--downloader_config`` host
+   allowlists and static lockfile checks in CI.

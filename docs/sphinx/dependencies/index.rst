@@ -11,10 +11,10 @@ Dependencies
    for current status.
 
 Modern projects assemble software across many ecosystems: C and C++ libraries,
-Rust crates, Python, Go, and Java packages, code generators, silicon vendor
-SDKs, and cross-compilation toolchains. Governing these external dependencies is
-one of the largest sources of supply chain risk, maintenance toil, and
-integration overhead in modern software projects.
+Rust crates, Python, Go, Java, and JavaScript/TypeScript packages, code
+generators, silicon vendor SDKs, and cross-compilation toolchains. Governing
+these external dependencies is one of the largest sources of supply chain risk,
+maintenance toil, and integration overhead in modern software projects.
 
 This page explains the dependency problems common to large projects, the design
 principles Pigweed follows to address them, and how Pigweed's dependency model
@@ -85,7 +85,7 @@ of Pigweed and distribute that platform to product teams:
        Product["Product firmware (build root)<br/>Owns concrete lockfiles, versions, and mirrors"]
        Platform["Intermediate platform (such as OpenPRoT or a silicon SDK)<br/>Builds standalone, or declares min versions downstream"]
        Pigweed["Foundational SDK (Pigweed)<br/>Declares minimum versions and vetted fixes"]
-       External["Resolved external dependencies<br/>Final C/C++, Rust, Python, Go, Java, and toolchain versions"]
+       External["Resolved external dependencies<br/>Final C/C++, Rust, Python, Go, Java, JS/TS, and toolchain versions"]
 
        Product -->|"depends on"| Platform
        Platform -->|"depends on"| Pigweed
@@ -185,18 +185,18 @@ locally or layer an internal registry on top of it.
 
 Let top-level projects swap language packages and toolchains
 ============================================================
-Language package managers (such as Cargo for Rust and ``pip`` for Python) and
-prebuilt binary toolchains cannot always be served from one source registry.
-Pigweed's build definitions therefore refer to language package sets and
-toolchains by name rather than hardcoding upstream URLs or lockfiles.
+Language package managers (Cargo, ``pip``, Go, Maven, and ``pnpm``) and prebuilt
+binary toolchains cannot always be served from one source registry. Pigweed's
+build definitions therefore refer to language package sets and toolchains by
+name rather than hardcoding upstream URLs or lockfiles.
 
 By default, builds resolve those names against Pigweed's hash-verified
 lockfiles and default package sources. When your project needs different
 sources or versions, you can override those defaults without editing Pigweed:
 
 * Redirect downloads through an internal artifact proxy or mirror.
-* Resolve Pigweed's Rust or Python dependencies through your project's own
-  lockfiles so every layer shares one set of resolved versions.
+* Resolve Pigweed's Rust, Python, Go, or Maven dependencies through your
+  project's own lockfiles so every layer shares one set of resolved versions.
 * Point to locally vendored packages or custom compilers for offline and
   target-specific builds.
 
@@ -232,10 +232,10 @@ Explore further
       :link-type: ref
       :class-item: sales-pitch-cta-primary
 
-      See how Pigweed implements this architecture across Bzlmod, crates.io,
-      PyPI, and CIPD, how upstream Pigweed developers, downstream product
-      developers, and platform builders operate it, and how packages move
-      through their lifecycle.
+      See how Pigweed implements this architecture across Bzlmod, language
+      package managers, prebuilt toolchains, and platform SDKs, how upstream
+      Pigweed developers, downstream product developers, and platform builders
+      operate it, and how packages move through their lifecycle.
 
    .. grid-item-card:: :octicon:`milestone` Roadmap & status
       :link: docs-dependencies-roadmap
