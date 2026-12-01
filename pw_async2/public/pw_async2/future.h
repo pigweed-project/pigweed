@@ -581,6 +581,31 @@ class InvokeConstruct {
 template <typename Fn>
 InvokeConstruct(Fn&&) -> InvokeConstruct<Fn>;
 
+// Checks that a non-empty pack of combinator sub-futures are value-stored
+// non-cv-qualified `Future` types. Kept at namespace scope so constructor
+// SFINAE in `SelectFuture` and `JoinFuture` can evaluate it without
+// instantiating the class template body during GCC CTAD.
+template <typename... Futures>
+inline constexpr bool kAreValidCombinatorFutures =
+    sizeof...(Futures) > 0 && (!std::is_reference_v<Futures> && ...) &&
+    (!std::is_const_v<Futures> && ...) &&
+    (!std::is_volatile_v<Futures> && ...) && (Future<Futures> && ...);
+
+template <typename... Ts>
+struct TypeList {};
+
+template <typename FuturesList, typename FnsList, typename Enable = void>
+struct AreFactoriesFor : std::false_type {};
+
+template <typename... Futures, typename... Fns>
+struct AreFactoriesFor<TypeList<Futures...>,
+                       TypeList<Fns...>,
+                       std::enable_if_t<sizeof...(Futures) == sizeof...(Fns) &&
+                                        sizeof...(Futures) != 0 &&
+                                        (std::is_invocable_v<Fns&&> && ...)>>
+    : std::conjunction<std::is_same<std::invoke_result_t<Fns&&>, Futures>...> {
+};
+
 }  // namespace internal
 
 }  // namespace pw::async2

@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "pw_assert/assert.h"
@@ -22,47 +23,106 @@
 #include "pw_async2/poll.h"
 #include "pw_async2/task.h"
 namespace pw::async2 {
+namespace internal {
+
+// Guards `JoinFuture` member types so invalid `Futures` fail cleanly at
+// `JoinFuture`'s `static_assert`s without secondary instantiation errors.
+template <bool kValid, typename... Futures>
+struct JoinFutureTraits {
+  using value_type = std::tuple<FutureValue<Futures>...>;
+  using Tuple = std::tuple<Futures...>;
+  using OutputsTuple = std::tuple<Poll<typename Futures::value_type>...>;
+  static constexpr OutputsTuple MakeEmptyOutputs() {
+    return OutputsTuple(Poll<typename Futures::value_type>(Pending())...);
+  }
+};
+
+template <typename... Futures>
+struct JoinFutureTraits<false, Futures...> {
+  using value_type = ReadyType;
+  using Tuple = std::tuple<>;
+  using OutputsTuple = std::tuple<>;
+  static constexpr OutputsTuple MakeEmptyOutputs() { return {}; }
+};
+
+}  // namespace internal
 
 /// @submodule{pw_async2,combinators}
 
 template <typename... Futures>
-class JoinFuture {
+class [[nodiscard]] JoinFuture {
+ private:
+  static constexpr bool kValidFutures =
+      internal::kAreValidCombinatorFutures<Futures...>;
+  using Traits = internal::JoinFutureTraits<kValidFutures, Futures...>;
+
  public:
-  using value_type = std::tuple<FutureValue<Futures>...>;
+  static_assert(sizeof...(Futures) > 0u, "Cannot join an empty set of futures");
+  static_assert((!std::is_reference_v<Futures> && ...),
+                "JoinFuture stores futures by value; reference types are not "
+                "supported");
+  static_assert((!std::is_const_v<std::remove_reference_t<Futures>> && ...),
+                "Futures in JoinFuture must not be const");
+  static_assert((!std::is_volatile_v<std::remove_reference_t<Futures>> && ...),
+                "Futures in JoinFuture must not be volatile");
+  static_assert(((std::is_reference_v<Futures> || std::is_const_v<Futures> ||
+                  std::is_volatile_v<Futures> || Future<Futures>) &&
+                 ...),
+                "All types in JoinFuture must be Future types");
 
-  constexpr JoinFuture()
-      : outputs_(Poll<typename Futures::value_type>(Pending())...) {}
+  using value_type = typename Traits::value_type;
 
-  [[nodiscard]] bool is_pendable() const { return state_.is_pendable(); }
+  constexpr JoinFuture() : outputs_(Traits::MakeEmptyOutputs()) {}
 
-  [[nodiscard]] bool is_complete() const { return state_.is_complete(); }
+  template <bool kEnable = internal::kAreValidCombinatorFutures<Futures...>,
+            std::enable_if_t<kEnable, int> = 0>
+  explicit constexpr JoinFuture(Futures&&... futures)
+      : futures_(std::move(futures)...),
+        outputs_(Poll<typename Futures::value_type>(Pending())...),
+        state_(FutureState::kPending) {}
+
+  /// Constructs a `JoinFuture` by invoking each `make_futures` callable to
+  /// construct the corresponding sub-future directly in place.
+  ///
+  /// @note The invocation order of `make_futures` is unspecified.
+  template <typename... Fns,
+            std::enable_if_t<
+                internal::AreFactoriesFor<internal::TypeList<Futures...>,
+                                          internal::TypeList<Fns...>>::value,
+                int> = 0>
+  explicit constexpr JoinFuture(std::in_place_t, Fns&&... make_futures)
+      : futures_(internal::InvokeConstruct(std::forward<Fns>(make_futures))...),
+        outputs_(Traits::MakeEmptyOutputs()),
+        state_(FutureState::kPending) {}
+
+  [[nodiscard]] constexpr bool is_pendable() const {
+    return state_.is_pendable();
+  }
+
+  [[nodiscard]] constexpr bool is_complete() const {
+    return state_.is_complete();
+  }
 
   /// Attempts to complete all of the futures, returning ``Ready``
   /// with their results if all are complete.
   Poll<value_type> Pend(Context& cx) {
     PW_ASSERT(is_pendable());
-    if (!PendElements(cx, kTupleIndexSequence)) {
+    if constexpr (kValidFutures) {
+      if (!PendElements(cx, kTupleIndexSequence)) {
+        return Pending();
+      }
+
+      state_.MarkComplete();
+      return TakeOutputs(kTupleIndexSequence);
+    } else {
       return Pending();
     }
-
-    state_.MarkComplete();
-    return TakeOutputs(kTupleIndexSequence);
   }
 
  private:
-  static_assert(sizeof...(Futures) > 0u, "Cannot join an empty set of futures");
-
   static constexpr auto kTupleIndexSequence =
       std::make_index_sequence<sizeof...(Futures)>();
-  using TupleOfOutputValues = std::tuple<FutureValue<Futures>...>;
-
-  template <typename... Fs>
-  friend constexpr auto Join(Fs&&...);
-
-  explicit constexpr JoinFuture(Futures&&... futures)
-      : futures_(std::move(futures)...),
-        outputs_(Poll<typename Futures::value_type>(Pending())...),
-        state_(FutureState::kPending) {}
+  using TupleOfOutputValues = typename Traits::value_type;
 
   /// Pends all non-completed futures at indices ``Is...`.
   ///
@@ -86,27 +146,28 @@ class JoinFuture {
   /// Takes the results of all futures at indices ``Is...`.
   template <size_t... Is>
   Poll<TupleOfOutputValues> TakeOutputs(std::index_sequence<Is...>) {
-    return Poll<TupleOfOutputValues>(
-        std::tuple<FutureValue<Futures>...>(TakeOutput<Is>()...));
+    return Poll<TupleOfOutputValues>(TupleOfOutputValues(TakeOutput<Is>()...));
   }
 
   /// Takes the result of the future at index ``kTupleIndex``.
   template <size_t kTupleIndex>
   FutureValue<
-      typename std::tuple_element<kTupleIndex, std::tuple<Futures...>>::type>&&
+      typename std::tuple_element<kTupleIndex, typename Traits::Tuple>::type>&&
   TakeOutput() {
     return std::move(std::get<kTupleIndex>(outputs_).value());
   }
 
-  static_assert((Future<Futures> && ...),
-                "All types in JoinFuture must be Future types");
-  std::tuple<Futures...> futures_;
-  std::tuple<Poll<typename Futures::value_type>...> outputs_;
+  typename Traits::Tuple futures_;
+  typename Traits::OutputsTuple outputs_;
   FutureState state_;
 };
 
 template <typename... Futures>
 JoinFuture(Futures&&...) -> JoinFuture<Futures...>;
+
+template <typename... Fns>
+JoinFuture(std::in_place_t, Fns&&...)
+    -> JoinFuture<std::invoke_result_t<Fns&&>...>;
 
 /// Creates a future which pends the provided futures until all of them have
 /// completed.
@@ -115,9 +176,61 @@ JoinFuture(Futures&&...) -> JoinFuture<Futures...>;
 /// output in the order the futures were provided.
 template <typename... Futures>
 constexpr auto Join(Futures&&... futures) {
-  static_assert((Future<Futures> && ...),
+  static_assert(sizeof...(Futures) > 0u, "Cannot join an empty set of futures");
+  static_assert((!std::is_lvalue_reference_v<Futures> && ...),
+                "Join takes ownership of its futures; pass rvalues "
+                "(std::move)");
+  static_assert((!std::is_rvalue_reference_v<Futures> && ...),
+                "Do not specify explicit reference template arguments to Join");
+  static_assert((!std::is_const_v<std::remove_reference_t<Futures>> && ...),
+                "Futures passed to Join must not be const");
+  static_assert((!std::is_volatile_v<std::remove_reference_t<Futures>> && ...),
+                "Futures passed to Join must not be volatile");
+  static_assert(((std::is_reference_v<Futures> || std::is_const_v<Futures> ||
+                  std::is_volatile_v<Futures> || Future<Futures>) &&
+                 ...),
                 "All arguments to Join must be Future types");
-  return JoinFuture(std::forward<Futures>(futures)...);
+  if constexpr (internal::kAreValidCombinatorFutures<Futures...>) {
+    return JoinFuture<Futures...>(std::forward<Futures>(futures)...);
+  } else {
+    return 0;
+  }
+}
+
+/// Overload of `Join` that constructs each sub-future directly in place from
+/// factory callables.
+///
+/// @note The invocation order of `make_futures` is unspecified.
+template <typename... Fns>
+constexpr auto Join(std::in_place_t, Fns&&... make_futures) {
+  static_assert(sizeof...(Fns) > 0u, "Cannot join an empty set of futures");
+  static_assert((std::is_invocable_v<Fns&&> && ...),
+                "All arguments to Join(std::in_place, ...) must be "
+                "zero-argument factory callables");
+  if constexpr (sizeof...(Fns) > 0u && (std::is_invocable_v<Fns&&> && ...)) {
+    static_assert((!std::is_reference_v<std::invoke_result_t<Fns&&>> && ...),
+                  "Join takes ownership of its futures; factories must return "
+                  "futures by value");
+    static_assert((!std::is_const_v<std::invoke_result_t<Fns&&>> && ...),
+                  "Futures returned by Join factories must not be const");
+    static_assert((!std::is_volatile_v<std::invoke_result_t<Fns&&>> && ...),
+                  "Futures returned by Join factories must not be volatile");
+    static_assert(((std::is_reference_v<std::invoke_result_t<Fns&&>> ||
+                    std::is_const_v<std::invoke_result_t<Fns&&>> ||
+                    std::is_volatile_v<std::invoke_result_t<Fns&&>> ||
+                    Future<std::invoke_result_t<Fns&&>>) &&
+                   ...),
+                  "All factories passed to Join must return Future types");
+    if constexpr (internal::kAreValidCombinatorFutures<
+                      std::invoke_result_t<Fns&&>...>) {
+      return JoinFuture<std::invoke_result_t<Fns&&>...>(
+          std::in_place, std::forward<Fns>(make_futures)...);
+    } else {
+      return 0;
+    }
+  } else {
+    return 0;
+  }
 }
 
 /// @endsubmodule

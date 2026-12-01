@@ -778,6 +778,15 @@ re-running, the tuple stores all of their results.
 ``Select`` takes ownership of its futures. When it completes, it destroys all of
 them, including the futures that did not complete.
 
+Both :cc:`Join <pw::async2::Join>` and :cc:`Select <pw::async2::Select>` (as
+well as :cc:`JoinFuture <pw::async2::JoinFuture>` and
+:cc:`SelectFuture <pw::async2::SelectFuture>`) also provide ``std::in_place``
+overloads accepting zero-argument factory callables, e.g.
+``Select(std::in_place, [&] { return ch1.Receive(); }, [&] { return ch2.Receive(); })``.
+Each sub-future is constructed directly inside the combinator's tuple storage
+without temporary stack objects or moves. Note that the invocation order of the
+factory callables is unspecified.
+
 .. _module-pw_async2-futures-select-loop:
 
 Selecting in a loop

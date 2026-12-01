@@ -561,10 +561,12 @@ pw_add_test(pw_async2.join_test
     join_test.cc
   PRIVATE_DEPS
     pw_async2
+    pw_async2._in_place_testing
     pw_async2.join
     pw_async2.testing
     pw_async2.value_future
     pw_compilation_testing._pigweed_only_negative_compilation
+    pw_unit_test.constexpr
   GROUPS
     modules
     pw_async2
@@ -590,6 +592,8 @@ pw_add_test(pw_async2.select_test
     select_test.cc
   PRIVATE_DEPS
     pw_async2
+    pw_async2._in_place_testing
+    pw_async2.future_or_value
     pw_async2.select
     pw_async2.testing
     pw_async2.value_future

@@ -22,9 +22,12 @@
 #include "pw_async2/dispatcher_for_test.h"
 #include "pw_async2/func_task.h"
 #include "pw_async2/future.h"
+#include "pw_async2/future_or_value.h"
+#include "pw_async2/future_task.h"
 #include "pw_async2/poll.h"
 #include "pw_async2/task.h"
 #include "pw_async2/value_future.h"
+#include "pw_async2_private/in_place_test_util.h"
 #include "pw_compilation_testing/negative_compilation.h"
 #include "pw_containers/optional_tuple.h"
 #include "pw_polyfill/language_feature_macros.h"
@@ -115,6 +118,33 @@ PW_CONSTEXPR_TEST(SelectFuture, ConstructFromFutures, {
   auto future = Select(LiteralFuture{}, LiteralFuture{});
   PW_TEST_EXPECT_TRUE(future.is_pendable());
   PW_TEST_EXPECT_FALSE(future.is_complete());
+});
+
+PW_CONSTEXPR_TEST(SelectFuture, InPlaceFactorySelectConstexpr, {
+  auto selected = Select(
+      std::in_place,
+      [] { return LiteralFuture{}; },
+      [] { return LiteralFuture{}; });
+  PW_TEST_EXPECT_TRUE(selected.is_pendable());
+  PW_TEST_EXPECT_FALSE(selected.is_complete());
+});
+
+PW_CONSTEXPR_TEST(SelectFuture, InPlaceFactoryCtadConstexpr, {
+  pw::async2::SelectFuture ctad(
+      std::in_place,
+      [] { return LiteralFuture{}; },
+      [] { return LiteralFuture{}; });
+  PW_TEST_EXPECT_TRUE(ctad.is_pendable());
+  PW_TEST_EXPECT_FALSE(ctad.is_complete());
+});
+
+PW_CONSTEXPR_TEST(SelectFuture, InPlaceFactoryCtadPrvalueTagConstexpr, {
+  pw::async2::SelectFuture prvalue_ctad(
+      std::in_place_t{},
+      [] { return LiteralFuture{}; },
+      [] { return LiteralFuture{}; });
+  PW_TEST_EXPECT_TRUE(prvalue_ctad.is_pendable());
+  PW_TEST_EXPECT_FALSE(prvalue_ctad.is_complete());
 });
 
 PW_CONSTEXPR_TEST_IF_CPP20(SelectFuture, MoveConstructAndAssign, {
@@ -1074,6 +1104,231 @@ TEST(PwSelect, EventLoopReArmsOnlyTheCompletedFuture) {
   task.Deregister();
 }
 
+TEST(SelectFuture, InPlaceFactorySelectZeroMoves) {
+  using ::pw::async2::test::MoveCounters;
+  using ::pw::async2::test::MoveCountingFuture;
+
+  MoveCounters c1;
+  MoveCounters c2;
+  {
+    auto selected = Select(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(c1, 42, true); },
+        [&] { return MoveCountingFuture<void>(c2, 0, false); });
+    EXPECT_EQ(c1.constructed, 1);
+    EXPECT_EQ(c1.moved, 0);
+    EXPECT_EQ(c2.constructed, 1);
+    EXPECT_EQ(c2.moved, 0);
+
+    DispatcherForTest dispatcher;
+    OptionalTuple<int, pw::async2::ReadyType> results;
+    FuncTask task([&](Context& cx) -> Poll<> {
+      auto poll = selected.Pend(cx);
+      if (poll.IsPending()) {
+        return Pending();
+      }
+      results = std::move(*poll);
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_TRUE(results.has_value<0>());
+    EXPECT_EQ(results.value<0>(), 42);
+    EXPECT_FALSE(results.has_value<1>());
+    EXPECT_EQ(c1.moved, 0);
+    EXPECT_EQ(c2.moved, 0);
+    // Select destroys both sub-futures upon completion.
+    EXPECT_EQ(c1.destroyed, 1);
+    EXPECT_EQ(c2.destroyed, 1);
+  }
+}
+
+TEST(SelectFuture, InPlaceFactoryCtadZeroMoves) {
+  using ::pw::async2::test::MoveCounters;
+  using ::pw::async2::test::MoveCountingFuture;
+
+  MoveCounters c1;
+  MoveCounters c2;
+  {
+    pw::async2::SelectFuture ctad(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(c1, 7, false); },
+        [&] { return MoveCountingFuture<int>(c2, 8, false); });
+    static_assert(
+        std::is_same_v<
+            decltype(ctad),
+            SelectFuture<MoveCountingFuture<int>, MoveCountingFuture<int>>>);
+    EXPECT_EQ(c1.constructed, 1);
+    EXPECT_EQ(c1.moved, 0);
+    EXPECT_EQ(c2.constructed, 1);
+    EXPECT_EQ(c2.moved, 0);
+  }
+  EXPECT_EQ(c1.destroyed, 1);
+  EXPECT_EQ(c2.destroyed, 1);
+}
+
+TEST(SelectFuture, InPlaceFactoryCtadPrvalueTagZeroMoves) {
+  using ::pw::async2::test::MoveCounters;
+  using ::pw::async2::test::MoveCountingFuture;
+
+  MoveCounters c1;
+  MoveCounters c2;
+  {
+    pw::async2::SelectFuture ctad(
+        std::in_place_t{},
+        [&] { return MoveCountingFuture<int>(c1, 7, false); },
+        [&] { return MoveCountingFuture<int>(c2, 8, false); });
+    static_assert(
+        std::is_same_v<
+            decltype(ctad),
+            SelectFuture<MoveCountingFuture<int>, MoveCountingFuture<int>>>);
+    EXPECT_EQ(c1.constructed, 1);
+    EXPECT_EQ(c1.moved, 0);
+    EXPECT_EQ(c2.constructed, 1);
+    EXPECT_EQ(c2.moved, 0);
+  }
+  EXPECT_EQ(c1.destroyed, 1);
+  EXPECT_EQ(c2.destroyed, 1);
+}
+
+TEST(SelectFuture, InPlaceFactorySingleElementZeroMoves) {
+  using ::pw::async2::test::MoveCounters;
+  using ::pw::async2::test::MoveCountingFuture;
+
+  // Single-element Select(std::in_place, fn) exercises 1-arg std::tuple<T>
+  // forwarding through Maybe<Tuple> with InvokeConstruct.
+  MoveCounters c1;
+  {
+    auto single =
+        Select(std::in_place, [&] { return MoveCountingFuture<int>(c1, 19); });
+    EXPECT_EQ(c1.constructed, 1);
+    EXPECT_EQ(c1.moved, 0);
+
+    DispatcherForTest dispatcher;
+    auto result = dispatcher.RunInTaskUntilStalled(single);
+    ASSERT_TRUE(result.IsReady());
+    ASSERT_TRUE(result->has_value<0>());
+    EXPECT_EQ(result->value<0>(), 19);
+    EXPECT_EQ(c1.moved, 0);
+    EXPECT_EQ(c1.destroyed, 1);
+  }
+}
+
+TEST(SelectFuture, NestedInPlaceFutureOrValueInnerFactory) {
+  using ::pw::async2::FutureOrValue;
+  using ::pw::async2::test::MoveCounters;
+  using ::pw::async2::test::MoveCountingFuture;
+  using SingleSelect = SelectFuture<MoveCountingFuture<int>>;
+
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+
+  // Same arity (std::in_place, fn): inner factory forwards to
+  // SelectFuture(std::in_place, fn).
+  FutureOrValue<SingleSelect> slot;
+  slot.emplace(std::in_place,
+               [&] { return MoveCountingFuture<int>(counters, 11); });
+  EXPECT_EQ(counters.constructed, 1);
+  EXPECT_EQ(counters.moved, 0);
+
+  OptionalTuple<int> result;
+  FuncTask task([&](Context& cx) -> Poll<> {
+    if (!slot.Advance(cx)) {
+      return Pending();
+    }
+    result = slot.Take();
+    return Ready();
+  });
+  dispatcher.Post(task);
+  dispatcher.RunToCompletion();
+  ASSERT_TRUE(result.has_value<0>());
+  EXPECT_EQ(result.value<0>(), 11);
+  EXPECT_EQ(counters.destroyed, 1);
+  EXPECT_EQ(counters.moved, 0);
+}
+
+TEST(SelectFuture, NestedInPlaceFutureOrValueOuterFactory) {
+  using ::pw::async2::FutureOrValue;
+  using ::pw::async2::test::MoveCounters;
+  using ::pw::async2::test::MoveCountingFuture;
+  using SingleSelect = SelectFuture<MoveCountingFuture<int>>;
+
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+
+  // Same arity (std::in_place, fn): outer factory returns Select(...).
+  FutureOrValue<SingleSelect> slot;
+  slot.emplace(std::in_place, [&] {
+    return Select(std::in_place,
+                  [&] { return MoveCountingFuture<int>(counters, 22); });
+  });
+  EXPECT_EQ(counters.constructed, 1);
+  EXPECT_EQ(counters.moved, 0);
+
+  OptionalTuple<int> result;
+  FuncTask task([&](Context& cx) -> Poll<> {
+    if (!slot.Advance(cx)) {
+      return Pending();
+    }
+    result = slot.Take();
+    return Ready();
+  });
+  dispatcher.Post(task);
+  dispatcher.RunToCompletion();
+  ASSERT_TRUE(result.has_value<0>());
+  EXPECT_EQ(result.value<0>(), 22);
+  EXPECT_EQ(counters.destroyed, 1);
+  EXPECT_EQ(counters.moved, 0);
+}
+
+TEST(SelectFuture, NestedInPlaceFutureTaskInnerFactory) {
+  using ::pw::async2::FutureTask;
+  using ::pw::async2::test::MoveCounters;
+  using ::pw::async2::test::MoveCountingFuture;
+  using SingleSelect = SelectFuture<MoveCountingFuture<int>>;
+
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask<SingleSelect> inner_task(
+        std::in_place, [&] { return MoveCountingFuture<int>(counters, 33); });
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(inner_task);
+    dispatcher.RunToCompletion();
+    ASSERT_TRUE(inner_task.Wait().has_value<0>());
+    EXPECT_EQ(inner_task.Wait().value<0>(), 33);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(SelectFuture, NestedInPlaceFutureTaskOuterFactory) {
+  using ::pw::async2::FutureTask;
+  using ::pw::async2::test::MoveCounters;
+  using ::pw::async2::test::MoveCountingFuture;
+  using SingleSelect = SelectFuture<MoveCountingFuture<int>>;
+
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  {
+    FutureTask outer_task(std::in_place, [&] {
+      return Select(std::in_place,
+                    [&] { return MoveCountingFuture<int>(counters, 44); });
+    });
+    static_assert(
+        std::is_same_v<decltype(outer_task), FutureTask<SingleSelect>>);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(outer_task);
+    dispatcher.RunToCompletion();
+    ASSERT_TRUE(outer_task.Wait().has_value<0>());
+    EXPECT_EQ(outer_task.Wait().value<0>(), 44);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
 #if PW_NC_TEST(PwSelectRejectsTemporaries)
 PW_NC_EXPECT_CLANG("no matching function for call to 'PendSelect'");
 PW_NC_EXPECT_GCC("cannot bind non-const lvalue reference");
@@ -1126,6 +1381,43 @@ PW_NC_EXPECT("All types in SelectFuture must be Future types");
 
 void InstantiateNonFutureSelectFuture() {
   [[maybe_unused]] SelectFuture<int> selected;
+}
+
+#elif PW_NC_TEST(SelectInPlaceRejectsEmpty)
+PW_NC_EXPECT("Cannot select over an empty set of futures");
+
+void SelectInPlaceEmpty() {
+  [[maybe_unused]] auto selected = Select(std::in_place);
+}
+
+#elif PW_NC_TEST(SelectInPlaceRejectsNonCallable)
+PW_NC_EXPECT("zero-argument factory callables");
+
+void SelectInPlaceNonCallable() {
+  [[maybe_unused]] auto selected = Select(std::in_place, 42);
+}
+
+#elif PW_NC_TEST(SelectInPlaceRejectsNonFutureReturn)
+PW_NC_EXPECT("All factories passed to Select must return Future types");
+
+void SelectInPlaceNonFutureReturn() {
+  [[maybe_unused]] auto selected = Select(std::in_place, [] { return 42; });
+}
+
+#elif PW_NC_TEST(SelectInPlaceRejectsReferenceReturn)
+PW_NC_EXPECT("factories must return futures by value");
+
+void SelectInPlaceReferenceReturn(ValueFuture<int>& future) {
+  [[maybe_unused]] auto selected =
+      Select(std::in_place, [&]() -> ValueFuture<int>& { return future; });
+}
+
+#elif PW_NC_TEST(SelectInPlaceRejectsConstReturn)
+PW_NC_EXPECT("Futures returned by Select factories must not be const");
+
+void SelectInPlaceConstReturn() {
+  [[maybe_unused]] auto selected =
+      Select(std::in_place, []() -> const ValueFuture<int> { return {}; });
 }
 
 #endif  // PW_NC_TEST

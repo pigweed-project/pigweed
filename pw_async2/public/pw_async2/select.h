@@ -259,9 +259,7 @@ template <typename... Futures>
 class [[nodiscard]] SelectFuture {
  private:
   static constexpr bool kValidFutures =
-      sizeof...(Futures) > 0 && (!std::is_reference_v<Futures> && ...) &&
-      (!std::is_const_v<Futures> && ...) &&
-      (!std::is_volatile_v<Futures> && ...) && (Future<Futures> && ...);
+      internal::kAreValidCombinatorFutures<Futures...>;
 
   using Traits = internal::SelectFutureTraits<kValidFutures, Futures...>;
   using Tuple = typename Traits::Tuple;
@@ -294,9 +292,24 @@ class [[nodiscard]] SelectFuture {
   /// Constructs a pendable `SelectFuture` that takes ownership of `futures`.
   ///
   /// @param[in] futures The sub-futures to poll concurrently.
-  template <bool kEnable = kValidFutures, std::enable_if_t<kEnable, int> = 0>
+  template <bool kEnable = internal::kAreValidCombinatorFutures<Futures...>,
+            std::enable_if_t<kEnable, int> = 0>
   explicit constexpr SelectFuture(Futures&&... futures)
       : storage_(std::in_place, std::move(futures)...) {}
+
+  /// Constructs a pendable `SelectFuture` that constructs each sub-future in
+  /// place from a factory callable.
+  ///
+  /// @note The invocation order of `make_futures` is unspecified.
+  template <typename... Fns,
+            std::enable_if_t<
+                internal::AreFactoriesFor<internal::TypeList<Futures...>,
+                                          internal::TypeList<Fns...>>::value,
+                int> = 0>
+  explicit constexpr SelectFuture(std::in_place_t, Fns&&... make_futures)
+      : storage_(
+            std::in_place,
+            internal::InvokeConstruct(std::forward<Fns>(make_futures))...) {}
 
   SelectFuture(const SelectFuture&) = delete;
   SelectFuture& operator=(const SelectFuture&) = delete;
@@ -374,6 +387,10 @@ class [[nodiscard]] SelectFuture {
 template <typename... Futures>
 SelectFuture(Futures&&...) -> SelectFuture<Futures...>;
 
+template <typename... Fns>
+SelectFuture(std::in_place_t, Fns&&...)
+    -> SelectFuture<std::invoke_result_t<Fns&&>...>;
+
 /// Runs each of the provided futures, resolving once the first has completed.
 ///
 /// As additional futures may have completed during the time between the first
@@ -404,12 +421,45 @@ constexpr auto Select(Futures&&... futures) {
                   std::is_volatile_v<Futures> || Future<Futures>) &&
                  ...),
                 "All arguments to Select must be Future types");
-  if constexpr (sizeof...(Futures) > 0 &&
-                (!std::is_reference_v<Futures> && ...) &&
-                (!std::is_const_v<Futures> && ...) &&
-                (!std::is_volatile_v<Futures> && ...) &&
-                (Future<Futures> && ...)) {
+  if constexpr (internal::kAreValidCombinatorFutures<Futures...>) {
     return SelectFuture<Futures...>(std::forward<Futures>(futures)...);
+  } else {
+    return 0;
+  }
+}
+
+/// Overload of `Select` that constructs each sub-future directly in place
+/// from factory callables.
+///
+/// @note The invocation order of `make_futures` is unspecified.
+template <typename... Fns>
+constexpr auto Select(std::in_place_t, Fns&&... make_futures) {
+  static_assert(sizeof...(Fns) > 0,
+                "Cannot select over an empty set of futures");
+  static_assert((std::is_invocable_v<Fns&&> && ...),
+                "All arguments to Select(std::in_place, ...) must be "
+                "zero-argument factory callables");
+  if constexpr (sizeof...(Fns) > 0 && (std::is_invocable_v<Fns&&> && ...)) {
+    static_assert((!std::is_reference_v<std::invoke_result_t<Fns&&>> && ...),
+                  "Select takes ownership of its futures; factories must "
+                  "return futures by value");
+    static_assert((!std::is_const_v<std::invoke_result_t<Fns&&>> && ...),
+                  "Futures returned by Select factories must not be const");
+    static_assert((!std::is_volatile_v<std::invoke_result_t<Fns&&>> && ...),
+                  "Futures returned by Select factories must not be volatile");
+    static_assert(((std::is_reference_v<std::invoke_result_t<Fns&&>> ||
+                    std::is_const_v<std::invoke_result_t<Fns&&>> ||
+                    std::is_volatile_v<std::invoke_result_t<Fns&&>> ||
+                    Future<std::invoke_result_t<Fns&&>>) &&
+                   ...),
+                  "All factories passed to Select must return Future types");
+    if constexpr (internal::kAreValidCombinatorFutures<
+                      std::invoke_result_t<Fns&&>...>) {
+      return SelectFuture<std::invoke_result_t<Fns&&>...>(
+          std::in_place, std::forward<Fns>(make_futures)...);
+    } else {
+      return 0;
+    }
   } else {
     return 0;
   }

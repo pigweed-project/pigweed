@@ -805,10 +805,12 @@ pw_cc_test(
     ],
     has_nc_test = True,
     deps = [
+        ":in_place_testing",
         ":join",
         ":pw_async2",
         ":testing",
         ":value_future",
+        "//pw_unit_test:constexpr",
     ],
 )
 
@@ -836,6 +838,8 @@ pw_cc_test(
     ],
     has_nc_test = True,
     deps = [
+        ":future_or_value",
+        ":in_place_testing",
         ":pw_async2",
         ":select",
         ":testing",

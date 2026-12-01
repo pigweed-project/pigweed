@@ -623,10 +623,12 @@ pw_test("join_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != ""
   sources = [ "join_test.cc" ]
   deps = [
+    ":in_place_testing",
     ":join",
     ":pw_async2",
     ":testing",
     ":value_future",
+    "$dir_pw_unit_test:constexpr",
   ]
   negative_compilation_tests = true
 }
@@ -649,6 +651,8 @@ pw_test("select_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != ""
   sources = [ "select_test.cc" ]
   deps = [
+    ":future_or_value",
+    ":in_place_testing",
     ":pw_async2",
     ":select",
     ":testing",
