@@ -14,6 +14,7 @@
 
 #include "pw_async2/future_or_value.h"
 
+#include <functional>
 #include <memory>
 #include <type_traits>
 #include <utility>
@@ -26,10 +27,16 @@
 #include "pw_async2/poll.h"
 #include "pw_async2/task.h"
 #include "pw_async2/value_future.h"
+#include "pw_async2_private/in_place_test_util.h"
+#include "pw_compilation_testing/negative_compilation.h"
 #include "pw_unit_test/framework.h"
 
 namespace pw::async2 {
 namespace {
+
+using test::InnerInPlaceFuture;
+using test::MoveCounters;
+using test::MoveCountingFuture;
 
 TEST(FutureOrValueTest, DefaultConstructedIsEmpty) {
   static_assert(
@@ -816,6 +823,360 @@ TEST(FutureOrValueTest, StoredInCompositeFuture) {
   EXPECT_EQ(task.value().first, 10);
   EXPECT_EQ(task.value().second, 20);
 }
+
+TEST(FutureOrValueTest, InPlaceFactoryValueExplicitTypeZeroMoves) {
+  MoveCounters counters;
+  auto make_future = [&] {
+    return MoveCountingFuture<int>(counters, 42, true);
+  };
+
+  {
+    FutureOrValue<MoveCountingFuture<int>> slot(std::in_place, make_future);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    EXPECT_TRUE(slot.has_future());
+
+    DispatcherForTest dispatcher;
+    int result = 0;
+    FuncTask task([&](Context& cx) -> Poll<> {
+      if (!slot.Advance(cx)) {
+        return Pending();
+      }
+      result = slot.Take();
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(result, 42);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureOrValueTest, InPlaceFactoryValueCtadZeroMoves) {
+  MoveCounters counters;
+  auto make_future = [&] {
+    return MoveCountingFuture<int>(counters, 42, true);
+  };
+
+  {
+    FutureOrValue slot(std::in_place, make_future);
+    static_assert(
+        std::is_same_v<decltype(slot), FutureOrValue<MoveCountingFuture<int>>>);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    EXPECT_TRUE(slot.has_future());
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureOrValueTest, InPlaceFactoryValueCtadPrvalueTagZeroMoves) {
+  MoveCounters counters;
+  auto make_future = [&] {
+    return MoveCountingFuture<int>(counters, 42, true);
+  };
+
+  {
+    FutureOrValue slot(std::in_place_t{}, make_future);
+    static_assert(
+        std::is_same_v<decltype(slot), FutureOrValue<MoveCountingFuture<int>>>);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    EXPECT_TRUE(slot.has_future());
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureOrValueTest, InPlaceFactoryVoidZeroMoves) {
+  MoveCounters counters;
+  auto make_future = [&] {
+    return MoveCountingFuture<void>(counters, 0, true);
+  };
+
+  {
+    FutureOrValue slot(std::in_place, make_future);
+    static_assert(std::is_same_v<decltype(slot),
+                                 FutureOrValue<MoveCountingFuture<void>>>);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    EXPECT_TRUE(slot.has_future());
+
+    DispatcherForTest dispatcher;
+    bool completed = false;
+    FuncTask task([&](Context& cx) -> Poll<> {
+      if (!slot.Advance(cx)) {
+        return Pending();
+      }
+      slot.Take();
+      completed = true;
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_TRUE(completed);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureOrValueTest, EmplaceValueArgsAndFactoryZeroMoves) {
+  MoveCounters counters;
+  FutureOrValue<MoveCountingFuture<int>> value_slot;
+  static_assert(
+      std::is_void_v<decltype(value_slot.emplace(counters, 11, true))>);
+  value_slot.emplace(counters, 11, true);
+  EXPECT_EQ(counters.constructed, 1);
+  EXPECT_EQ(counters.moved, 0);
+  EXPECT_TRUE(value_slot.has_future());
+
+  // Replacing an active pending future cancels/destroys it and constructs the
+  // replacement in place via factory with zero moves.
+  auto make_replacement = [&] {
+    return MoveCountingFuture<int>(counters, 22, true);
+  };
+  static_assert(std::is_void_v<decltype(value_slot.emplace(std::in_place,
+                                                           make_replacement))>);
+  value_slot.emplace(std::in_place, make_replacement);
+  EXPECT_EQ(counters.constructed, 2);
+  EXPECT_EQ(counters.destroyed, 1);
+  EXPECT_EQ(counters.moved, 0);
+
+  DispatcherForTest dispatcher;
+  int value = 0;
+  FuncTask value_task([&](Context& cx) -> Poll<> {
+    if (!value_slot.Advance(cx)) {
+      return Pending();
+    }
+    value = value_slot.Take();
+    return Ready();
+  });
+  dispatcher.Post(value_task);
+  dispatcher.RunToCompletion();
+  EXPECT_EQ(value, 22);
+  EXPECT_EQ(counters.destroyed, 2);
+  EXPECT_EQ(counters.moved, 0);
+}
+
+TEST(FutureOrValueTest, EmplaceVoidArgsAndFactoryZeroMoves) {
+  MoveCounters void_counters;
+  FutureOrValue<MoveCountingFuture<void>> void_slot;
+  static_assert(
+      std::is_void_v<decltype(void_slot.emplace(void_counters, 0, false))>);
+  void_slot.emplace(void_counters, 0, false);
+  EXPECT_EQ(void_counters.constructed, 1);
+  EXPECT_EQ(void_counters.moved, 0);
+
+  auto make_replacement = [&] {
+    return MoveCountingFuture<void>(void_counters, 0, true);
+  };
+  static_assert(std::is_void_v<decltype(void_slot.emplace(std::in_place,
+                                                          make_replacement))>);
+  void_slot.emplace(std::in_place, make_replacement);
+  EXPECT_EQ(void_counters.constructed, 2);
+  EXPECT_EQ(void_counters.destroyed, 1);
+  EXPECT_EQ(void_counters.moved, 0);
+
+  DispatcherForTest dispatcher;
+  bool void_done = false;
+  FuncTask void_task([&](Context& cx) -> Poll<> {
+    if (!void_slot.Advance(cx)) {
+      return Pending();
+    }
+    void_slot.Take();
+    void_done = true;
+    return Ready();
+  });
+  dispatcher.Post(void_task);
+  dispatcher.RunToCompletion();
+  EXPECT_TRUE(void_done);
+  EXPECT_EQ(void_counters.destroyed, 2);
+  EXPECT_EQ(void_counters.moved, 0);
+}
+
+TEST(FutureOrValueTest, EmplaceForwardsInnerInPlaceArgs) {
+  MoveCounters counters;
+  FutureOrValue<InnerInPlaceFuture> slot;
+  slot.emplace(std::in_place, counters, 77);
+  EXPECT_EQ(counters.constructed, 1);
+  EXPECT_EQ(counters.moved, 0);
+
+  DispatcherForTest dispatcher;
+  int value = 0;
+  FuncTask task([&](Context& cx) -> Poll<> {
+    if (!slot.Advance(cx)) {
+      return Pending();
+    }
+    value = slot.Take();
+    return Ready();
+  });
+  dispatcher.Post(task);
+  dispatcher.RunToCompletion();
+  EXPECT_EQ(value, 77);
+  EXPECT_EQ(counters.destroyed, 1);
+  EXPECT_EQ(counters.moved, 0);
+}
+
+TEST(FutureOrValueTest, EmplaceForwardsInnerInPlaceFactory) {
+  MoveCounters counters;
+  FutureOrValue<InnerInPlaceFuture> slot;
+  slot.emplace(std::in_place,
+               [&] { return InnerInPlaceFuture(std::in_place, counters, 88); });
+  EXPECT_EQ(counters.constructed, 1);
+  EXPECT_EQ(counters.moved, 0);
+
+  DispatcherForTest dispatcher;
+  int value = 0;
+  FuncTask task([&](Context& cx) -> Poll<> {
+    if (!slot.Advance(cx)) {
+      return Pending();
+    }
+    value = slot.Take();
+    return Ready();
+  });
+  dispatcher.Post(task);
+  dispatcher.RunToCompletion();
+  EXPECT_EQ(value, 88);
+  EXPECT_EQ(counters.destroyed, 1);
+  EXPECT_EQ(counters.moved, 0);
+}
+
+TEST(FutureOrValueTest, CtadReferenceWrapperFactory) {
+  MoveCounters counters;
+  auto make_future = [&] {
+    return MoveCountingFuture<int>(counters, 55, true);
+  };
+  FutureOrValue slot(std::in_place, std::ref(make_future));
+  static_assert(
+      std::is_same_v<decltype(slot), FutureOrValue<MoveCountingFuture<int>>>);
+  EXPECT_EQ(counters.constructed, 1);
+  EXPECT_EQ(counters.moved, 0);
+  EXPECT_TRUE(slot.has_future());
+}
+
+TEST(FutureOrValueTest, CtadMoveConstruction) {
+  MoveCounters counters;
+  FutureOrValue<MoveCountingFuture<int>> slot(std::in_place, [&] {
+    return MoveCountingFuture<int>(counters, 55, true);
+  });
+  FutureOrValue moved(std::move(slot));
+  static_assert(
+      std::is_same_v<decltype(moved), FutureOrValue<MoveCountingFuture<int>>>);
+  EXPECT_TRUE(moved.has_future());
+}
+
+TEST(FutureOrValueTest, CtadDirectFuture) {
+  MoveCounters counters;
+  FutureOrValue direct(MoveCountingFuture<int>(counters, 66, true));
+  static_assert(
+      std::is_same_v<decltype(direct), FutureOrValue<MoveCountingFuture<int>>>);
+  EXPECT_TRUE(direct.has_future());
+}
+
+MoveCounters* g_function_ref_counters = nullptr;
+
+MoveCountingFuture<int> MakeMoveCountingFutureByFunctionRef() {
+  return MoveCountingFuture<int>(*g_function_ref_counters, 88, true);
+}
+
+TEST(FutureOrValueTest, InPlaceRvalueOnlyFunctorZeroMoves) {
+  struct RvalueOnlyFactory {
+    MoveCounters& counters;
+    int value;
+
+    MoveCountingFuture<int> operator()() && {
+      return MoveCountingFuture<int>(counters, value, true);
+    }
+  };
+
+  MoveCounters counters;
+  {
+    FutureOrValue slot(std::in_place, RvalueOnlyFactory{counters, 33});
+    static_assert(
+        std::is_same_v<decltype(slot), FutureOrValue<MoveCountingFuture<int>>>);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+
+    slot.emplace(std::in_place, RvalueOnlyFactory{counters, 44});
+    EXPECT_EQ(counters.constructed, 2);
+    EXPECT_EQ(counters.destroyed, 1);
+    EXPECT_EQ(counters.moved, 0);
+
+    DispatcherForTest dispatcher;
+    int result = 0;
+    FuncTask task([&](Context& cx) -> Poll<> {
+      if (!slot.Advance(cx)) {
+        return Pending();
+      }
+      result = slot.Take();
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(result, 44);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 2);
+}
+
+TEST(FutureOrValueTest, InPlaceFunctionReferenceZeroMoves) {
+  MoveCounters counters;
+  g_function_ref_counters = &counters;
+  {
+    FutureOrValue slot(std::in_place, MakeMoveCountingFutureByFunctionRef);
+    static_assert(
+        std::is_same_v<decltype(slot), FutureOrValue<MoveCountingFuture<int>>>);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+
+    slot.emplace(std::in_place, MakeMoveCountingFutureByFunctionRef);
+    EXPECT_EQ(counters.constructed, 2);
+    EXPECT_EQ(counters.destroyed, 1);
+    EXPECT_EQ(counters.moved, 0);
+
+    DispatcherForTest dispatcher;
+    int result = 0;
+    FuncTask task([&](Context& cx) -> Poll<> {
+      if (!slot.Advance(cx)) {
+        return Pending();
+      }
+      result = slot.Take();
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(result, 88);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  g_function_ref_counters = nullptr;
+  EXPECT_EQ(counters.destroyed, 2);
+}
+
+#if PW_NC_TEST(FutureOrValueRejectsNonFuture)
+PW_NC_EXPECT("FutureOrValue requires a Future type");
+void ShouldRejectNonFuture() { [[maybe_unused]] FutureOrValue<int> slot; }
+#elif PW_NC_TEST(FutureOrValueInPlaceRejectsNonCallable)
+PW_NC_EXPECT("zero-argument factory callable");
+void ShouldRejectNonCallable() {
+  [[maybe_unused]] FutureOrValue slot(std::in_place, 42);
+}
+#elif PW_NC_TEST(FutureOrValueInPlaceRejectsNonFutureReturn)
+PW_NC_EXPECT("FutureOrValue requires a Future type");
+void ShouldRejectNonFutureReturn() {
+  [[maybe_unused]] FutureOrValue slot(std::in_place, [] { return 42; });
+}
+#elif PW_NC_TEST(FutureOrValueInPlaceRejectsReferenceReturn)
+PW_NC_EXPECT("reference types are not supported");
+void ShouldRejectReferenceReturn(ValueFuture<int>& future) {
+  [[maybe_unused]] FutureOrValue slot(
+      std::in_place, [&]() -> ValueFuture<int>& { return future; });
+}
+#elif PW_NC_TEST(FutureOrValueInPlaceRejectsConstFutureReturn)
+PW_NC_EXPECT("Futures in FutureOrValue must not be const");
+void ShouldRejectConstFutureReturn() {
+  [[maybe_unused]] FutureOrValue slot(
+      std::in_place, []() -> const ValueFuture<int> { return {}; });
+}
+#endif  // PW_NC_TEST
 
 }  // namespace
 }  // namespace pw::async2

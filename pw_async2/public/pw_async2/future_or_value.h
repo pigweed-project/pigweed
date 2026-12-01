@@ -41,12 +41,34 @@ namespace pw::async2 {
 /// future is consumed immediately. It only provides value when the result needs
 /// to persist across subsequent suspension points before it is used.
 template <typename FutureType, typename Enable = void>
-class FutureOrValue;
+class FutureOrValue {
+ public:
+  static_assert(!internal::kIsInvalidInPlaceFactory<FutureType>,
+                "The argument to FutureOrValue(std::in_place, ...) must be a "
+                "zero-argument factory callable");
+  static_assert(!std::is_reference_v<FutureType>,
+                "FutureOrValue stores futures by value; reference types are "
+                "not supported");
+  static_assert(!std::is_const_v<FutureType>,
+                "Futures in FutureOrValue must not be const");
+  static_assert(!std::is_volatile_v<FutureType>,
+                "Futures in FutureOrValue must not be volatile");
+  static_assert(internal::kIsInvalidInPlaceFactory<FutureType> ||
+                    std::is_reference_v<FutureType> ||
+                    std::is_const_v<FutureType> ||
+                    std::is_volatile_v<FutureType> || Future<FutureType>,
+                "FutureOrValue requires a Future type");
+
+  constexpr FutureOrValue() = default;
+  template <typename... Args>
+  explicit constexpr FutureOrValue(Args&&...) {}
+};
 
 template <typename FutureType>
 class FutureOrValue<
     FutureType,
-    std::enable_if_t<!std::is_same_v<FutureValue<FutureType>, ReadyType>>> {
+    std::enable_if_t<Future<FutureType> &&
+                     !std::is_same_v<FutureValue<FutureType>, ReadyType>>> {
  public:
   using value_type = typename FutureType::value_type;
 
@@ -54,6 +76,14 @@ class FutureOrValue<
 
   explicit FutureOrValue(FutureType&& future)
       : state_(std::in_place_type<FutureType>, std::move(future)) {}
+
+  /// Constructs a `FutureType` directly in place from a factory callable.
+  template <typename Fn,
+            typename = std::enable_if_t<
+                std::is_same_v<std::invoke_result_t<Fn&&>, FutureType>>>
+  explicit constexpr FutureOrValue(std::in_place_t, Fn&& make_future)
+      : state_(std::in_place_type<FutureType>,
+               internal::InvokeConstruct(std::forward<Fn>(make_future))) {}
 
   FutureOrValue(const FutureOrValue&) = delete;
   FutureOrValue& operator=(const FutureOrValue&) = delete;
@@ -70,6 +100,30 @@ class FutureOrValue<
   FutureOrValue& operator=(FutureType&& future) {
     state_.template emplace<FutureType>(std::move(future));
     return *this;
+  }
+
+  /// Constructs a new future in place from `args...`.
+  ///
+  /// The existing future or value is destroyed before constructing the new
+  /// future; none of `args` may alias this `FutureOrValue`.
+  template <typename... Args,
+            typename = std::enable_if_t<
+                !internal::kIsInPlaceFactoryFor<FutureType, Args...> &&
+                std::is_constructible_v<FutureType, Args&&...>>>
+  void emplace(Args&&... args) {
+    state_.template emplace<FutureType>(std::forward<Args>(args)...);
+  }
+
+  /// Constructs a new future in place from a factory callable.
+  ///
+  /// The existing future or value is destroyed before `make_future` is invoked;
+  /// `make_future` must not access this `FutureOrValue`.
+  template <typename Fn,
+            typename = std::enable_if_t<
+                std::is_same_v<std::invoke_result_t<Fn&&>, FutureType>>>
+  void emplace(std::in_place_t, Fn&& make_future) {
+    state_.template emplace<FutureType>(
+        internal::InvokeConstruct(std::forward<Fn>(make_future)));
   }
 
   /// Advances the stored future.
@@ -156,7 +210,8 @@ class FutureOrValue<
 template <typename FutureType>
 class FutureOrValue<
     FutureType,
-    std::enable_if_t<std::is_same_v<FutureValue<FutureType>, ReadyType>>> {
+    std::enable_if_t<Future<FutureType> &&
+                     std::is_same_v<FutureValue<FutureType>, ReadyType>>> {
  public:
   using value_type = void;
 
@@ -164,6 +219,14 @@ class FutureOrValue<
 
   explicit FutureOrValue(FutureType&& future)
       : state_(std::in_place_type<FutureType>, std::move(future)) {}
+
+  /// Constructs a `FutureType` directly in place from a factory callable.
+  template <typename Fn,
+            typename = std::enable_if_t<
+                std::is_same_v<std::invoke_result_t<Fn&&>, FutureType>>>
+  explicit constexpr FutureOrValue(std::in_place_t, Fn&& make_future)
+      : state_(std::in_place_type<FutureType>,
+               internal::InvokeConstruct(std::forward<Fn>(make_future))) {}
 
   FutureOrValue(const FutureOrValue&) = delete;
   FutureOrValue& operator=(const FutureOrValue&) = delete;
@@ -176,6 +239,30 @@ class FutureOrValue<
   FutureOrValue& operator=(FutureType&& future) {
     state_.template emplace<FutureType>(std::move(future));
     return *this;
+  }
+
+  /// Constructs a new future in place from `args...`.
+  ///
+  /// The existing future or value is destroyed before constructing the new
+  /// future; none of `args` may alias this `FutureOrValue`.
+  template <typename... Args,
+            typename = std::enable_if_t<
+                !internal::kIsInPlaceFactoryFor<FutureType, Args...> &&
+                std::is_constructible_v<FutureType, Args&&...>>>
+  void emplace(Args&&... args) {
+    state_.template emplace<FutureType>(std::forward<Args>(args)...);
+  }
+
+  /// Constructs a new future in place from a factory callable.
+  ///
+  /// The existing future or value is destroyed before `make_future` is invoked;
+  /// `make_future` must not access this `FutureOrValue`.
+  template <typename Fn,
+            typename = std::enable_if_t<
+                std::is_same_v<std::invoke_result_t<Fn&&>, FutureType>>>
+  void emplace(std::in_place_t, Fn&& make_future) {
+    state_.template emplace<FutureType>(
+        internal::InvokeConstruct(std::forward<Fn>(make_future)));
   }
 
   bool Advance(Context& cx) {
@@ -215,6 +302,17 @@ class FutureOrValue<
  private:
   std::variant<std::monostate, FutureType, ReadyType> state_;
 };
+
+template <typename FutureType>
+FutureOrValue(FutureType) -> FutureOrValue<FutureType>;
+
+template <typename Fn, std::enable_if_t<std::is_invocable_v<Fn&&>, int> = 0>
+FutureOrValue(std::in_place_t, Fn&&)
+    -> FutureOrValue<std::invoke_result_t<Fn&&>>;
+
+template <typename Fn, std::enable_if_t<!std::is_invocable_v<Fn&&>, int> = 0>
+FutureOrValue(std::in_place_t, Fn&&)
+    -> FutureOrValue<internal::InvalidInPlaceFactory<Fn>>;
 
 namespace internal {
 

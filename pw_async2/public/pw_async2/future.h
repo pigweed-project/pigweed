@@ -517,4 +517,70 @@ using FutureList =
 
 /// @endsubmodule
 
+namespace internal {
+
+// Trait detecting whether a parameter pack is `(std::in_place_t, Fn)` where
+// `Fn` is a zero-argument callable returning `Target`.
+template <typename Target, typename Enable, typename... Args>
+struct IsInPlaceFactoryForImpl : std::false_type {};
+
+template <typename Target, typename First, typename Second>
+struct IsInPlaceFactoryForImpl<
+    Target,
+    std::enable_if_t<
+        std::is_same_v<std::remove_cv_t<std::remove_reference_t<First>>,
+                       std::in_place_t> &&
+        std::is_invocable_v<Second&&>>,
+    First,
+    Second> : std::is_same<std::invoke_result_t<Second&&>, Target> {};
+
+template <typename Target, typename... Args>
+inline constexpr bool kIsInPlaceFactoryFor =
+    IsInPlaceFactoryForImpl<Target, void, Args...>::value;
+
+// Tag used by CTAD guides to diagnose non-callable arguments passed to
+// `(std::in_place, fn)` constructors.
+template <typename Fn>
+struct InvalidInPlaceFactory {};
+
+template <typename T>
+inline constexpr bool kIsInvalidInPlaceFactory = false;
+
+template <typename Fn>
+inline constexpr bool kIsInvalidInPlaceFactory<InvalidInPlaceFactory<Fn>> =
+    true;
+
+// Converting wrapper that invokes a zero-argument callable `fn` when implicitly
+// converted to `std::invoke_result_t<Fn&&>`.
+//
+// Passing `InvokeConstruct(fn)` through `std::variant`, `std::tuple`,
+// `Maybe<Tuple>`, or `std::optional` constructors relies on GCC and Clang
+// eliding the move from the conversion-function prvalue in C++17+ (CWG2327),
+// constructing the result directly in the target storage with zero moves.
+template <typename Fn>
+class InvokeConstruct {
+ public:
+  using Result = std::invoke_result_t<Fn&&>;
+
+  explicit constexpr InvokeConstruct(Fn&& fn) noexcept
+      : fn_(std::forward<Fn>(fn)) {}
+
+  InvokeConstruct(const InvokeConstruct&) = delete;
+  InvokeConstruct& operator=(const InvokeConstruct&) = delete;
+  InvokeConstruct(InvokeConstruct&&) = delete;
+  InvokeConstruct& operator=(InvokeConstruct&&) = delete;
+
+  constexpr operator Result() && noexcept(std::is_nothrow_invocable_v<Fn&&>) {
+    return std::forward<Fn>(fn_)();
+  }
+
+ private:
+  Fn&& fn_;
+};
+
+template <typename Fn>
+InvokeConstruct(Fn&&) -> InvokeConstruct<Fn>;
+
+}  // namespace internal
+
 }  // namespace pw::async2

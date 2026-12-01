@@ -265,6 +265,12 @@ container that holds either the active pending future or its resolved result:
 * Calling ``Advance(cx)`` advances a pending future, returning ``true`` if the
   value is available or ``false`` if still pending. If the value has already
   been resolved, ``Advance(cx)`` returns ``true`` immediately without polling.
+* To construct the future directly inside the slot with zero moves, use
+  ``FutureOrValue(std::in_place, factory)``, ``emplace(args...)``, or
+  ``emplace(std::in_place, factory)``. Note that ``emplace`` destroys the
+  current slot contents before invoking the factory or constructing the new
+  future, so the factory and arguments must not access the ``FutureOrValue``
+  being replaced.
 
 .. warning::
 
