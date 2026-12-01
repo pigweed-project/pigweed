@@ -15,7 +15,6 @@
 #include "pw_async2/future_timeout.h"
 
 #include <chrono>  // IWYU pragma: keep
-#include <chrono>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -29,6 +28,7 @@
 #include "pw_async2/simulated_time_provider.h"
 #include "pw_async2/task.h"
 #include "pw_async2/value_future.h"
+#include "pw_async2_private/in_place_test_util.h"
 #include "pw_chrono/system_clock.h"
 #include "pw_compilation_testing/negative_compilation.h"
 #include "pw_function/function.h"
@@ -63,6 +63,9 @@ using pw::async2::SendFutureWithTimeout;
 using pw::async2::SendFutureWithTimeoutOrClosed;
 using pw::async2::SendReservation;
 using pw::async2::SimulatedTimeProvider;
+using pw::async2::Timeout;
+using pw::async2::TimeoutOr;
+using pw::async2::TimeoutOrClosed;
 using pw::chrono::SystemClock;
 
 template <typename FutureType, typename ProviderFunction>
@@ -533,6 +536,457 @@ TEST(FutureTimeout, ReceiveFutureTimeoutResolvesToDeadlineExceededOnTimeout) {
   EXPECT_TRUE(receive_status.IsDeadlineExceeded());
 
   DrainChannelToAvoidAssertOnDestruction(std::move(receiver));
+}
+
+using ::pw::async2::test::MoveCounters;
+using ::pw::async2::test::MoveCountingFuture;
+
+class CountingTimeProvider {
+ public:
+  explicit CountingTimeProvider(MoveCounters& counters, bool ready_immediately)
+      : counters_(counters), ready_(ready_immediately) {}
+
+  MoveCountingFuture<void> WaitFor(SystemClock::duration) {
+    return MoveCountingFuture<void>(counters_, 0, ready_);
+  }
+
+ private:
+  MoveCounters& counters_;
+  bool ready_;
+};
+
+TEST(FutureTimeout, CreateFutureWithTimeoutInPlaceZeroMoves) {
+  MoveCounters primary_counters;
+  MoveCounters timeout_counters;
+  {
+    auto future = pw::async2::CreateFutureWithTimeout<int>(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(primary_counters, 55, true); },
+        [&] { return MoveCountingFuture<void>(timeout_counters, 0, false); },
+        [] { return pw::async2::ReadyConstantValueResolution<int, int>(-1); });
+    EXPECT_EQ(primary_counters.constructed, 1);
+    EXPECT_EQ(primary_counters.moved, 0);
+    EXPECT_EQ(timeout_counters.constructed, 1);
+    EXPECT_EQ(timeout_counters.moved, 0);
+
+    DispatcherForTest dispatcher;
+    int out = 0;
+    FuncTask task([&](Context& cx) -> Poll<> {
+      PW_AWAIT(out, future, cx);
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(out, 55);
+    EXPECT_EQ(primary_counters.moved, 0);
+    EXPECT_EQ(timeout_counters.moved, 0);
+  }
+  EXPECT_EQ(primary_counters.destroyed, 1);
+  EXPECT_EQ(timeout_counters.destroyed, 1);
+}
+
+TEST(FutureTimeout, TimeoutInPlaceZeroMovesForPrimaryAndTimeout) {
+  MoveCounters primary_counters;
+  MoveCounters timeout_counters;
+  CountingTimeProvider fake_tp(timeout_counters, false);
+
+  {
+    auto future = Timeout(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(primary_counters, 77, true); },
+        fake_tp,
+        10s);
+    EXPECT_EQ(primary_counters.constructed, 1);
+    EXPECT_EQ(primary_counters.moved, 0);
+    EXPECT_EQ(timeout_counters.constructed, 1);
+    EXPECT_EQ(timeout_counters.moved, 0);
+
+    DispatcherForTest dispatcher;
+    Result<int> result = Status::Unknown();
+    FuncTask task([&](Context& cx) -> Poll<> {
+      PW_AWAIT(result, future, cx);
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    PW_TEST_ASSERT_OK(result);
+    EXPECT_EQ(*result, 77);
+    EXPECT_EQ(primary_counters.moved, 0);
+    EXPECT_EQ(timeout_counters.moved, 0);
+  }
+  EXPECT_EQ(primary_counters.destroyed, 1);
+  EXPECT_EQ(timeout_counters.destroyed, 1);
+}
+
+TEST(FutureTimeout, TimeoutInPlaceSystemClockZeroMoves) {
+  MoveCounters primary_counters;
+  {
+    auto sys_future = Timeout(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(primary_counters, 88, true); },
+        100h);
+    EXPECT_EQ(primary_counters.constructed, 1);
+    EXPECT_EQ(primary_counters.moved, 0);
+    DispatcherForTest dispatcher;
+    Result<int> result = Status::Unknown();
+    FuncTask task([&](Context& cx) -> Poll<> {
+      PW_AWAIT(result, sys_future, cx);
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    PW_TEST_ASSERT_OK(result);
+    EXPECT_EQ(*result, 88);
+    EXPECT_EQ(primary_counters.moved, 0);
+  }
+  EXPECT_EQ(primary_counters.destroyed, 1);
+}
+
+TEST(FutureTimeout, OptionalEmplaceTimeoutOrConstantSentinelZeroMoves) {
+  SimulatedTimeProvider<SystemClock> time_provider;
+  MoveCounters counters;
+  {
+    std::optional<
+        pw::async2::CustomFutureWithTimeoutOr<MoveCountingFuture<int>, int>>
+        opt_or;
+    opt_or.emplace(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(counters, 12, false); },
+        time_provider,
+        30s,
+        -1);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+
+    DispatcherForTest dispatcher;
+    int result = 0;
+    FuncTask task([&](Context& cx) -> Poll<> {
+      PW_AWAIT(result, *opt_or, cx);
+      return Ready();
+    });
+    dispatcher.Post(task);
+    EXPECT_TRUE(dispatcher.RunUntilStalled());
+    time_provider.AdvanceTime(31s);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(result, -1);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTimeout, TimeoutOrInPlaceCallbackSentinelZeroMoves) {
+  SimulatedTimeProvider<SystemClock> time_provider;
+  MoveCounters counters;
+  {
+    auto future = TimeoutOr(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(counters, 33, false); },
+        time_provider,
+        10s,
+        [] { return 999; });
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+
+    DispatcherForTest dispatcher;
+    int result = 0;
+    FuncTask task([&](Context& cx) -> Poll<> {
+      PW_AWAIT(result, future, cx);
+      return Ready();
+    });
+    dispatcher.Post(task);
+    EXPECT_TRUE(dispatcher.RunUntilStalled());
+    time_provider.AdvanceTime(11s);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(result, 999);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTimeout, TimeoutOrInPlaceSystemClockZeroMoves) {
+  MoveCounters counters;
+  {
+    auto sys_future = TimeoutOr(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(counters, 44, true); },
+        100h,
+        -2);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    DispatcherForTest dispatcher;
+    int result = 0;
+    FuncTask task([&](Context& cx) -> Poll<> {
+      PW_AWAIT(result, sys_future, cx);
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(result, 44);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTimeout, OptionalEmplaceTimeoutTimeProviderZeroMoves) {
+  SimulatedTimeProvider<SystemClock> time_provider;
+  MoveCounters counters;
+  {
+    std::optional<pw::async2::CustomFutureWithTimeout<MoveCountingFuture<int>>>
+        opt_timeout;
+    opt_timeout.emplace(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(counters, 65, true); },
+        time_provider,
+        30s);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+
+    DispatcherForTest dispatcher;
+    Result<int> result = Status::Unknown();
+    FuncTask task([&](Context& cx) -> Poll<> {
+      PW_AWAIT(result, *opt_timeout, cx);
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    PW_TEST_ASSERT_OK(result);
+    EXPECT_EQ(*result, 65);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTimeout, OptionalEmplaceTimeoutSystemClockZeroMoves) {
+  MoveCounters counters;
+  {
+    std::optional<pw::async2::CustomFutureWithTimeout<MoveCountingFuture<int>>>
+        sys_opt_timeout;
+    sys_opt_timeout.emplace(
+        std::in_place,
+        [&] { return MoveCountingFuture<int>(counters, 66, true); },
+        100h);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+
+    DispatcherForTest dispatcher;
+    Result<int> result = Status::Unknown();
+    FuncTask task([&](Context& cx) -> Poll<> {
+      PW_AWAIT(result, *sys_opt_timeout, cx);
+      return Ready();
+    });
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    PW_TEST_ASSERT_OK(result);
+    EXPECT_EQ(*result, 66);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 1);
+}
+
+TEST(FutureTimeout, TimeoutOrClosedInPlaceSendAndReceive) {
+  ChannelStorage<int, 2> storage;
+  SimulatedTimeProvider<SystemClock> time_provider;
+  auto channel_result = CreateSpscChannel(storage);
+  auto handle = std::move(std::get<0>(channel_result));
+  auto sender = std::move(std::get<1>(channel_result));
+  auto receiver = std::move(std::get<2>(channel_result));
+  handle.Release();
+
+  std::optional<ReceiveFutureWithTimeoutOrClosed<int>> rx_future;
+  rx_future.emplace(
+      std::in_place, [&] { return receiver.Receive(); }, time_provider, 30s);
+  auto tx_future =
+      TimeoutOrClosed(std::in_place, [&] { return sender.Send(123); }, 100h);
+
+  DispatcherForTest dispatcher;
+  bool sent = false;
+  std::optional<int> received;
+  FuncTask tx_task([&](Context& cx) -> Poll<> {
+    PW_AWAIT(sent, tx_future, cx);
+    return Ready();
+  });
+  FuncTask rx_task([&](Context& cx) -> Poll<> {
+    PW_AWAIT(received, *rx_future, cx);
+    return Ready();
+  });
+  dispatcher.Post(tx_task);
+  dispatcher.Post(rx_task);
+  dispatcher.RunToCompletion();
+
+  EXPECT_TRUE(sent);
+  ASSERT_TRUE(received.has_value());
+  EXPECT_EQ(*received, 123);
+
+  DrainChannelToAvoidAssertOnDestruction(std::move(receiver));
+}
+
+TEST(FutureTimeout, TimeoutOrClosedInPlaceReserveSend) {
+  ChannelStorage<int, 2> storage;
+  SimulatedTimeProvider<SystemClock> time_provider;
+  auto channel_result = CreateSpscChannel(storage);
+  auto handle = std::move(std::get<0>(channel_result));
+  auto sender = std::move(std::get<1>(channel_result));
+  auto receiver = std::move(std::get<2>(channel_result));
+  handle.Release();
+
+  DispatcherForTest dispatcher;
+  auto reserve_tx = TimeoutOrClosed(
+      std::in_place, [&] { return sender.ReserveSend(); }, time_provider, 10s);
+  std::optional<SendReservation<int>> reservation;
+  FuncTask reserve_task([&](Context& cx) -> Poll<> {
+    PW_AWAIT(reservation, reserve_tx, cx);
+    return Ready();
+  });
+  dispatcher.Post(reserve_task);
+  dispatcher.RunToCompletion();
+  ASSERT_TRUE(reservation.has_value());
+  reservation->Commit(456);
+
+  auto rx_reserved =
+      TimeoutOrClosed(std::in_place, [&] { return receiver.Receive(); }, 100h);
+  std::optional<int> reserved_received;
+  FuncTask rx_reserved_task([&](Context& cx) -> Poll<> {
+    PW_AWAIT(reserved_received, rx_reserved, cx);
+    return Ready();
+  });
+  dispatcher.Post(rx_reserved_task);
+  dispatcher.RunToCompletion();
+  ASSERT_TRUE(reserved_received.has_value());
+  EXPECT_EQ(*reserved_received, 456);
+
+  DrainChannelToAvoidAssertOnDestruction(std::move(receiver));
+}
+
+TEST(FutureTimeout, TimeoutOrClosedInPlaceReceiveTimeout) {
+  ChannelStorage<int, 2> storage;
+  SimulatedTimeProvider<SystemClock> time_provider;
+  auto channel_result = CreateSpscChannel(storage);
+  auto handle = std::move(std::get<0>(channel_result));
+  auto sender = std::move(std::get<1>(channel_result));
+  auto receiver = std::move(std::get<2>(channel_result));
+  handle.Release();
+
+  DispatcherForTest dispatcher;
+  auto timeout_rx = TimeoutOrClosed(
+      std::in_place, [&] { return receiver.Receive(); }, time_provider, 10s);
+  std::optional<int> timed_out_val = 42;
+  FuncTask timeout_task([&](Context& cx) -> Poll<> {
+    PW_AWAIT(timed_out_val, timeout_rx, cx);
+    return Ready();
+  });
+  dispatcher.Post(timeout_task);
+  EXPECT_TRUE(dispatcher.RunUntilStalled());
+  time_provider.AdvanceTime(11s);
+  dispatcher.RunToCompletion();
+  EXPECT_FALSE(timed_out_val.has_value());
+
+  DrainChannelToAvoidAssertOnDestruction(std::move(receiver));
+}
+
+TEST(FutureTimeout, OptionalValueFutureWithTimeoutOrNulloptEmplace) {
+  SimulatedTimeProvider<SystemClock> time_provider;
+  BroadcastValueProvider<std::optional<int>> provider;
+
+  std::optional<
+      pw::async2::OptionalValueFutureWithTimeoutOr<int, std::nullopt_t>>
+      opt_timeout;
+  opt_timeout.emplace(
+      std::in_place,
+      [&] { return provider.Get(); },
+      time_provider,
+      30s,
+      std::nullopt);
+
+  DispatcherForTest dispatcher;
+  std::optional<int> result = 123;
+  FuncTask task([&](Context& cx) -> Poll<> {
+    PW_AWAIT(result, *opt_timeout, cx);
+    return Ready();
+  });
+  dispatcher.Post(task);
+  EXPECT_TRUE(dispatcher.RunUntilStalled());
+  time_provider.AdvanceTime(31s);
+  dispatcher.RunToCompletion();
+  EXPECT_FALSE(result.has_value());
+}
+
+TEST(FutureTimeout, OptionalValueFutureWithTimeoutOrNulloptSystemClockEmplace) {
+  BroadcastValueProvider<std::optional<int>> provider;
+
+  std::optional<
+      pw::async2::OptionalValueFutureWithTimeoutOr<int, std::nullopt_t>>
+      sys_opt;
+  sys_opt.emplace(
+      std::in_place, [&] { return provider.Get(); }, 100h, std::nullopt);
+  EXPECT_TRUE(sys_opt->is_pendable());
+}
+
+TEST(FutureTimeout, OptionalEmplaceTimeoutOrWithCallableSentinel) {
+  SimulatedTimeProvider<SystemClock> time_provider;
+  MoveCounters counters;
+  std::optional<pw::async2::CustomFutureWithTimeoutOr<MoveCountingFuture<int>,
+                                                      Function<int()>>>
+      opt_fn;
+  opt_fn.emplace(
+      std::in_place,
+      [&] { return MoveCountingFuture<int>(counters, 12, false); },
+      time_provider,
+      30s,
+      [] { return 999; });
+  EXPECT_EQ(counters.constructed, 1);
+  EXPECT_EQ(counters.moved, 0);
+
+  DispatcherForTest dispatcher;
+  int result = 0;
+  FuncTask task([&](Context& cx) -> Poll<> {
+    PW_AWAIT(result, *opt_fn, cx);
+    return Ready();
+  });
+  dispatcher.Post(task);
+  EXPECT_TRUE(dispatcher.RunUntilStalled());
+  time_provider.AdvanceTime(31s);
+  dispatcher.RunToCompletion();
+  EXPECT_EQ(result, 999);
+  EXPECT_EQ(counters.moved, 0);
+}
+
+[[maybe_unused]] void InPlaceTimeoutNegativeTests() {
+#if PW_NC_TEST(TestCannotConstructInPlaceTimeoutOrWithVoidValueFuture)
+  PW_NC_EXPECT("ValueFuture<void> cannot be used with TimeoutOr");
+  BroadcastValueProvider<void> void_provider;
+  SimulatedTimeProvider<SystemClock> time_provider;
+  TimeoutOr(
+      std::in_place, [&] { return void_provider.Get(); }, time_provider, 30s);
+#elif PW_NC_TEST(TestCannotConstructInPlaceTimeoutOrWithVoidFutureAndSentinel)
+  PW_NC_EXPECT("Void futures cannot be used with TimeoutOr");
+  BroadcastValueProvider<void> void_provider;
+  SimulatedTimeProvider<SystemClock> time_provider;
+  [[maybe_unused]] auto f = TimeoutOr(
+      std::in_place,
+      [&] { return void_provider.Get(); },
+      time_provider,
+      30s,
+      0);
+#elif PW_NC_TEST(TestCannotConstructInPlaceTimeoutOrMissingSentinel)
+  PW_NC_EXPECT("no matching function for call to .*TimeoutOr");
+  BroadcastValueProvider<int> value_provider;
+  SimulatedTimeProvider<SystemClock> time_provider;
+  TimeoutOr(
+      std::in_place, [&] { return value_provider.Get(); }, time_provider, 30s);
+#elif PW_NC_TEST(TestCannotConstructInPlaceTimeoutOrClosedWithNonChannelFuture)
+  PW_NC_EXPECT(
+      "TimeoutOrClosed only supports ReceiveFuture, SendFuture, or "
+      "ReserveSendFuture");
+  BroadcastValueProvider<int> value_provider;
+  SimulatedTimeProvider<SystemClock> time_provider;
+  [[maybe_unused]] auto f = TimeoutOrClosed(
+      std::in_place, [&] { return value_provider.Get(); }, time_provider, 30s);
+#elif PW_NC_TEST(TestCannotConstructInPlaceTimeoutWithNonFutureFactory)
+  PW_NC_EXPECT("make_primary must return a Future type");
+  SimulatedTimeProvider<SystemClock> time_provider;
+  [[maybe_unused]] auto f =
+      Timeout(std::in_place, [] { return 42; }, time_provider, 30s);
+#endif  // PW_NC_TEST
 }
 
 }  // namespace

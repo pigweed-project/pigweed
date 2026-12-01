@@ -122,6 +122,59 @@ using DeadlineExceededResolution = ReadyConstantValueResolution<
     std::integral_constant<pw::Status::Code, PW_STATUS_DEADLINE_EXCEEDED>,
     pw::Status>;
 
+namespace internal {
+
+template <typename Resolution>
+struct IsStatelessTimeoutResolution : std::false_type {};
+
+template <>
+struct IsStatelessTimeoutResolution<EmptyReadyResolution> : std::true_type {};
+
+template <typename T, typename CastType>
+struct IsStatelessTimeoutResolution<
+    ReadyConstantValueResolution<T, std::nullopt_t, CastType>>
+    : std::true_type {};
+
+template <typename T, typename ValueType, ValueType kValue, typename CastType>
+struct IsStatelessTimeoutResolution<
+    ReadyConstantValueResolution<T,
+                                 std::integral_constant<ValueType, kValue>,
+                                 CastType>> : std::true_type {};
+
+template <typename Resolution>
+inline constexpr bool kIsStatelessTimeoutResolution =
+    IsStatelessTimeoutResolution<Resolution>::value;
+
+template <typename PrimaryFuture>
+struct TimeoutOrClosedTraits {
+  static constexpr bool kSupported = false;
+};
+
+template <typename T>
+struct TimeoutOrClosedTraits<ReceiveFuture<T>> {
+  static constexpr bool kSupported = true;
+  using value_type = std::optional<T>;
+  using resolution_type =
+      ReadyConstantValueResolution<std::optional<T>, std::nullopt_t>;
+};
+
+template <typename T>
+struct TimeoutOrClosedTraits<SendFuture<T>> {
+  static constexpr bool kSupported = true;
+  using value_type = bool;
+  using resolution_type = ReadyConstantValueResolution<bool, std::false_type>;
+};
+
+template <typename T>
+struct TimeoutOrClosedTraits<ReserveSendFuture<T>> {
+  static constexpr bool kSupported = true;
+  using value_type = typename ReserveSendFuture<T>::value_type;
+  using resolution_type =
+      ReadyConstantValueResolution<value_type, std::nullopt_t>;
+};
+
+}  // namespace internal
+
 /// While this class is public, it should typically be constructed using the
 /// factory functions defined later, as those handle appropriate selection of
 /// the `TimeoutFuture` and `TimeoutResolution` type parameters based on the
@@ -169,6 +222,130 @@ class [[nodiscard]] FutureWithTimeout {
         timeout_future_(std::move(timeout_future)),
         timeout_resolution_(std::move(timeout_resolution)),
         state_(FutureState::kPending) {}
+
+  /// Constructs a `FutureWithTimeout` in place from factory callables.
+  ///
+  /// Factories are invoked in member declaration order: `make_primary`, then
+  /// `make_timeout`, then `make_resolution`.
+  template <
+      typename PrimaryFn,
+      typename TimeoutFn,
+      typename ResolutionFn,
+      typename = std::enable_if_t<
+          std::is_same_v<std::invoke_result_t<PrimaryFn&&>, PrimaryFuture> &&
+          std::is_same_v<std::invoke_result_t<TimeoutFn&&>, TimeoutFuture> &&
+          std::is_same_v<std::invoke_result_t<ResolutionFn&&>,
+                         TimeoutResolution>>>
+  explicit constexpr FutureWithTimeout(std::in_place_t,
+                                       PrimaryFn&& make_primary,
+                                       TimeoutFn&& make_timeout,
+                                       ResolutionFn&& make_resolution)
+      : primary_future_(std::forward<PrimaryFn>(make_primary)()),
+        timeout_future_(std::forward<TimeoutFn>(make_timeout)()),
+        timeout_resolution_(std::forward<ResolutionFn>(make_resolution)()),
+        state_(FutureState::kPending) {}
+
+  /// Constructs a `FutureWithTimeout` in place from a primary future factory,
+  /// time provider, and timeout delay (for stateless timeout resolutions such
+  /// as `Timeout` and `TimeoutOrClosed`).
+  ///
+  /// `make_primary` is invoked before constructing the timeout future via
+  /// `time_provider.WaitFor(delay)` (member declaration order).
+  template <
+      typename PrimaryFn,
+      typename TimeProviderT,
+      typename Duration,
+      typename = std::enable_if_t<
+          internal::kIsStatelessTimeoutResolution<TimeoutResolution> &&
+          std::is_same_v<std::invoke_result_t<PrimaryFn&&>, PrimaryFuture> &&
+          std::is_same_v<decltype(std::declval<TimeProviderT&>().WaitFor(
+                             std::declval<Duration>())),
+                         TimeoutFuture>>>
+  explicit constexpr FutureWithTimeout(std::in_place_t,
+                                       PrimaryFn&& make_primary,
+                                       TimeProviderT& time_provider,
+                                       Duration delay)
+      : primary_future_(std::forward<PrimaryFn>(make_primary)()),
+        timeout_future_(time_provider.WaitFor(delay)),
+        timeout_resolution_(),
+        state_(FutureState::kPending) {}
+
+  /// Constructs a `FutureWithTimeout` in place using `GetSystemTimeProvider()`.
+  ///
+  /// `make_primary` is invoked before constructing the timeout future (member
+  /// declaration order).
+  template <
+      typename PrimaryFn,
+      int&... kExplicitGuard,
+      typename = std::enable_if_t<
+          internal::kIsStatelessTimeoutResolution<TimeoutResolution> &&
+          std::is_same_v<std::invoke_result_t<PrimaryFn&&>, PrimaryFuture> &&
+          std::is_same_v<
+              decltype(GetSystemTimeProvider().WaitFor(
+                  std::declval<typename chrono::SystemClock::duration>())),
+              TimeoutFuture>>>
+  explicit constexpr FutureWithTimeout(
+      std::in_place_t,
+      PrimaryFn&& make_primary,
+      typename chrono::SystemClock::duration delay)
+      : FutureWithTimeout(std::in_place,
+                          std::forward<PrimaryFn>(make_primary),
+                          GetSystemTimeProvider(),
+                          delay) {}
+
+  /// Constructs a `FutureWithTimeout` in place from a primary future factory,
+  /// time provider, timeout delay, and sentinel value or callback (for
+  /// `TimeoutOr`).
+  ///
+  /// `make_primary` is invoked before constructing the timeout future via
+  /// `time_provider.WaitFor(delay)` (member declaration order).
+  template <
+      typename PrimaryFn,
+      typename TimeProviderT,
+      typename Duration,
+      typename U,
+      typename = std::enable_if_t<
+          std::is_same_v<std::invoke_result_t<PrimaryFn&&>, PrimaryFuture> &&
+          std::is_same_v<decltype(std::declval<TimeProviderT&>().WaitFor(
+                             std::declval<Duration>())),
+                         TimeoutFuture> &&
+          std::is_constructible_v<TimeoutResolution, U&&>>>
+  explicit constexpr FutureWithTimeout(std::in_place_t,
+                                       PrimaryFn&& make_primary,
+                                       TimeProviderT& time_provider,
+                                       Duration delay,
+                                       U&& value_or_fn_on_timeout)
+      : primary_future_(std::forward<PrimaryFn>(make_primary)()),
+        timeout_future_(time_provider.WaitFor(delay)),
+        timeout_resolution_(std::forward<U>(value_or_fn_on_timeout)),
+        state_(FutureState::kPending) {}
+
+  /// Constructs a `FutureWithTimeout` in place using `GetSystemTimeProvider()`
+  /// and a sentinel value or callback (for `TimeoutOr`).
+  ///
+  /// `make_primary` is invoked before constructing the timeout future (member
+  /// declaration order).
+  template <
+      typename PrimaryFn,
+      typename U,
+      int&... kExplicitGuard,
+      typename = std::enable_if_t<
+          std::is_same_v<std::invoke_result_t<PrimaryFn&&>, PrimaryFuture> &&
+          std::is_same_v<
+              decltype(GetSystemTimeProvider().WaitFor(
+                  std::declval<typename chrono::SystemClock::duration>())),
+              TimeoutFuture> &&
+          std::is_constructible_v<TimeoutResolution, U&&>>>
+  explicit constexpr FutureWithTimeout(
+      std::in_place_t,
+      PrimaryFn&& make_primary,
+      typename chrono::SystemClock::duration delay,
+      U&& value_or_fn_on_timeout)
+      : FutureWithTimeout(std::in_place,
+                          std::forward<PrimaryFn>(make_primary),
+                          GetSystemTimeProvider(),
+                          delay,
+                          std::forward<U>(value_or_fn_on_timeout)) {}
 
   [[nodiscard]] constexpr bool is_pendable() const {
     return state_.is_pendable();
@@ -218,9 +395,9 @@ template <typename T,
           typename PrimaryFuture,
           typename TimeoutFuture,
           typename TimeoutResolution>
-auto CreateFutureWithTimeout(PrimaryFuture&& primary_future,
-                             TimeoutFuture&& timeout_future,
-                             TimeoutResolution&& timeout_resolution)
+constexpr auto CreateFutureWithTimeout(PrimaryFuture&& primary_future,
+                                       TimeoutFuture&& timeout_future,
+                                       TimeoutResolution&& timeout_resolution)
     -> FutureWithTimeout<T,
                          std::decay_t<PrimaryFuture>,
                          std::decay_t<TimeoutFuture>,
@@ -232,6 +409,36 @@ auto CreateFutureWithTimeout(PrimaryFuture&& primary_future,
       std::forward<PrimaryFuture>(primary_future),
       std::forward<TimeoutFuture>(timeout_future),
       std::forward<TimeoutResolution>(timeout_resolution));
+}
+
+/// Overload of `CreateFutureWithTimeout` that constructs each component in
+/// place from factory callables.
+///
+/// Factories are invoked in member declaration order: `make_primary`, then
+/// `make_timeout`, then `make_resolution`.
+template <typename T,
+          typename PrimaryFn,
+          typename TimeoutFn,
+          typename ResolutionFn,
+          typename = std::enable_if_t<std::is_invocable_v<PrimaryFn&&> &&
+                                      std::is_invocable_v<TimeoutFn&&> &&
+                                      std::is_invocable_v<ResolutionFn&&>>>
+constexpr auto CreateFutureWithTimeout(std::in_place_t,
+                                       PrimaryFn&& make_primary,
+                                       TimeoutFn&& make_timeout,
+                                       ResolutionFn&& make_resolution)
+    -> FutureWithTimeout<T,
+                         std::invoke_result_t<PrimaryFn&&>,
+                         std::invoke_result_t<TimeoutFn&&>,
+                         std::invoke_result_t<ResolutionFn&&>> {
+  return FutureWithTimeout<T,
+                           std::invoke_result_t<PrimaryFn&&>,
+                           std::invoke_result_t<TimeoutFn&&>,
+                           std::invoke_result_t<ResolutionFn&&>>(
+      std::in_place,
+      std::forward<PrimaryFn>(make_primary),
+      std::forward<TimeoutFn>(make_timeout),
+      std::forward<ResolutionFn>(make_resolution));
 }
 
 /// Creates a future, resolving to a `pw::Result<T>` wrapping an existing
@@ -249,7 +456,9 @@ template <
     typename TimeProvider,
     typename Duration,
     int&... kExplicitGuard,
-    typename = std::enable_if_t<!std::is_lvalue_reference_v<PrimaryFuture>>>
+    typename = std::enable_if_t<
+        !std::is_lvalue_reference_v<PrimaryFuture> &&
+        !std::is_same_v<cpp20::remove_cvref_t<PrimaryFuture>, std::in_place_t>>>
 auto Timeout(PrimaryFuture&& primary_future,
              TimeProvider& time_provider,
              Duration delay) {
@@ -258,6 +467,38 @@ auto Timeout(PrimaryFuture&& primary_future,
       std::forward<PrimaryFuture>(primary_future),
       time_provider.WaitFor(delay),
       DeadlineExceededResolution<ResultType>());
+}
+
+/// Overload of `Timeout` that constructs the primary and timeout futures in
+/// place from a factory callable.
+///
+/// `make_primary` is invoked before constructing the timeout future.
+template <typename PrimaryFn,
+          typename TimeProviderT,
+          typename Duration,
+          int&... kExplicitGuard,
+          typename = std::enable_if_t<std::is_invocable_v<PrimaryFn&&>>>
+auto Timeout(std::in_place_t,
+             PrimaryFn&& make_primary,
+             TimeProviderT& time_provider,
+             Duration delay) {
+  using PrimaryFuture = std::invoke_result_t<PrimaryFn&&>;
+  static_assert(Future<PrimaryFuture>,
+                "make_primary must return a Future type");
+  if constexpr (Future<PrimaryFuture>) {
+    using ResultType = Result<FutureValue<PrimaryFuture>>;
+    using TimeoutFuture = std::decay_t<decltype(time_provider.WaitFor(delay))>;
+    return FutureWithTimeout<ResultType,
+                             PrimaryFuture,
+                             TimeoutFuture,
+                             DeadlineExceededResolution<ResultType>>(
+        std::in_place,
+        std::forward<PrimaryFn>(make_primary),
+        time_provider,
+        delay);
+  } else {
+    return 0;
+  }
 }
 
 /// Creates a future, resolving to a `pw::Result<T>` wrapping an existing
@@ -274,7 +515,9 @@ auto Timeout(PrimaryFuture&& primary_future,
 template <
     typename PrimaryFuture,
     int&... kExplicitGuard,
-    typename = std::enable_if_t<!std::is_lvalue_reference_v<PrimaryFuture>>>
+    typename = std::enable_if_t<
+        !std::is_lvalue_reference_v<PrimaryFuture> &&
+        !std::is_same_v<cpp20::remove_cvref_t<PrimaryFuture>, std::in_place_t>>>
 auto Timeout(PrimaryFuture&& primary_future,
              typename chrono::SystemClock::duration delay) {
   using ResultType = Result<FutureValue<std::decay_t<PrimaryFuture>>>;
@@ -282,6 +525,22 @@ auto Timeout(PrimaryFuture&& primary_future,
       std::forward<PrimaryFuture>(primary_future),
       GetSystemTimeProvider().WaitFor(delay),
       DeadlineExceededResolution<ResultType>());
+}
+
+/// Overload of `Timeout` that constructs the primary and timeout futures in
+/// place using `GetSystemTimeProvider()`.
+///
+/// `make_primary` is invoked before constructing the timeout future.
+template <typename PrimaryFn,
+          int&... kExplicitGuard,
+          typename = std::enable_if_t<std::is_invocable_v<PrimaryFn&&>>>
+auto Timeout(std::in_place_t,
+             PrimaryFn&& make_primary,
+             typename chrono::SystemClock::duration delay) {
+  return Timeout(std::in_place,
+                 std::forward<PrimaryFn>(make_primary),
+                 GetSystemTimeProvider(),
+                 delay);
 }
 
 /// Constructs a `FutureWithTimeout` for a `ValueFuture<void>` as the primary
@@ -303,6 +562,21 @@ void TimeoutOr([[maybe_unused]] ValueFuture<void>&& future,
                 "ValueFuture<void> cannot be used with TimeoutOr");
 }
 
+template <
+    typename PrimaryFn,
+    typename Clock,
+    typename = std::enable_if_t<std::is_invocable_v<PrimaryFn&&>>,
+    typename = std::enable_if_t<
+        std::is_same_v<std::invoke_result_t<PrimaryFn&&>, ValueFuture<void>>>>
+void TimeoutOr(std::in_place_t,
+               [[maybe_unused]] PrimaryFn&& make_primary,
+               [[maybe_unused]] TimeProvider<Clock>& time_provider,
+               [[maybe_unused]] typename Clock::duration delay) {
+  static_assert(
+      !std::is_same_v<std::invoke_result_t<PrimaryFn&&>, ValueFuture<void>>,
+      "ValueFuture<void> cannot be used with TimeoutOr");
+}
+
 /// Constructs a `FutureWithTimeout` for a `ValueFuture<T>` as the primary
 /// future, a timeout future obtained from a `TimeProvider<Clock>` instance,
 /// and the timeout delay.
@@ -315,7 +589,12 @@ void TimeoutOr([[maybe_unused]] ValueFuture<void>&& future,
 /// Note that sentinel values can be problematic. You should generally prefer
 /// to use the non-sentinel call `Timeout(...)` which results in a value
 /// with a status code you can check.
-template <typename PrimaryFuture, typename Clock, typename U>
+template <
+    typename PrimaryFuture,
+    typename Clock,
+    typename U,
+    typename = std::enable_if_t<
+        !std::is_same_v<cpp20::remove_cvref_t<PrimaryFuture>, std::in_place_t>>>
 auto TimeoutOr(PrimaryFuture&& primary_future,
                TimeProvider<Clock>& time_provider,
                typename Clock::duration delay,
@@ -342,6 +621,66 @@ auto TimeoutOr(PrimaryFuture&& primary_future,
   }
 }
 
+/// Overload of `TimeoutOr` that constructs the primary and timeout futures in
+/// place from a factory callable.
+///
+/// `make_primary` is invoked before constructing the timeout future.
+template <typename PrimaryFn,
+          typename Clock,
+          typename U,
+          typename = std::enable_if_t<std::is_invocable_v<PrimaryFn&&>>>
+auto TimeoutOr(std::in_place_t,
+               PrimaryFn&& make_primary,
+               TimeProvider<Clock>& time_provider,
+               typename Clock::duration delay,
+               U&& value_or_fn_on_timeout) {
+  using PrimaryFuture = std::invoke_result_t<PrimaryFn&&>;
+  static_assert(Future<PrimaryFuture>,
+                "make_primary must return a Future type");
+  if constexpr (Future<PrimaryFuture>) {
+    using value_type = typename PrimaryFuture::value_type;
+
+    static_assert(!std::is_void_v<value_type>,
+                  "Void futures cannot be used with TimeoutOr");
+    static_assert(
+        std::is_invocable_v<U> || std::is_convertible_v<U, value_type>,
+        "value_or_fn_on_timeout (U) must be callable, or convert to the "
+        "value_type of the primary_future");
+
+    if constexpr (!std::is_void_v<value_type>) {
+      using TimeoutFuture =
+          std::decay_t<decltype(time_provider.WaitFor(delay))>;
+      if constexpr (std::is_invocable_v<U>) {
+        return FutureWithTimeout<value_type,
+                                 PrimaryFuture,
+                                 TimeoutFuture,
+                                 ReadyFunctionResultResolution<value_type>>(
+            std::in_place,
+            std::forward<PrimaryFn>(make_primary),
+            time_provider,
+            delay,
+            std::forward<U>(value_or_fn_on_timeout));
+      } else if constexpr (std::is_convertible_v<U, value_type>) {
+        return FutureWithTimeout<value_type,
+                                 PrimaryFuture,
+                                 TimeoutFuture,
+                                 ReadyConstantValueResolution<value_type, U>>(
+            std::in_place,
+            std::forward<PrimaryFn>(make_primary),
+            time_provider,
+            delay,
+            std::forward<U>(value_or_fn_on_timeout));
+      } else {
+        return 0;
+      }
+    } else {
+      return 0;
+    }
+  } else {
+    return 0;
+  }
+}
+
 /// Helper function for using one of the other `TimeoutOr` overloads which take
 /// a TimeProvider.
 ///
@@ -353,7 +692,9 @@ template <
     typename PrimaryFuture,
     typename... Args,
     int&... kExplicitGuard,
-    typename = std::enable_if_t<!std::is_lvalue_reference_v<PrimaryFuture>>>
+    typename = std::enable_if_t<
+        !std::is_lvalue_reference_v<PrimaryFuture> &&
+        !std::is_same_v<cpp20::remove_cvref_t<PrimaryFuture>, std::in_place_t>>>
 auto TimeoutOr(PrimaryFuture&& primary_future,
                typename chrono::SystemClock::duration delay,
                Args&&... args) {
@@ -362,6 +703,25 @@ auto TimeoutOr(PrimaryFuture&& primary_future,
       GetSystemTimeProvider(),
       delay,
       std::forward<Args>(args)...);
+}
+
+/// Overload of `TimeoutOr` that constructs the primary and timeout futures in
+/// place using `GetSystemTimeProvider()`.
+///
+/// `make_primary` is invoked before constructing the timeout future.
+template <typename PrimaryFn,
+          typename... Args,
+          int&... kExplicitGuard,
+          typename = std::enable_if_t<std::is_invocable_v<PrimaryFn&&>>>
+auto TimeoutOr(std::in_place_t,
+               PrimaryFn&& make_primary,
+               typename chrono::SystemClock::duration delay,
+               Args&&... args) {
+  return TimeoutOr(std::in_place,
+                   std::forward<PrimaryFn>(make_primary),
+                   GetSystemTimeProvider(),
+                   delay,
+                   std::forward<Args>(args)...);
 }
 
 /// Constructs a `FutureWithTimeout` for a `ReceiveFuture<T>` as the primary
@@ -427,6 +787,39 @@ auto TimeoutOrClosed(ReserveSendFuture<T>&& future,
                                    std::nullopt_t>(std::nullopt));
 }
 
+/// Overload of `TimeoutOrClosed` that constructs a channel future (`Receive`,
+/// `Send`, or `ReserveSend`) and timeout future in place from a factory
+/// callable.
+///
+/// `make_primary` is invoked before constructing the timeout future.
+template <typename PrimaryFn,
+          typename Clock,
+          int&... kExplicitGuard,
+          typename = std::enable_if_t<std::is_invocable_v<PrimaryFn&&>>>
+auto TimeoutOrClosed(std::in_place_t,
+                     PrimaryFn&& make_primary,
+                     TimeProvider<Clock>& time_provider,
+                     typename Clock::duration delay) {
+  using PrimaryFuture = std::invoke_result_t<PrimaryFn&&>;
+  using Traits = internal::TimeoutOrClosedTraits<PrimaryFuture>;
+  static_assert(Traits::kSupported,
+                "TimeoutOrClosed only supports ReceiveFuture, SendFuture, or "
+                "ReserveSendFuture");
+  if constexpr (Traits::kSupported) {
+    using TimeoutFuture = std::decay_t<decltype(time_provider.WaitFor(delay))>;
+    return FutureWithTimeout<typename Traits::value_type,
+                             PrimaryFuture,
+                             TimeoutFuture,
+                             typename Traits::resolution_type>(
+        std::in_place,
+        std::forward<PrimaryFn>(make_primary),
+        time_provider,
+        delay);
+  } else {
+    return 0;
+  }
+}
+
 /// Helper function for using one of the other `TimeoutOrClosed` overloads which
 /// take a TimeProvider.
 ///
@@ -437,10 +830,28 @@ auto TimeoutOrClosed(ReserveSendFuture<T>&& future,
 template <
     typename PrimaryFuture,
     int&... kExplicitGuard,
-    typename = std::enable_if_t<!std::is_lvalue_reference_v<PrimaryFuture>>>
+    typename = std::enable_if_t<
+        !std::is_lvalue_reference_v<PrimaryFuture> &&
+        !std::is_same_v<cpp20::remove_cvref_t<PrimaryFuture>, std::in_place_t>>>
 auto TimeoutOrClosed(PrimaryFuture&& primary_future,
                      typename chrono::SystemClock::duration delay) {
   return TimeoutOrClosed(std::forward<PrimaryFuture>(primary_future),
+                         GetSystemTimeProvider(),
+                         delay);
+}
+
+/// Overload of `TimeoutOrClosed` that constructs a channel future and timeout
+/// future in place using `GetSystemTimeProvider()`.
+///
+/// `make_primary` is invoked before constructing the timeout future.
+template <typename PrimaryFn,
+          int&... kExplicitGuard,
+          typename = std::enable_if_t<std::is_invocable_v<PrimaryFn&&>>>
+auto TimeoutOrClosed(std::in_place_t,
+                     PrimaryFn&& make_primary,
+                     typename chrono::SystemClock::duration delay) {
+  return TimeoutOrClosed(std::in_place,
+                         std::forward<PrimaryFn>(make_primary),
                          GetSystemTimeProvider(),
                          delay);
 }

@@ -224,6 +224,7 @@ pw_add_test(pw_async2.future_timeout_test
   PRIVATE_DEPS
     pw_async2.channel
     pw_async2
+    pw_async2._in_place_testing
     pw_async2.future_timeout
     pw_async2.simulated_time_provider
     pw_async2.testing

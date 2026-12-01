@@ -284,6 +284,7 @@ pw_test("future_timeout_test") {
   deps = [
     ":channel",
     ":future_timeout",
+    ":in_place_testing",
     ":pw_async2",
     ":simulated_time_provider",
     ":testing",

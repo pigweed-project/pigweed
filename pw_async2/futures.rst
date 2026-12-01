@@ -951,6 +951,22 @@ composite type.
   their reference to the channel. For ``SendFuture``, this means it resolves to
   false, and for the other two it means resolving to ``std::nullopt``.
 
+In-place construction
+=====================
+``Timeout``, ``TimeoutOr``, and ``TimeoutOrClosed`` (as well as
+:cc:`FutureWithTimeout <pw::async2::FutureWithTimeout>`) also provide
+``std::in_place`` overloads that accept a zero-argument factory callable:
+
+- ``Timeout(std::in_place, make_future, [time_provider,] delay)``
+- ``TimeoutOr(std::in_place, make_future, [time_provider,] delay, sentinel_value_or_func)``
+- ``TimeoutOrClosed(std::in_place, make_channel_future, [time_provider,] delay)``
+
+Passing ``std::in_place`` constructs both the primary future and the timeout
+future directly inside ``FutureWithTimeout`` without materializing temporary
+futures on the caller's stack or moving them. This also composes with
+``std::optional::emplace(std::in_place, ...)`` and
+``FutureTask(std::in_place, ...)``.
+
 Example
 =======
 Using them to construct the composite future is easy.
