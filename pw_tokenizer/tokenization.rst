@@ -331,8 +331,8 @@ is ``NOT_FOUND`` in the ``::pw::Status`` domain and ``0xf260ec80`` is
 
 The format may be expanded in the future to support more than two fields.
 
-Bit field tokens are currently only decoded by the Python detokenizer. Other
-detokenizers leave them as text.
+Bit field tokens are currently only decoded by the Python and Rust detokenizers.
+Other detokenizers leave them as text.
 
 To pass a bit field token as an argument, tokenize the high field's string with
 :cc:`PW_TOKENIZE_STRING_MASK` so its low bits are zero, OR in a low field value

@@ -45,7 +45,7 @@ use syn::{Expr, ExprCast, LitStr, Token};
 
 use crate::{
     ConversionSpec, Flag, FormatFragment, FormatString, Length, MinFieldWidth, NestedDomain,
-    NestedTokenSpec, NestedTokenValue, Precision, Primitive, Style,
+    NestedTokenSpec, NestedTokenValue, Precision, Primitive, SimpleNestedDomain, Style,
 };
 
 mod keywords {
@@ -508,6 +508,11 @@ fn split_variable_token_conversion(s: &str) -> Result<(&str, ConversionSpec)> {
             prefix,
             nested_token_conversion_spec(NESTED_TOKEN_DEC_WIDTH, Primitive::Integer, Style::None),
         ))
+    } else if let Some(prefix) = s.strip_suffix("%010u") {
+        Ok((
+            prefix,
+            nested_token_conversion_spec(NESTED_TOKEN_DEC_WIDTH, Primitive::Unsigned, Style::None),
+        ))
     } else if let Some(prefix) = s.strip_suffix("%08x") {
         Ok((
             prefix,
@@ -520,19 +525,49 @@ fn split_variable_token_conversion(s: &str) -> Result<(&str, ConversionSpec)> {
     }
 }
 
-fn find_variable_domain_end(raw: &str, prefix: char) -> Result<usize> {
-    let prefix_len = prefix.len_utf8();
-    let mut pos = prefix_len + '{'.len_utf8() + prefix_len;
-    if raw[pos..].starts_with('{') {
-        let inner_close = raw[pos..]
-            .find('}')
-            .ok_or_else(|| Error::new(format!("Unclosed inner domain brace in \"{raw}\"")))?;
-        pos += inner_close + '}'.len_utf8();
+fn find_matching_brace(s: &str, open_pos: usize) -> Result<usize> {
+    let tail = s
+        .get(open_pos..)
+        .ok_or_else(|| Error::new(format!("Unclosed domain brace in \"{s}\"")))?;
+    let mut depth = 0usize;
+    for (offset, ch) in tail.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Ok(open_pos + offset);
+                }
+            }
+            _ => {}
+        }
     }
-    let outer_close = raw[pos..]
-        .find('}')
-        .ok_or_else(|| Error::new(format!("Unclosed outer domain brace in \"{raw}\"")))?;
-    Ok(pos + outer_close)
+    Err(Error::new(format!("Unclosed domain brace in \"{s}\"")))
+}
+
+fn find_top_level_char(s: &str, target: char) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in s.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            c if depth == 0 && c == target => return Some(offset),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn emit_variable_segment(
+    generator: &mut dyn FormatMacroGenerator,
+    segment_with_ws: &str,
+    args: &mut VecDeque<Arg>,
+) -> Result<usize> {
+    let trimmed = segment_with_ws.trim_end_matches(|c: char| matches!(c, ' ' | '\t'..='\r'));
+    let (before_conv, spec) = split_variable_token_conversion(trimmed)?;
+    generator.string_fragment(before_conv)?;
+    handle_conversion(generator, &spec, args)?;
+    Ok(trimmed.len())
 }
 
 fn handle_nested_token(
@@ -543,22 +578,49 @@ fn handle_nested_token(
     let raw = token_spec.raw();
     // Purely literal nested tokens require no runtime arguments and can emit their
     // verbatim raw text directly (preserving exact radix, casing, whitespace, or base64 data).
-    if !matches!(token_spec.domain, NestedDomain::VariableToken { .. })
+    if !token_spec.domain.has_variable_token()
         && matches!(token_spec.token, NestedTokenValue::Literal(_))
     {
         return generator.string_fragment(raw);
     }
 
-    let rest = if matches!(token_spec.domain, NestedDomain::VariableToken { .. }) {
-        let domain_end = find_variable_domain_end(raw, token_spec.prefix)?;
-        let (before_inner_conv, inner_spec) = split_variable_token_conversion(&raw[..domain_end])?;
-        generator.string_fragment(before_inner_conv)?;
-        handle_conversion(generator, &inner_spec, args)?;
-        &raw[domain_end..]
-    } else {
-        raw
-    };
+    let mut pos = 0usize;
+    match &token_spec.domain {
+        NestedDomain::VariableToken { .. } => {
+            let domain_end = find_matching_brace(raw, token_spec.prefix.len_utf8())?;
+            pos += emit_variable_segment(generator, &raw[..domain_end], args)?;
+        }
+        NestedDomain::BitField { low, high, .. } => {
+            let open_pos = token_spec.prefix.len_utf8();
+            let inner_start = open_pos + '{'.len_utf8();
+            let domain_end = find_matching_brace(raw, open_pos)?;
+            if matches!(low, SimpleNestedDomain::VariableToken { .. }) {
+                let between = raw
+                    .get(inner_start..domain_end)
+                    .ok_or_else(|| Error::new(format!("Missing '/' in bit field \"{raw}\"")))?;
+                let slash_rel = find_top_level_char(between, '/')
+                    .ok_or_else(|| Error::new(format!("Missing '/' in bit field \"{raw}\"")))?;
+                let slash_pos = inner_start + slash_rel;
+                pos += emit_variable_segment(generator, &raw[pos..slash_pos], args)?;
+            }
+            if matches!(high, SimpleNestedDomain::VariableToken { .. }) {
+                let comma_search = pos.max(inner_start);
+                let after_low = raw
+                    .get(comma_search..domain_end)
+                    .ok_or_else(|| Error::new(format!("Missing ',' in bit field \"{raw}\"")))?;
+                let comma_rel = find_top_level_char(after_low, ',')
+                    .ok_or_else(|| Error::new(format!("Missing ',' in bit field \"{raw}\"")))?;
+                let after_comma = comma_search + comma_rel + ','.len_utf8();
+                generator.string_fragment(&raw[pos..after_comma])?;
+                let consumed =
+                    emit_variable_segment(generator, &raw[after_comma..domain_end], args)?;
+                pos = after_comma + consumed;
+            }
+        }
+        NestedDomain::Default | NestedDomain::Literal(_) | NestedDomain::LiteralToken { .. } => {}
+    }
 
+    let rest = &raw[pos..];
     match token_spec.token {
         NestedTokenValue::Literal(_) => generator.string_fragment(rest),
         NestedTokenValue::Variable => {
@@ -1084,5 +1146,147 @@ mod tests {
             err.to_string(),
             "Variable precision '*' dynamic formats are not supported."
         );
+    }
+
+    #[derive(Default)]
+    struct RecordingGenerator {
+        fragments: Vec<String>,
+        int_specs: Vec<(bool, u8)>,
+    }
+
+    impl FormatMacroGenerator for RecordingGenerator {
+        fn finalize(self) -> Result<TokenStream2> {
+            let joined = self.fragments.join("|");
+            Ok(quote!(#joined))
+        }
+
+        fn string_fragment(&mut self, string: &str) -> Result<()> {
+            self.fragments.push(string.to_string());
+            Ok(())
+        }
+
+        fn integer_conversion(
+            &mut self,
+            _params: &FormatParams,
+            signed: bool,
+            type_width: u8,
+            _expression: Arg,
+        ) -> Result<()> {
+            self.fragments.push(format!("<INT:{signed}:{type_width}>"));
+            self.int_specs.push((signed, type_width));
+            Ok(())
+        }
+
+        fn string_conversion(&mut self, _expression: Arg) -> Result<()> {
+            Ok(())
+        }
+
+        fn char_conversion(&mut self, _expression: Arg) -> Result<()> {
+            Ok(())
+        }
+
+        fn dynamic_conversion(&mut self, _expression: Arg, _params: &FormatParams) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn run_generate(input: &str) -> core::result::Result<String, syn::Error> {
+        let parsed: FormatAndArgsFlavor<PrintfFormatStringParser> = syn::parse_str(input)?;
+        generate(RecordingGenerator::default(), parsed.into()).map(|ts| ts.to_string())
+    }
+
+    #[test]
+    fn generates_bit_field_literal_domains_variable_outer() {
+        let out = run_generate("\"Err: ${::pw::Status/5,msg}#%08x\", tok as u32").unwrap();
+        assert_eq!(out, "\"Err: |${::pw::Status/5,msg}#|<INT:false:32>\"");
+
+        let out_dec = run_generate("\"${low/5,high}10#%010d\", tok as i32").unwrap();
+        assert_eq!(out_dec, "\"${low/5,high}10#|<INT:true:32>\"");
+
+        let out_udec = run_generate("\"${low/5,high}10#%010u\", tok as u32").unwrap();
+        assert_eq!(out_udec, "\"${low/5,high}10#|<INT:false:32>\"");
+    }
+
+    #[test]
+    fn generates_bit_field_non_variable_low_with_variable_high() {
+        for (input, expected) in [
+            (
+                "\"${/5,${high}#%08x}#%08x\", high_tok as u32, outer as u32",
+                "\"${/5,|${high}#|<INT:false:32>|}#|<INT:false:32>\"",
+            ),
+            (
+                "\"${low/5,${high}#%08x}#%08x\", high_tok as u32, outer as u32",
+                "\"${low/5,|${high}#|<INT:false:32>|}#|<INT:false:32>\"",
+            ),
+            (
+                "\"${${enum_domain}#aaafaa85/5,${high}10#%010d}#fe8fd645\", high_tok as i32",
+                "\"${${enum_domain}#aaafaa85/5,|${high}10#|<INT:true:32>|}#fe8fd645\"",
+            ),
+        ] {
+            assert_eq!(run_generate(input).unwrap(), expected, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn generates_bit_field_variable_low_variants() {
+        let out_var_lit =
+            run_generate("\"${${enum_dom}#%08x/5,high}#fe8fd645\", low_tok as u32").unwrap();
+        assert_eq!(
+            out_var_lit,
+            "\"${${enum_dom}#|<INT:false:32>|/5,high}#fe8fd645\""
+        );
+
+        let out_var_var_lit = run_generate(
+            "\"${${enum_dom}#%08x/5,${other}10#%010d}#fe8fd645\", low_tok as u32, high_tok as i32",
+        )
+        .unwrap();
+        assert_eq!(
+            out_var_var_lit,
+            "\"${${enum_dom}#|<INT:false:32>|/5,|${other}10#|<INT:true:32>|}#fe8fd645\""
+        );
+
+        let out_all_var = run_generate(
+            "\"${${enum_dom}#%08x/5,${other}10#%010d}#%08x\", low_tok as u32, high_tok as i32, outer as u32",
+        )
+        .unwrap();
+        assert_eq!(
+            out_all_var,
+            "\"${${enum_dom}#|<INT:false:32>|/5,|${other}10#|<INT:true:32>|}#|<INT:false:32>\""
+        );
+    }
+
+    #[test]
+    fn generates_bit_field_purely_literal_consumes_no_args() {
+        let out = run_generate("\"${low/5,high}#fe8fd645\"").unwrap();
+        assert_eq!(out, "\"${low/5,high}#fe8fd645\"");
+    }
+
+    #[test]
+    fn generates_bit_field_custom_prefix_and_missing_arg_errors() {
+        let fs = FormatString::parse_printf_with_prefix("@{low/5,@{high}#%08x}#%08x", '@').unwrap();
+        let FormatFragment::NestedToken(spec) = &fs.fragments[0] else {
+            panic!("expected NestedToken");
+        };
+        let mut gen = RecordingGenerator::default();
+        let mut args = VecDeque::from([
+            Arg::ExprCast(syn::parse_str("a as u32").unwrap()),
+            Arg::ExprCast(syn::parse_str("b as u32").unwrap()),
+        ]);
+        handle_nested_token(&mut gen, spec, &mut args).unwrap();
+        assert_eq!(
+            gen.fragments,
+            vec![
+                "@{low/5,",
+                "@{high}#",
+                "<INT:false:32>",
+                "}#",
+                "<INT:false:32>"
+            ]
+        );
+        assert!(args.is_empty());
+
+        let err = run_generate("\"${${enum_dom}#%08x/5,${other}#%08x}#%08x\", low_tok as u32")
+            .unwrap_err();
+        assert!(err.to_string().contains("No argument given"), "err: {err}");
     }
 }

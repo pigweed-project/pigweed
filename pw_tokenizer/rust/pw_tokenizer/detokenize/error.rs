@@ -27,7 +27,7 @@ pub enum TokenizerError {
     DecodeErrorWithDetail(String),
     /// The argument was skipped because a previous error occurred.
     Skipped,
-    /// A nested format string whose decoding encountered errors or missing arguments.
+    /// A nested format string or partially resolved bit-field token that encountered decoding errors or missing arguments.
     Nested {
         /// Raw representation preserving unparsed conversion specifiers.
         raw: String,

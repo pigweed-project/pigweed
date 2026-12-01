@@ -22,9 +22,9 @@ use pw_format::{
 };
 
 use super::{
-    decode_char, decode_float, decode_pointer, decode_signed_int, decode_string,
-    decode_unsigned_int, DecodeMetrics, DecodedFormatString, Decoder, RecursionContext,
-    TokenizerError,
+    bit_field_masks, decode_char, decode_float, decode_pointer, decode_signed_int, decode_string,
+    decode_unsigned_int, format_error_placeholder, DecodeMetrics, DecodedFormatString, Decoder,
+    RecursionContext, ResolvedNestedDomain, TokenizerError,
 };
 
 /// Ephemeral state machine tracking cursor position, decoded arguments, and error
@@ -144,42 +144,174 @@ impl<'sess, 'data, 'dec> DecodingSession<'sess, 'data, 'dec> {
         }));
     }
 
+    fn record_unresolved_literal_token(&mut self, token_spec: &NestedTokenSpec) {
+        if !token_spec.domain.has_variable_token()
+            && token_spec.domain.has_literal_token()
+            && matches!(token_spec.token, NestedTokenValue::Literal(_))
+        {
+            if let Some(after_prefix) = token_spec.raw().strip_prefix(token_spec.prefix) {
+                let passes = self.rec_ctx.max_literal_passes.max(1);
+                let expanded_tail = self.decoder.expand_literal_tokens(
+                    after_prefix,
+                    self.rec_ctx.default_domain,
+                    token_spec.prefix,
+                    passes,
+                );
+                if expanded_tail != after_prefix {
+                    let mut expanded =
+                        String::with_capacity(token_spec.prefix.len_utf8() + expanded_tail.len());
+                    expanded.push(token_spec.prefix);
+                    expanded.push_str(&expanded_tail);
+                    let with_errors = format_error_placeholder(&expanded, "ERROR", None);
+                    self.record_error_without_skipping(TokenizerError::Nested {
+                        raw: expanded,
+                        with_errors,
+                    });
+                    return;
+                }
+            }
+        }
+        self.record_error_without_skipping(TokenizerError::DecodeError);
+    }
+
     pub(super) fn decode_nested_token(&mut self, token_spec: &NestedTokenSpec) {
         if self.has_error {
             self.record_skipped();
             return;
         }
 
-        let target_domain = match self.decoder.resolve_nested_domain(
+        let resolved_domain = match self.decoder.resolve_nested_domain(
             &token_spec.domain,
             self.cursor,
             self.rec_ctx.default_domain,
         ) {
             Ok(domain) => domain,
             Err(err) => {
-                self.record_error(err);
+                if !token_spec.domain.has_variable_token()
+                    && matches!(token_spec.token, NestedTokenValue::Literal(_))
+                {
+                    self.record_unresolved_literal_token(token_spec);
+                } else {
+                    self.record_error(err);
+                }
                 return;
             }
         };
 
-        match &token_spec.token {
-            NestedTokenValue::Literal(token) => {
-                self.decode_nested_literal_token(
-                    *token,
-                    token_spec.prefix,
-                    &target_domain,
-                    token_spec.token_data.as_deref(),
-                );
-            }
-            NestedTokenValue::Variable => {
-                // Spawning a child format string executes at depth + 1. Prevent descending
-                // into a child if the current depth is already at or above max_depth.
-                if self.rec_ctx.depth >= self.rec_ctx.max_depth {
-                    self.record_error(TokenizerError::DecodeError);
-                    return;
+        match resolved_domain {
+            ResolvedNestedDomain::Single(target_domain) => match &token_spec.token {
+                NestedTokenValue::Literal(token) => {
+                    self.decode_nested_literal_token(
+                        token_spec,
+                        *token,
+                        token_spec.prefix,
+                        &target_domain,
+                        token_spec.token_data.as_deref(),
+                    );
                 }
-                self.decode_nested_variable(token_spec.prefix, &target_domain);
+                NestedTokenValue::Variable => {
+                    // Spawning a child format string executes at depth + 1. Prevent descending
+                    // into a child if the current depth is already at or above max_depth.
+                    if self.rec_ctx.depth >= self.rec_ctx.max_depth {
+                        self.record_error(TokenizerError::DecodeError);
+                        return;
+                    }
+                    self.decode_nested_variable(token_spec.prefix, &target_domain);
+                }
+            },
+            ResolvedNestedDomain::BitField {
+                low,
+                low_bits,
+                high,
+            } => {
+                let token = match &token_spec.token {
+                    NestedTokenValue::Literal(token) => *token,
+                    NestedTokenValue::Variable => match self.decoder.decode_bit_field_token_arg(
+                        self.cursor,
+                        &low,
+                        low_bits,
+                        &high,
+                    ) {
+                        Ok(token) => token,
+                        Err(err) => {
+                            self.record_error(err);
+                            return;
+                        }
+                    },
+                };
+                self.decode_bit_field(token_spec, token, token_spec.prefix, &low, low_bits, &high);
             }
+        }
+    }
+
+    fn decode_bit_field(
+        &mut self,
+        token_spec: &NestedTokenSpec,
+        token: u32,
+        prefix: char,
+        low_domain: &str,
+        low_bits: u8,
+        high_domain: &str,
+    ) {
+        let Some((low_mask, high_mask)) = bit_field_masks(low_bits) else {
+            self.record_error_without_skipping(TokenizerError::DecodeError);
+            return;
+        };
+
+        let mut fields: [Option<(&str, u32, Option<&str>)>; 2] = [None, None];
+        let mut resolved_count = 0usize;
+        for (slot, (field_domain, mask)) in fields
+            .iter_mut()
+            .zip([(low_domain, low_mask), (high_domain, high_mask)])
+        {
+            if mask == 0 {
+                continue;
+            }
+            let value = token & mask;
+            let resolved = self
+                .decoder
+                .resolver
+                .resolve_format_string(value, field_domain);
+            if resolved.is_some() {
+                resolved_count += 1;
+            }
+            *slot = Some((field_domain, value, resolved));
+        }
+
+        if resolved_count == 0 {
+            if matches!(token_spec.token, NestedTokenValue::Literal(_)) {
+                self.record_unresolved_literal_token(token_spec);
+            } else {
+                self.record_error_without_skipping(TokenizerError::DecodeError);
+            }
+            return;
+        }
+
+        let mut raw_output = String::new();
+        let mut error_output: Option<String> = None;
+
+        for (field_domain, value, resolved) in fields.into_iter().flatten() {
+            if let Some(text) = resolved {
+                let expanded =
+                    self.expand_literal_if_needed(text.to_string(), field_domain, prefix);
+                raw_output.push_str(&expanded);
+                if let Some(err_buf) = &mut error_output {
+                    err_buf.push_str(&expanded);
+                }
+            } else {
+                let err_buf = error_output.get_or_insert_with(|| raw_output.clone());
+                let fallback = format!("{prefix}{{{field_domain}}}#{value:08x}");
+                raw_output.push_str(&fallback);
+                err_buf.push_str(&format_error_placeholder(&fallback, "ERROR", None));
+            }
+        }
+
+        match error_output {
+            None => self.record_success(Arg::Str(raw_output)),
+            Some(with_errors) => self.record_error_without_skipping(TokenizerError::Nested {
+                raw: raw_output,
+                with_errors,
+            }),
         }
     }
 
@@ -198,17 +330,18 @@ impl<'sess, 'data, 'dec> DecodingSession<'sess, 'data, 'dec> {
 
     fn decode_nested_literal_with_payload(
         &mut self,
+        token_spec: &NestedTokenSpec,
         token: u32,
         prefix: char,
         domain: &str,
         payload: &[u8],
     ) {
         if self.rec_ctx.depth >= self.rec_ctx.max_depth {
-            self.record_error_without_skipping(TokenizerError::DecodeError);
+            self.record_unresolved_literal_token(token_spec);
             return;
         }
         let Some(child_decoded) = self.decode_child_format(token, domain, prefix, payload) else {
-            self.record_error_without_skipping(TokenizerError::DecodeError);
+            self.record_unresolved_literal_token(token_spec);
             return;
         };
         if child_decoded.is_successful() && self.rec_ctx.max_literal_passes > 1 {
@@ -222,20 +355,21 @@ impl<'sess, 'data, 'dec> DecodingSession<'sess, 'data, 'dec> {
 
     fn decode_nested_literal_token(
         &mut self,
+        token_spec: &NestedTokenSpec,
         token: u32,
         prefix: char,
         domain: &str,
         token_data: Option<&[u8]>,
     ) {
         if let Some(payload) = token_data.filter(|b| !b.is_empty()) {
-            self.decode_nested_literal_with_payload(token, prefix, domain, payload);
+            self.decode_nested_literal_with_payload(token_spec, token, prefix, domain, payload);
             return;
         }
 
         // Literal token with no argument payload (Base10/Base16 or 4-byte Base64):
         // Lookup raw string from database without treating it as a printf format string.
         let Some(resolved) = self.decoder.resolver.resolve_format_string(token, domain) else {
-            self.record_error_without_skipping(TokenizerError::DecodeError);
+            self.record_unresolved_literal_token(token_spec);
             return;
         };
 

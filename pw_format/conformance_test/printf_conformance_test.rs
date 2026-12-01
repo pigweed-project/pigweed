@@ -23,7 +23,7 @@
 
 use pw_format::{
     Arg, ConversionSpec, FormatError, FormatFragment, FormatString, FormatStyle, NestedDomain,
-    NestedTokenSpec, NestedTokenValue,
+    NestedTokenSpec, NestedTokenValue, SimpleNestedDomain,
 };
 
 include!("printf_cases.rs");
@@ -92,6 +92,35 @@ fn push_domain_prefix(out: &mut String, domain: &str) {
     out.push('#');
 }
 
+fn push_tokenized_domain(output: &mut String, domain: &str, token_display: &str) {
+    output.push('(');
+    push_domain_prefix(output, domain);
+    output.push_str(token_display);
+    output.push(')');
+}
+
+fn serialize_simple_domain<'a, I>(
+    output: &mut String,
+    domain: &SimpleNestedDomain,
+    arg_iter: &mut I,
+) where
+    I: Iterator<Item = &'a Arg>,
+{
+    match domain {
+        SimpleNestedDomain::Default => {}
+        SimpleNestedDomain::Literal(name) => {
+            output.push_str(name);
+        }
+        SimpleNestedDomain::LiteralToken { domain, token } => {
+            push_tokenized_domain(output, domain, &token.to_string());
+        }
+        SimpleNestedDomain::VariableToken { domain } => {
+            let arg = serialize_next_ast_arg(arg_iter);
+            push_tokenized_domain(output, domain, &arg);
+        }
+    }
+}
+
 /// Serializes parsed `NestedTokenSpec` AST structures into a canonical `<NESTED ...>`
 /// representation to validate parser AST output separately from runtime formatting.
 ///
@@ -137,16 +166,22 @@ fn serialize_parsed_nested_token_ast(fs: &FormatString, args: &[Arg]) -> String 
                         output.push_str(name);
                     }
                     NestedDomain::LiteralToken { domain, token } => {
-                        output.push('(');
-                        push_domain_prefix(&mut output, domain);
-                        output.push_str(&token.to_string());
-                        output.push(')');
+                        push_tokenized_domain(&mut output, domain, &token.to_string());
                     }
                     NestedDomain::VariableToken { domain } => {
-                        output.push('(');
-                        push_domain_prefix(&mut output, domain);
-                        output.push_str(&serialize_next_ast_arg(&mut arg_iter));
-                        output.push(')');
+                        let arg = serialize_next_ast_arg(&mut arg_iter);
+                        push_tokenized_domain(&mut output, domain, &arg);
+                    }
+                    NestedDomain::BitField {
+                        low,
+                        low_bits,
+                        high,
+                    } => {
+                        serialize_simple_domain(&mut output, low, &mut arg_iter);
+                        output.push('/');
+                        output.push_str(&low_bits.to_string());
+                        output.push(',');
+                        serialize_simple_domain(&mut output, high, &mut arg_iter);
                     }
                 }
 

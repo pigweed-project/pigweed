@@ -17,7 +17,7 @@
 use std::borrow::Cow;
 
 pub use pw_format::{canonicalize_domain, canonicalize_domain_cow, MAX_FIELD_LEN};
-use pw_format::{Arg, FormatFragment, FormatString, NestedDomain};
+use pw_format::{Arg, FormatFragment, FormatString, NestedDomain, SimpleNestedDomain};
 
 pub use super::decoded::{DecodeMetrics, DecodedFormatString};
 pub use super::error::{
@@ -44,6 +44,25 @@ pub trait TokenResolver {
     fn resolve_parsed_format_string(&self, _token: u32, _domain: &str) -> Option<&FormatString> {
         None
     }
+}
+
+pub(super) enum ResolvedNestedDomain {
+    Single(String),
+    BitField {
+        low: String,
+        low_bits: u8,
+        high: String,
+    },
+}
+
+pub(super) const fn bit_field_masks(low_bits: u8) -> Option<(u32, u32)> {
+    let low_mask = match low_bits {
+        0 => 0,
+        1..=31 => (1u32 << low_bits) - 1,
+        32 => u32::MAX,
+        _ => return None,
+    };
+    Some((low_mask, !low_mask))
 }
 
 /// An empty token resolver that resolves nothing.
@@ -301,19 +320,19 @@ impl<'a> Decoder<'a> {
         self.resolve_domain_from_canonical_token(token, &canonical)
     }
 
-    fn resolve_nested_domain(
+    fn resolve_simple_domain(
         &self,
-        domain: &NestedDomain,
+        domain: &SimpleNestedDomain,
         cursor: &mut &[u8],
         default_domain: &str,
     ) -> Result<String, TokenizerError> {
         match domain {
-            NestedDomain::Default => Ok(canonicalize_domain(default_domain)),
-            NestedDomain::Literal(name) => Ok(canonicalize_domain(name)),
-            NestedDomain::LiteralToken { domain, token } => {
+            SimpleNestedDomain::Default => Ok(canonicalize_domain(default_domain)),
+            SimpleNestedDomain::Literal(name) => Ok(canonicalize_domain(name)),
+            SimpleNestedDomain::LiteralToken { domain, token } => {
                 self.resolve_domain_from_token(*token, domain, default_domain)
             }
-            NestedDomain::VariableToken { domain } => {
+            SimpleNestedDomain::VariableToken { domain } => {
                 let canonical = effective_domain(domain, default_domain);
                 let token = self.decode_token_arg(cursor, &canonical)?;
                 self.resolve_domain_from_canonical_token(token, &canonical)
@@ -321,7 +340,83 @@ impl<'a> Decoder<'a> {
         }
     }
 
+    fn resolve_nested_domain(
+        &self,
+        domain: &NestedDomain,
+        cursor: &mut &[u8],
+        default_domain: &str,
+    ) -> Result<ResolvedNestedDomain, TokenizerError> {
+        match domain {
+            NestedDomain::Default => Ok(ResolvedNestedDomain::Single(canonicalize_domain(
+                default_domain,
+            ))),
+            NestedDomain::Literal(name) => {
+                Ok(ResolvedNestedDomain::Single(canonicalize_domain(name)))
+            }
+            NestedDomain::LiteralToken { domain, token } => self
+                .resolve_domain_from_token(*token, domain, default_domain)
+                .map(ResolvedNestedDomain::Single),
+            NestedDomain::VariableToken { domain } => {
+                let canonical = effective_domain(domain, default_domain);
+                let token = self.decode_token_arg(cursor, &canonical)?;
+                self.resolve_domain_from_canonical_token(token, &canonical)
+                    .map(ResolvedNestedDomain::Single)
+            }
+            NestedDomain::BitField {
+                low,
+                low_bits,
+                high,
+            } => {
+                let low_resolved = self.resolve_simple_domain(low, cursor, default_domain)?;
+                let high_resolved = self.resolve_simple_domain(high, cursor, default_domain)?;
+                Ok(ResolvedNestedDomain::BitField {
+                    low: low_resolved,
+                    low_bits: *low_bits,
+                    high: high_resolved,
+                })
+            }
+        }
+    }
+
     fn decode_token_arg(&self, cursor: &mut &[u8], domain: &str) -> Result<u32, TokenizerError> {
+        self.decode_token_arg_with(cursor, |token| {
+            self.resolver.resolve_format_string(token, domain).is_some()
+        })
+    }
+
+    fn decode_bit_field_token_arg(
+        &self,
+        cursor: &mut &[u8],
+        low_domain: &str,
+        low_bits: u8,
+        high_domain: &str,
+    ) -> Result<u32, TokenizerError> {
+        let Some((low_mask, high_mask)) = bit_field_masks(low_bits) else {
+            return Err(TokenizerError::DecodeError);
+        };
+        self.decode_token_arg_with(cursor, |token| {
+            let low_matches = low_mask != 0
+                && self
+                    .resolver
+                    .resolve_format_string(token & low_mask, low_domain)
+                    .is_some();
+            let high_matches = high_mask != 0
+                && self
+                    .resolver
+                    .resolve_format_string(token & high_mask, high_domain)
+                    .is_some();
+            low_matches || high_matches
+        })
+    }
+
+    fn decode_token_arg_with<F>(
+        &self,
+        cursor: &mut &[u8],
+        matches_token: F,
+    ) -> Result<u32, TokenizerError>
+    where
+        F: Fn(u32) -> bool,
+    {
         if cursor.is_empty() {
             return Err(TokenizerError::Missing);
         }
@@ -354,11 +449,7 @@ impl<'a> Decoder<'a> {
         // bytes recover the original 32-bit token ID without truncation warnings.
         let [b0, b1, b2, b3, ..] = zigzag_val.to_le_bytes();
         let zigzag_token = u32::from_le_bytes([b0, b1, b2, b3]);
-        if self
-            .resolver
-            .resolve_format_string(zigzag_token, domain)
-            .is_some()
-        {
+        if matches_token(zigzag_token) {
             *cursor = peek_cursor;
             return Ok(zigzag_token);
         }
@@ -369,9 +460,7 @@ impl<'a> Decoder<'a> {
             (ArgStatus::Ok, raw_val) => u32::try_from(raw_val).ok(),
             _ => None,
         };
-        if let Some(token) =
-            raw_token.filter(|&token| self.resolver.resolve_format_string(token, domain).is_some())
-        {
+        if let Some(token) = raw_token.filter(|&token| matches_token(token)) {
             *cursor = raw_cursor;
             return Ok(token);
         }
@@ -1145,6 +1234,257 @@ mod tests {
         assert_eq!(
             res_ok.value().len(),
             usize::try_from(MAX_FIELD_LEN).unwrap()
+        );
+    }
+
+    fn bit_field_resolver() -> MockTokenResolver {
+        let mut resolver = MockTokenResolver::new();
+        resolver.register(0, "::pw::Status", "OK");
+        resolver.register(5, "::pw::Status", "NOT_FOUND");
+        resolver.register(9, "::pw::Status", "<${D}#00000003>");
+        resolver.register(0, "pw_status_message", "ZERO");
+        resolver.register(0xfe8f_d640, "pw_status_message", ": No such key");
+        resolver.register(0xaaaf_aa85, "enum_domain", "::pw::Status");
+        resolver.register(0xbee7_f71f, "enum_domain", "pw_status_message");
+        resolver.register(101, "enum_domain", "pw_status_message");
+        resolver.register(3, "D", "three");
+        resolver
+    }
+
+    #[test]
+    fn test_decoder_bit_field_full_and_radix10() {
+        let resolver = bit_field_resolver();
+        let decoder = Decoder::new(&resolver);
+
+        let fmt = FormatString::parse_printf(
+            "Read failed: ${::pw::Status/5,pw_status_message}#%08x (%d)",
+        )
+        .unwrap();
+        let mut payload = Vec::new();
+        push_signed_varint(&mut payload, i64::from(0xfe8f_d645u32.cast_signed()));
+        push_signed_varint(&mut payload, 42);
+        let res = decoder.decode(&fmt, &payload, "");
+        assert!(res.is_successful());
+        assert_eq!(res.value(), "Read failed: NOT_FOUND: No such key (42)");
+
+        // 10#%010d and 10#%010u outer specifiers and unsigned LEB128 varint fallback
+        let fmt_dec =
+            FormatString::parse_printf("${::pw::Status/5,pw_status_message}10#%010d").unwrap();
+        let mut dec_payload = Vec::new();
+        push_signed_varint(&mut dec_payload, i64::from(0xfe8f_d645u32.cast_signed()));
+        let res_dec = decoder.decode(&fmt_dec, &dec_payload, "");
+        assert!(res_dec.is_successful());
+        assert_eq!(res_dec.value(), "NOT_FOUND: No such key");
+
+        let fmt_udec =
+            FormatString::parse_printf("${::pw::Status/5,pw_status_message}10#%010u").unwrap();
+        let res_udec = decoder.decode(&fmt_udec, &dec_payload, "");
+        assert!(res_udec.is_successful());
+        assert_eq!(res_udec.value(), "NOT_FOUND: No such key");
+
+        // Unsigned varint [0xa5, 0x01] -> 165 (0xa5), whereas zigzag 165 is -83 (0xb6_ffff_ffad)
+        let unsigned_payload = [0xa5, 0x01];
+        let res_unsigned = decoder.decode(&fmt_dec, &unsigned_payload, "");
+        assert!(!res_unsigned.is_successful());
+        assert_eq!(
+            res_unsigned.value(),
+            "NOT_FOUND${pw_status_message}#000000a0"
+        );
+    }
+
+    #[test]
+    fn test_decoder_bit_field_partial_and_none_keep_parent_args() {
+        let resolver = bit_field_resolver();
+        let decoder = Decoder::new(&resolver);
+        let fmt = FormatString::parse_printf(
+            "Read failed: ${::pw::Status/5,pw_status_message}#%08x (%d)",
+        )
+        .unwrap();
+
+        // Low resolves, high fails
+        let mut partial_payload = Vec::new();
+        push_signed_varint(&mut partial_payload, 0xa5);
+        push_signed_varint(&mut partial_payload, 7);
+        let res_partial = decoder.decode(&fmt, &partial_payload, "");
+        assert!(!res_partial.is_successful());
+        assert_eq!(res_partial.decoding_errors(), 1);
+        assert_eq!(
+            res_partial.value(),
+            "Read failed: NOT_FOUND${pw_status_message}#000000a0 (7)"
+        );
+        assert_eq!(
+            res_partial.value_with_errors(),
+            "Read failed: NOT_FOUND<[${pw_status_message}#000000a0 ERROR]> (7)"
+        );
+
+        // High resolves, low fails
+        let mut partial_low_fail = Vec::new();
+        push_signed_varint(
+            &mut partial_low_fail,
+            i64::from(0xfe8f_d647u32.cast_signed()),
+        );
+        push_signed_varint(&mut partial_low_fail, 8);
+        let res_low_fail = decoder.decode(&fmt, &partial_low_fail, "");
+        assert!(!res_low_fail.is_successful());
+        assert_eq!(res_low_fail.decoding_errors(), 1);
+        assert_eq!(
+            res_low_fail.value(),
+            "Read failed: ${::pw::Status}#00000007: No such key (8)"
+        );
+        assert_eq!(
+            res_low_fail.value_with_errors(),
+            "Read failed: <[${::pw::Status}#00000007 ERROR]>: No such key (8)"
+        );
+
+        // Neither field resolves -> keep raw token spec, record 1 error, parent %d still decodes
+        let mut none_payload = Vec::new();
+        push_signed_varint(&mut none_payload, 0xa7);
+        push_signed_varint(&mut none_payload, 9);
+        let res_none = decoder.decode(&fmt, &none_payload, "");
+        assert!(!res_none.is_successful());
+        assert_eq!(res_none.decoding_errors(), 1);
+        assert_eq!(
+            res_none.value(),
+            "Read failed: ${::pw::Status/5,pw_status_message}#%08x (9)"
+        );
+        assert_eq!(
+            res_none.value_with_errors(),
+            "Read failed: <[${::pw::Status/5,pw_status_message}#%08x ERROR]> (9)"
+        );
+    }
+
+    #[test]
+    fn test_decoder_bit_field_zero_width_and_invalid_width() {
+        let resolver = bit_field_resolver();
+        let decoder = Decoder::new(&resolver);
+
+        // Token 0 is registered in both domains, so 0-width skip prevents looking up ZERO / OK.
+        let fmt_32 =
+            FormatString::parse_printf("${::pw::Status/32,pw_status_message}#%08x").unwrap();
+        let mut payload_32 = Vec::new();
+        push_signed_varint(&mut payload_32, 5);
+        let res_32 = decoder.decode(&fmt_32, &payload_32, "");
+        assert!(res_32.is_successful());
+        assert_eq!(res_32.value(), "NOT_FOUND");
+
+        let fmt_0 = FormatString::parse_printf("${::pw::Status/0,pw_status_message}#%08x").unwrap();
+        let mut payload_0 = Vec::new();
+        push_signed_varint(&mut payload_0, i64::from(0xfe8f_d640u32.cast_signed()));
+        let res_0 = decoder.decode(&fmt_0, &payload_0, "");
+        assert!(res_0.is_successful());
+        assert_eq!(res_0.value(), ": No such key");
+
+        // Synthetic AST with low_bits > 32 returns DecodeError without shift panic
+        let bad_fmt = FormatString {
+            fragments: vec![FormatFragment::NestedToken(pw_format::NestedTokenSpec {
+                prefix: '$',
+                domain: NestedDomain::BitField {
+                    low: SimpleNestedDomain::Literal("::pw::Status".to_string()),
+                    low_bits: 33,
+                    high: SimpleNestedDomain::Literal("pw_status_message".to_string()),
+                },
+                token: pw_format::NestedTokenValue::Literal(0xfe8f_d645),
+                token_data: None,
+                raw: "${::pw::Status/33,pw_status_message}#fe8fd645".to_string(),
+            })],
+        };
+        let res_bad = decoder.decode(&bad_fmt, &[], "");
+        assert!(!res_bad.is_successful());
+        assert_eq!(res_bad.decoding_errors(), 1);
+        assert_eq!(
+            res_bad.value(),
+            "${::pw::Status/33,pw_status_message}#fe8fd645"
+        );
+    }
+
+    #[test]
+    fn test_decoder_bit_field_nested_domains_and_errors() {
+        let resolver = bit_field_resolver();
+        let decoder = Decoder::new(&resolver);
+
+        // Nested variable low domain + nested variable high domain + outer bit field token
+        let fmt_dual =
+            FormatString::parse_printf("Dual: ${${enum_domain}#%08x/5,${enum_domain}#%08x}#%08x")
+                .unwrap();
+        let mut dual_payload = Vec::new();
+        push_signed_varint(&mut dual_payload, i64::from(0xaaaf_aa85u32.cast_signed()));
+        push_signed_varint(&mut dual_payload, 101);
+        push_signed_varint(&mut dual_payload, i64::from(0xfe8f_d649u32.cast_signed()));
+        let res_dual = decoder.decode_with_domain_and_recursion(
+            Cow::Borrowed(&fmt_dual),
+            &dual_payload,
+            "",
+            "",
+            4,
+        );
+        assert!(res_dual.is_successful());
+        assert_eq!(res_dual.value(), "Dual: <three>: No such key");
+
+        // Missing varint for variable bit field sets has_error and skips subsequent %d
+        let fmt_missing =
+            FormatString::parse_printf("${::pw::Status/5,pw_status_message}#%08x %d").unwrap();
+        let res_missing = decoder.decode(&fmt_missing, &[], "");
+        assert!(!res_missing.is_successful());
+        assert_eq!(
+            res_missing.value_with_errors(),
+            "<[${::pw::Status/5,pw_status_message}#%08x MISSING]> <[%d SKIPPED]>"
+        );
+
+        // Unresolved LiteralToken domain in a literal bit field preserves subsequent %d
+        let fmt_lit_bad_domain = FormatString::parse_printf(
+            "${${enum_domain}#00000bad/5,pw_status_message}#fe8fd645 %d",
+        )
+        .unwrap();
+        let mut lit_payload = Vec::new();
+        push_signed_varint(&mut lit_payload, 99);
+        let res_lit_bad = decoder.decode(&fmt_lit_bad_domain, &lit_payload, "");
+        assert!(!res_lit_bad.is_successful());
+        assert_eq!(res_lit_bad.decoding_errors(), 1);
+        assert_eq!(
+            res_lit_bad.value(),
+            "${${enum_domain}#00000bad/5,pw_status_message}#fe8fd645 99"
+        );
+
+        // Partial LiteralToken domain resolution expands resolved inner domain(s)
+        // both in text expansion and when preserving subsequent %d arguments.
+        assert_eq!(
+            decoder.expand_literal_tokens(
+                "${${enum_domain}#aaafaa85/5,${enum_domain}#00000bad}#fe8fd645",
+                "",
+                '$',
+                4,
+            ),
+            "${::pw::Status/5,${enum_domain}#00000bad}#fe8fd645"
+        );
+        assert_eq!(
+            decoder.expand_literal_tokens(
+                "${${enum_domain}#00000bad/5,${enum_domain}#bee7f71f}#fe8fd645",
+                "",
+                '$',
+                4,
+            ),
+            "${${enum_domain}#00000bad/5,pw_status_message}#fe8fd645"
+        );
+        assert_eq!(
+            decoder.expand_literal_tokens(
+                "${${enum_domain}#aaafaa85/5,pw_status_message}#000000a7",
+                "",
+                '$',
+                4,
+            ),
+            "${::pw::Status/5,pw_status_message}#000000a7"
+        );
+
+        let fmt_lit_partial_domain = FormatString::parse_printf(
+            "${${enum_domain}#aaafaa85/5,${enum_domain}#00000bad}#fe8fd645 %d",
+        )
+        .unwrap();
+        let res_lit_partial = decoder.decode(&fmt_lit_partial_domain, &lit_payload, "");
+        assert!(!res_lit_partial.is_successful());
+        assert_eq!(res_lit_partial.decoding_errors(), 1);
+        assert_eq!(
+            res_lit_partial.value(),
+            "${::pw::Status/5,${enum_domain}#00000bad}#fe8fd645 99"
         );
     }
 }

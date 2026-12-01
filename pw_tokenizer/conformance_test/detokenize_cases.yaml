@@ -1396,3 +1396,274 @@ suites:
         is_ok: false
         expected_remaining_bytes: 2
         expected_decoding_errors: 0
+
+  - name: "bit_field_nested_tokens"
+    database:
+      - token: 0
+        format_string: "OK"
+        domain: "::pw::Status"
+      - token: 5
+        format_string: "NOT_FOUND"
+        domain: "::pw::Status"
+      - token: 9
+        format_string: "<${D}#00000003>"
+        domain: "::pw::Status"
+      - token: 0xfe8fd640
+        format_string: ": No such key"
+        domain: "pw_status_message"
+      - token: 0xfe8fd640
+        format_string: ": Removed"
+        domain: "pw_status_message"
+        date_removed: "2020-01-01"
+      - token: 5
+        format_string: "WRONG"
+        domain: "pw_status_message"
+      - token: 0
+        format_string: "ZERO"
+        domain: "pw_status_message"
+      - token: 0
+        format_string: ""
+        domain: "messages"
+      - token: 0xaaafaa85
+        format_string: "::pw::Status"
+        domain: "enum_domain"
+      - token: 101
+        format_string: "pw_status_message"
+        domain: "enum_domain"
+      - token: 0xbee7f71f
+        format_string: "pw_status_message"
+        domain: "enum_domain"
+      - token: 0x00000065
+        format_string: "pw_status_message"
+      - token: 5
+        format_string: "five"
+      - token: 0xfe8fd640
+        format_string: " and the rest"
+      - token: 1
+        format_string: "one"
+      - token: 3
+        format_string: "three"
+        domain: "D"
+      - token: 0x1caa8b3b
+        format_string: "Read failed: ${::pw::Status/5,pw_status_message}#%08x"
+      - token: 0x57143c31
+        format_string: "Read failed: ${${enum_domain}#%08x/5,pw_status_message}#%08x"
+      - token: 0x22222222
+        format_string: "Read ${code/4,msg}#%08x"
+      - token: 5
+        format_string: "NOT_FOUND"
+        domain: "code"
+      - token: 0x00000020
+        format_string: ": No such key"
+        domain: "msg"
+      - token: 0x11111111
+        format_string: "Code ${::pw::Status/5,pw_status_message}#%08x tail %d"
+      - token: 0x33333333
+        format_string: "Zero32 ${::pw::Status/32,pw_status_message}#%08x"
+      - token: 0x44444444
+        format_string: "Zero0 ${::pw::Status/0,pw_status_message}#%08x"
+      - token: 0x55555555
+        format_string: "Lit ${::pw::Status/5,pw_status_message}#fe8fd645"
+      - token: 0x66666666
+        format_string: "Dual ${${enum_domain}#%08x/5,${enum_domain}#%08x}10#%010d"
+      - token: 0x77777777
+        format_string: "Read failed: ${::pw::Status/5,${enum_domain}#%08x}#%08x"
+      - token: 0x88888888
+        format_string: "Read failed: ${${enum_domain}#%08x/5,${enum_domain}#%08x}#%08x"
+      - token: 0x99999999
+        format_string: "Read failed: ${::pw::Status/5,pw_status_message}10#%010u"
+
+    text_cases:
+      - test_id: "both_fields_hash_lower"
+        input_text: "${::pw::Status/5,pw_status_message}#fe8fd645"
+        expected_output: "NOT_FOUND: No such key"
+      - test_id: "both_fields_hash_upper"
+        input_text: "${::pw::Status/5,pw_status_message}#FE8FD645"
+        expected_output: "NOT_FOUND: No such key"
+      - test_id: "both_fields_radix16"
+        input_text: "${::pw::Status/5,pw_status_message}16#fe8fd645"
+        expected_output: "NOT_FOUND: No such key"
+      - test_id: "both_fields_radix10"
+        input_text: "${::pw::Status/5,pw_status_message}10#4270839365"
+        expected_output: "NOT_FOUND: No such key"
+      - test_id: "low_field_zero_looked_up"
+        input_text: "${::pw::Status/5,pw_status_message}#fe8fd640"
+        expected_output: "OK: No such key"
+      - test_id: "zero_width_high_skipped"
+        input_text: "${::pw::Status/32,pw_status_message}#00000005"
+        expected_output: "NOT_FOUND"
+      - test_id: "zero_width_low_skipped"
+        input_text: "${::pw::Status/0,pw_status_message}#fe8fd640"
+        expected_output: ": No such key"
+      - test_id: "zero_width_high_unresolved"
+        input_text: "${::pw::Status/32,pw_status_message}#00000007"
+        expected_output: "${::pw::Status/32,pw_status_message}#00000007"
+      - test_id: "zero_width_low_unresolved"
+        input_text: "${::pw::Status/0,pw_status_message}#00000007"
+        expected_output: "${::pw::Status/0,pw_status_message}#00000007"
+      - test_id: "high_field_unresolved"
+        input_text: "${::pw::Status/5,pw_status_message}#000000a5"
+        expected_output: "NOT_FOUND${pw_status_message}#000000a0"
+      - test_id: "low_field_unresolved"
+        input_text: "${::pw::Status/5,pw_status_message}#fe8fd647"
+        expected_output: "${::pw::Status}#00000007: No such key"
+      - test_id: "unresolved_always_base16"
+        input_text: "${::pw::Status/5,pw_status_message}10#0000000165"
+        expected_output: "NOT_FOUND${pw_status_message}#000000a0"
+      - test_id: "neither_field_resolved"
+        input_text: "${::pw::Status/5,pw_status_message}#000000a7 | ${unknown/5,pw_status_message}#000000a5 | ${unknown/5,another}#fe8fd645"
+        expected_output: "${::pw::Status/5,pw_status_message}#000000a7 | ${unknown/5,pw_status_message}#000000a5 | ${unknown/5,another}#fe8fd645"
+      - test_id: "empty_domains_both"
+        input_text: "${/5,}#fe8fd645"
+        expected_output: "five and the rest"
+      - test_id: "empty_domain_high"
+        input_text: "${::pw::Status/5,}#fe8fd645"
+        expected_output: "NOT_FOUND and the rest"
+      - test_id: "empty_domain_low"
+        input_text: "${/5,pw_status_message}#fe8fd645"
+        expected_output: "five: No such key"
+      - test_id: "empty_domains_partial"
+        input_text: "${/5,}#fe8fd647"
+        expected_output: "${}#00000007 and the rest"
+      - test_id: "whitespace_varied"
+        input_text: "${ ::pw::Status / 5 , pw_status_message }#fe8fd645 | ${::pw:: Status/5,pw_status_ message}#fe8fd645 | ${\t::pw::Status\n/\r5 ,\n pw_status_message\t}#fe8fd645 | ${ / 5 , }#fe8fd645 | ${ ::pw::Status / 5 , pw_status_message }#000000a5"
+        expected_output: "NOT_FOUND: No such key | NOT_FOUND: No such key | NOT_FOUND: No such key | five and the rest | NOT_FOUND${pw_status_message}#000000a0"
+      - test_id: "custom_prefix_at"
+        input_text: "@{::pw::Status/5,pw_status_message}#fe8fd645 | @{::pw::Status/5,pw_status_message}#000000a5 | ${::pw::Status/5,pw_status_message}#fe8fd645"
+        expected_output: "NOT_FOUND: No such key | NOT_FOUND@{pw_status_message}#000000a0 | ${::pw::Status/5,pw_status_message}#fe8fd645"
+        prefix: "@"
+      - test_id: "nested_low_domain"
+        input_text: "${${enum_domain}#aaafaa85/5,pw_status_message}#fe8fd645"
+        expected_output: "NOT_FOUND: No such key"
+      - test_id: "nested_low_domain_unresolved"
+        input_text: "${${enum_domain}#00000bad/5,pw_status_message}#fe8fd645 $#00000001"
+        expected_output: "${${enum_domain}#00000bad/5,pw_status_message}#fe8fd645 one"
+      - test_id: "nested_high_domain"
+        input_text: "${::pw::Status/5,${enum_domain}#00000065}#fe8fd645"
+        expected_output: "NOT_FOUND: No such key"
+      - test_id: "nested_high_domain_hash"
+        input_text: "${::pw::Status/5,${enum_domain}#bee7f71f}#fe8fd645"
+        expected_output: "NOT_FOUND: No such key"
+      - test_id: "nested_high_domain_default"
+        input_text: "${::pw::Status/5,$#00000065}#fe8fd645"
+        expected_output: "NOT_FOUND: No such key"
+      - test_id: "nested_both_domains"
+        input_text: "${${enum_domain}#aaafaa85/5,${enum_domain}#bee7f71f}#fe8fd645 | ${ ${enum_domain}#aaafaa85 / 5 , $#00000065 }#fe8fd645"
+        expected_output: "NOT_FOUND: No such key | NOT_FOUND: No such key"
+      - test_id: "nested_domains_unresolved_unchanged"
+        input_text: "${::pw::Status/5,${enum_domain}#00000bad}#fe8fd645 | ${${enum_domain}#00000bad/5,${enum_domain}#00000bad}#fe8fd645"
+        expected_output: "${::pw::Status/5,${enum_domain}#00000bad}#fe8fd645 | ${${enum_domain}#00000bad/5,${enum_domain}#00000bad}#fe8fd645"
+      - test_id: "nested_domains_partial_low_resolved"
+        input_text: "${${enum_domain}#aaafaa85/5,${enum_domain}#00000bad}#fe8fd645"
+        expected_output: "${::pw::Status/5,${enum_domain}#00000bad}#fe8fd645"
+      - test_id: "nested_domains_partial_high_resolved"
+        input_text: "${${enum_domain}#00000bad/5,${enum_domain}#bee7f71f}#fe8fd645"
+        expected_output: "${${enum_domain}#00000bad/5,pw_status_message}#fe8fd645"
+      - test_id: "nested_domain_resolved_outer_bit_field_unresolved"
+        input_text: "${${enum_domain}#aaafaa85/5,pw_status_message}#000000a7"
+        expected_output: "${::pw::Status/5,pw_status_message}#000000a7"
+      - test_id: "field_resolves_to_nested_token"
+        input_text: "${::pw::Status/5,pw_status_message}#fe8fd649"
+        expected_output: "<three>: No such key"
+      - test_id: "field_resolves_to_empty_string"
+        input_text: "${::pw::Status/5,messages}#00000005"
+        expected_output: "NOT_FOUND"
+      - test_id: "multiple_mixed_tokens"
+        input_text: "A ${::pw::Status/5,pw_status_message}#fe8fd645, B $#00000001 C ${::pw::Status/5,pw_status_message}#fe8fd640${D}#00000003 D ${D}#00000003${/5,}#fe8fd645 E $AQAAAA==${::pw::Status/32,}#00000000"
+        expected_output: "A NOT_FOUND: No such key, B one C OK: No such keythree D threefive and the rest E oneOK"
+      - test_id: "malformed_bit_field_specs_unchanged"
+        input_text: "${::pw::Status/,pw_status_message}#fe8fd645 ${::pw::Status/ ,pw_status_message}#fe8fd645 ${::pw::Status/05,pw_status_message}#fe8fd645 ${::pw::Status/00,pw_status_message}#fe8fd645 ${::pw::Status/33,pw_status_message}#fe8fd645 ${::pw::Status/0x5,pw_status_message}#fe8fd645 ${::pw::Status/5u,pw_status_message}#fe8fd645 ${::pw::Status/1 6,pw_status_message}#fe8fd645 ${::pw::Status/5,pw_status_message/27}#fe8fd645 ${::pw::Status/5,pw_status_message}10#8565806661"
+        expected_output: "${::pw::Status/,pw_status_message}#fe8fd645 ${::pw::Status/ ,pw_status_message}#fe8fd645 ${::pw::Status/05,pw_status_message}#fe8fd645 ${::pw::Status/00,pw_status_message}#fe8fd645 ${::pw::Status/33,pw_status_message}#fe8fd645 ${::pw::Status/0x5,pw_status_message}#fe8fd645 ${::pw::Status/5u,pw_status_message}#fe8fd645 ${::pw::Status/1 6,pw_status_message}#fe8fd645 ${::pw::Status/5,pw_status_message/27}#fe8fd645 ${::pw::Status/5,pw_status_message}10#8565806661"
+      - test_id: "base64_bit_field_unchanged"
+        input_text: "${/5,}BQAAAA== ${/5,}64#BQAAAA== ${::pw::Status/5,pw_status_message}RdaP/g== ${::pw::Status/5,pw_status_message}64#RdaP/g=="
+        expected_output: "${/5,}BQAAAA== ${/5,}64#BQAAAA== ${::pw::Status/5,pw_status_message}RdaP/g== ${::pw::Status/5,pw_status_message}64#RdaP/g=="
+      - test_id: "tokens_adjacent_to_bit_field_chars"
+        input_text: "$#00000001/5,$#00000001 | $#00000001/$#00000001, | /5,$#00000001,/ | ${D}#00000003/5,D}#00000003 | ${D}/5,D}#00000003 | {$#00000001/5,D}#00000003 | ${D }#00000003,${ D}#00000003 | ${D,}#00000003 ${D/}#00000003 ${,D}#00000003 ${/D}#00000003 | $AQAAAA==/5,$AQAAAA== | ${}AQAAAA==,/"
+        expected_output: "one/5,one | one/one, | /5,one,/ | three/5,D}#00000003 | ${D}/5,D}#00000003 | {one/5,D}#00000003 | three,three | ${D,}#00000003 ${D/}#00000003 ${,D}#00000003 ${/D}#00000003 | one/5,one | one,/"
+      - test_id: "base64_message_nested_low_domain"
+        input_text: "$MTwUV/XVgtUK9aaBFw=="
+        expected_output: "Read failed: NOT_FOUND: No such key"
+
+    binary_cases:
+      - test_id: "binary_bit_field_message"
+        input_data: "\x3b\x8b\xaa\x1c\xf5\xa6\x81\x17"
+        expected_output: "Read failed: NOT_FOUND: No such key"
+        is_ok: true
+      - test_id: "binary_bit_field_nested_low_domain"
+        input_data: "\x31\x3c\x14\x57\xf5\xd5\x82\xd5\x0a\xf5\xa6\x81\x17"
+        expected_output: "Read failed: NOT_FOUND: No such key"
+        is_ok: true
+      - test_id: "binary_bit_field_proto_example"
+        input_data: "\x22\x22\x22\x22\x4a"
+        expected_output: "Read NOT_FOUND: No such key"
+        is_ok: true
+      - test_id: "binary_bit_field_partial_resolved"
+        input_data: "\x11\x11\x11\x11\xca\x02\x54"
+        expected_output: "Code NOT_FOUND${pw_status_message}#000000a0 tail 42"
+        expected_output_with_errors: "Code NOT_FOUND<[${pw_status_message}#000000a0 ERROR]> tail 42"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "binary_bit_field_low_unresolved"
+        input_data: "\x11\x11\x11\x11\xf1\xa6\x81\x17\x0e"
+        expected_output: "Code ${::pw::Status}#00000007: No such key tail 7"
+        expected_output_with_errors: "Code <[${::pw::Status}#00000007 ERROR]>: No such key tail 7"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "binary_bit_field_neither_resolved"
+        input_data: "\x11\x11\x11\x11\xce\x02\x54"
+        expected_output: "Code ${::pw::Status/5,pw_status_message}#%08x tail 42"
+        expected_output_with_errors: "Code <[${::pw::Status/5,pw_status_message}#%08x ERROR]> tail 42"
+        is_ok: false
+        expected_remaining_bytes: 0
+        expected_decoding_errors: 1
+      - test_id: "binary_bit_field_zero_width_32"
+        input_data: "\x33\x33\x33\x33\x0a"
+        expected_output: "Zero32 NOT_FOUND"
+        is_ok: true
+      - test_id: "binary_bit_field_zero_width_0"
+        input_data: "\x44\x44\x44\x44\xff\xa6\x81\x17"
+        expected_output: "Zero0 : No such key"
+        is_ok: true
+      - test_id: "binary_bit_field_literal_in_format"
+        input_data: "\x55\x55\x55\x55"
+        expected_output: "Lit NOT_FOUND: No such key"
+        is_ok: true
+      - test_id: "binary_bit_field_dual_nested_and_radix10"
+        input_data: "\x66\x66\x66\x66\xf5\xd5\x82\xd5\x0a\xca\x01\xf5\xa6\x81\x17"
+        expected_output: "Dual NOT_FOUND: No such key"
+        is_ok: true
+      - test_id: "binary_bit_field_nested_high_domain"
+        input_data: "\x77\x77\x77\x77\xc1\xa3\xc0\x91\x08\xf5\xa6\x81\x17"
+        expected_output: "Read failed: NOT_FOUND: No such key"
+        is_ok: true
+      - test_id: "binary_bit_field_nested_both_domains"
+        input_data: "\x88\x88\x88\x88\xf5\xd5\x82\xd5\x0a\xc1\xa3\xc0\x91\x08\xf5\xa6\x81\x17"
+        expected_output: "Read failed: NOT_FOUND: No such key"
+        is_ok: true
+      - test_id: "binary_bit_field_radix10_unsigned"
+        input_data: "\x99\x99\x99\x99\xf5\xa6\x81\x17"
+        expected_output: "Read failed: NOT_FOUND: No such key"
+        is_ok: true
+
+  - name: "bit_field_nested_tokens_collision"
+    database:
+      - token: 5
+        format_string: "NOT_FOUND"
+        domain: "::pw::Status"
+      - token: 5
+        format_string: "COLLISION"
+        domain: "::pw::Status"
+      - token: 0xfe8fd640
+        format_string: ": No such key"
+        domain: "pw_status_message"
+      - token: 0xfe8fd640
+        format_string: ": Removed"
+        domain: "pw_status_message"
+        date_removed: "2020-01-01"
+
+    text_cases:
+      - test_id: "active_collision_unresolved_removed_ignored"
+        input_text: "${::pw::Status/5,pw_status_message}#fe8fd645"
+        expected_output: "${::pw::Status}#00000005: No such key"

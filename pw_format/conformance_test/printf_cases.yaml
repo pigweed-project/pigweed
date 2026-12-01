@@ -2149,6 +2149,69 @@ cases:
   expected_output: "xxx<NESTED #61691>yyy"
   skip_snprintf: "Pigweed nested token AST serialization"
 
+- test_id: "nested_token_bit_field_literal_hex"
+  format_string: "xxx${::pw::Status/5,pw_status_message}#fe8fd645yyy"
+  expected_output: "xxx<NESTED ::pw::Status/5,pw_status_message#4270839365>yyy"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
+- test_id: "nested_token_bit_field_variable_hex"
+  format_string: "${::pw::Status/5,pw_status_message}#%08x"
+  args:
+    - unsigned_int: 0xfe8fd645
+  expected_output: "<NESTED ::pw::Status/5,pw_status_message#4270839365>"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
+- test_id: "nested_token_bit_field_variable_dec"
+  format_string: "${low/4,high}10#%010d"
+  args:
+    - signed_int: 37
+  expected_output: "<NESTED low/4,high#37>"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
+- test_id: "nested_token_bit_field_variable_dec_unsigned"
+  format_string: "${::pw::Status/5,pw_status_message}10#%010u"
+  args:
+    - unsigned_int: 0xfe8fd645
+  expected_output: "<NESTED ::pw::Status/5,pw_status_message#4270839365>"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
+- test_id: "nested_token_bit_field_empty_domains"
+  format_string: "${/0,high}#fe8fd640 ${low/32,}10#0000000005 ${/5,}#fe8fd645"
+  expected_output: "<NESTED /0,high#4270839360> <NESTED low/32,#5> <NESTED /5,#4270839365>"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
+- test_id: "nested_token_bit_field_whitespace"
+  format_string: "${\t::pw:: Status \n/\r 5 , pw_status_ message\t}#%08x"
+  args:
+    - unsigned_int: 1
+  expected_output: "<NESTED ::pw::Status/5,pw_status_message#1>"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
+- test_id: "nested_token_bit_field_nested_domains"
+  format_string: "${${enum_domain}#aaafaa85/5,${high_domain}#%08x}#%08x"
+  args:
+    - unsigned_int: 10
+    - unsigned_int: 20
+  expected_output: "<NESTED (enum_domain#2863639173)/5,(high_domain#10)#20>"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
+- test_id: "nested_token_bit_field_prefix_amp"
+  format_string: "&{::pw::Status/5,pw_status_message}#%08x"
+  args:
+    - unsigned_int: 37
+  expected_output: "<NESTED ::pw::Status/5,pw_status_message#37>"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
+- test_id: "nested_token_bit_field_radix16_literal"
+  format_string: "${low/5,high}16#fe8fd645"
+  expected_output: "<NESTED low/5,high#4270839365>"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
+- test_id: "nested_token_bit_field_missing_arg"
+  format_string: "${low/5,high}#%08x"
+  expected_output: "<NESTED low/5,high#<MISSING>>"
+  skip_snprintf: "Pigweed nested token AST serialization"
+
 # ==============================================================================
 # Valid Nested Tokens in Format String (Missing Arguments)
 # ==============================================================================
@@ -2210,6 +2273,13 @@ cases:
 - test_id: "nested_token_format_missing_arg"
   format_string: "Status: ${foo}#%08x"
   expected_output: "Status: ${foo}#%08x"
+  skip_snprintf: "Pigweed nested token runtime formatting"
+
+- test_id: "nested_token_format_bit_field"
+  format_string: "Read failed: ${::pw::Status/5,pw_status_message}#%08x"
+  args:
+    - string_value: "NOT_FOUND: No such key"
+  expected_output: "Read failed: NOT_FOUND: No such key"
   skip_snprintf: "Pigweed nested token runtime formatting"
 
 - test_id: "nested_token_format_type_mismatch"
@@ -2689,4 +2759,30 @@ cases:
     - unsigned_int: 42
   expected_output: "${bad.domain}#0000002a"
 
+# Malformed bit field nested tokens fall back to literal text
+- test_id: "nested_corner_bit_field_leading_zero"
+  format_string: "${low/05,high}#%08x"
+  args:
+    - unsigned_int: 0xfe8fd645
+  expected_output: "${low/05,high}#fe8fd645"
+
+- test_id: "nested_corner_bit_field_double_zero"
+  format_string: "${low/00,high}#fe8fd645"
+  expected_output: "${low/00,high}#fe8fd645"
+
+- test_id: "nested_corner_bit_field_over_32"
+  format_string: "${low/33,high}#fe8fd645"
+  expected_output: "${low/33,high}#fe8fd645"
+
+- test_id: "nested_corner_bit_field_missing_bits"
+  format_string: "${low/,high}#fe8fd645"
+  expected_output: "${low/,high}#fe8fd645"
+
+- test_id: "nested_corner_bit_field_base64_rejected"
+  format_string: "${/5,}BQAAAA== ${/5,}64#BQAAAA=="
+  expected_output: "${/5,}BQAAAA== ${/5,}64#BQAAAA=="
+
+- test_id: "nested_corner_bit_field_dec_u32_overflow"
+  format_string: "${low/5,high}10#8565806661"
+  expected_output: "${low/5,high}10#8565806661"
 

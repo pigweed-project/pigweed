@@ -392,10 +392,11 @@ impl ConversionSpec {
     }
 }
 
-/// Domain specification for a nested token.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NestedDomain {
+/// A single (non-bit-field) domain specification for a nested token.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SimpleNestedDomain {
     /// Default / not-specified domain (e.g. `$#%08x` or `${}#%08x`).
+    #[default]
     Default,
 
     /// A literal domain string (e.g. `${domain}#%08x`).
@@ -416,13 +417,90 @@ pub enum NestedDomain {
     },
 }
 
+/// Domain specification for a nested token.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum NestedDomain {
+    /// Default / not-specified domain (e.g. `$#%08x` or `${}#%08x`).
+    #[default]
+    Default,
+
+    /// A literal domain string (e.g. `${domain}#%08x`).
+    Literal(String),
+
+    /// A literal token that gives the domain string (e.g. `${$#01234567}#%08x` or `${${domain}#01234567}#%08x`).
+    LiteralToken {
+        /// Optional domain for looking up the token (empty for default domain).
+        domain: String,
+        /// The literal token value.
+        token: u32,
+    },
+
+    /// A variable domain token requiring a read from the argument data (e.g. `${$#%08x}#%08x` or `${${domain}#%08x}#%08x`).
+    VariableToken {
+        /// Optional domain for looking up the variable token (empty for default domain).
+        domain: String,
+    },
+
+    /// A bit-field domain splitting the 32-bit token between low and high fields
+    /// (e.g. `${low/5,high}#%08x`).
+    BitField {
+        /// Domain for the low `low_bits` bits of the token.
+        low: SimpleNestedDomain,
+        /// Number of bits in the low field (`0..=32`).
+        low_bits: u8,
+        /// Domain for the remaining high `32 - low_bits` bits of the token.
+        high: SimpleNestedDomain,
+    },
+}
+
+impl NestedDomain {
+    /// Returns `true` if resolving this domain consumes a runtime token argument.
+    #[must_use]
+    pub const fn has_variable_token(&self) -> bool {
+        match self {
+            Self::VariableToken { .. } => true,
+            Self::BitField { low, high, .. } => {
+                matches!(low, SimpleNestedDomain::VariableToken { .. })
+                    || matches!(high, SimpleNestedDomain::VariableToken { .. })
+            }
+            Self::Default | Self::Literal(_) | Self::LiteralToken { .. } => false,
+        }
+    }
+
+    /// Returns `true` if this domain contains a literal nested token (`LiteralToken`).
+    #[must_use]
+    pub const fn has_literal_token(&self) -> bool {
+        match self {
+            Self::LiteralToken { .. } => true,
+            Self::BitField { low, high, .. } => {
+                matches!(low, SimpleNestedDomain::LiteralToken { .. })
+                    || matches!(high, SimpleNestedDomain::LiteralToken { .. })
+            }
+            Self::Default | Self::Literal(_) | Self::VariableToken { .. } => false,
+        }
+    }
+}
+
+impl From<SimpleNestedDomain> for NestedDomain {
+    fn from(domain: SimpleNestedDomain) -> Self {
+        match domain {
+            SimpleNestedDomain::Default => Self::Default,
+            SimpleNestedDomain::Literal(name) => Self::Literal(name),
+            SimpleNestedDomain::LiteralToken { domain, token } => {
+                Self::LiteralToken { domain, token }
+            }
+            SimpleNestedDomain::VariableToken { domain } => Self::VariableToken { domain },
+        }
+    }
+}
+
 /// Token specification for a nested token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NestedTokenValue {
     /// A literal token value (e.g. `$#01234567` or `$10#0000000010`).
     Literal(u32),
 
-    /// A variable token requiring a read from the argument data (`%08x` or `%010d`).
+    /// A variable token requiring a read from the argument data (`%08x`, `%010d`, or `%010u`).
     Variable,
 }
 

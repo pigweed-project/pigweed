@@ -26,7 +26,7 @@ use nom::{IResult, Parser};
 use crate::parser_util::{precision, width};
 use crate::{
     Alignment, Argument, ConversionSpec, Flag, FormatFragment, FormatString, Length, NestedDomain,
-    NestedTokenSpec, NestedTokenValue, Primitive, Style,
+    NestedTokenSpec, NestedTokenValue, Primitive, SimpleNestedDomain, Style,
 };
 
 fn map_specifier(value: char) -> Result<(Primitive, Style), String> {
@@ -144,7 +144,10 @@ fn hex_token_literal(input: &str) -> IResult<&str, u32> {
 
 fn dec_token_value(input: &str) -> IResult<&str, NestedTokenValue> {
     alt((
-        value(NestedTokenValue::Variable, tag("%010d")),
+        value(
+            NestedTokenValue::Variable,
+            alt((tag("%010d"), tag("%010u"))),
+        ),
         map(dec_token_literal, NestedTokenValue::Literal),
     ))
     .parse(input)
@@ -203,13 +206,19 @@ fn base64_token_payload(input: &str) -> IResult<&str, (NestedTokenValue, Option<
     .parse(input)
 }
 
+const MAX_BIT_FIELD_BITS: u8 = 32;
+
+fn plain_token_value(input: &str) -> IResult<&str, NestedTokenValue> {
+    alt((
+        preceded(tag("10#"), dec_token_value),
+        preceded(alt((tag("16#"), tag("#"))), hex_token_value),
+    ))
+    .parse(input)
+}
+
 fn token_value_and_payload(input: &str) -> IResult<&str, (NestedTokenValue, Option<Vec<u8>>)> {
     alt((
-        map(preceded(tag("10#"), dec_token_value), |tok| (tok, None)),
-        map(
-            preceded(alt((tag("16#"), tag("#"))), hex_token_value),
-            |tok| (tok, None),
-        ),
+        map(plain_token_value, |tok| (tok, None)),
         preceded(tag("64#"), base64_token_payload),
         base64_token_payload,
     ))
@@ -257,39 +266,95 @@ fn braced_domain_name(input: &str) -> IResult<&str, String> {
     .parse(input)
 }
 
-fn tokenized_nested_domain(input: &str, prefix: char) -> IResult<&str, NestedDomain> {
+fn take_ascii_whitespace(input: &str) -> IResult<&str, &str> {
+    take_while(|c: char| matches!(c, ' ' | '\t'..='\r')).parse(input)
+}
+
+fn bit_field_low_bits(input: &str) -> IResult<&str, u8> {
+    let (rem, digits) = take_while_m_n(1, 2, |c: char| c.is_ascii_digit()).parse(input)?;
+    // Reject 3+ digit counts and leading zeros (except "0").
+    if rem.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        || (digits.len() == 2 && digits.starts_with('0'))
+    {
+        return Err(nom::Err::Error(nom::error::Error::new(
+            input,
+            nom::error::ErrorKind::Digit,
+        )));
+    }
+    let bits: u8 = digits.parse().map_err(|_| {
+        nom::Err::Error(nom::error::Error::new(input, nom::error::ErrorKind::Digit))
+    })?;
+    if bits > MAX_BIT_FIELD_BITS {
+        return Err(nom::Err::Error(nom::error::Error::new(
+            input,
+            nom::error::ErrorKind::Digit,
+        )));
+    }
+    Ok((rem, bits))
+}
+
+fn tokenized_nested_domain(input: &str, prefix: char) -> IResult<&str, SimpleNestedDomain> {
     let (input, _) = nom_char(prefix)(input)?;
     let (input, inner_domain) = opt(braced_domain_name).parse(input)?;
     let domain = inner_domain.unwrap_or_default();
     let (input, (token, _)) = token_value_and_payload(input)?;
     let nested_domain = match token {
-        NestedTokenValue::Variable => NestedDomain::VariableToken { domain },
-        NestedTokenValue::Literal(token) => NestedDomain::LiteralToken { domain, token },
+        NestedTokenValue::Variable => SimpleNestedDomain::VariableToken { domain },
+        NestedTokenValue::Literal(token) => SimpleNestedDomain::LiteralToken { domain, token },
     };
     Ok((input, nested_domain))
 }
 
-fn literal_nested_domain(input: &str, prefix: char) -> IResult<&str, NestedDomain> {
+fn literal_nested_domain(input: &str, prefix: char) -> IResult<&str, SimpleNestedDomain> {
     preceded(
         not(nom_char(prefix)),
         map_opt(take_while(is_valid_domain_char), |domain_str| {
             let canonical = canonicalize_valid_domain(domain_str)?;
             Some(if canonical.is_empty() {
-                NestedDomain::Default
+                SimpleNestedDomain::Default
             } else {
-                NestedDomain::Literal(canonical)
+                SimpleNestedDomain::Literal(canonical)
             })
         }),
     )
     .parse(input)
 }
 
+fn simple_nested_domain(input: &str, prefix: char) -> IResult<&str, SimpleNestedDomain> {
+    let (input, _) = take_ascii_whitespace(input)?;
+    let (input, domain) = alt((
+        |i| tokenized_nested_domain(i, prefix),
+        |i| literal_nested_domain(i, prefix),
+    ))
+    .parse(input)?;
+    let (input, _) = take_ascii_whitespace(input)?;
+    Ok((input, domain))
+}
+
+fn bit_field_nested_domain(input: &str, prefix: char) -> IResult<&str, NestedDomain> {
+    let (input, low) = simple_nested_domain(input, prefix)?;
+    let (input, _) = nom_char('/')(input)?;
+    let (input, _) = take_ascii_whitespace(input)?;
+    let (input, low_bits) = bit_field_low_bits(input)?;
+    let (input, _) = take_ascii_whitespace(input)?;
+    let (input, _) = nom_char(',')(input)?;
+    let (input, high) = simple_nested_domain(input, prefix)?;
+    Ok((
+        input,
+        NestedDomain::BitField {
+            low,
+            low_bits,
+            high,
+        },
+    ))
+}
+
 fn nested_domain(input: &str, prefix: char) -> IResult<&str, NestedDomain> {
     delimited(
         nom_char('{'),
         alt((
-            |i| tokenized_nested_domain(i, prefix),
-            |i| literal_nested_domain(i, prefix),
+            |i| bit_field_nested_domain(i, prefix),
+            map(|i| simple_nested_domain(i, prefix), NestedDomain::from),
         )),
         nom_char('}'),
     )
@@ -300,7 +365,12 @@ fn nested_token_spec(input: &str, prefix: char) -> IResult<&str, NestedTokenSpec
     let original_input = input;
     let (input, _) = nom_char(prefix)(input)?;
     let (input, domain) = opt(|i| nested_domain(i, prefix)).parse(input)?;
-    let (rem, (token, token_data)) = token_value_and_payload(input)?;
+    let (rem, (token, token_data)) = match &domain {
+        Some(NestedDomain::BitField { .. }) => {
+            map(plain_token_value, |tok| (tok, None)).parse(input)?
+        }
+        _ => token_value_and_payload(input)?,
+    };
     let raw = &original_input[..original_input.len() - rem.len()];
     Ok((
         rem,
@@ -1263,5 +1333,131 @@ mod tests {
                 NestedDomain::Literal(expected_domain.to_string())
             );
         }
+    }
+
+    #[test]
+    fn test_bit_field_nested_tokens_basic() {
+        let parsed = FormatString::parse_printf(
+            "A: ${low/5,high}#%08x B: ${/0,high}#fe8fd640 C: ${low/32,}10#0000000005",
+        )
+        .unwrap();
+        assert_eq!(parsed.fragments.len(), 6);
+        assert_eq!(
+            parsed.fragments[1],
+            FormatFragment::NestedToken(NestedTokenSpec {
+                prefix: '$',
+                domain: NestedDomain::BitField {
+                    low: SimpleNestedDomain::Literal("low".to_string()),
+                    low_bits: 5,
+                    high: SimpleNestedDomain::Literal("high".to_string()),
+                },
+                token: NestedTokenValue::Variable,
+                token_data: None,
+                raw: "${low/5,high}#%08x".to_string(),
+            })
+        );
+        assert_eq!(
+            parsed.fragments[3],
+            FormatFragment::NestedToken(NestedTokenSpec {
+                prefix: '$',
+                domain: NestedDomain::BitField {
+                    low: SimpleNestedDomain::Default,
+                    low_bits: 0,
+                    high: SimpleNestedDomain::Literal("high".to_string()),
+                },
+                token: NestedTokenValue::Literal(0xfe8f_d640),
+                token_data: None,
+                raw: "${/0,high}#fe8fd640".to_string(),
+            })
+        );
+        assert_eq!(
+            parsed.fragments[5],
+            FormatFragment::NestedToken(NestedTokenSpec {
+                prefix: '$',
+                domain: NestedDomain::BitField {
+                    low: SimpleNestedDomain::Literal("low".to_string()),
+                    low_bits: 32,
+                    high: SimpleNestedDomain::Default,
+                },
+                token: NestedTokenValue::Literal(5),
+                token_data: None,
+                raw: "${low/32,}10#0000000005".to_string(),
+            })
+        );
+
+        for raw in ["${::pw::Status/5,pw_status_message}10#%010u", "$10#%010u"] {
+            let parsed_u = FormatString::parse_printf(raw).unwrap();
+            assert_eq!(parsed_u.fragments.len(), 1, "input: {raw}");
+            let FormatFragment::NestedToken(spec) = &parsed_u.fragments[0] else {
+                panic!("expected NestedToken for {raw}");
+            };
+            assert_eq!(spec.token, NestedTokenValue::Variable);
+            assert_eq!(spec.raw, raw);
+        }
+    }
+
+    #[test]
+    fn test_bit_field_nested_domains_and_whitespace() {
+        let parsed =
+            FormatString::parse_printf("${ ${enum_domain}#%08x / 5 , \t::pw:: Status\n }#%08x")
+                .unwrap();
+        assert_eq!(parsed.fragments.len(), 1);
+        let FormatFragment::NestedToken(spec) = &parsed.fragments[0] else {
+            panic!("expected NestedToken");
+        };
+        assert_eq!(
+            spec.domain,
+            NestedDomain::BitField {
+                low: SimpleNestedDomain::VariableToken {
+                    domain: "enum_domain".to_string(),
+                },
+                low_bits: 5,
+                high: SimpleNestedDomain::Literal("::pw::Status".to_string()),
+            }
+        );
+    }
+
+    #[test]
+    fn test_bit_field_malformed_and_base64_fall_back_to_literal() {
+        let long_ones = format!("${{low/{},high}}#fe8fd645", "1".repeat(5000));
+        for literal in [
+            "${low/,high}#fe8fd645",
+            "${low/ ,high}#fe8fd645",
+            "${low/05,high}#fe8fd645",
+            "${low/00,high}#fe8fd645",
+            "${low/33,high}#fe8fd645",
+            "${low/100,high}#fe8fd645",
+            "${low/0x5,high}#fe8fd645",
+            "${low/5u,high}#fe8fd645",
+            "${low/-5,high}#fe8fd645",
+            "${low/1 6,high}#fe8fd645",
+            "${low/5,high/1}#fe8fd645",
+            "${low/5,high,extra}#fe8fd645",
+            "${low/5}#fe8fd645",
+            "${low,high}#fe8fd645",
+            "${123bad/5,high}#fe8fd645",
+            "${low/5,bad.domain}#fe8fd645",
+            "${$#123/5,high}#fe8fd645",
+            "${/5,}BQAAAA==",
+            "${/5,}64#BQAAAA==",
+            "${low/5,high}10#8565806661",
+            long_ones.as_str(),
+        ] {
+            let parsed = FormatString::parse_printf_lossy(literal);
+            assert_eq!(
+                parsed.fragments,
+                vec![FormatFragment::Literal(literal.to_string())],
+                "expected literal fallback for {literal}"
+            );
+        }
+
+        // Unsupported outer specifier falls back to literal domain prefix + printf conversion
+        let parsed = FormatString::parse_printf("${low/5,high}#%d").unwrap();
+        assert_eq!(parsed.fragments.len(), 2);
+        assert_eq!(
+            parsed.fragments[0],
+            FormatFragment::Literal("${low/5,high}#".to_string())
+        );
+        assert!(matches!(parsed.fragments[1], FormatFragment::Conversion(_)));
     }
 }
