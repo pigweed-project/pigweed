@@ -600,8 +600,8 @@ pw_cc_binary(
     tags = ["manual"],
     # TODO(b/365184562): This target does not build with asan and fuzztest.
     target_compatible_with = select({
-        "//pw_fuzzer:use_fuzztest": ["@platforms//:incompatible"],
-        "//conditions:default": [],
+        "//pw_fuzzer:use_fuzztest_stub": [],
+        "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
         ":pw_system",

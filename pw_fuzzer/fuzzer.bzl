@@ -13,7 +13,7 @@
 # the License.
 """Utilities for fuzzing."""
 
-load("@rules_fuzzing//fuzzing:cc_defs.bzl", "cc_fuzz_test")
+load("@pw_fuzzing_rules//fuzzing:cc_defs.bzl", "cc_fuzz_test")
 
 def pw_cc_fuzz_test(**kwargs):
     """Wrapper for cc_fuzz_test that adds required Pigweed dependencies.

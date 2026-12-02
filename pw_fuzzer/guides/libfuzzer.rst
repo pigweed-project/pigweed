@@ -28,11 +28,21 @@ installation. In order to use it, you only need to define a suitable toolchain.
    .. tab-item:: Bazel
       :sync: bazel
 
-      Include ``rules_fuzzing`` in your ``MODULE.bazel`` file. For example:
+      Include ``rules_fuzzing`` in your ``MODULE.bazel`` file and bind it over
+      Pigweed's stub:
 
       .. code-block::
 
-         bazel_dep(name = "rules_fuzzing", version = "0.5.2")
+         bazel_dep(name = "rules_fuzzing", version = "0.8.0")
+
+         pw_fuzzing_rules = use_extension(
+             "@pigweed//pw_fuzzer:pw_fuzzing_rules_extension.bzl",
+             "pw_fuzzing_rules",
+         )
+         override_repo(pw_fuzzing_rules, pw_fuzzing_rules = "rules_fuzzing")
+
+      Without this binding, ``pw_cc_fuzz_test`` targets are placeholders that
+      fail to build.
 
       Then, import the libFuzzer build configurations in your ``.bazelrc`` file
       by adding and adapting the following:

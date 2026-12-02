@@ -21,8 +21,16 @@
 # ignores it when @pigweed is consumed as a dependency.
 # See https://pigweed.dev/build/dependency_architecture.html.
 
+bazel_dep(name = "fuzztest", version = "20260219.0", dev_dependency = True)
 bazel_dep(name = "rules_doxygen", version = "2.4.2", dev_dependency = True)
+bazel_dep(name = "rules_fuzzing", version = "0.8.0", dev_dependency = True)
 bazel_dep(name = "sphinxdocs", version = "2.2.0", dev_dependency = True)
+
+# Require flatbuffers to be at least 25.12.19.bcr.1 (transitively pulled in by
+# fuzztest@20260219.0 at 25.12.19), to resolve an `unknown attribute
+# root_package provided` error in `npm.npm_translate_lock` with
+# aspect_rules_js 3.x.
+bazel_dep(name = "flatbuffers", version = "25.12.19.bcr.1", dev_dependency = True)
 
 # Dev-only repositories not in the BCR
 # ====================================
@@ -253,6 +261,26 @@ pw_docs_rules_dev = use_extension("//pw_build:pw_docs_rules_extension.bzl", "pw_
 override_repo(
     pw_docs_rules_dev,
     pw_docs_rules = "sphinxdocs",
+)
+
+# Configure fuzzing
+# =================
+
+# Replace the @pw_fuzzing_rules stub from //MODULE.bazel with @rules_fuzzing.
+pw_fuzzing_rules_dev = use_extension("//pw_fuzzer:pw_fuzzing_rules_extension.bzl", "pw_fuzzing_rules", dev_dependency = True)
+
+override_repo(
+    pw_fuzzing_rules_dev,
+    pw_fuzzing_rules = "rules_fuzzing",
+)
+
+# TODO(b/370523804): Remove this once the following issues are addressed in a
+# released version of rules_fuzzing
+# https://github.com/bazel-contrib/rules_fuzzing/issues/257
+non_module_dependencies = use_extension("@rules_fuzzing//fuzzing/private:extensions.bzl", "non_module_dependencies", dev_dependency = True)
+use_repo(
+    non_module_dependencies,
+    "rules_fuzzing_oss_fuzz",
 )
 
 # Configure Node.js dependencies

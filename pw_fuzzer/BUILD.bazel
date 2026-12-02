@@ -25,25 +25,27 @@ licenses(["notice"])
 #
 # Create FuzzTest-style fuzzers by adding a dep on //pw_fuzzer:fuzztest
 
-# Identifies when upstream FuzzTest is being used.
+# Matches the default stub so downstream projects without @fuzztest can load
+# this package.
 config_setting(
-    name = "use_fuzztest",
+    name = "use_fuzztest_stub",
     testonly = True,
     flag_values = {
-        "//pw_fuzzer:fuzztest_backend": "@fuzztest//fuzztest:fuzztest_core",
+        "//pw_fuzzer:fuzztest_backend": "//pw_fuzzer:fuzztest_stub",
     },
+    visibility = ["//:__subpackages__"],
 )
 
 cc_library(
     name = "fuzztest",
     testonly = True,
     hdrs = ["public/pw_fuzzer/fuzztest.h"] + select({
-        ":use_fuzztest": ["private/pw_fuzzer/internal/fuzztest.h"],
-        "//conditions:default": [],
+        ":use_fuzztest_stub": [],
+        "//conditions:default": ["private/pw_fuzzer/internal/fuzztest.h"],
     }),
     includes = ["public"] + select({
-        ":use_fuzztest": ["private"],
-        "//conditions:default": [],
+        ":use_fuzztest_stub": [],
+        "//conditions:default": ["private"],
     }),
 
     # TODO: b/292628774 - Only linux is supported for now.

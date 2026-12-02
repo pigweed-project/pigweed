@@ -33,8 +33,9 @@ Pigweed:
   ``dev_dependency = True`` toolchain registrations, ``override_repo`` escape
   hatches, and **7** dev-only ``cipd_dev_ext`` repositories.
 * **Bzlmod hygiene**: Initial ``dev_dependency = True`` module declarations
-  (``rules_doxygen``, ``rules_mypy``, ``sphinxdocs``) and non-root consumer CI
-  testing (:cs:`pw_build/bazel_tests/non_root_test`).
+  (``rules_doxygen``, ``rules_mypy``, ``sphinxdocs``, ``fuzztest``,
+  ``rules_fuzzing``, ``flatbuffers``) and non-root consumer CI testing
+  (:cs:`pw_build/bazel_tests/non_root_test`).
 * **Module file layout**: Root :cs:`MODULE.bazel` split via ``include()``
   into the Resolution Module File (:cs:`bazel/resolve.MODULE.bazel`, every
   module override) and Dev Module File (:cs:`bazel/dev.MODULE.bazel`, every
@@ -119,10 +120,10 @@ milestones:
    ``pip.default(index_url = ...)`` with ``envsubst`` on ``pip.parse``, and
    isolate upstream-only dependencies in ``bazel/dev.MODULE.bazel``:
 
-   * **Bzlmod**: Move **10** more non-dev upstream modules (including
+   * **Bzlmod**: Move **7** more non-dev upstream modules (including
      ``rules_probe_rs``, ``rules_libusb``, ``picotool``, and the JS/TS rule
      sets below) to the Dev Module File, reducing Core Module File non-dev
-     ``bazel_dep`` entries from **34 to 24** (**38** total), and expand
+     ``bazel_dep`` entries from **31 to 24** (**38** total), and expand
      non-root CI leak checks.
    * **crates.io**: Split upstream-only test, CLI, and board-example crates out
      of ``crates_std`` (**32** crates) and ``crates_no_std`` (**13** crates)

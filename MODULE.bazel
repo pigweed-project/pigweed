@@ -31,7 +31,6 @@ bazel_dep(name = "emboss", version = "2025.1003.000719", repo_name = "com_google
 
 # LINT.ThenChange(/pw_package/py/pw_package/packages/emboss.py:emboss)
 bazel_dep(name = "freertos", version = "11.3.2")
-bazel_dep(name = "fuzztest", version = "20260219.0")
 bazel_dep(name = "gazelle", version = "0.52.2", repo_name = "bazel_gazelle")
 
 # When this version is bumped, remove the patch in //bazel:resolve.MODULE.bazel if included
@@ -48,7 +47,6 @@ bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf"
 
 bazel_dep(name = "rules_android", version = "0.8.0")
 bazel_dep(name = "rules_cc", version = "0.2.22")
-bazel_dep(name = "rules_fuzzing", version = "0.8.0")
 bazel_dep(name = "rules_go", version = "0.62.0", repo_name = "io_bazel_rules_go")
 bazel_dep(name = "rules_java", version = "9.9.0")
 bazel_dep(name = "rules_jni", version = "0.11.1")
@@ -83,24 +81,6 @@ bazel_dep(name = "rules_mypy", version = "0.41.0", dev_dependency = True)
 # unexpected keyword argument 'incompatible_use_toolchain_transition'` error.
 # aspect_rules_esbuild@0.25.1 removes that keyword argument.
 bazel_dep(name = "aspect_rules_esbuild", version = "0.27.1")
-
-# Require flatbuffers to be at least 25.12.19.bcr.1 (transitively pulled in by
-# fuzztest@20260219.0 at 25.12.19), to resolve an `unknown attribute
-# root_package provided` error in `npm.npm_translate_lock` with
-# aspect_rules_js 3.x.
-bazel_dep(name = "flatbuffers", version = "25.12.19.bcr.1")
-
-# Transitive deps not in BCR
-# ==========================
-
-# TODO(b/370523804): Remove this once the following issues are addressed in a
-# released version of rules_fuzzing
-# https://github.com/bazel-contrib/rules_fuzzing/issues/257
-non_module_dependencies = use_extension("@rules_fuzzing//fuzzing/private:extensions.bzl", "non_module_dependencies")
-use_repo(
-    non_module_dependencies,
-    "rules_fuzzing_oss_fuzz",
-)
 
 # Internal repo with Bazel support metadata
 # =========================================
@@ -242,6 +222,11 @@ use_repo(pw_rust_crates, "rust_crates")
 # it with @sphinxdocs for pigweed.dev.
 pw_docs_rules = use_extension("//pw_build:pw_docs_rules_extension.bzl", "pw_docs_rules")
 use_repo(pw_docs_rules, "pw_docs_rules")
+
+# Stub @pw_fuzzing_rules for downstream builds; //bazel:dev.MODULE.bazel
+# overrides it with @rules_fuzzing.
+pw_fuzzing_rules = use_extension("//pw_fuzzer:pw_fuzzing_rules_extension.bzl", "pw_fuzzing_rules")
+use_repo(pw_fuzzing_rules, "pw_fuzzing_rules")
 
 # Get probe-rs
 # ============

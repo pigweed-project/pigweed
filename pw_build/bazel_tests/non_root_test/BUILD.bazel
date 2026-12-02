@@ -45,6 +45,15 @@ build_test(
     targets = ["@pigweed//pw_status:docs"],
 )
 
+# Verify fuzzing and pw_cc_fuzz_test targets build under the fuzzing stubs.
+build_test(
+    name = "fuzzing_rules_stub_test",
+    targets = [
+        "@pigweed//pw_fuzzer:fuzztest",
+        "@pigweed//pw_tokenizer:pw_tokenizer",
+    ],
+)
+
 pw_cc_test(
     name = "non_root_cc_test",
     size = "small",

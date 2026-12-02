@@ -206,6 +206,13 @@ A downstream root that builds its own Sphinx site from Pigweed's
    )
    override_repo(pw_docs_rules, pw_docs_rules = "sphinxdocs")
 
+Fuzzing follows the same pattern. ``BUILD.bazel`` files load ``cc_fuzz_test``
+from the ``@pw_fuzzing_rules`` stub
+(:cs:`pw_fuzzer/pw_fuzzing_rules_extension.bzl`), and no ``BUILD.bazel`` file
+names ``fuzztest``. This keeps ``rules_fuzzing``, ``fuzztest``, and their
+dependencies out of the module graph of a project that does not fuzz. See
+:ref:`module-pw_fuzzer-guides-using_libfuzzer` for binding ``rules_fuzzing``.
+
 Rust crates (crates.io)
 =======================
 Pigweed manages third-party crates using
