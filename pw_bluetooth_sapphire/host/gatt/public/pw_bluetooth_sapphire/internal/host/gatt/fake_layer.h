@@ -67,8 +67,12 @@ class FakeLayer final : public GATT {
   // Assign the status that will be returned by the ListServices callback.
   void set_list_services_status(att::Result<>);
 
-  // Ignore future calls to ListServices().
+  // Pause future calls to ListServices() until resume_list_services() is
+  // called. Queued requests will be completed when resumed.
   void stop_list_services() { pause_list_services_ = true; }
+
+  // Resume ListServices() and complete any queued requests.
+  void resume_list_services();
 
   // Assign a callback to be notified when the persist service changed CCC
   // callback is set.
@@ -171,8 +175,14 @@ class FakeLayer final : public GATT {
   PersistServiceChangedCCCCallback persist_service_changed_ccc_cb_;
   RetrieveServiceChangedCCCCallback retrieve_service_changed_ccc_cb_;
 
+  struct PendingListServices {
+    PeerId peer_id;
+    std::vector<UUID> uuids;
+    ServiceListCallback callback;
+  };
   att::Result<> list_services_status_ = fit::ok();
   bool pause_list_services_ = false;
+  std::vector<PendingListServices> pending_list_services_;
 
   // Emulated GATT peer.
   struct TestPeer {

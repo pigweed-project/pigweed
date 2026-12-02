@@ -232,6 +232,23 @@ class LowEnergyConnectionManagerTest : public TestingBase {
 
   pw::span<FakeIsoGroup::WeakPtr> iso_groups() { return iso_groups_; }
 
+  gatt::testing::FakeClient::WeakPtr AddGapServiceWithPpcp(
+      PeerId peer_id, att::Handle value_handle = 0x0003) {
+    gatt::ServiceData service_data(gatt::ServiceKind::PRIMARY,
+                                   /*start=*/0x0001,
+                                   /*end=*/0x0009,
+                                   kGenericAccessService);
+    auto [_, service_client] =
+        fake_gatt()->AddPeerService(peer_id, service_data);
+    service_client->set_characteristics({gatt::CharacteristicData(
+        gatt::kRead,
+        /*ext_props=*/std::nullopt,
+        /*handle=*/0x0002,
+        value_handle,
+        kPeripheralPreferredConnectionParametersCharacteristic)});
+    return service_client;
+  }
+
  private:
   // Called by |connector_| when a new remote initiated connection is received.
   void OnIncomingConnection(
@@ -3335,6 +3352,573 @@ TEST_F(
             6u);  // FakeController will use min interval
   EXPECT_EQ(conn_params->latency(), 1u);
   EXPECT_EQ(conn_params->supervision_timeout(), 64u);
+}
+
+TEST_F(LowEnergyConnectionManagerTest,
+       CentralWaitsForPreferredConnectionParametersReadAfterConnectionPause) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  test_device()->AddPeer(std::move(fake_peer));
+
+  constexpr att::Handle kCharValueHandle = 0x0003;
+  auto service_client =
+      AddGapServiceWithPpcp(peer->identifier(), kCharValueHandle);
+
+  gatt::Client::ReadCallback pending_read_cb;
+  service_client->set_read_request_callback(
+      [&pending_read_cb](att::Handle handle, auto read_cb) {
+        if (handle == kCharValueHandle) {
+          pending_read_cb = std::move(read_cb);
+        }
+      });
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_ref;
+  conn_mgr()->Connect(
+      peer->identifier(),
+      [&conn_ref](auto result) {
+        ASSERT_EQ(fit::ok(), result);
+        conn_ref = std::move(result).value();
+      },
+      LowEnergyConnectionOptions());
+
+  RunUntilIdle();
+  ASSERT_TRUE(conn_ref);
+  ASSERT_TRUE(pending_read_cb);
+  EXPECT_FALSE(peer->le()->preferred_connection_parameters().has_value());
+
+  std::optional<hci_spec::LEConnectionParameters> conn_params;
+  size_t update_count = 0;
+  test_device()->set_le_connection_parameters_callback(
+      [&](auto, auto parameters) {
+        conn_params = parameters;
+        update_count++;
+      });
+
+  // Central must wait for the PPCP read to complete even after the pause
+  // timeout fires.
+  RunFor(kLEConnectionPauseCentral);
+  EXPECT_EQ(0u, update_count);
+  EXPECT_FALSE(conn_params.has_value());
+
+  // Complete the PPCP read with valid preferred connection parameters:
+  // min_interval=6 (7.5 ms), max_interval=6 (7.5 ms), latency=1, timeout=64
+  // (640 ms).
+  StaticByteBuffer char_value(0x06,
+                              0x00,  // min interval
+                              0x06,
+                              0x00,  // max interval
+                              0x01,
+                              0x00,  // max latency
+                              0x40,
+                              0x00);  // supervision timeout
+  pending_read_cb(fit::ok(), char_value, /*maybe_truncated=*/false);
+  RunUntilIdle();
+
+  ASSERT_TRUE(peer->le()->preferred_connection_parameters().has_value());
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(conn_params.has_value());
+  EXPECT_EQ(conn_params->interval(), 6u);
+  EXPECT_EQ(conn_params->latency(), 1u);
+  EXPECT_EQ(conn_params->supervision_timeout(), 64u);
+}
+
+TEST_F(
+    LowEnergyConnectionManagerTest,
+    CentralFallsBackToDefaultParametersWhenPreferredConnectionParametersReadFailsAfterPause) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  test_device()->AddPeer(std::move(fake_peer));
+
+  constexpr att::Handle kCharValueHandle = 0x0003;
+  auto service_client =
+      AddGapServiceWithPpcp(peer->identifier(), kCharValueHandle);
+
+  gatt::Client::ReadCallback pending_read_cb;
+  service_client->set_read_request_callback(
+      [&pending_read_cb](att::Handle handle, auto read_cb) {
+        if (handle == kCharValueHandle) {
+          pending_read_cb = std::move(read_cb);
+        }
+      });
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_ref;
+  conn_mgr()->Connect(
+      peer->identifier(),
+      [&conn_ref](auto result) {
+        ASSERT_EQ(fit::ok(), result);
+        conn_ref = std::move(result).value();
+      },
+      LowEnergyConnectionOptions());
+
+  RunUntilIdle();
+  ASSERT_TRUE(conn_ref);
+  ASSERT_TRUE(pending_read_cb);
+
+  std::optional<hci_spec::LEConnectionParameters> conn_params;
+  size_t update_count = 0;
+  test_device()->set_le_connection_parameters_callback(
+      [&](auto, auto parameters) {
+        conn_params = parameters;
+        update_count++;
+      });
+
+  RunFor(kLEConnectionPauseCentral);
+  EXPECT_EQ(0u, update_count);
+  EXPECT_FALSE(conn_params.has_value());
+
+  pending_read_cb(ToResult(att::ErrorCode::kReadNotPermitted),
+                  BufferView(),
+                  /*maybe_truncated=*/false);
+  RunUntilIdle();
+
+  EXPECT_FALSE(peer->le()->preferred_connection_parameters().has_value());
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(conn_params.has_value());
+  EXPECT_GE(conn_params->interval(),
+            hci_spec::defaults::kLEConnectionIntervalMin);
+  EXPECT_LE(conn_params->interval(),
+            hci_spec::defaults::kLEConnectionIntervalMax);
+  EXPECT_EQ(0u, conn_params->latency());
+  EXPECT_EQ(hci_spec::defaults::kLESupervisionTimeout,
+            conn_params->supervision_timeout());
+}
+
+TEST_F(
+    LowEnergyConnectionManagerTest,
+    CentralWaitsForGattServiceDiscoveryAndPreferredConnectionParametersAfterPause) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  test_device()->AddPeer(std::move(fake_peer));
+
+  constexpr att::Handle kCharValueHandle = 0x0003;
+  auto service_client =
+      AddGapServiceWithPpcp(peer->identifier(), kCharValueHandle);
+
+  StaticByteBuffer char_value(0x06,
+                              0x00,  // min interval
+                              0x06,
+                              0x00,  // max interval
+                              0x01,
+                              0x00,  // max latency
+                              0x40,
+                              0x00);  // supervision timeout
+  service_client->set_read_request_callback(
+      [char_value](att::Handle handle, auto read_cb) {
+        if (handle == kCharValueHandle) {
+          read_cb(fit::ok(), char_value, /*maybe_truncated=*/false);
+        }
+      });
+
+  fake_gatt()->stop_list_services();
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_ref;
+  conn_mgr()->Connect(
+      peer->identifier(),
+      [&conn_ref](auto result) {
+        ASSERT_EQ(fit::ok(), result);
+        conn_ref = std::move(result).value();
+      },
+      LowEnergyConnectionOptions());
+
+  RunUntilIdle();
+  ASSERT_TRUE(conn_ref);
+  EXPECT_FALSE(peer->le()->preferred_connection_parameters().has_value());
+
+  std::optional<hci_spec::LEConnectionParameters> conn_params;
+  size_t update_count = 0;
+  test_device()->set_le_connection_parameters_callback(
+      [&](auto, auto parameters) {
+        conn_params = parameters;
+        update_count++;
+      });
+
+  RunFor(kLEConnectionPauseCentral);
+  EXPECT_EQ(0u, update_count);
+  EXPECT_FALSE(conn_params.has_value());
+
+  fake_gatt()->resume_list_services();
+  RunUntilIdle();
+
+  ASSERT_TRUE(peer->le()->preferred_connection_parameters().has_value());
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(conn_params.has_value());
+  EXPECT_EQ(conn_params->interval(), 6u);
+  EXPECT_EQ(conn_params->latency(), 1u);
+  EXPECT_EQ(conn_params->supervision_timeout(), 64u);
+}
+
+TEST_F(
+    LowEnergyConnectionManagerTest,
+    CentralFallsBackToDefaultParametersWhenGattServiceDiscoveryFailsAfterPause) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  test_device()->AddPeer(std::move(fake_peer));
+
+  fake_gatt()->stop_list_services();
+  fake_gatt()->set_list_services_status(ToResult(HostError::kFailed));
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_ref;
+  conn_mgr()->Connect(
+      peer->identifier(),
+      [&conn_ref](auto result) {
+        ASSERT_EQ(fit::ok(), result);
+        conn_ref = std::move(result).value();
+      },
+      LowEnergyConnectionOptions());
+
+  RunUntilIdle();
+  ASSERT_TRUE(conn_ref);
+
+  std::optional<hci_spec::LEConnectionParameters> conn_params;
+  size_t update_count = 0;
+  test_device()->set_le_connection_parameters_callback(
+      [&](auto, auto parameters) {
+        conn_params = parameters;
+        update_count++;
+      });
+
+  RunFor(kLEConnectionPauseCentral);
+  EXPECT_EQ(0u, update_count);
+  EXPECT_FALSE(conn_params.has_value());
+
+  fake_gatt()->resume_list_services();
+  RunUntilIdle();
+
+  EXPECT_FALSE(peer->le()->preferred_connection_parameters().has_value());
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(conn_params.has_value());
+  EXPECT_GE(conn_params->interval(),
+            hci_spec::defaults::kLEConnectionIntervalMin);
+  EXPECT_LE(conn_params->interval(),
+            hci_spec::defaults::kLEConnectionIntervalMax);
+  EXPECT_EQ(0u, conn_params->latency());
+  EXPECT_EQ(hci_spec::defaults::kLESupervisionTimeout,
+            conn_params->supervision_timeout());
+}
+
+TEST_F(LowEnergyConnectionManagerTest,
+       CentralFallsBackToDefaultParametersWhenGapServiceNotFoundAfterPause) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  test_device()->AddPeer(std::move(fake_peer));
+
+  fake_gatt()->stop_list_services();
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_ref;
+  conn_mgr()->Connect(
+      peer->identifier(),
+      [&conn_ref](auto result) {
+        ASSERT_EQ(fit::ok(), result);
+        conn_ref = std::move(result).value();
+      },
+      LowEnergyConnectionOptions());
+
+  RunUntilIdle();
+  ASSERT_TRUE(conn_ref);
+
+  std::optional<hci_spec::LEConnectionParameters> conn_params;
+  size_t update_count = 0;
+  test_device()->set_le_connection_parameters_callback(
+      [&](auto, auto parameters) {
+        conn_params = parameters;
+        update_count++;
+      });
+
+  RunFor(kLEConnectionPauseCentral);
+  EXPECT_EQ(0u, update_count);
+  EXPECT_FALSE(conn_params.has_value());
+
+  fake_gatt()->resume_list_services();
+  RunUntilIdle();
+
+  EXPECT_FALSE(peer->le()->preferred_connection_parameters().has_value());
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(conn_params.has_value());
+  EXPECT_GE(conn_params->interval(),
+            hci_spec::defaults::kLEConnectionIntervalMin);
+  EXPECT_LE(conn_params->interval(),
+            hci_spec::defaults::kLEConnectionIntervalMax);
+  EXPECT_EQ(0u, conn_params->latency());
+  EXPECT_EQ(hci_spec::defaults::kLESupervisionTimeout,
+            conn_params->supervision_timeout());
+}
+
+TEST_F(
+    LowEnergyConnectionManagerTest,
+    CentralDoesNotDuplicateUpdateAfterL2capRequestWhilePreferredParamsPending) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  test_device()->AddPeer(std::move(fake_peer));
+
+  constexpr att::Handle kCharValueHandle = 0x0003;
+  auto service_client =
+      AddGapServiceWithPpcp(peer->identifier(), kCharValueHandle);
+
+  gatt::Client::ReadCallback pending_read_cb;
+  service_client->set_read_request_callback(
+      [&pending_read_cb](att::Handle handle, auto read_cb) {
+        if (handle == kCharValueHandle) {
+          pending_read_cb = std::move(read_cb);
+        }
+      });
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_ref;
+  conn_mgr()->Connect(
+      peer->identifier(),
+      [&conn_ref](auto result) {
+        ASSERT_EQ(fit::ok(), result);
+        conn_ref = std::move(result).value();
+      },
+      LowEnergyConnectionOptions());
+
+  RunUntilIdle();
+  ASSERT_TRUE(conn_ref);
+  ASSERT_TRUE(pending_read_cb);
+
+  std::optional<hci_spec::LEConnectionParameters> conn_params;
+  size_t update_count = 0;
+  test_device()->set_le_connection_parameters_callback(
+      [&](auto, auto parameters) {
+        conn_params = parameters;
+        update_count++;
+      });
+
+  // Pause completes while the PPCP read is still pending.
+  RunFor(kLEConnectionPauseCentral);
+  EXPECT_EQ(0u, update_count);
+
+  // Peer sends an L2CAP Connection Parameter Update Request during the window
+  // after kLEConnectionPauseCentral while the PPCP read is still in flight.
+  const hci_spec::LEPreferredConnectionParameters kL2capParams(
+      /*min_interval=*/10,
+      /*max_interval=*/10,
+      /*max_latency=*/2,
+      /*supervision_timeout=*/100);
+  ASSERT_TRUE(kL2capParams.IsValid());
+  fake_l2cap()->TriggerLEConnectionParameterUpdate(conn_ref->handle(),
+                                                   kL2capParams);
+  RunUntilIdle();
+
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(conn_params.has_value());
+  EXPECT_EQ(conn_params->interval(), 10u);
+  EXPECT_EQ(conn_params->latency(), 2u);
+  EXPECT_EQ(conn_params->supervision_timeout(), 100u);
+
+  // Completing the pending PPCP read afterwards must not issue a duplicate
+  // HCI_LE_Connection_Update.
+  StaticByteBuffer char_value(0x06,
+                              0x00,  // min interval
+                              0x06,
+                              0x00,  // max interval
+                              0x01,
+                              0x00,  // max latency
+                              0x40,
+                              0x00);  // supervision timeout
+  pending_read_cb(fit::ok(), char_value, /*maybe_truncated=*/false);
+  RunUntilIdle();
+
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(peer->le()->preferred_connection_parameters().has_value());
+  EXPECT_EQ(kL2capParams, *peer->le()->preferred_connection_parameters());
+}
+
+TEST_F(LowEnergyConnectionManagerTest,
+       CentralAppliesCachedPreferredParametersWithoutWaitingForDiscovery) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  const hci_spec::LEPreferredConnectionParameters kCachedParams(
+      /*min_interval=*/10,
+      /*max_interval=*/10,
+      /*max_latency=*/2,
+      /*supervision_timeout=*/100);
+  ASSERT_TRUE(kCachedParams.IsValid());
+  peer->MutLe().SetPreferredConnectionParameters(kCachedParams);
+  test_device()->AddPeer(std::make_unique<FakePeer>(kAddress0, dispatcher()));
+
+  constexpr att::Handle kCharValueHandle = 0x0003;
+  auto service_client =
+      AddGapServiceWithPpcp(peer->identifier(), kCharValueHandle);
+  size_t ppcp_read_count = 0;
+  service_client->set_read_request_callback(
+      [&ppcp_read_count](att::Handle handle, auto) {
+        if (handle == kCharValueHandle) {
+          ppcp_read_count++;
+        }
+      });
+
+  fake_gatt()->stop_list_services();
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_ref;
+  conn_mgr()->Connect(
+      peer->identifier(),
+      [&conn_ref](auto result) {
+        ASSERT_EQ(fit::ok(), result);
+        conn_ref = std::move(result).value();
+      },
+      LowEnergyConnectionOptions());
+
+  RunUntilIdle();
+  ASSERT_TRUE(conn_ref);
+
+  std::optional<hci_spec::LEConnectionParameters> conn_params;
+  size_t update_count = 0;
+  test_device()->set_le_connection_parameters_callback(
+      [&](auto, auto parameters) {
+        conn_params = parameters;
+        update_count++;
+      });
+
+  // Cached preferred parameters apply as soon as initialization finishes,
+  // without waiting for GATT GAP service discovery.
+  RunFor(kLEConnectionPauseCentral);
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(conn_params.has_value());
+  EXPECT_EQ(conn_params->interval(), 10u);
+  EXPECT_EQ(conn_params->latency(), 2u);
+  EXPECT_EQ(conn_params->supervision_timeout(), 100u);
+
+  // When discovery completes afterwards, OnGattServicesResult() returns early
+  // without reading PPCP or issuing a duplicate HCI_LE_Connection_Update.
+  fake_gatt()->resume_list_services();
+  RunUntilIdle();
+  EXPECT_EQ(0u, ppcp_read_count);
+  EXPECT_EQ(1u, update_count);
+}
+
+TEST_F(LowEnergyConnectionManagerTest,
+       CentralAppliesDeferredL2capRequestWithoutWaitingForPpcpRead) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  test_device()->AddPeer(std::make_unique<FakePeer>(kAddress0, dispatcher()));
+
+  constexpr att::Handle kCharValueHandle = 0x0003;
+  auto service_client =
+      AddGapServiceWithPpcp(peer->identifier(), kCharValueHandle);
+  gatt::Client::ReadCallback pending_read_cb;
+  service_client->set_read_request_callback(
+      [&pending_read_cb](att::Handle handle, auto read_cb) {
+        if (handle == kCharValueHandle) {
+          pending_read_cb = std::move(read_cb);
+        }
+      });
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_ref;
+  conn_mgr()->Connect(
+      peer->identifier(),
+      [&conn_ref](auto result) {
+        ASSERT_EQ(fit::ok(), result);
+        conn_ref = std::move(result).value();
+      },
+      LowEnergyConnectionOptions());
+
+  RunUntilIdle();
+  ASSERT_TRUE(conn_ref);
+  ASSERT_TRUE(pending_read_cb);
+
+  std::optional<hci_spec::LEConnectionParameters> conn_params;
+  size_t update_count = 0;
+  test_device()->set_le_connection_parameters_callback(
+      [&](auto, auto parameters) {
+        conn_params = parameters;
+        update_count++;
+      });
+
+  // Peer sends an L2CAP Connection Parameter Update Request during
+  // kLEConnectionPauseCentral while the PPCP read is still pending.
+  const hci_spec::LEPreferredConnectionParameters kL2capParams(
+      /*min_interval=*/10,
+      /*max_interval=*/10,
+      /*max_latency=*/2,
+      /*supervision_timeout=*/100);
+  ASSERT_TRUE(kL2capParams.IsValid());
+  fake_l2cap()->TriggerLEConnectionParameterUpdate(conn_ref->handle(),
+                                                   kL2capParams);
+  RunUntilIdle();
+  EXPECT_EQ(0u, update_count);
+
+  // The already-accepted L2CAP update applies as soon as the pause expires,
+  // without waiting for the in-flight PPCP read to complete.
+  RunFor(kLEConnectionPauseCentral);
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(conn_params.has_value());
+  EXPECT_EQ(conn_params->interval(), 10u);
+  EXPECT_EQ(conn_params->latency(), 2u);
+  EXPECT_EQ(conn_params->supervision_timeout(), 100u);
+
+  // Completing the PPCP read afterwards must neither overwrite the accepted
+  // parameters nor issue a duplicate HCI_LE_Connection_Update.
+  StaticByteBuffer char_value(0x06,
+                              0x00,  // min interval
+                              0x06,
+                              0x00,  // max interval
+                              0x01,
+                              0x00,  // max latency
+                              0x40,
+                              0x00);  // supervision timeout
+  pending_read_cb(fit::ok(), char_value, /*maybe_truncated=*/false);
+  RunUntilIdle();
+
+  EXPECT_EQ(1u, update_count);
+  ASSERT_TRUE(peer->le()->preferred_connection_parameters().has_value());
+  EXPECT_EQ(kL2capParams, *peer->le()->preferred_connection_parameters());
+}
+
+TEST_F(LowEnergyConnectionManagerTest,
+       PeripheralDoesNotWaitForGattServiceDiscoveryAfterConnectionPause) {
+  const hci_spec::LEPreferredConnectionParameters kDefaultParams(
+      hci_spec::defaults::kLEConnectionIntervalMin,
+      hci_spec::defaults::kLEConnectionIntervalMax,
+      /*max_latency=*/0,
+      hci_spec::defaults::kLESupervisionTimeout);
+
+  constexpr hci_spec::LESupportedFeatures kLEFeatures{0};
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  fake_peer->set_le_features(kLEFeatures);
+  test_device()->AddPeer(std::move(fake_peer));
+
+  fake_gatt()->stop_list_services();
+
+  test_device()->ConnectLowEnergy(
+      kAddress0, pw::bluetooth::emboss::ConnectionRole::PERIPHERAL);
+  RunUntilIdle();
+
+  auto link = MoveLastRemoteInitiated();
+  ASSERT_TRUE(link);
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_handle;
+  conn_mgr()->RegisterRemoteInitiatedLink(
+      std::move(link), BondableMode::Bondable, [&](auto reg_result) {
+        ASSERT_EQ(fit::ok(), reg_result);
+        conn_handle = std::move(reg_result).value();
+      });
+
+  size_t l2cap_conn_param_update_count = 0;
+  fake_l2cap()->set_connection_parameter_update_request_responder(
+      [&](auto, auto params) {
+        EXPECT_EQ(kDefaultParams, params);
+        l2cap_conn_param_update_count++;
+        return true;
+      });
+
+  size_t hci_update_conn_param_count = 0;
+  test_device()->set_le_connection_parameters_callback(
+      [&](auto, auto) { hci_update_conn_param_count++; });
+
+  RunUntilIdle();
+  ASSERT_TRUE(conn_handle);
+  EXPECT_TRUE(conn_handle->active());
+  EXPECT_EQ(0u, l2cap_conn_param_update_count);
+  EXPECT_EQ(0u, hci_update_conn_param_count);
+
+  // Peripheral must trigger its connection parameter update request once
+  // kLEConnectionPausePeripheral elapses even while GATT discovery is pending.
+  RunFor(kLEConnectionPausePeripheral);
+  EXPECT_EQ(1u, l2cap_conn_param_update_count);
+  EXPECT_EQ(0u, hci_update_conn_param_count);
+
+  fake_gatt()->resume_list_services();
+  RunUntilIdle();
+  EXPECT_EQ(1u, l2cap_conn_param_update_count);
+  EXPECT_EQ(0u, hci_update_conn_param_count);
 }
 
 // Regression test for b/523275339.

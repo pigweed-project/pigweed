@@ -509,6 +509,7 @@ void LowEnergyConnection::OnNewLEConnectionParams(
     return;
   }
 
+  connection_parameters_update_requested_ = true;
   UpdateConnectionParams(params);
 }
 
@@ -890,18 +891,22 @@ void LowEnergyConnection::MaybeUpdateConnectionParameters() {
     return;
   }
 
-  connection_parameters_update_requested_ = true;
-
   if (link_->role() == pw::bluetooth::emboss::ConnectionRole::CENTRAL) {
-    // If the GAP service preferred connection parameters characteristic has not
-    // been read by now, just use the default parameters.
-    // TODO(fxbug.dev/42144795): Wait for preferred connection parameters to be
-    // read.
     PW_CHECK(peer_.is_alive());
+    if (!preferred_conn_params_read_complete_ &&
+        !peer_->le()->preferred_connection_parameters().has_value()) {
+      return;
+    }
+
+    connection_parameters_update_requested_ = true;
+
+    // If the GAP service preferred connection parameters characteristic was not
+    // available, fall back to the default parameters.
     auto conn_params = peer_->le()->preferred_connection_parameters().value_or(
         kDefaultPreferredConnectionParameters);
     UpdateConnectionParams(conn_params);
   } else {
+    connection_parameters_update_requested_ = true;
     RequestConnectionParameterUpdate(kDefaultPreferredConnectionParameters);
   }
 }
@@ -956,6 +961,8 @@ void LowEnergyConnection::OnGattServicesResult(att::Result<> status,
                   "gap-le",
                   "error discovering GAP service (peer: %s)",
                   bt_str(peer_id()))) {
+    preferred_conn_params_read_complete_ = true;
+    MaybeUpdateConnectionParameters();
     return;
   }
 
@@ -964,6 +971,8 @@ void LowEnergyConnection::OnGattServicesResult(att::Result<> status,
     // unexpected.
     bt_log(
         INFO, "gap-le", "GAP service not found (peer: %s)", bt_str(peer_id()));
+    preferred_conn_params_read_complete_ = true;
+    MaybeUpdateConnectionParameters();
     return;
   }
 
@@ -972,29 +981,35 @@ void LowEnergyConnection::OnGattServicesResult(att::Result<> status,
 
   MaybeReadGapServiceIdentity();
 
-  if (!peer_->le()->preferred_connection_parameters().has_value()) {
-    gap_service_client_->ReadPeripheralPreferredConnectionParameters(
-        [self](att::Result<hci_spec::LEPreferredConnectionParameters> result) {
-          if (!self.is_alive() || self->peer_->le()
-                                      ->preferred_connection_parameters()
-                                      .has_value()) {
-            return;
-          }
+  if (peer_->le()->preferred_connection_parameters().has_value()) {
+    preferred_conn_params_read_complete_ = true;
+    MaybeUpdateConnectionParameters();
+    return;
+  }
 
+  gap_service_client_->ReadPeripheralPreferredConnectionParameters(
+      [self](att::Result<hci_spec::LEPreferredConnectionParameters> result) {
+        if (!self.is_alive()) {
+          return;
+        }
+
+        if (!self->peer_->le()->preferred_connection_parameters().has_value()) {
           if (result.is_error()) {
             bt_log(INFO,
                    "gap-le",
                    "error reading peripheral preferred connection parameters "
-                   "(status:  %s, peer: %s)",
+                   "(status: %s, peer: %s)",
                    ::bt::internal::ToString(result).c_str(),
                    bt_str(self->peer_id()));
-            return;
+          } else {
+            auto params = result.value();
+            self->peer_->MutLe().SetPreferredConnectionParameters(params);
           }
+        }
 
-          auto params = result.value();
-          self->peer_->MutLe().SetPreferredConnectionParameters(params);
-        });
-  }
+        self->preferred_conn_params_read_complete_ = true;
+        self->MaybeUpdateConnectionParameters();
+      });
 }
 
 void LowEnergyConnection::MaybeReadGapServiceIdentity() {

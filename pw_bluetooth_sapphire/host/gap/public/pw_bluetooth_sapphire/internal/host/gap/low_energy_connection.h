@@ -322,7 +322,9 @@ class LowEnergyConnection final : public sm::Delegate {
   bool IsInitializationInProgress() const;
 
   // Updates or requests an update of the connection parameters, for central and
-  // peripheral roles respectively, if initialization has completed.
+  // peripheral roles respectively, if initialization has completed (and, for
+  // central role, once preferred connection parameters are already cached or
+  // peripheral preferred connection parameters discovery/read has completed).
   void MaybeUpdateConnectionParameters();
 
   // Registers the peer with GATT and initiates service discovery. If
@@ -437,6 +439,11 @@ class LowEnergyConnection final : public sm::Delegate {
   bool connection_parameters_update_requested_ = false;
 
   bool interrogation_completed_ = false;
+
+  // Set to true once GATT GAP service discovery and any peripheral preferred
+  // connection parameters characteristic read have completed (whether or not
+  // parameters were obtained).
+  bool preferred_conn_params_read_complete_ = false;
 
   // LowEnergyConnectionManager is responsible for making sure that these
   // pointers are always valid.

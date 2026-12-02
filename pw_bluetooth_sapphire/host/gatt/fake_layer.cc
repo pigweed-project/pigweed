@@ -235,6 +235,8 @@ void FakeLayer::ListServices(PeerId peer_id,
                              std::vector<UUID> uuids,
                              ServiceListCallback callback) {
   if (pause_list_services_) {
+    pending_list_services_.push_back(
+        PendingListServices{peer_id, std::move(uuids), std::move(callback)});
     return;
   }
 
@@ -275,6 +277,15 @@ void FakeLayer::SetInitializeClientCallback(InitializeClientCallback cb) {
 
 void FakeLayer::set_list_services_status(att::Result<> status) {
   list_services_status_ = status;
+}
+
+void FakeLayer::resume_list_services() {
+  pause_list_services_ = false;
+  auto pending = std::move(pending_list_services_);
+  pending_list_services_.clear();
+  for (auto& req : pending) {
+    ListServices(req.peer_id, std::move(req.uuids), std::move(req.callback));
+  }
 }
 
 void FakeLayer::SetSetPersistServiceChangedCCCCallbackCallback(
