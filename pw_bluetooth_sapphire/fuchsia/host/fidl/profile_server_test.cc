@@ -109,7 +109,7 @@ fidlbredr::ServiceDefinition MakeFIDLServiceDefinition() {
 
   // Additional attributes are also OK.
   fidlbredr::Attribute addl_attr;
-  addl_attr.set_id(0x000A);  // Documentation URL ID
+  addl_attr.set_id(bt::sdp::kDocumentationUrl);
   fidlbredr::DataElement doc_url_el;
   doc_url_el.set_url("fuchsia.dev");
   addl_attr.set_element(std::move(doc_url_el));

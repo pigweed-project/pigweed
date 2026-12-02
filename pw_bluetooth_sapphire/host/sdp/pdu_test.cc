@@ -2355,5 +2355,51 @@ TEST(PDUTest, RejectsEmptyAttributeContinuationFragments) {
   EXPECT_TRUE(attr_followup.ContinuationState().empty());
 }
 
+TEST(PDUTest, ServiceAttributeResponseUrlAttributesRoundTrip) {
+  ServiceAttributeResponse resp;
+
+  const DocumentationUrlValueType doc_url_str = "https://example.com/docs";
+  const ClientExecutableUrlValueType client_exec_url_str =
+      "https://example.com/client";
+  const IconUrlValueType icon_url_str = "https://example.com/icon.png";
+
+  DataElement doc_url;
+  doc_url.SetUrl(doc_url_str);
+  resp.set_attribute(kDocumentationUrl, std::move(doc_url));
+
+  DataElement exec_url;
+  exec_url.SetUrl(client_exec_url_str);
+  resp.set_attribute(kClientExecutableUrl, std::move(exec_url));
+
+  DataElement icon_url;
+  icon_url.SetUrl(icon_url_str);
+  resp.set_attribute(kIconUrl, std::move(icon_url));
+
+  MutableByteBufferPtr pdu =
+      resp.GetPDU(0xFFFF, 0x1234, kDefaultMaxSize, BufferView());
+  ASSERT_TRUE(pdu);
+  ASSERT_GE(pdu->size(), sizeof(Header));
+
+  ServiceAttributeResponse parsed;
+  ASSERT_EQ(fit::ok(), parsed.Parse(pdu->view(sizeof(Header))));
+  ASSERT_TRUE(parsed.complete());
+  ASSERT_EQ(3u, parsed.attributes().size());
+
+  auto doc_it = parsed.attributes().find(kDocumentationUrl);
+  ASSERT_NE(parsed.attributes().end(), doc_it);
+  EXPECT_EQ(DataElement::Type::kUrl, doc_it->second.type());
+  EXPECT_EQ(doc_url_str, doc_it->second.GetUrl());
+
+  auto exec_it = parsed.attributes().find(kClientExecutableUrl);
+  ASSERT_NE(parsed.attributes().end(), exec_it);
+  EXPECT_EQ(DataElement::Type::kUrl, exec_it->second.type());
+  EXPECT_EQ(client_exec_url_str, exec_it->second.GetUrl());
+
+  auto icon_it = parsed.attributes().find(kIconUrl);
+  ASSERT_NE(parsed.attributes().end(), icon_it);
+  EXPECT_EQ(DataElement::Type::kUrl, icon_it->second.type());
+  EXPECT_EQ(icon_url_str, icon_it->second.GetUrl());
+}
+
 }  // namespace
 }  // namespace bt::sdp

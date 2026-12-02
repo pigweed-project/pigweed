@@ -252,8 +252,29 @@ inline constexpr AttributeId kBluetoothProfileDescriptorList = 0x0009;
 //     - 8 LSbits minor version
 using BluetoothProfileDescriptorListValueType = std::vector<DataElement>;
 
-// TODO(fxbug.dev/42078669): Documentation URL, ClientExecutableURL, IconURL
-// When we support the URL type.
+// Documentation URL
+// A URL that points to documentation on the service described by the service
+// record.
+// See v5.0, Vol 3, Part B, Sec 5.1.12
+inline constexpr AttributeId kDocumentationUrl = 0x000A;
+
+using DocumentationUrlValueType = std::string;
+
+// Client Executable URL
+// A URL that refers to the location of an application that can be used to
+// access the service described by the service record.
+// See v5.0, Vol 3, Part B, Sec 5.1.13
+inline constexpr AttributeId kClientExecutableUrl = 0x000B;
+
+using ClientExecutableUrlValueType = std::string;
+
+// Icon URL
+// A URL that refers to the location of an icon that may be used to represent
+// the service described by the service record.
+// See v5.0, Vol 3, Part B, Sec 5.1.14
+inline constexpr AttributeId kIconUrl = 0x000C;
+
+using IconUrlValueType = std::string;
 
 // ##### Language Attribute Offsets #####
 // These must be added to the attribute ID retrieved from the
