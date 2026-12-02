@@ -172,7 +172,8 @@ class Channel : public WeakSelf<Channel> {
   virtual bool Activate(RxCallback rx_callback,
                         ClosedCallback closed_callback) = 0;
 
-  // Deactivates this channel. No more packets can be sent or received after
+  // Deactivates this channel, closing and removing it from its link even if
+  // Activate() was never called. No more packets can be sent or received after
   // this is called. |rx_callback| may still be called if it has been already
   // dispatched to its task runner.
   //

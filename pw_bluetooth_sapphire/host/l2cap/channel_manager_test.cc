@@ -973,12 +973,50 @@ TEST_F(ChannelManagerRealAclChannelTest,
 }
 
 TEST_F(ChannelManagerRealAclChannelTest,
+       DeactivateUnactivatedDynamicChannelInvalidatesChannelPointer) {
+  QueueAclConnection(kTestHandle1);
+  RunUntilIdle();
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+
+  Channel::WeakPtr channel;
+  auto chan_cb = [&](l2cap::Channel::WeakPtr opened_chan) {
+    EXPECT_EQ(kTestHandle1, opened_chan->link_handle());
+    channel = std::move(opened_chan);
+  };
+  QueueOutboundL2capConnection(
+      kTestHandle1, kTestPsm, kLocalId, kRemoteId, std::move(chan_cb));
+
+  RunUntilIdle();
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+  ASSERT_TRUE(channel.is_alive());
+
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      l2cap::testing::AclDisconnectionReq(
+          NextCommandId(), kTestHandle1, kLocalId, kRemoteId));
+
+  channel->Deactivate();
+  RunUntilIdle();
+  EXPECT_FALSE(channel.is_alive());
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+}
+
+TEST_F(ChannelManagerRealAclChannelTest,
        DeactivateAttChannelInvalidatesChannelPointer) {
   LEFixedChannels fixed_channels = QueueLEConnection(
       kTestHandle1, pw::bluetooth::emboss::ConnectionRole::CENTRAL);
   ASSERT_TRUE(fixed_channels.att->Activate(NopRxCallback, DoNothing));
   fixed_channels.att->Deactivate();
   ASSERT_FALSE(fixed_channels.att.is_alive());
+}
+
+TEST_F(ChannelManagerRealAclChannelTest,
+       DeactivateUnactivatedFixedChannelInvalidatesChannelPointer) {
+  LEFixedChannels fixed_channels = QueueLEConnection(
+      kTestHandle1, pw::bluetooth::emboss::ConnectionRole::CENTRAL);
+  ASSERT_TRUE(fixed_channels.att.is_alive());
+  fixed_channels.att->Deactivate();
+  EXPECT_FALSE(fixed_channels.att.is_alive());
 }
 
 TEST_F(ChannelManagerRealAclChannelTest, OpenFixedChannelAndUnregisterLink) {
@@ -5004,6 +5042,48 @@ TEST_F(ChannelManagerMockAclChannelTest, LeaseAcquisitionAndRelease) {
                                       /*is_poll_response=*/true),
       kHighPriority);
   acl_data_channel()->set_sending_paused(false);
+  EXPECT_EQ(lease_provider().lease_count(), 0u);
+}
+
+TEST_F(ChannelManagerMockAclChannelTest,
+       DeactivateUnactivatedDynamicChannelReleasesWakeLease) {
+  Channel::WeakPtr channel;
+  auto channel_cb = [&channel](l2cap::Channel::WeakPtr opened_chan) {
+    channel = std::move(opened_chan);
+  };
+
+  OpenInboundErtmChannel(std::move(channel_cb));
+  ASSERT_TRUE(channel.is_alive());
+  EXPECT_EQ(lease_provider().lease_count(), 0u);
+
+  StaticByteBuffer payload(0x03);
+  ReceiveAclDataPacket(testing::AclIFrame(kTestHandle1,
+                                          channel->id(),
+                                          /*receive_seq_num=*/0,
+                                          /*tx_seq=*/0,
+                                          /*is_poll_response=*/false,
+                                          payload));
+
+  RunUntilIdle();
+  EXPECT_EQ(lease_provider().lease_count(), 1u);
+
+  const ChannelId local_id = channel->id();
+  const ChannelId remote_id = channel->remote_id();
+  const CommandId disconn_req_id = NextCommandId();
+  EXPECT_ACL_PACKET_OUT_(l2cap::testing::AclDisconnectionReq(
+                             disconn_req_id, kTestHandle1, local_id, remote_id),
+                         kHighPriority);
+
+  channel->Deactivate();
+  RunUntilIdle();
+  EXPECT_FALSE(channel.is_alive());
+  EXPECT_TRUE(AllExpectedPacketsSent());
+  // Only the signaling channel's pending disconnection request lease remains.
+  EXPECT_EQ(lease_provider().lease_count(), 1u);
+
+  ReceiveAclDataPacket(testing::AclDisconnectionRsp(
+      disconn_req_id, kTestHandle1, local_id, remote_id));
+  RunUntilIdle();
   EXPECT_EQ(lease_provider().lease_count(), 0u);
 }
 

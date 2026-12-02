@@ -270,7 +270,7 @@ void ChannelImpl::Deactivate() {
          id());
 
   // De-activating on a closed link has no effect.
-  if (!link_.is_alive() || !active_) {
+  if (!link_.is_alive()) {
     link_ = internal::LogicalLinkWeakPtr();
     return;
   }
@@ -569,11 +569,14 @@ void ChannelImpl::HandleRxPdu(PDU&& pdu) {
 }
 
 void ChannelImpl::CleanUp() {
-  RequestAclPriority(AclPriority::kNormal, [](auto result) {
-    if (result.is_error()) {
-      bt_log(WARN, "l2cap", "Resetting ACL priority on channel closed failed");
-    }
-  });
+  if (active_) {
+    RequestAclPriority(AclPriority::kNormal, [](auto result) {
+      if (result.is_error()) {
+        bt_log(
+            WARN, "l2cap", "Resetting ACL priority on channel closed failed");
+      }
+    });
+  }
 
   a2dp_offload_manager_.RequestStopA2dpOffload(
       id(), link_handle(), [](auto result) {
