@@ -132,18 +132,19 @@ class Bool : public internal::ProtoIntegerBase<bool> {
 class Bytes {
  public:
   Bytes() = default;
-  Bytes(Status status) : reader_(status) {}
-  Bytes(stream::IntervalReader reader) : reader_(std::move(reader)) {}
-  stream::IntervalReader GetBytesReader() const { return reader_; }
+  Bytes(Status status) : view_(status) {}
+  Bytes(const stream::IntervalReader& reader) : view_(reader.view()) {}
+  Bytes(stream::IntervalReader::View view) : view_(view) {}
+  stream::IntervalReader GetBytesReader() const { return view_.Open(); }
 
-  bool ok() const { return reader_.ok(); }
-  Status status() const { return reader_.status(); }
+  bool ok() const { return view_.ok(); }
+  Status status() const { return view_.status; }
 
   /// Checks whether the bytes value exactly equals the given `bytes`.
   Result<bool> Equal(ConstByteSpan bytes) const;
 
  private:
-  stream::IntervalReader reader_;
+  stream::IntervalReader::View view_;
 };
 
 /// An object that represents a parsed `string` field or an error code.
@@ -264,9 +265,9 @@ class Message {
   class Field {
    public:
     uint32_t field_number() const { return field_number_; }
-    const stream::IntervalReader& field_reader() const { return field_reader_; }
-    bool ok() const { return field_reader_.ok(); }
-    Status status() const { return field_reader_.status(); }
+    stream::IntervalReader field_reader() const { return field_view_.Open(); }
+    bool ok() const { return field_view_.ok(); }
+    Status status() const { return field_view_.status; }
 
     // Create a helper parser type of `FieldType` for the field.
     // The default implementation below assumes the field is a length-delimited
@@ -274,31 +275,32 @@ class Message {
     // template specialization.
     template <typename FieldType>
     FieldType As() {
-      if (!field_reader_.ok()) {
-        return FieldType(field_reader_.status());
+      if (!field_view_.ok()) {
+        return FieldType(field_view_.status);
       }
 
-      StreamDecoder decoder(field_reader_.Reset());
+      stream::IntervalReader reader = field_view_.Open();
+      StreamDecoder decoder(reader);
       PW_TRY(decoder.Next());
       Result<StreamDecoder::Bounds> payload_bounds =
           decoder.GetLengthDelimitedPayloadBounds();
       PW_TRY(payload_bounds.status());
       // The bounds is relative to the given stream::IntervalReader. Convert
       // it to the interval relative to the source_reader.
-      return FieldType(stream::IntervalReader(
-          field_reader_.source_reader(),
-          payload_bounds.value().low + field_reader_.start(),
-          payload_bounds.value().high + field_reader_.start()));
+      return FieldType(stream::IntervalReader::View(
+          *field_view_.source_reader,
+          payload_bounds.value().low + field_view_.start,
+          payload_bounds.value().high + field_view_.start));
     }
 
    private:
     Field() = default;
-    Field(Status status) : field_reader_(status), field_number_(0) {}
-    Field(stream::IntervalReader reader, uint32_t field_number)
-        : field_reader_(std::move(reader)), field_number_(field_number) {}
+    Field(Status status) : field_view_(status), field_number_(0) {}
+    Field(stream::IntervalReader::View view, uint32_t field_number)
+        : field_view_(view), field_number_(field_number) {}
 
-    stream::IntervalReader field_reader_;
-    uint32_t field_number_;
+    stream::IntervalReader::View field_view_;
+    uint32_t field_number_ = 0;
 
     friend class Message;
   };
@@ -338,10 +340,11 @@ class Message {
   };
 
   Message() = default;
-  Message(Status status) : reader_(status) {}
-  Message(stream::IntervalReader reader) : reader_(reader.Reset()) {}
+  Message(Status status) : view_(status) {}
+  Message(const stream::IntervalReader& reader) : view_(reader.view()) {}
+  Message(stream::IntervalReader::View view) : view_(view) {}
   Message(stream::SeekableReader& proto_source, size_t size)
-      : reader_(proto_source, 0, size) {}
+      : view_(proto_source, 0, size) {}
 
   // Parse a sub-field in the message given by `field_number` as bytes.
   Bytes AsBytes(uint32_t field_number) const { return As<Bytes>(field_number); }
@@ -422,10 +425,10 @@ class Message {
   // Convert the message to a Bytes that represents the raw bytes of this
   // message. This can be used to obatained the serialized wire-format of the
   // message.
-  Bytes ToBytes() const { return Bytes(reader_); }
+  Bytes ToBytes() const { return Bytes(view_); }
 
-  bool ok() const { return reader_.ok(); }
-  Status status() const { return reader_.status(); }
+  bool ok() const { return view_.ok(); }
+  Status status() const { return view_.status; }
 
   iterator begin() const;
   iterator end() const;
@@ -468,7 +471,7 @@ class Message {
   }
 
  private:
-  stream::IntervalReader reader_;
+  stream::IntervalReader::View view_;
 
   /// Consumes the current field.
   ///
@@ -617,7 +620,8 @@ class StringMapEntryParser {
   bool ok() const { return entry_.ok(); }
   Status status() const { return entry_.status(); }
   StringMapEntryParser(Status status) : entry_(status) {}
-  StringMapEntryParser(stream::IntervalReader reader) : entry_(reader) {}
+  StringMapEntryParser(const stream::IntervalReader& reader) : entry_(reader) {}
+  StringMapEntryParser(stream::IntervalReader::View view) : entry_(view) {}
   String Key() const { return entry_.AsString(kMapKeyFieldNumber); }
   ValueParser Value() const {
     return entry_.As<ValueParser>(kMapValueFieldNumber);

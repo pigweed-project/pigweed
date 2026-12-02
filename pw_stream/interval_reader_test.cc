@@ -14,6 +14,8 @@
 
 #include "pw_stream/interval_reader.h"
 
+#include <type_traits>
+
 #include "pw_result/result.h"
 #include "pw_stream/memory_stream.h"
 #include "pw_unit_test/framework.h"
@@ -83,6 +85,40 @@ TEST(IntervalReader, IntervalReaderSeek) {
   // Seeking to the end is allowed
   ASSERT_EQ(interval_reader.Seek(0, stream::Stream::kEnd), OkStatus());
   ASSERT_EQ(interval_reader.Read(read_buf).status(), Status::OutOfRange());
+}
+
+static_assert(std::is_trivially_copyable_v<IntervalReader::View>);
+static_assert(std::is_trivially_destructible_v<IntervalReader::View>);
+
+TEST(IntervalReader, IntervalReaderView) {
+  IntervalReader::View default_view;
+  EXPECT_FALSE(default_view.ok());
+  EXPECT_EQ(default_view.status, Status::Unavailable());
+  EXPECT_EQ(default_view.Open().status(), Status::Unavailable());
+
+  IntervalReader::View error_view(Status::NotFound());
+  EXPECT_FALSE(error_view.ok());
+  EXPECT_EQ(error_view.Open().status(), Status::NotFound());
+
+  std::uint8_t data[] = {0, 1, 2, 3, 4, 5, 6, 7, 9, 10};
+  stream::MemoryReader source(as_bytes(span(data)));
+  IntervalReader::View view(source, 5, 10);
+  EXPECT_TRUE(view.ok());
+
+  IntervalReader first = view.Open();
+  std::byte read_buf[5] = {};
+  Result<ByteSpan> res = first.Read(read_buf);
+  ASSERT_EQ(res.status(), OkStatus());
+  EXPECT_EQ(res.value().size(), sizeof(read_buf));
+  EXPECT_EQ(memcmp(read_buf, data + 5, 5), 0);
+
+  // Re-opening from the same View starts at the beginning of the interval.
+  EXPECT_EQ(first.view(), view);
+  IntervalReader reopened = first.view().Open();
+  EXPECT_EQ(reopened.current(), 5u);
+  res = reopened.Read(read_buf);
+  ASSERT_EQ(res.status(), OkStatus());
+  EXPECT_EQ(memcmp(read_buf, data + 5, 5), 0);
 }
 
 }  // namespace

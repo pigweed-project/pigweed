@@ -35,12 +35,40 @@ namespace pw::stream {
 // interfering with each other.
 class IntervalReader : public SeekableReader {
  public:
-  constexpr IntervalReader() : status_(Status::Unavailable()) {}
+  // A non-polymorphic, cursorless descriptor of a byte interval within a
+  // SeekableReader. Unlike IntervalReader, View does not inherit from Stream
+  // (avoiding a vptr and virtual destructor) until Open() constructs an
+  // IntervalReader on demand.
+  struct View {
+    constexpr View() = default;
+
+    constexpr explicit View(Status err) : status(err) { PW_ASSERT(!err.ok()); }
+
+    constexpr View(SeekableReader& reader, size_t low, size_t high)
+        : source_reader(&reader), start(low), end(high), status(OkStatus()) {}
+
+    IntervalReader Open() const;
+
+    constexpr bool ok() const { return status.ok(); }
+
+    constexpr bool operator==(const View& other) const {
+      return source_reader == other.source_reader && start == other.start &&
+             end == other.end && status == other.status;
+    }
+    constexpr bool operator!=(const View& other) const {
+      return !(*this == other);
+    }
+
+    SeekableReader* source_reader = nullptr;
+    size_t start = 0;
+    size_t end = 0;
+    Status status = Status::Unavailable();
+  };
+
+  constexpr IntervalReader() = default;
 
   // Create an IntervalReader with an error status.
-  constexpr IntervalReader(Status status) : status_(status) {
-    PW_ASSERT(!status.ok());
-  }
+  constexpr IntervalReader(Status status) : view_(status) {}
 
   // source_reader -- The source reader to read from.
   // start -- starting offset to read in `source_reader`
@@ -48,55 +76,57 @@ class IntervalReader : public SeekableReader {
   constexpr IntervalReader(SeekableReader& source_reader,
                            size_t start,
                            size_t end)
-      : source_reader_(&source_reader),
-        start_(start),
-        end_(end),
-        current_(start) {}
+      : view_(source_reader, start, end), current_(start) {}
+
+  constexpr View view() const { return view_; }
 
   // Reset the read offset to the start of the interval
   IntervalReader& Reset() {
-    current_ = start_;
+    current_ = view_.start;
     return *this;
   }
 
   // Move the read offset to the end of the interval;
   IntervalReader& Exhaust() {
-    current_ = end_;
+    current_ = view_.end;
     return *this;
   }
 
   // Get a reference to the source reader.
-  SeekableReader& source_reader() { return *source_reader_; }
-  size_t start() const { return start_; }
-  size_t end() const { return end_; }
+  SeekableReader& source_reader() { return *view_.source_reader; }
+  size_t start() const { return view_.start; }
+  size_t end() const { return view_.end; }
   size_t current() const { return current_; }
-  size_t interval_size() const { return end_ - start_; }
-  bool ok() const { return status_.ok(); }
-  Status status() const { return status_; }
+  size_t interval_size() const { return view_.end - view_.start; }
+  bool ok() const { return view_.ok(); }
+  Status status() const { return view_.status; }
 
   // For iterator comparison in Message.
   bool operator==(const IntervalReader& other) const {
-    return source_reader_ == other.source_reader_ && start_ == other.start_ &&
-           end_ == other.end_ && current_ == other.current_;
+    return view_.source_reader == other.view_.source_reader &&
+           view_.start == other.view_.start && view_.end == other.view_.end &&
+           current_ == other.current_;
   }
 
  private:
   StatusWithSize DoRead(ByteSpan destination) final;
   Status DoSeek(ptrdiff_t offset, Whence origin) final;
-  size_t DoTell() final { return current_ - start_; }
+  size_t DoTell() final { return current_ - view_.start; }
   size_t ConservativeLimit(LimitType limit) const override {
     if (limit == LimitType::kRead) {
-      return end_ - current_;
+      return view_.end - current_;
     }
     return 0;
   }
 
-  SeekableReader* source_reader_ = nullptr;
-  size_t start_ = 0;
-  size_t end_ = 0;
+  View view_;
   size_t current_ = 0;
-  Status status_ = OkStatus();
 };
+
+inline IntervalReader IntervalReader::View::Open() const {
+  return status.ok() ? IntervalReader(*source_reader, start, end)
+                     : IntervalReader(status);
+}
 
 /// @}
 

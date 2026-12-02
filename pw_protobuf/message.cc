@@ -27,91 +27,104 @@ namespace pw::protobuf {
 
 template <>
 Uint32 Message::Field::As<Uint32>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadUint32();
 }
 
 template <>
 Int32 Message::Field::As<Int32>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadInt32();
 }
 
 template <>
 Sint32 Message::Field::As<Sint32>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadSint32();
 }
 
 template <>
 Fixed32 Message::Field::As<Fixed32>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadFixed32();
 }
 
 template <>
 Sfixed32 Message::Field::As<Sfixed32>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadSfixed32();
 }
 
 template <>
 Uint64 Message::Field::As<Uint64>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadUint64();
 }
 
 template <>
 Int64 Message::Field::As<Int64>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadInt64();
 }
 
 template <>
 Sint64 Message::Field::As<Sint64>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadSint64();
 }
 
 template <>
 Fixed64 Message::Field::As<Fixed64>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadFixed64();
 }
 
 template <>
 Sfixed64 Message::Field::As<Sfixed64>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadSfixed64();
 }
 
 template <>
 Float Message::Field::As<Float>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadFloat();
 }
 
 template <>
 Double Message::Field::As<Double>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadDouble();
 }
 
 template <>
 Bool Message::Field::As<Bool>() {
-  protobuf::StreamDecoder decoder(field_reader_.Reset());
+  stream::IntervalReader reader = field_view_.Open();
+  protobuf::StreamDecoder decoder(reader);
   PW_TRY(decoder.Next());
   return decoder.ReadBool();
 }
@@ -176,7 +189,7 @@ Message::iterator& Message::iterator::operator++() {
   }
 
   // Create a Field object with the field interval.
-  current_ = Field(stream::IntervalReader(
+  current_ = Field(stream::IntervalReader::View(
                        reader_.source_reader(), field_start, reader_.current()),
                    field_number.value());
   return *this;
@@ -187,13 +200,13 @@ Message::iterator Message::begin() const {
     return end();
   }
 
-  return iterator(reader_);
+  return iterator(view_.Open());
 }
 
 Message::iterator Message::end() const {
   // The end iterator is created by using an exahusted stream::IntervalReader,
   // i.e. the reader is pointing at the internval end.
-  stream::IntervalReader reader_end = reader_;
+  stream::IntervalReader reader_end = view_.Open();
   return iterator(reader_end.Exhaust());
 }
 

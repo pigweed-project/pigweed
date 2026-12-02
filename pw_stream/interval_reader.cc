@@ -19,28 +19,28 @@
 namespace pw::stream {
 
 StatusWithSize IntervalReader::DoRead(ByteSpan destination) {
-  if (!source_reader_) {
+  if (!view_.source_reader) {
     return StatusWithSize(Status::FailedPrecondition(), 0);
   }
 
-  if (!status_.ok()) {
-    return StatusWithSize(status_, 0);
+  if (!view_.status.ok()) {
+    return StatusWithSize(view_.status, 0);
   }
 
-  if (current_ == end_) {
+  if (current_ == view_.end) {
     return StatusWithSize::OutOfRange();
   }
 
   // Seek the source reader to the `current_` offset of this IntervalReader
   // before reading.
-  Status status = source_reader_->Seek(static_cast<ptrdiff_t>(current_),
-                                       Whence::kBeginning);
+  Status status = view_.source_reader->Seek(static_cast<ptrdiff_t>(current_),
+                                            Whence::kBeginning);
   if (!status.ok()) {
     return StatusWithSize(status, 0);
   }
 
-  size_t to_read = std::min(destination.size(), end_ - current_);
-  Result<ByteSpan> res = source_reader_->Read(destination.first(to_read));
+  size_t to_read = std::min(destination.size(), view_.end - current_);
+  Result<ByteSpan> res = view_.source_reader->Read(destination.first(to_read));
   if (!res.ok()) {
     return StatusWithSize(res.status(), 0);
   }
@@ -56,7 +56,7 @@ Status IntervalReader::DoSeek(ptrdiff_t offset, Whence origin) {
   // source reader stream.
   switch (origin) {
     case Whence::kBeginning:
-      absolute_position = offset + static_cast<ptrdiff_t>(start_);
+      absolute_position = offset + static_cast<ptrdiff_t>(view_.start);
       break;
 
     case Whence::kCurrent:
@@ -64,7 +64,7 @@ Status IntervalReader::DoSeek(ptrdiff_t offset, Whence origin) {
       break;
 
     case Whence::kEnd:
-      absolute_position = static_cast<ptrdiff_t>(end_) + offset;
+      absolute_position = static_cast<ptrdiff_t>(view_.end) + offset;
       break;
   }
 
@@ -72,8 +72,8 @@ Status IntervalReader::DoSeek(ptrdiff_t offset, Whence origin) {
     return Status::InvalidArgument();
   }
 
-  if (static_cast<size_t>(absolute_position) < start_ ||
-      static_cast<size_t>(absolute_position) > end_) {
+  if (static_cast<size_t>(absolute_position) < view_.start ||
+      static_cast<size_t>(absolute_position) > view_.end) {
     return Status::InvalidArgument();
   }
 
