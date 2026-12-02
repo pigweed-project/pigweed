@@ -1730,10 +1730,12 @@ TEST_F(L2capCocReadTest, MultipleReadsSameChannel) {
   } capture;
 
   uint16_t local_cid = 234;
+  constexpr uint16_t kNumReads = 10;
   L2capCoc channel = BuildCoc(
       proxy,
       CocParameters{.handle = kConnectionHandle,
                     .local_cid = local_cid,
+                    .rx_credits = kNumReads,
                     .receive_fn = [&capture](multibuf::MultiBuf&& payload) {
                       ++capture.sends_called;
                       ASSERT_FALSE(payload.empty());
@@ -1762,8 +1764,7 @@ TEST_F(L2capCocReadTest, MultipleReadsSameChannel) {
   kframe.channel_id().Write(local_cid);
   kframe.sdu_length().Write(capture.payload.size());
 
-  int num_reads = 10;
-  for (int i = 0; i < num_reads; ++i) {
+  for (int i = 0; i < kNumReads; ++i) {
     std::copy(capture.payload.begin(),
               capture.payload.end(),
               hci_arr.begin() + kFirstKFrameOverAclMinSize);
@@ -1776,7 +1777,7 @@ TEST_F(L2capCocReadTest, MultipleReadsSameChannel) {
                   [](uint8_t& byte) { ++byte; });
   }
 
-  EXPECT_EQ(capture.sends_called, num_reads);
+  EXPECT_EQ(capture.sends_called, kNumReads);
 }
 
 TEST_F(L2capCocReadTest, MultipleReadsMultipleChannels) {
@@ -2541,6 +2542,7 @@ TEST_F(L2capCocReassemblyTest, SduReceivedWhenSegmentedOverFullRangeOfMps) {
       proxy,
       {.handle = kConnectionHandle,
        .local_cid = local_cid,
+       .rx_credits = 100,
        .receive_fn = [&capture](multibuf::MultiBuf&& payload) {
          ++capture.sdus_received;
          ASSERT_FALSE(payload.empty());

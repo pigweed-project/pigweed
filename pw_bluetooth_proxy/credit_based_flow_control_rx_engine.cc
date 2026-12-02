@@ -41,26 +41,16 @@ bool CreditBasedFlowControlRxEngine::sdu_in_progress() const {
 RxEngine::HandlePduFromControllerReturnValue
 CreditBasedFlowControlRxEngine::HandlePduFromController(
     pw::span<uint8_t> frame) {
-  rx_remaining_credits_--;
-
-  uint16_t rx_credits_used = rx_total_credits_ - rx_remaining_credits_;
-  if (rx_credits_used >=
-      std::ceil(rx_total_credits_ * kRxCreditReplenishThreshold)) {
-    Status status = replenish_rx_credits_fn_(rx_credits_used);
-    if (status.IsUnavailable()) {
-      PW_LOG_INFO(
-          "Unable to send %hu rx credits to remote (it has %hu credits "
-          "remaining). Will try on next PDU receive.",
-          rx_credits_used,
-          rx_total_credits_);
-    } else if (status.IsFailedPrecondition()) {
-      PW_LOG_WARN(
-          "Unable to send rx credits to remote, perhaps the connection has "
-          "been closed?");
-    } else {
-      PW_CHECK(status.ok());
-      rx_remaining_credits_ += rx_credits_used;
-    }
+  // Core Spec v6.2 Vol 3, Part A, 10.1: "The device shall also disconnect the
+  // L2CAP channel if it receives a K-frame on an L2CAP channel from the peer
+  // device that has a credit count of zero."
+  if (rx_remaining_credits_ == 0) {
+    PW_LOG_ERROR(
+        "(CID %#x) Rx K-frame received with no remaining credits. So stopping "
+        "channel and reporting it needs to be closed.",
+        local_cid_);
+    Reset();
+    return L2capChannelEvent::kRxInvalid;
   }
 
   ConstByteSpan kframe_payload;
@@ -81,6 +71,7 @@ CreditBasedFlowControlRxEngine::HandlePduFromController(
           "(CID %#x) Rx K-frame payload exceeds MPS. So stopping channel & "
           "reporting it needs to be closed.",
           local_cid_);
+      Reset();
       return L2capChannelEvent::kRxInvalid;
     }
 
@@ -99,12 +90,12 @@ CreditBasedFlowControlRxEngine::HandlePduFromController(
       return L2capChannelEvent::kRxInvalid;
     }
 
-    rx_sdu_bytes_remaining_ =
+    uint16_t sdu_length =
         static_cast<uint16_t>(first_kframe_view->sdu_length().Read());
 
     // Core Spec v6.0 Vol 3, Part A, 3.4.3: "If the SDU length field value
     // exceeds the receiver's MTU, the receiver shall disconnect the channel."
-    if (rx_sdu_bytes_remaining_ > rx_mtu_) {
+    if (sdu_length > rx_mtu_) {
       PW_LOG_ERROR(
           "(CID %#x) Rx K-frame SDU exceeds MTU. So stopping channel & "
           "reporting it needs to be closed.",
@@ -124,8 +115,18 @@ CreditBasedFlowControlRxEngine::HandlePduFromController(
       return L2capChannelEvent::kRxInvalid;
     }
 
-    rx_sdu_ =
-        rx_multibuf_allocator_->AllocateContiguous(rx_sdu_bytes_remaining_);
+    if (payload_size > sdu_length) {
+      // Core Spec v6.0 Vol 3, Part A, 3.4.3: "If the sum of the payload sizes
+      // for the K-frames exceeds the specified SDU length, the receiver shall
+      // disconnect the channel."
+      PW_LOG_ERROR(
+          "(CID %#x) Sum of K-frame payload sizes exceeds the specified SDU "
+          "length. So stopping channel and reporting it needs to be closed.",
+          local_cid_);
+      return L2capChannelEvent::kRxInvalid;
+    }
+
+    rx_sdu_ = rx_multibuf_allocator_->AllocateContiguous(sdu_length);
     if (!rx_sdu_) {
       PW_LOG_ERROR(
           "(CID %#x) Rx MultiBuf allocator out of memory. So stopping channel "
@@ -133,6 +134,7 @@ CreditBasedFlowControlRxEngine::HandlePduFromController(
           local_cid_);
       return L2capChannelEvent::kRxOutOfMemory;
     }
+    rx_sdu_bytes_remaining_ = sdu_length;
 
     kframe_payload = as_bytes(
         span(first_kframe_view->payload().BackingStorage().data(),
@@ -149,7 +151,30 @@ CreditBasedFlowControlRxEngine::HandlePduFromController(
         "(CID %#x) Sum of K-frame payload sizes exceeds the specified SDU "
         "length. So stopping channel and reporting it needs to be closed.",
         local_cid_);
+    Reset();
     return L2capChannelEvent::kRxInvalid;
+  }
+
+  rx_remaining_credits_--;
+
+  uint16_t rx_credits_used = rx_total_credits_ - rx_remaining_credits_;
+  if (rx_credits_used >=
+      std::ceil(rx_total_credits_ * kRxCreditReplenishThreshold)) {
+    Status status = replenish_rx_credits_fn_(rx_credits_used);
+    if (status.IsUnavailable()) {
+      PW_LOG_INFO(
+          "Unable to send %hu rx credits to remote (it has %hu credits "
+          "remaining). Will try on next PDU receive.",
+          rx_credits_used,
+          rx_total_credits_);
+    } else if (status.IsFailedPrecondition()) {
+      PW_LOG_WARN(
+          "Unable to send rx credits to remote, perhaps the connection has "
+          "been closed?");
+    } else {
+      PW_CHECK(status.ok());
+      rx_remaining_credits_ += rx_credits_used;
+    }
   }
 
   rx_sdu_bytes_remaining_ -= static_cast<uint16_t>(kframe_payload.size());
