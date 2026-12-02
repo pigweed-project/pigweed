@@ -247,6 +247,9 @@ class Rpc2LegacyCall {
   // Ends the pw_rpc2 call with `error`.
   void FailRpc2(rpc2::internal::ProtocolError error);
 
+  // Releases child futures and detaches from the adapter.
+  void EndCall();
+
   Rpc2ServerAdapter* adapter_ = nullptr;
   Shared shared_;
 
@@ -262,6 +265,7 @@ class Rpc2LegacyCall {
   bool complete_ = false;
   bool final_write_ = false;
   bool client_stream_done_ = false;
+  bool waker_stored_ = false;
 };
 
 static_assert(async2::Future<Rpc2LegacyCall>);

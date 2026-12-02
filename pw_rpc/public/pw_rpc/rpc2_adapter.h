@@ -259,6 +259,14 @@ class Rpc2ServerAdapter {
     rpc2::internal::ProtocolError error;
   };
 
+  // Whether an adapted streaming call can forward another request to the legacy
+  // server.
+  enum class InboundStatus {
+    kReady,
+    kBlocked,
+    kDone,
+  };
+
   // Runs on the adapter's thread.
   void RunThread() PW_LOCKS_EXCLUDED(lock_);
 
@@ -288,8 +296,10 @@ class Rpc2ServerAdapter {
                            ConstByteSpan payload) PW_LOCKS_EXCLUDED(lock_);
   void StartCall(Call& call, QueuedPacket& request) PW_LOCKS_EXCLUDED(lock_);
   void EndCall(Call& call) PW_LOCKS_EXCLUDED(lock_);
+  void ClearWaker(Call& call) PW_LOCKS_EXCLUDED(lock_);
   Event NextEvent(Call& call, async2::Context& cx) PW_LOCKS_EXCLUDED(lock_);
-  bool InboundBlocked(Call& call, async2::Context& cx) PW_LOCKS_EXCLUDED(lock_);
+  InboundStatus InboundState(Call& call, async2::Context& cx)
+      PW_LOCKS_EXCLUDED(lock_);
   bool SendToLegacy(Call& call,
                     internal::pwpb::PacketType type,
                     ConstByteSpan payload) PW_LOCKS_EXCLUDED(lock_);

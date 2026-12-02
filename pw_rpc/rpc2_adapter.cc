@@ -99,17 +99,28 @@ Rpc2LegacyCall::Rpc2LegacyCall(Rpc2ServerAdapter& adapter,
 }
 
 Rpc2LegacyCall::~Rpc2LegacyCall() {
-  if (adapter_ == nullptr) {
-    return;
+  if (adapter_ != nullptr) {
+    EndCall();
   }
-  // The write may refer to a queued packet's payload; drop it before the
-  // adapter frees the packet.
+}
+
+void Rpc2LegacyCall::EndCall() {
+  // Drop child futures before ending the call: `write_` may refer to a queued
+  // packet's payload that `EndCall()` frees, and both child futures release
+  // any wakers they hold.
   write_ = rpc2::WriteFuture<ConstBuf>();
-  adapter_->EndCall(*this);
+  read_ = rpc2::RawReadFuture();
+  std::exchange(adapter_, nullptr)->EndCall(*this);
+  waker_stored_ = false;
 }
 
 async2::Poll<> Rpc2LegacyCall::Pend(async2::Context& cx) {
+  PW_CHECK(is_pendable());
+  if (waker_stored_) {
+    adapter_->ClearWaker(*this);
+  }
   if (PendLegacyToRpc2(cx).IsReady() || PendRpc2ToLegacy(cx).IsReady()) {
+    EndCall();
     complete_ = true;
     return async2::Ready();
   }
@@ -172,7 +183,22 @@ async2::Poll<> Rpc2LegacyCall::PendRpc2ToLegacy(async2::Context& cx) {
     return async2::Pending();
   }
 
-  while (!adapter_->InboundBlocked(*this, cx)) {
+  while (true) {
+    switch (adapter_->InboundState(*this, cx)) {
+      case Rpc2ServerAdapter::InboundStatus::kDone:
+        // The legacy call is over; stop forwarding requests and drop any
+        // pending read future so its waker is not leaked.
+        client_stream_done_ = true;
+        read_ = rpc2::RawReadFuture();
+        reader_ = rpc2::RawReader();
+        return async2::Pending();
+      case Rpc2ServerAdapter::InboundStatus::kBlocked:
+        PW_DCHECK(!read_.is_pendable());
+        return async2::Pending();
+      case Rpc2ServerAdapter::InboundStatus::kReady:
+        break;
+    }
+
     if (!read_.is_pendable()) {
       read_ = reader_.Read();
     }
@@ -193,7 +219,7 @@ async2::Poll<> Rpc2LegacyCall::PendRpc2ToLegacy(async2::Context& cx) {
       }
       type = PacketType::CLIENT_REQUEST_COMPLETION;
     } else {
-      // The pw_rpc2 call ended. Destroying this future cancels the legacy call.
+      // The pw_rpc2 call ended. EndCall() cancels the legacy call.
       return async2::Ready();
     }
 
@@ -208,7 +234,6 @@ async2::Poll<> Rpc2LegacyCall::PendRpc2ToLegacy(async2::Context& cx) {
       return async2::Pending();
     }
   }
-  return async2::Pending();
 }
 
 void Rpc2LegacyCall::FailRpc2(ProtocolError error) {
@@ -596,6 +621,7 @@ void Rpc2ServerAdapter::EndCall(Call& call) {
   Call::Shared& shared = call.shared_;
   calls_.remove(shared);
   shared.binding->live_calls -= 1;
+  shared.waker.Clear();
 
   while (!shared.inbox.empty()) {
     QueuedPacket& packet = shared.inbox.front();
@@ -612,6 +638,12 @@ void Rpc2ServerAdapter::EndCall(Call& call) {
   }
 }
 
+void Rpc2ServerAdapter::ClearWaker(Call& call) {
+  std::lock_guard lock(lock_);
+  call.shared_.waker.Clear();
+  call.waker_stored_ = false;
+}
+
 Rpc2ServerAdapter::Event Rpc2ServerAdapter::NextEvent(Call& call,
                                                       async2::Context& cx) {
   std::lock_guard lock(lock_);
@@ -625,21 +657,24 @@ Rpc2ServerAdapter::Event Rpc2ServerAdapter::NextEvent(Call& call,
   }
   if (!shared.done) {
     PW_ASYNC_STORE_WAKER(cx, shared.waker, "waiting for legacy pw_rpc packets");
+    call.waker_stored_ = true;
   }
   return Event{nullptr, shared.done, shared.error};
 }
 
-bool Rpc2ServerAdapter::InboundBlocked(Call& call, async2::Context& cx) {
+Rpc2ServerAdapter::InboundStatus Rpc2ServerAdapter::InboundState(
+    Call& call, async2::Context& cx) {
   std::lock_guard lock(lock_);
   Call::Shared& shared = call.shared_;
   if (shared.done) {
-    return true;  // The legacy call is over; stop forwarding requests.
+    return InboundStatus::kDone;
   }
   if (shared.inbound_in_flight) {
     PW_ASYNC_STORE_WAKER(cx, shared.waker, "waiting for the legacy server");
-    return true;
+    call.waker_stored_ = true;
+    return InboundStatus::kBlocked;
   }
-  return false;
+  return InboundStatus::kReady;
 }
 
 bool Rpc2ServerAdapter::SendToLegacy(Call& call,

@@ -1167,6 +1167,34 @@ TEST_F(Rpc2AdapterTest, BidirectionalStreamHalfClose) {
   ExpectEndOfStream(stream.reader());
 }
 
+TEST_F(Rpc2AdapterDeepQueueTest,
+       BidirectionalStreamHalfCloseWhileLegacyFinishedDraining) {
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto stream, RunToCompletion(h().client().TestBidirectionalStreamRpc()));
+  PW_TEST_ASSERT_OK(RunToCompletion(stream.writer().Write({.integer = 1})));
+  ExpectNext(stream.reader(), 1);
+
+  // Queue enough messages from the legacy server to fill the transport pipeline
+  // and finish the legacy call without the client reading, so the adapter's
+  // outbound write stalls with `done` already true.
+  constexpr uint32_t kBurstSize = 8;
+  auto& reader_writer = h().legacy_service().reader_writer;
+  for (uint32_t i = 0; i < kBurstSize; ++i) {
+    PW_TEST_EXPECT_OK(reader_writer.Write({.chunk = {}, .number = 10 + i}));
+  }
+  PW_TEST_EXPECT_OK(reader_writer.Finish());
+  h().dispatcher().RunUntilStalled();
+
+  // Half-closing from the client now wakes the server call's pending `read_`
+  // while the legacy call is already done and outbound writes are stalled.
+  PW_TEST_ASSERT_OK(RunToCompletion(stream.writer().Finish()));
+
+  for (uint32_t i = 0; i < kBurstSize; ++i) {
+    ExpectNext(stream.reader(), 10 + i);
+  }
+  ExpectEndOfStream(stream.reader());
+}
+
 TEST_F(Rpc2AdapterTest, ClientCancellingCallCancelsLegacyCall) {
   PW_TEST_ASSERT_OK_AND_ASSIGN(
       pw::rpc2::Reader<TestStreamResponse> reader,
