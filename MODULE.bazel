@@ -20,8 +20,6 @@ module(
     # LINT.ThenChange(//docs/sphinx/support_policy.rst)
 )
 
-bazel_dep(name = "aspect_bazel_lib", version = "2.22.5")
-bazel_dep(name = "aspect_rules_js", version = "3.5.1")
 bazel_dep(name = "bazel_skylib", version = "1.9.0")
 bazel_dep(name = "boringssl", version = "0.20260730.0")
 
@@ -53,7 +51,6 @@ bazel_dep(name = "rules_jni", version = "0.11.1")
 bazel_dep(name = "rules_jvm_external", version = "7.2")
 bazel_dep(name = "rules_libusb", version = "0.1.0-rc2.bcr.1")
 bazel_dep(name = "rules_license", version = "1.0.0")
-bazel_dep(name = "rules_nodejs", version = "6.7.5")
 bazel_dep(name = "rules_platform", version = "0.1.0")
 bazel_dep(name = "rules_probe_rs", version = "0.0.6")
 
@@ -69,18 +66,6 @@ bazel_dep(name = "rules_shell", version = "0.6.1")
 # TODO: https://pwbug.dev/301336229 - Move rules_mypy and its types extension to
 # //bazel:dev.MODULE.bazel alongside the Python dependency split.
 bazel_dep(name = "rules_mypy", version = "0.41.0", dev_dependency = True)
-
-# Bazel 9 compatibility
-# =====================
-
-# These bazel_deps are here only to force a minimum version of certain packages
-# so that downstream projects that use Bazel 9 can use Pigweed without having
-# similar overrides. If Pigweed does them, then everyone benefits.
-
-# Require aspect_rules_esbuild to be at least 0.25.1, to resolve a `rule() got
-# unexpected keyword argument 'incompatible_use_toolchain_transition'` error.
-# aspect_rules_esbuild@0.25.1 removes that keyword argument.
-bazel_dep(name = "aspect_rules_esbuild", version = "0.27.1")
 
 # Internal repo with Bazel support metadata
 # =========================================

@@ -44,9 +44,9 @@ _copy_to_bin = rule(
 def copy_to_bin(name, srcs, **kwargs):
     """Copies a source file to bazel-bin at the same workspace-relative path.
 
-    Although aspect_bazel_libs includes a copy_to_bin but we cannot use
-    it for now since some downstream projects don't use bzlmods and don't
-    load aspect libs at all. Until then, we keep a local copy of this here.
+    Use this copy in packages loaded downstream; @aspect_bazel_lib is a dev
+    dependency and cannot be loaded outside Pigweed.
+
     We only need copy_to_bin due to unusual limitations of rules_js and Node,
     see https://github.com/aspect-build/rules_js/blob/main/docs/README.md#javascript
 

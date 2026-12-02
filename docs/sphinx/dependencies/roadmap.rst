@@ -32,10 +32,11 @@ Pigweed:
   and ``pw_rust`` extensions supporting root-module toolchain tag overrides,
   ``dev_dependency = True`` toolchain registrations, ``override_repo`` escape
   hatches, and **7** dev-only ``cipd_dev_ext`` repositories.
-* **Bzlmod hygiene**: Initial ``dev_dependency = True`` module declarations
+* **Bzlmod hygiene**: ``dev_dependency = True`` module declarations
   (``rules_doxygen``, ``rules_mypy``, ``sphinxdocs``, ``fuzztest``,
-  ``rules_fuzzing``, ``flatbuffers``) and non-root consumer CI testing
-  (:cs:`pw_build/bazel_tests/non_root_test`).
+  ``rules_fuzzing``, ``flatbuffers``, ``aspect_bazel_lib``,
+  ``aspect_rules_esbuild``, ``aspect_rules_js``, ``rules_nodejs``) and
+  non-root consumer CI testing (:cs:`pw_build/bazel_tests/non_root_test`).
 * **Module file layout**: Root :cs:`MODULE.bazel` split via ``include()``
   into the Resolution Module File (:cs:`bazel/resolve.MODULE.bazel`, every
   module override) and Dev Module File (:cs:`bazel/dev.MODULE.bazel`, every
@@ -78,9 +79,8 @@ Current limitations
   wrapper extension. Test JARs are mixed with consumer JARs, and
   ``pw_rpc/java`` relies on an undeclared ``error_prone_annotations``
   dependency.
-* **JS/TS build isolation and lockfile gaps**: ``aspect_rules_js``,
-  ``aspect_rules_esbuild``, and ``rules_nodejs`` remain non-dev dependencies.
-  Duplicate ``package-lock.json`` files remain alongside ``pnpm-lock.yaml``,
+* **JS/TS lockfile gaps**: Duplicate ``package-lock.json`` files remain
+  alongside ``pnpm-lock.yaml``,
   :cs:`pw_presubmit/py/pw_presubmit/npm_presubmit.py` still runs
   ``npm install``, :ref:`module-pw_fortifier` does not yet parse
   ``pnpm-lock.yaml``, and ``minimumReleaseAge`` is not configured alongside
@@ -120,11 +120,10 @@ milestones:
    ``pip.default(index_url = ...)`` with ``envsubst`` on ``pip.parse``, and
    isolate upstream-only dependencies in ``bazel/dev.MODULE.bazel``:
 
-   * **Bzlmod**: Move **7** more non-dev upstream modules (including
-     ``rules_probe_rs``, ``rules_libusb``, ``picotool``, and the JS/TS rule
-     sets below) to the Dev Module File, reducing Core Module File non-dev
-     ``bazel_dep`` entries from **31 to 24** (**38** total), and expand
-     non-root CI leak checks.
+   * **Bzlmod**: Move **3** more non-dev upstream modules (including
+     ``rules_probe_rs``, ``rules_libusb``, and ``picotool``) to the Dev Module
+     File, reducing Core Module File non-dev ``bazel_dep`` entries from
+     **27 to 24** (**38** total), and expand non-root CI leak checks.
    * **crates.io**: Split upstream-only test, CLI, and board-example crates out
      of ``crates_std`` (**32** crates) and ``crates_no_std`` (**13** crates)
      into ``crates_std_dev`` and ``crates_no_std_dev``, and audit the

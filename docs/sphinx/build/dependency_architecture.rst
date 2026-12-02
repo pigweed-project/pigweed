@@ -213,6 +213,11 @@ names ``fuzztest``. This keeps ``rules_fuzzing``, ``fuzztest``, and their
 dependencies out of the module graph of a project that does not fuzz. See
 :ref:`module-pw_fuzzer-guides-using_libfuzzer` for binding ``rules_fuzzing``.
 
+The JavaScript rules have no stub. Pigweed's TypeScript packages (such as
+:cs:`pw_web` and :cs:`pw_rpc/ts`) only build when Pigweed is the root module;
+other packages load ``copy_to_bin`` from :cs:`pw_build/copy_to_bin.bzl` so they
+remain loadable downstream.
+
 Rust crates (crates.io)
 =======================
 Pigweed manages third-party crates using

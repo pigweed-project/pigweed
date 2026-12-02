@@ -31,9 +31,6 @@ import unittest
 # downstream modules (not marked `dev_dependency = True`).
 _ALLOWED_NON_DEV_BAZEL_DEPS = frozenset(
     {
-        'aspect_bazel_lib',
-        'aspect_rules_esbuild',
-        'aspect_rules_js',
         'bazel_skylib',
         'boringssl',
         'emboss',
@@ -54,7 +51,6 @@ _ALLOWED_NON_DEV_BAZEL_DEPS = frozenset(
         'rules_jvm_external',
         'rules_libusb',
         'rules_license',
-        'rules_nodejs',
         'rules_platform',
         'rules_probe_rs',
         'rules_python',

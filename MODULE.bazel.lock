@@ -941,7 +941,7 @@
     "@@aspect_tools_telemetry+//:extension.bzl%telemetry": {
       "general": {
         "bzlTransitiveDigest": "ihzLOoAnQP6Y5iSYOhEjvb6uxEbA6ZgH8Qikau2lGRU=",
-        "usagesDigest": "riecistudS6dIBuXk7GT6ADBdh/uRpmpJwkhupLgYcI=",
+        "usagesDigest": "lpb0qJUQoWmYrxdrIw3cNOQWntM9wRDMaNCyYI5h5Gk=",
         "recordedInputs": [
           "REPO_MAPPING:aspect_tools_telemetry+,bazel_lib bazel_lib+",
           "REPO_MAPPING:aspect_tools_telemetry+,bazel_skylib bazel_skylib+",
@@ -952,8 +952,8 @@
             "repoRuleId": "@@aspect_tools_telemetry+//:extension.bzl%tel_repository",
             "attributes": {
               "deps": {
-                "aspect_rules_js": "3.5.1",
                 "aspect_rules_esbuild": "0.27.1",
+                "aspect_rules_js": "3.5.1",
                 "aspect_tools_telemetry": "0.5.2"
               },
               "last_notice": 3

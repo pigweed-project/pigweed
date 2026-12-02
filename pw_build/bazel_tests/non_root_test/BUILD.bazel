@@ -54,6 +54,17 @@ build_test(
     ],
 )
 
+# Verify packages that copy files for JavaScript build without the dev-only
+# JavaScript modules.
+build_test(
+    name = "js_copy_to_bin_test",
+    targets = [
+        "@pigweed//:tsconfig",
+        "@pigweed//pw_rpc2:js_protos",
+        "@pigweed//pw_rpc2/cpp/examples/echo:js_protos",
+    ],
+)
+
 pw_cc_test(
     name = "non_root_cc_test",
     size = "small",
