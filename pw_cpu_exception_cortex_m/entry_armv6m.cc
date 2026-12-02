@@ -26,15 +26,15 @@ namespace {
 
 // Calculate the address of the CPU pushed context dependent on whether the
 // MSP or PSP was in use at exception.
+//
+// Expects cpu_state.extended.msp to have already been advanced past
+// pw_cpu_exception_State, so that the stack pointer that was active at
+// exception time points at the hardware-pushed context.
 void* GetContextLocation(pw_cpu_exception_State& cpu_state) {
   if (ProcessStackActive(cpu_state)) {
     return reinterpret_cast<void*>(cpu_state.extended.psp);
   }
-
-  // pw_cpu_exception_Entry() will always push pw_cpu_exception_State to the MSP
-  // so offset past that to get to the CPU pushed context.
-  return reinterpret_cast<void*>(cpu_state.extended.msp +
-                                 sizeof(pw_cpu_exception_State));
+  return reinterpret_cast<void*>(cpu_state.extended.msp);
 }
 
 // Copy the CPU pushed context on exception the into cpu_state.
@@ -92,14 +92,12 @@ uint32_t CalculatePspDelta(const pw_cpu_exception_State& cpu_state) {
 // at exception-time. On exception return, it is restored to the appropriate
 // location. This calculates the delta that is used for these patch operations.
 uint32_t CalculateMspDelta(const pw_cpu_exception_State& cpu_state) {
-  // pw_cpu_exception_State is always pushed to the MSP stack.
-  uint32_t delta = sizeof(pw_cpu_exception_State);
   // If CPU context was pushed to main stack (because main stack
   // was in use), the MSP needs to be shifted.
   if (MainStackActive(cpu_state)) {
-    delta += CpuContextSize(cpu_state);
+    return CpuContextSize(cpu_state);
   }
-  return delta;
+  return 0;
 }
 
 }  // namespace
@@ -114,6 +112,12 @@ PW_USED void pw_PackageAndHandleCpuException(
   cpu_state->extended.icsr = cortex_m_icsr();
   cpu_state->extended.shcsr = cortex_m_shcsr();
 
+  // pw_cpu_exception_Entry() always pushes pw_cpu_exception_State onto the MSP
+  // before capturing msp. Advance past it so cpu_state->extended.msp points to
+  // the hardware-pushed context (if MSP was active) or the pre-exception MSP
+  // (if PSP was active).
+  cpu_state->extended.msp += sizeof(pw_cpu_exception_State);
+
   // The CPU will have automatically pushed state to PSP or MSP.
   // The values can be copied into in the pw_cpu_exception_State struct that is
   // passed to HandleCpuException(). The cpu_state passed to the handler is
@@ -121,22 +125,26 @@ PW_USED void pw_PackageAndHandleCpuException(
   CloneExceptionRegistersFromPushedContext(*cpu_state);
 
   // Patch captured stack pointers so they reflect the state at exception time.
+  // On exception entry, the hardware pushes the exception context
+  // (ExceptionRegisters) onto the active stack (MSP or PSP). See ARMv6-M
+  // Section B1.5.6.
   cpu_state->extended.msp += CalculateMspDelta(*cpu_state);
   cpu_state->extended.psp += CalculatePspDelta(*cpu_state);
 
   // Call application-level exception handler.
   pw_cpu_exception_HandleException(cpu_state);
 
-  // Restore program stack pointer so exception return can restore state if
-  // needed.
-  // Note: The default behavior of NOT subtracting a delta from MSP is
-  // intentional. This simplifies the assembly to pop the exception state
-  // off the main stack on exception return (since MSP currently reflects
-  // exception-time state).
+  // Restore stack pointers so exception return can restore state if needed.
+  // On exception return, the hardware expects the active stack pointer to point
+  // to the hardware-pushed context frame (ExceptionRegisters). See ARMv6-M
+  // Section B1.5.8. We subtract the deltas to place the stack pointers exactly
+  // where the hardware frames are located.
+  //
+  // Note: The assembly wrapper (pw_cpu_exception_Entry) restores msp and psp
+  // directly from cpu_state immediately before returning from the exception,
+  // so sizeof(pw_cpu_exception_State) does not need to be subtracted from msp.
   cpu_state->extended.psp -= CalculatePspDelta(*cpu_state);
-  if (MainStackActive(*cpu_state)) {
-    cpu_state->extended.msp -= CalculateMspDelta(*cpu_state);
-  }
+  cpu_state->extended.msp -= CalculateMspDelta(*cpu_state);
 
   RestoreExceptionRegistersToPushedContext(*cpu_state);
 }
