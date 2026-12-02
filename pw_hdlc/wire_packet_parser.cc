@@ -34,11 +34,35 @@ bool WirePacketParser::Parse(ConstByteSpan packet) {
   // fields of the frame. The decoder will verify the frame's FCS field.
   std::array<std::byte, 16> buffer = {};
   Decoder decoder(buffer);
-  Status status = Status::Unknown();
 
-  decoder.Process(packet, [&status](const Result<Frame>& result) {
-    status = result.status();
-  });
+  // The packet must hold exactly one frame, optionally surrounded by
+  // repeated flags.
+  bool frame_found = false;
+  for (std::byte b : packet) {
+    // Only flags may follow the frame.
+    if (frame_found) {
+      if (b != kFlag) {
+        return false;
+      }
+      continue;
+    }
+
+    const Status status = decoder.Process(b).status();
+    if (status.IsUnavailable()) {
+      continue;
+    }
+
+    // RESOURCE_EXHAUSTED is expected if the frame is too large for the buffer.
+    if (!status.ok() && !status.IsResourceExhausted()) {
+      return false;
+    }
+
+    frame_found = true;
+  }
+
+  if (!frame_found) {
+    return false;
+  }
 
   Result<Frame> result = Frame::Parse(buffer);
   if (!result.ok()) {
@@ -46,9 +70,7 @@ bool WirePacketParser::Parse(ConstByteSpan packet) {
   }
 
   address_ = result.value().address();
-
-  // RESOURCE_EXHAUSTED is expected as the buffer is too small for the packet.
-  return status.ok() || status.IsResourceExhausted();
+  return true;
 }
 
 }  // namespace pw::hdlc

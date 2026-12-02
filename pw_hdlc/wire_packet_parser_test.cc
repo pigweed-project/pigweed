@@ -146,5 +146,77 @@ TEST(WirePacketParser, Parse_EmptyPacket) {
   EXPECT_FALSE(parser.Parse({}));
 }
 
+// Tests that a packet holding two valid frames is rejected.
+TEST(WirePacketParser, Parse_TwoFrames) {
+  WirePacketParser parser;
+  EXPECT_FALSE(parser.Parse(bytes::Concat(kFlag,
+                                          kEncodedAddress,
+                                          kControl,
+                                          bytes::String("hello"),
+                                          0x1231d0a9,
+                                          kFlag,
+                                          bytes::String("\xfe\xff"),
+                                          kControl,
+                                          bytes::String("hello"),
+                                          0x6b53b014,
+                                          kFlag)));
+}
+
+// Tests that repeated flags around a single frame are accepted.
+TEST(WirePacketParser, Parse_RepeatedFlags) {
+  WirePacketParser parser;
+  EXPECT_TRUE(parser.Parse(bytes::Concat(kFlag,
+                                         kFlag,
+                                         kEncodedAddress,
+                                         kControl,
+                                         bytes::String("hello"),
+                                         0x1231d0a9,
+                                         kFlag,
+                                         kFlag)));
+  auto maybe_address = parser.GetDestinationAddress();
+  EXPECT_TRUE(maybe_address.has_value());
+  EXPECT_EQ(maybe_address.value(), kAddress);
+}
+
+// Tests that a packet holding only flags is rejected.
+TEST(WirePacketParser, Parse_FlagsOnly) {
+  WirePacketParser parser;
+  EXPECT_FALSE(
+      parser.Parse(bytes::Concat(kFlag, kFlag, kFlag, kFlag, kFlag, kFlag)));
+}
+
+// Tests that an invalid frame followed by a valid frame is rejected.
+TEST(WirePacketParser, Parse_InvalidFrameThenValidFrame) {
+  WirePacketParser parser;
+  EXPECT_FALSE(parser.Parse(bytes::Concat(kFlag,
+                                          kEncodedAddress,
+                                          kControl,
+                                          bytes::String("hello"),
+                                          0x12345678,
+                                          kFlag,
+                                          kEncodedAddress,
+                                          kControl,
+                                          bytes::String("hello"),
+                                          0x1231d0a9,
+                                          kFlag)));
+}
+
+// Tests that two valid frames, each with its own flags, are rejected.
+TEST(WirePacketParser, Parse_TwoFramesSeparateFlags) {
+  WirePacketParser parser;
+  EXPECT_FALSE(parser.Parse(bytes::Concat(kFlag,
+                                          kEncodedAddress,
+                                          kControl,
+                                          bytes::String("hello"),
+                                          0x1231d0a9,
+                                          kFlag,
+                                          kFlag,
+                                          bytes::String("\xfe\xff"),
+                                          kControl,
+                                          bytes::String("hello"),
+                                          0x6b53b014,
+                                          kFlag)));
+}
+
 }  // namespace
 }  // namespace pw::hdlc
