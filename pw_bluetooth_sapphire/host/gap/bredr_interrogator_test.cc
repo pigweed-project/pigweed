@@ -27,6 +27,7 @@
 #include "pw_bluetooth_sapphire/internal/host/transport/error.h"
 
 namespace bt::gap {
+namespace {
 
 constexpr hci_spec::ConnectionHandle kConnectionHandle = 0x0BAA;
 const DeviceAddress kTestDevAddr(DeviceAddress::Type::kBREDR, {1});
@@ -45,6 +46,32 @@ const auto kReadRemoteSupportedFeaturesRsp =
 const auto kReadRemoteExtendedFeaturesRsp =
     testing::CommandStatusPacket(hci_spec::kReadRemoteExtendedFeatures,
                                  pw::bluetooth::emboss::StatusCode::SUCCESS);
+
+DynamicByteBuffer MakeReadRemoteExtendedFeaturesCompletePacket(
+    hci_spec::ConnectionHandle conn,
+    uint8_t page_number,
+    uint8_t max_page_number,
+    uint64_t lmp_features) {
+  return DynamicByteBuffer(
+      StaticByteBuffer(hci_spec::kReadRemoteExtendedFeaturesCompleteEventCode,
+                       0x0D,  // parameter_total_size (13 bytes)
+                       pw::bluetooth::emboss::StatusCode::SUCCESS,  // Status
+                       LowerBits(conn),  // Connection_Handle
+                       UpperBits(conn),  // Connection_Handle
+                       page_number,      // Page_Number
+                       max_page_number,  // Max_Page_Number
+                       // Extended_LMP_Features (8 bytes, little-endian)
+                       static_cast<uint8_t>(lmp_features),
+                       static_cast<uint8_t>(lmp_features >> 8),
+                       static_cast<uint8_t>(lmp_features >> 16),
+                       static_cast<uint8_t>(lmp_features >> 24),
+                       static_cast<uint8_t>(lmp_features >> 32),
+                       static_cast<uint8_t>(lmp_features >> 40),
+                       static_cast<uint8_t>(lmp_features >> 48),
+                       static_cast<uint8_t>(lmp_features >> 56)));
+}
+
+}  // namespace
 
 using bt::testing::CommandTransaction;
 
@@ -81,9 +108,10 @@ class BrEdrInterrogatorTest : public TestingBase {
   }
 
  protected:
-  void QueueSuccessfulInterrogation(DeviceAddress addr,
-                                    hci_spec::ConnectionHandle conn,
-                                    bool extended_features = true) const {
+  void QueueSupportedFeaturesInterrogation(
+      DeviceAddress addr,
+      hci_spec::ConnectionHandle conn,
+      bool extended_features = true) const {
     const DynamicByteBuffer remote_name_request_complete_packet =
         testing::RemoteNameRequestCompletePacket(addr);
     const DynamicByteBuffer remote_version_complete_packet =
@@ -104,6 +132,12 @@ class BrEdrInterrogatorTest : public TestingBase {
                           testing::ReadRemoteSupportedFeaturesPacket(conn),
                           &kReadRemoteSupportedFeaturesRsp,
                           &remote_supported_complete_packet);
+  }
+
+  void QueueSuccessfulInterrogation(DeviceAddress addr,
+                                    hci_spec::ConnectionHandle conn,
+                                    bool extended_features = true) const {
+    QueueSupportedFeaturesInterrogation(addr, conn, extended_features);
     if (extended_features) {
       QueueSuccessfulReadRemoteExtendedFeatures(conn);
     }
@@ -278,5 +312,133 @@ TEST_F(BrEdrInterrogatorTest, InterrogatorDestroyedInCompleteCallback) {
   EXPECT_TRUE(peer()->features().HasBit(
       /*page=*/0, hci_spec::LMPFeature::kExtendedFeatures));
   EXPECT_EQ(2u, peer()->features().last_page_number());
+}
+
+TEST_F(BrEdrInterrogatorTest,
+       ExtendedFeaturesPage1ResponseWithPage0DoesNotOverwritePage0) {
+  QueueSupportedFeaturesInterrogation(kTestDevAddr, kConnectionHandle);
+
+  const DynamicByteBuffer mismatched_extended_packet =
+      MakeReadRemoteExtendedFeaturesCompletePacket(
+          kConnectionHandle,
+          /*page_number=*/0,
+          /*max_page_number=*/2,
+          static_cast<uint64_t>(hci_spec::LMPFeature::kPowerControlRequests));
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        testing::ReadRemoteExtended1Packet(kConnectionHandle),
+                        &kReadRemoteExtendedFeaturesRsp,
+                        &mismatched_extended_packet);
+
+  std::optional<hci::Result<>> status;
+  interrogator()->Start(
+      [&status](hci::Result<> cb_status) { status = cb_status; });
+  RunUntilIdle();
+
+  ASSERT_TRUE(status.has_value());
+  EXPECT_EQ(fit::ok(), *status);
+  EXPECT_EQ(0u, peer()->features().last_page_number());
+  EXPECT_FALSE(peer()->features().HasPage(1));
+  EXPECT_TRUE(peer()->features().HasPage(0));
+  EXPECT_TRUE(peer()->features().HasBit(
+      /*page=*/0, hci_spec::LMPFeature::kExtendedFeatures));
+  EXPECT_FALSE(peer()->features().HasBit(
+      /*page=*/0, hci_spec::LMPFeature::kPowerControlRequests));
+}
+
+TEST_F(BrEdrInterrogatorTest,
+       ExtendedFeaturesPage1ResponseWithPage2DoesNotStorePage2) {
+  QueueSupportedFeaturesInterrogation(kTestDevAddr, kConnectionHandle);
+
+  const DynamicByteBuffer mismatched_extended_packet =
+      MakeReadRemoteExtendedFeaturesCompletePacket(
+          kConnectionHandle,
+          /*page_number=*/2,
+          /*max_page_number=*/2,
+          static_cast<uint64_t>(
+              hci_spec::LMPFeature::kSecureConnectionsControllerSupport));
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        testing::ReadRemoteExtended1Packet(kConnectionHandle),
+                        &kReadRemoteExtendedFeaturesRsp,
+                        &mismatched_extended_packet);
+
+  std::optional<hci::Result<>> status;
+  interrogator()->Start(
+      [&status](hci::Result<> cb_status) { status = cb_status; });
+  RunUntilIdle();
+
+  ASSERT_TRUE(status.has_value());
+  EXPECT_EQ(fit::ok(), *status);
+  EXPECT_EQ(0u, peer()->features().last_page_number());
+  EXPECT_FALSE(peer()->features().HasPage(1));
+  EXPECT_FALSE(peer()->features().HasPage(2));
+}
+
+TEST_F(BrEdrInterrogatorTest,
+       ExtendedFeaturesOutOfRangePageReturnsMalformedPacketError) {
+  QueueSupportedFeaturesInterrogation(kTestDevAddr, kConnectionHandle);
+
+  const DynamicByteBuffer out_of_range_extended_packet =
+      MakeReadRemoteExtendedFeaturesCompletePacket(kConnectionHandle,
+                                                   /*page_number=*/0xFF,
+                                                   /*max_page_number=*/0xFF,
+                                                   /*lmp_features=*/0);
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        testing::ReadRemoteExtended1Packet(kConnectionHandle),
+                        &kReadRemoteExtendedFeaturesRsp,
+                        &out_of_range_extended_packet);
+
+  std::optional<hci::Result<>> status;
+  interrogator()->Start(
+      [&status](hci::Result<> cb_status) { status = cb_status; });
+  RunUntilIdle();
+
+  ASSERT_TRUE(status.has_value());
+  EXPECT_EQ(ToResult(HostError::kPacketMalformed), *status);
+  EXPECT_FALSE(peer()->features().HasPage(1));
+  EXPECT_TRUE(peer()->features().HasPage(0));
+  EXPECT_TRUE(peer()->features().HasBit(
+      /*page=*/0, hci_spec::LMPFeature::kExtendedFeatures));
+}
+
+TEST_F(BrEdrInterrogatorTest,
+       ExtendedFeaturesPage2ResponseWithPage1DoesNotOverwritePage1) {
+  QueueSupportedFeaturesInterrogation(kTestDevAddr, kConnectionHandle);
+
+  const DynamicByteBuffer page1_packet =
+      MakeReadRemoteExtendedFeaturesCompletePacket(
+          kConnectionHandle,
+          /*page_number=*/1,
+          /*max_page_number=*/2,
+          static_cast<uint64_t>(
+              hci_spec::LMPFeature::kSecureSimplePairingHostSupport));
+  const DynamicByteBuffer mismatched_page2_packet =
+      MakeReadRemoteExtendedFeaturesCompletePacket(
+          kConnectionHandle,
+          /*page_number=*/1,
+          /*max_page_number=*/2,
+          static_cast<uint64_t>(hci_spec::LMPFeature::kLESupportedHost));
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        testing::ReadRemoteExtended1Packet(kConnectionHandle),
+                        &kReadRemoteExtendedFeaturesRsp,
+                        &page1_packet);
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        testing::ReadRemoteExtended2Packet(kConnectionHandle),
+                        &kReadRemoteExtendedFeaturesRsp,
+                        &mismatched_page2_packet);
+
+  std::optional<hci::Result<>> status;
+  interrogator()->Start(
+      [&status](hci::Result<> cb_status) { status = cb_status; });
+  RunUntilIdle();
+
+  ASSERT_TRUE(status.has_value());
+  EXPECT_EQ(fit::ok(), *status);
+  EXPECT_EQ(0u, peer()->features().last_page_number());
+  EXPECT_FALSE(peer()->features().HasPage(2));
+  EXPECT_TRUE(peer()->features().HasPage(1));
+  EXPECT_TRUE(peer()->features().HasBit(
+      /*page=*/1, hci_spec::LMPFeature::kSecureSimplePairingHostSupport));
+  EXPECT_FALSE(peer()->features().HasBit(
+      /*page=*/1, hci_spec::LMPFeature::kLESupportedHost));
 }
 }  // namespace bt::gap

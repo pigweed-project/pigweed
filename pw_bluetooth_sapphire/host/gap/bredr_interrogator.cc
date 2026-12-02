@@ -18,6 +18,7 @@
 #include <pw_bytes/endian.h>
 
 #include "pw_bluetooth_sapphire/internal/host/gap/peer.h"
+#include "pw_bluetooth_sapphire/internal/host/hci-spec/lmp_feature_set.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/transport/command_channel.h"
 
@@ -176,6 +177,8 @@ void BrEdrInterrogator::QueueReadRemoteFeatures() {
 }
 
 void BrEdrInterrogator::QueueReadRemoteExtendedFeatures(uint8_t page) {
+  PW_CHECK(page <= hci_spec::LMPFeatureSet::kMaxLastPageNumber);
+
   auto packet = hci::CommandPacket::New<
       pw::bluetooth::emboss::ReadRemoteExtendedFeaturesCommandWriter>(
       hci_spec::kReadRemoteExtendedFeatures);
@@ -193,29 +196,30 @@ void BrEdrInterrogator::QueueReadRemoteExtendedFeatures(uint8_t page) {
     }
     auto view = event.view<
         pw::bluetooth::emboss::ReadRemoteExtendedFeaturesCompleteEventView>();
+    const uint8_t page_number = view.page_number().Read();
 
     bt_log(TRACE,
            "gap-bredr",
            "got extended features page %u, max page %u (requested page: %u, "
            "peer id: %s)",
-           view.page_number().Read(),
+           page_number,
            view.max_page_number().Read(),
            page,
            bt_str(peer_id_));
 
-    peer_->SetFeaturePage(view.page_number().Read(),
-                          view.lmp_features().BackingStorage().ReadUInt());
-
-    if (view.page_number().Read() != page) {
+    if (page_number != page) {
       bt_log(INFO,
              "gap-bredr",
              "requested page %u and got page %u, giving up (peer: %s)",
              page,
-             view.page_number().Read(),
+             page_number,
              bt_str(peer_id_));
       peer_->set_last_page_number(0);
       return;
     }
+
+    peer_->SetFeaturePage(page,
+                          view.lmp_features().BackingStorage().ReadUInt());
 
     // NOTE: last page number will be capped at 2
     peer_->set_last_page_number(view.max_page_number().Read());
