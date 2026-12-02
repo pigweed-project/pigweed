@@ -72,6 +72,7 @@ class ServerTest : public l2cap::testing::MockChannelTest {
     att_ = nullptr;
     fake_att_chan_ = l2cap::testing::FakeChannel::WeakPtr();
     local_services_ = nullptr;
+    MockChannelTest::TearDown();
   }
 
   // Registers a service with UUID |svc_type| containing a single characteristic
@@ -546,6 +547,88 @@ TEST_F(ServerTest, FindByTypeValueOutsideRangeError) {
 
   EXPECT_PACKET_OUT(kExpected);
   fake_chan()->Receive(kRequest);
+}
+
+// Find By Type Value responses include only as many entries as fit within the
+// current ATT MTU, and subsequent continuation requests return the rest.
+TEST_F(ServerTest, FindByTypeValueTruncatedToMtu) {
+  // Default LE ATT MTU is 23 bytes: 1-byte opcode + up to 5 4-byte entries
+  // (21 bytes). Add 6 matching groupings so a 6th entry would exceed MTU.
+  for (int i = 0; i < 6; ++i) {
+    db()->NewGrouping(types::kPrimaryService, 0, kTestValue1)->set_active(true);
+  }
+
+  // clang-format off
+  const StaticByteBuffer kRequest1(
+      0x06,          // opcode: find by type value request
+      0x01, 0x00,    // start: 0x0001
+      0xFF, 0xFF,    // end: 0xFFFF
+      0x00, 0x28,    // uuid: primary service group type
+      'f', 'o', 'o'  // value: foo
+  );
+
+  const StaticByteBuffer kExpected1(
+      0x07,        // opcode: find by type value response
+      0x01, 0x00,  // handle: 0x0001
+      0x01, 0x00,  // group handle: 0x0001
+      0x02, 0x00,  // handle: 0x0002
+      0x02, 0x00,  // group handle: 0x0002
+      0x03, 0x00,  // handle: 0x0003
+      0x03, 0x00,  // group handle: 0x0003
+      0x04, 0x00,  // handle: 0x0004
+      0x04, 0x00,  // group handle: 0x0004
+      0x05, 0x00,  // handle: 0x0005
+      0x05, 0x00   // group handle: 0x0005
+  );
+  // clang-format on
+
+  EXPECT_PACKET_OUT(kExpected1);
+  fake_chan()->Receive(kRequest1);
+
+  // A follow-up request starting after the last returned handle gets the
+  // remaining match.
+  // clang-format off
+  const StaticByteBuffer kRequest2(
+      0x06,          // opcode: find by type value request
+      0x06, 0x00,    // start: 0x0006
+      0xFF, 0xFF,    // end: 0xFFFF
+      0x00, 0x28,    // uuid: primary service group type
+      'f', 'o', 'o'  // value: foo
+  );
+
+  const StaticByteBuffer kExpected2(
+      0x07,        // opcode: find by type value response
+      0x06, 0x00,  // handle: 0x0006
+      0x06, 0x00   // group handle: 0x0006
+  );
+  // clang-format on
+
+  EXPECT_PACKET_OUT(kExpected2);
+  fake_chan()->Receive(kRequest2);
+
+  // Expanding the MTU to fit all 6 entries (1 + 6 * 4 = 25 bytes) returns them
+  // all in one response.
+  att()->set_mtu(25);
+  // clang-format off
+  const StaticByteBuffer kExpectedAll(
+      0x07,        // opcode: find by type value response
+      0x01, 0x00,  // handle: 0x0001
+      0x01, 0x00,  // group handle: 0x0001
+      0x02, 0x00,  // handle: 0x0002
+      0x02, 0x00,  // group handle: 0x0002
+      0x03, 0x00,  // handle: 0x0003
+      0x03, 0x00,  // group handle: 0x0003
+      0x04, 0x00,  // handle: 0x0004
+      0x04, 0x00,  // group handle: 0x0004
+      0x05, 0x00,  // handle: 0x0005
+      0x05, 0x00,  // group handle: 0x0005
+      0x06, 0x00,  // handle: 0x0006
+      0x06, 0x00   // group handle: 0x0006
+  );
+  // clang-format on
+
+  EXPECT_PACKET_OUT(kExpectedAll);
+  fake_chan()->Receive(kRequest1);
 }
 
 TEST_F(ServerTest, FindInfomationInactive) {

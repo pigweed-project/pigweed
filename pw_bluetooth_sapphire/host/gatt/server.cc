@@ -322,10 +322,14 @@ class AttBasedServer final : public Server {
       return;
     }
 
+    constexpr size_t kHeaderSize = sizeof(att::Header);
+    constexpr size_t kRspStructSize = sizeof(att::HandlesInformationList);
+    PW_DCHECK(kHeaderSize <= att_->mtu());
+    const size_t max_results = (att_->mtu() - kHeaderSize) / kRspStructSize;
     std::list<const att::Attribute*> results;
 
-    // Filter for identical values
-    for (; !iter.AtEnd(); iter.Advance()) {
+    // Filter for identical values, stopping once no more entries fit in MTU.
+    for (; !iter.AtEnd() && results.size() < max_results; iter.Advance()) {
       const auto* attr = iter.get();
       PW_DCHECK(attr);
 
@@ -344,8 +348,8 @@ class AttBasedServer final : public Server {
       return;
     }
 
-    constexpr size_t kRspStructSize = sizeof(att::HandlesInformationList);
-    size_t pdu_size = sizeof(att::Header) + kRspStructSize * results.size();
+    size_t pdu_size = kHeaderSize + kRspStructSize * results.size();
+    PW_DCHECK(pdu_size <= att_->mtu());
     auto buffer = NewBuffer(pdu_size);
     PW_CHECK(buffer);
 
