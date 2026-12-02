@@ -13,7 +13,9 @@ The implementation is based on the i2c driver in SDK. I2C transfers use
 non-blocking driver API.
 
 ``McuxpressoInitiator`` implements the ``pw_i2c`` initiator interface using the
-MCUXpresso FlexComm driver.
+MCUXpresso FlexComm driver. Adjacent 1-to-4 byte register-address writes
+followed by a read to the same target are combined into a single SDK subaddress
+transfer.
 
 ``FlexIoMcuxpressoInitiator`` implements the ``pw_i2c`` initiator interface
 using the MCUXpresso FlexIo driver. As the FlexIo peripheral emulates I2C, it

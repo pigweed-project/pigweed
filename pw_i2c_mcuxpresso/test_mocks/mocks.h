@@ -74,6 +74,8 @@ class MockI2cSdk {
   size_t remaining_plans() const;
   uint8_t last_timeout_ms() const;
   uint32_t transfer_flags(size_t index) const;
+  uint32_t transfer_subaddress(size_t index) const;
+  size_t transfer_subaddress_size(size_t index) const;
 
   bool controller_enabled() const;
   bool bus_held() const;

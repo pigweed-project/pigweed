@@ -54,7 +54,7 @@ struct SdkState {
   uint8_t last_timeout_ms = 0;
 
   std::deque<TransferPlan> plans;
-  std::vector<uint32_t> transfer_flags;
+  std::vector<i2c_master_transfer_t> transfers;
 
   I2C_Type* base = nullptr;
   i2c_master_handle_t* handle = nullptr;
@@ -148,7 +148,13 @@ uint32_t MockI2cSdk::transfer_count() const { return g_sdk.transfer_count; }
 size_t MockI2cSdk::remaining_plans() const { return g_sdk.plans.size(); }
 uint8_t MockI2cSdk::last_timeout_ms() const { return g_sdk.last_timeout_ms; }
 uint32_t MockI2cSdk::transfer_flags(size_t index) const {
-  return g_sdk.transfer_flags.at(index);
+  return g_sdk.transfers.at(index).flags;
+}
+uint32_t MockI2cSdk::transfer_subaddress(size_t index) const {
+  return g_sdk.transfers.at(index).subaddress;
+}
+size_t MockI2cSdk::transfer_subaddress_size(size_t index) const {
+  return g_sdk.transfers.at(index).subaddressSize;
 }
 bool MockI2cSdk::controller_enabled() const { return g_sdk.controller_enabled; }
 bool MockI2cSdk::bus_held() const { return g_sdk.bus_held; }
@@ -296,7 +302,7 @@ status_t I2C_MasterTransferNonBlocking(I2C_Type*,
   g_sdk.active_transfer = *xfer;
   g_sdk.active_plan = g_sdk.plans.front();
   g_sdk.plans.pop_front();
-  g_sdk.transfer_flags.push_back(xfer->flags);
+  g_sdk.transfers.push_back(*xfer);
   ++g_sdk.transfer_count;
   if (g_sdk.controller_stuck) {
     g_sdk.active_plan.completion = Completion::kNever;

@@ -24,6 +24,7 @@
 #include "pw_assert/check.h"
 #include "pw_chrono/system_clock.h"
 #include "pw_function/scope_guard.h"
+#include "pw_i2c_mcuxpresso_private/subaddress.h"
 #include "pw_log/log.h"
 #include "pw_status/status.h"
 #include "pw_status/try.h"
@@ -299,6 +300,19 @@ Status McuxpressoInitiator::TransferSequenceUntilLocked(
       i2c_flags |= kI2C_TransferRepeatedStartFlag;
     }
 
+    // Pack a 1-4 byte register-address write into `subaddress` so the write
+    // and following read run as one SDK transfer, advancing `i` past the write.
+    uint32_t subaddress = 0;
+    size_t subaddress_size = 0;
+    if (const std::optional<internal::CoalescedSubaddressRead> coalesced =
+            internal::TryCoalesceSubaddressRead(messages, i);
+        coalesced.has_value()) {
+      subaddress = coalesced->subaddress;
+      subaddress_size = coalesced->subaddress_size;
+      ++i;
+    }
+    const Message& data_msg = messages[i];
+
     // No stop flag prior to the final message.
     if (i < messages.size() - 1) {
       i2c_flags |= kI2C_TransferNoStopFlag;
@@ -307,12 +321,14 @@ Status McuxpressoInitiator::TransferSequenceUntilLocked(
         .flags = i2c_flags,
         .slaveAddress =
             msg.GetAddress().GetSevenBit(),  // Will CHECK if >7 bits.
-        .direction = msg.IsRead() ? kI2C_Read : kI2C_Write,
-        .subaddress = 0,
-        .subaddressSize = 0,
-        // Cast GetData() here because GetMutableData() is for Writes only.
-        .data = const_cast<std::byte*>(msg.GetData().data()),
-        .dataSize = msg.GetData().size()};
+        .direction = data_msg.IsRead() ? kI2C_Read : kI2C_Write,
+        .subaddress = subaddress,
+        .subaddressSize = subaddress_size,
+        // Cast GetData() here because GetMutableData() is for Reads only.
+        .data = const_cast<std::byte*>(data_msg.GetData().data()),
+        .dataSize = data_msg.GetData().size()};
+    static_assert(sizeof(transfer.subaddress) ==
+                  sizeof(internal::CoalescedSubaddressRead::subaddress));
 
     PW_TRY(InitiateNonBlockingTransferUntil(deadline, &transfer));
   }

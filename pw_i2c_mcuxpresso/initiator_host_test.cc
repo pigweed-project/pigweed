@@ -27,6 +27,7 @@
 #include "pw_chrono/system_clock.h"
 #include "pw_clock_tree/clock_tree.h"
 #include "pw_i2c/address.h"
+#include "pw_i2c/message.h"
 #include "pw_i2c_mcuxpresso/initiator.h"
 #include "pw_status/status.h"
 #include "pw_unit_test/framework.h"
@@ -39,6 +40,15 @@ using test::StopOutcome;
 
 constexpr Address kAddress = Address::SevenBit<0x36>();
 constexpr std::array<std::byte, 1> kRegister{std::byte{0x21}};
+constexpr std::array<std::byte, 2> kTwoByteRegister{std::byte{0x12},
+                                                    std::byte{0x34}};
+// Exceeds the 4-byte SDK subaddress field, so WriteReadFor runs as two separate
+// SDK transfers (write with NoStop, then read with RepeatedStart).
+constexpr std::array<std::byte, 5> kLongWrite{std::byte{0x01},
+                                              std::byte{0x02},
+                                              std::byte{0x03},
+                                              std::byte{0x04},
+                                              std::byte{0x05}};
 constexpr std::array<std::byte, 2> kData{std::byte{0xA5}, std::byte{0x5A}};
 
 constexpr chrono::SystemClock::duration kShortTimeout =
@@ -106,13 +116,14 @@ class InitiatorHostTest : public ::testing::Test {
     EXPECT_EQ(sdk_.remaining_plans(), 0u);
   }
 
-  // Runs a 2-message WriteReadFor where message 0 (sent with NoStop) sleeps
-  // past `deadline` inside try_acquire_until() and then completes right before
+  // Runs a 2-transfer WriteReadFor (using a 5-byte write so it is not coalesced
+  // into `subaddress`) where message 0 (sent with NoStop) sleeps past
+  // `deadline` inside try_acquire_until() and then completes right before
   // interrupts are masked. Message 0 therefore succeeds with the bus still
   // held, and the loop sees an expired deadline before starting message 1.
   Status ExpireDeadlineBetweenWriteAndRead() {
     sdk_.ExpectTransfer({.completion = Completion::kJustAfterWaitTimeout});
-    return initiator_->WriteReadFor(kAddress, kRegister, rx_, kShortTimeout);
+    return initiator_->WriteReadFor(kAddress, kLongWrite, rx_, kShortTimeout);
   }
 
   test::MockI2cSdk& sdk_ = test::SdkMock();
@@ -131,19 +142,89 @@ TEST_F(InitiatorHostTest, ReadReturnsData) {
             static_cast<uint32_t>(kI2C_TransferDefaultFlag));
 }
 
-// Baseline 2-message register read holds the bus with NoStop on the write,
-// then sends RepeatedStart and releases the bus with STOP on the read.
+// A 1-to-4 byte register-address write followed by a read to the same target
+// packs the address MSB-first into `subaddress` and runs as a single SDK
+// transfer that releases the bus with STOP.
 TEST_F(InitiatorHostTest, RegisterReadReturnsDataAndReleasesBus) {
-  sdk_.ExpectTransfer({});
+  sdk_.ExpectTransfer({.read_data = kData});
   sdk_.ExpectTransfer({.read_data = kData});
 
   PW_TEST_EXPECT_OK(
       initiator_->WriteReadFor(kAddress, kRegister, rx_, kLongTimeout));
   EXPECT_EQ(rx_, kData);
+  EXPECT_EQ(sdk_.transfer_count(), 1u);
+  EXPECT_EQ(sdk_.transfer_flags(0),
+            static_cast<uint32_t>(kI2C_TransferDefaultFlag));
+  EXPECT_EQ(sdk_.transfer_subaddress(0), 0x21u);
+  EXPECT_EQ(sdk_.transfer_subaddress_size(0), 1u);
+  EXPECT_FALSE(sdk_.bus_held());
+
+  rx_ = {};
+  PW_TEST_EXPECT_OK(
+      initiator_->WriteReadFor(kAddress, kTwoByteRegister, rx_, kLongTimeout));
+  EXPECT_EQ(rx_, kData);
+  EXPECT_EQ(sdk_.transfer_count(), 2u);
+  EXPECT_EQ(sdk_.transfer_flags(1),
+            static_cast<uint32_t>(kI2C_TransferDefaultFlag));
+  EXPECT_EQ(sdk_.transfer_subaddress(1), 0x1234u);
+  EXPECT_EQ(sdk_.transfer_subaddress_size(1), 2u);
+  EXPECT_FALSE(sdk_.bus_held());
+}
+
+// A write larger than 4 bytes cannot fit in `subaddress`, so WriteReadFor sends
+// two SDK transfers: NoStop on the write, then RepeatedStart + STOP on the
+// read.
+TEST_F(InitiatorHostTest, UncombinedWriteReadUsesNoStopAndRepeatedStart) {
+  sdk_.ExpectTransfer({});
+  sdk_.ExpectTransfer({.read_data = kData});
+
+  PW_TEST_EXPECT_OK(
+      initiator_->WriteReadFor(kAddress, kLongWrite, rx_, kLongTimeout));
+  EXPECT_EQ(rx_, kData);
+  EXPECT_EQ(sdk_.transfer_count(), 2u);
   EXPECT_EQ(sdk_.transfer_flags(0),
             static_cast<uint32_t>(kI2C_TransferNoStopFlag));
+  EXPECT_EQ(sdk_.transfer_subaddress_size(0), 0u);
   EXPECT_EQ(sdk_.transfer_flags(1),
             static_cast<uint32_t>(kI2C_TransferRepeatedStartFlag));
+  EXPECT_EQ(sdk_.transfer_subaddress_size(1), 0u);
+  EXPECT_FALSE(sdk_.bus_held());
+}
+
+// When a coalesced register read is followed by another message in the same
+// sequence, the coalesced transfer sets NoStop, the trailing message uses
+// RepeatedStart, and a deadline expiring after the coalesced pair still polls a
+// STOP to release the bus.
+TEST_F(InitiatorHostTest,
+       CoalescedPrefixInMultiMessageSequencePreservesFramingAndStopOnTimeout) {
+  const std::array<Message, 3> messages = {
+      Message::WriteMessage(kAddress, kRegister),
+      Message::ReadMessage(kAddress, rx_),
+      Message::WriteMessage(kAddress, kData),
+  };
+
+  sdk_.ExpectTransfer({.read_data = kData});
+  sdk_.ExpectTransfer({});
+  PW_TEST_EXPECT_OK(initiator_->TransferFor(messages, kLongTimeout));
+  EXPECT_EQ(rx_, kData);
+  EXPECT_EQ(sdk_.transfer_count(), 2u);
+  EXPECT_EQ(sdk_.transfer_flags(0),
+            static_cast<uint32_t>(kI2C_TransferNoStopFlag));
+  EXPECT_EQ(sdk_.transfer_subaddress(0), 0x21u);
+  EXPECT_EQ(sdk_.transfer_subaddress_size(0), 1u);
+  EXPECT_EQ(sdk_.transfer_flags(1),
+            static_cast<uint32_t>(kI2C_TransferRepeatedStartFlag));
+  EXPECT_EQ(sdk_.transfer_subaddress_size(1), 0u);
+  EXPECT_FALSE(sdk_.bus_held());
+
+  Init(kConfig);
+  sdk_.ExpectTransfer(
+      {.completion = Completion::kJustAfterWaitTimeout, .read_data = kData});
+  EXPECT_EQ(initiator_->TransferFor(messages, kShortTimeout),
+            Status::DeadlineExceeded());
+  EXPECT_EQ(sdk_.transfer_count(), 1u);
+  EXPECT_EQ(sdk_.stop_count(), 1u);
+  EXPECT_GE(sdk_.stop_poll_count(), 3u);
   EXPECT_FALSE(sdk_.bus_held());
 }
 

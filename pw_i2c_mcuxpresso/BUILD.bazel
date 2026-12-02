@@ -27,10 +27,38 @@ label_flag(
 )
 
 cc_library(
+    name = "subaddress",
+    hdrs = ["private/pw_i2c_mcuxpresso_private/subaddress.h"],
+    strip_include_prefix = "private",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pw_i2c:address",
+        "//pw_i2c:message",
+        "//pw_span",
+    ],
+)
+
+pw_cc_test(
+    name = "subaddress_test",
+    size = "small",
+    srcs = ["subaddress_test.cc"],
+    deps = [
+        ":subaddress",
+        "//pw_bytes",
+        "//pw_i2c:address",
+        "//pw_i2c:message",
+        "//pw_span",
+    ],
+)
+
+cc_library(
     name = "pw_i2c_mcuxpresso",
     srcs = ["initiator.cc"],
     hdrs = ["public/pw_i2c_mcuxpresso/initiator.h"],
-    implementation_deps = ["//pw_assert:check"],
+    implementation_deps = [
+        ":subaddress",
+        "//pw_assert:check",
+    ],
     strip_include_prefix = "public",
     deps = [
         "//pw_chrono:system_clock",
@@ -78,6 +106,7 @@ cc_library(
     srcs = ["initiator.cc"],
     hdrs = ["public/pw_i2c_mcuxpresso/initiator.h"],
     implementation_deps = [
+        ":subaddress",
         "//pw_assert:check",
         "//pw_function:scope_guard",
         "//pw_i2c:address",
@@ -110,6 +139,7 @@ pw_cc_test(
         "//pw_chrono:system_clock",
         "//pw_clock_tree",
         "//pw_i2c:address",
+        "//pw_i2c:message",
         "//pw_status",
     ],
 )

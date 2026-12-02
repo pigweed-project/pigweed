@@ -23,6 +23,22 @@ config("default_config") {
   include_dirs = [ "public" ]
 }
 
+config("private_include_path") {
+  include_dirs = [ "private" ]
+  visibility = [ ":*" ]
+}
+
+pw_source_set("subaddress") {
+  public_configs = [ ":private_include_path" ]
+  public = [ "private/pw_i2c_mcuxpresso_private/subaddress.h" ]
+  public_deps = [
+    "$dir_pw_i2c:address",
+    "$dir_pw_i2c:message",
+    "$dir_pw_span",
+  ]
+  visibility = [ ":*" ]
+}
+
 if (pw_third_party_mcuxpresso_SDK != "") {
   pw_source_set("pw_i2c_mcuxpresso") {
     public_configs = [ ":default_config" ]
@@ -39,7 +55,10 @@ if (pw_third_party_mcuxpresso_SDK != "") {
       "$pw_third_party_mcuxpresso_SDK",
     ]
     sources = [ "initiator.cc" ]
-    deps = [ "$dir_pw_log" ]
+    deps = [
+      ":subaddress",
+      "$dir_pw_log",
+    ]
   }
 
   pw_source_set("flexio_i2c_initiator") {
@@ -176,6 +195,7 @@ pw_source_set("pw_i2c_mcuxpresso_testing") {
   ]
   sources = [ "initiator.cc" ]
   deps = [
+    ":subaddress",
     "$dir_pw_assert:check",
     "$dir_pw_function:scope_guard",
     "$dir_pw_i2c:address",
@@ -199,7 +219,19 @@ pw_test("initiator_host_test") {
     "$dir_pw_chrono:system_clock",
     "$dir_pw_clock_tree",
     "$dir_pw_i2c:address",
+    "$dir_pw_i2c:message",
     "$dir_pw_status",
+  ]
+}
+
+pw_test("subaddress_test") {
+  sources = [ "subaddress_test.cc" ]
+  deps = [
+    ":subaddress",
+    "$dir_pw_bytes",
+    "$dir_pw_i2c:address",
+    "$dir_pw_i2c:message",
+    "$dir_pw_span",
   ]
 }
 
@@ -207,5 +239,6 @@ pw_test_group("tests") {
   tests = [
     ":initiator_host_test",
     ":initiator_test",
+    ":subaddress_test",
   ]
 }
