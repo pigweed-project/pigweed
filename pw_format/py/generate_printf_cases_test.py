@@ -17,8 +17,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import generate_printf_cases
-from generate_printf_cases import NormalizedArg, NormalizedTestCase
+from pw_format import generate_printf_cases
+from pw_format.generate_printf_cases import NormalizedArg, NormalizedTestCase
 
 
 class GeneratePrintfCasesTest(unittest.TestCase):

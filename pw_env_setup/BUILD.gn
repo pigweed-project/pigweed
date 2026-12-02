@@ -51,6 +51,7 @@ pw_python_group("core_pigweed_python_packages") {
     "$dir_pw_enum/py",
     "$dir_pw_env_setup/py",
     "$dir_pw_env_setup_zephyr/py",
+    "$dir_pw_format/py",
     "$dir_pw_fortifier/py:find_core_owners",
     "$dir_pw_fortifier/py:find_core_owners_lib",
     "$dir_pw_fortifier/py:freshness_scan_lib",

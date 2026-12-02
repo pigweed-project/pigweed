@@ -23,8 +23,9 @@
 #include <cstdio>
 #include <string_view>
 
+#include "pw_format/conformance_test/printf_cases.h"
+
 namespace pw::format::conformance {
-namespace {
 
 bool LibcUses0xPointerPrefix() {
   // Probe host C library '%p' formatting (ISO C11 7.21.6.1p8 allows
@@ -39,7 +40,4 @@ bool LibcUses0xPointerPrefix() {
   return probe_len == 3 && std::string_view(ptr_probe, 3) == "0x1";
 }
 
-}  // namespace
 }  // namespace pw::format::conformance
-
-#include "pw_format/conformance_test/printf_cases.h"

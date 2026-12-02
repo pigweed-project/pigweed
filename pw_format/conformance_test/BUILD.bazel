@@ -13,47 +13,12 @@
 # the License.
 
 load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
-load("//pw_build:python.bzl", "pw_py_binary", "pw_py_library", "pw_py_test")
 load("//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
 
 package(default_visibility = ["//visibility:public"])
-
-pw_py_library(
-    name = "generate_printf_cases_lib",
-    testonly = True,
-    srcs = ["generate_printf_cases.py"],
-    imports = ["."],
-    deps = [
-        "//pw_build/py:pw_build",
-        "//pw_codegen/py:pw_codegen",
-        "@pigweed_python_packages//pyyaml",
-    ],
-)
-
-pw_py_binary(
-    name = "generate_printf_cases",
-    testonly = True,
-    srcs = ["generate_printf_cases.py"],
-    main = "generate_printf_cases.py",
-    deps = [
-        ":generate_printf_cases_lib",
-        "//pw_build/py:pw_build",
-        "//pw_codegen/py:pw_codegen",
-        "@pigweed_python_packages//pyyaml",
-    ],
-)
-
-pw_py_test(
-    name = "generate_printf_cases_test",
-    srcs = [
-        "generate_printf_cases_test.py",
-    ],
-    deps = [
-        ":generate_printf_cases_lib",
-    ],
-)
 
 run_binary(
     name = "generate_printf_cases_h",
@@ -71,7 +36,7 @@ run_binary(
         "--output",
         "$(execpath printf_cases.h)",
     ],
-    tool = ":generate_printf_cases",
+    tool = "//pw_format/py:generate_printf_cases",
 )
 
 run_binary(
@@ -90,19 +55,28 @@ run_binary(
         "--output",
         "$(execpath printf_cases.rs)",
     ],
-    tool = ":generate_printf_cases",
+    tool = "//pw_format/py:generate_printf_cases",
+)
+
+cc_library(
+    name = "printf_cases_h",
+    testonly = True,
+    hdrs = [":generate_printf_cases_h"],
+    include_prefix = "pw_format/conformance_test",
+    strip_include_prefix = ".",
+    target_compatible_with = incompatible_with_mcu(),
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pw_preprocessor",
+        "//pw_unit_test",
+    ],
 )
 
 pw_cc_test(
     name = "snprintf_reference_cc_test",
-    srcs = [
-        "snprintf_reference_test.cc",
-        ":generate_printf_cases_h",
-    ],
+    srcs = ["snprintf_reference_test.cc"],
     target_compatible_with = incompatible_with_mcu(),
-    deps = [
-        "//pw_preprocessor",
-    ],
+    deps = [":printf_cases_h"],
 )
 
 rust_test(

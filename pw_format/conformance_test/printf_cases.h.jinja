@@ -28,6 +28,8 @@
 
 namespace pw::format::conformance {
 
+bool LibcUses0xPointerPrefix();
+
 {% for case in cases %}
 {% if case.skip_snprintf is none %}
 TEST(PrintfConformance, {{ case.test_id }}) {
