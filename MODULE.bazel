@@ -30,9 +30,7 @@ bazel_dep(name = "emboss", version = "2025.1003.000719", repo_name = "com_google
 # LINT.ThenChange(/pw_package/py/pw_package/packages/emboss.py:emboss)
 bazel_dep(name = "freertos", version = "11.3.2")
 bazel_dep(name = "gazelle", version = "0.52.2", repo_name = "bazel_gazelle")
-
-# When this version is bumped, remove the patch in //bazel:resolve.MODULE.bazel if included
-bazel_dep(name = "googletest", version = "1.17.0.bcr.2", repo_name = "com_google_googletest")
+bazel_dep(name = "googletest", version = "1.18.0.bcr.1", repo_name = "com_google_googletest")
 bazel_dep(name = "nanopb", version = "0.4.9.1.bcr.3")
 bazel_dep(name = "mbedtls", version = "3.6.5")
 bazel_dep(name = "pico-sdk", version = "2.2.2-develop.bcr.20260420-79b38e95")

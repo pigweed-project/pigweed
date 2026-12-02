@@ -41,15 +41,6 @@ single_version_override(
     ],
 )
 
-single_version_override(
-    module_name = "googletest",
-    patch_strip = 1,
-    patches = [
-        # This patches googletest to remove the Fuchsia syslog dependency (which is unused and deprecated)
-        "//pw_build/bazel_patches:0001-Remove-unused-syslog-dependency-for-Fuchsia.patch",
-    ],
-)
-
 # Provides `@fuchsia_infra` (declared in //bazel:dev.MODULE.bazel; not in BCR).
 git_override(
     module_name = "fuchsia_infra",

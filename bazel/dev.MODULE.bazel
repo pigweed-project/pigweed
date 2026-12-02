@@ -27,14 +27,14 @@ bazel_dep(name = "aspect_bazel_lib", version = "2.22.5", dev_dependency = True)
 # (removes `incompatible_use_toolchain_transition`).
 bazel_dep(name = "aspect_rules_esbuild", version = "0.27.1", dev_dependency = True)
 bazel_dep(name = "aspect_rules_js", version = "3.5.1", dev_dependency = True)
-bazel_dep(name = "fuzztest", version = "20260219.0", dev_dependency = True)
+bazel_dep(name = "fuzztest", version = "20260629.0", dev_dependency = True)
 bazel_dep(name = "rules_doxygen", version = "2.4.2", dev_dependency = True)
 bazel_dep(name = "rules_fuzzing", version = "0.8.0", dev_dependency = True)
 bazel_dep(name = "rules_nodejs", version = "6.7.5", dev_dependency = True)
 bazel_dep(name = "sphinxdocs", version = "2.2.0", dev_dependency = True)
 
 # Require flatbuffers to be at least 25.12.19.bcr.1 (transitively pulled in by
-# fuzztest@20260219.0 at 25.12.19), to resolve an `unknown attribute
+# fuzztest@20260629.0 at 25.12.19), to resolve an `unknown attribute
 # root_package provided` error in `npm.npm_translate_lock` with
 # aspect_rules_js 3.x.
 bazel_dep(name = "flatbuffers", version = "25.12.19.bcr.1", dev_dependency = True)
