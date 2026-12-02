@@ -1,4 +1,3 @@
-
 // Copyright 2025 The Pigweed Authors
 //
 // Licensed under the Apache License, Version 2.0 (the "License"); you may not
@@ -129,27 +128,9 @@ TEST_F(CreditBasedFlowControlRxEngineTest,
        ReceiveSegmentedSduAndThenCompleteSdu) {
   const std::array<uint8_t, 7> kExpectedSdu0 = {
       0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06};
-  std::array<uint8_t, 9> pdu_0 = {// L2cap K-Frame:
-                                  0x05,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                  0x07,
-                                  0x00,  // SDU length
-                                         // Payload:
-                                  0x00,
-                                  0x01,
-                                  0x02};
-  std::array<uint8_t, 8> pdu_1 = {// L2cap B-Frame:
-                                  0x04,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                         // Payload:
-                                  0x03,
-                                  0x04,
-                                  0x05,
-                                  0x06};
+  auto pdu_0 = MakeFirstKFrame(/*sdu_length=*/7, {0x00, 0x01, 0x02});
+  auto pdu_1 = MakeSubsequentKFrame({0x03, 0x04, 0x05, 0x06});
+
   RxEngine::HandlePduFromControllerReturnValue result_0 =
       engine().HandlePduFromController(pdu_0);
   ASSERT_TRUE(std::holds_alternative<std::monostate>(result_0));
@@ -166,17 +147,7 @@ TEST_F(CreditBasedFlowControlRxEngineTest,
       sdu_0.begin(), sdu_0.end(), kExpectedSdu0.begin(), kExpectedSdu0.end()));
 
   const std::array<uint8_t, 3> kExpectedSdu1 = {0x07, 0x08, 0x09};
-  std::array<uint8_t, 9> pdu_2 = {// L2cap K-Frame:
-                                  0x05,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                  0x03,
-                                  0x00,  // SDU length
-                                         // Payload:
-                                  0x07,
-                                  0x08,
-                                  0x09};
+  auto pdu_2 = MakeFirstKFrame(/*sdu_length=*/3, {0x07, 0x08, 0x09});
 
   RxEngine::HandlePduFromControllerReturnValue result_2 =
       engine().HandlePduFromController(pdu_2);
@@ -190,74 +161,25 @@ TEST_F(CreditBasedFlowControlRxEngineTest,
 }
 
 TEST_F(CreditBasedFlowControlRxEngineTest, SumOfPayloadsExceedsSduLength) {
-  std::array<uint8_t, 9> pdu_0 = {// L2cap K-Frame:
-                                  0x05,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                  0x04,
-                                  0x00,  // SDU length (too small!)
-                                         // Payload:
-                                  0x00,
-                                  0x01,
-                                  0x02};
-  std::array<uint8_t, 8> pdu_1 = {// L2cap B-Frame:
-                                  0x04,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                         // Payload:
-                                  0x03,
-                                  0x04,
-                                  0x05,
-                                  0x06};
+  auto pdu_0 = MakeFirstKFrame(/*sdu_length=*/4, {0x00, 0x01, 0x02});
+  auto pdu_1 = MakeSubsequentKFrame({0x03, 0x04, 0x05, 0x06});
+
   RxEngine::HandlePduFromControllerReturnValue result_0 =
       engine().HandlePduFromController(pdu_0);
   ASSERT_TRUE(std::holds_alternative<std::monostate>(result_0));
 
-  RxEngine::HandlePduFromControllerReturnValue result_1 =
-      engine().HandlePduFromController(pdu_1);
-  ASSERT_TRUE(std::holds_alternative<L2capChannelEvent>(result_1));
-  EXPECT_EQ(std::get<L2capChannelEvent>(result_1),
-            L2capChannelEvent::kRxInvalid);
+  ExpectRxEvent(pdu_1, L2capChannelEvent::kRxInvalid);
 }
 
 TEST_F(CreditBasedFlowControlRxEngineTest, PayloadExceedsMps) {
-  std::array<uint8_t, 12> pdu = {// L2cap K-Frame:
-                                 0x08,
-                                 0x00,  // PDU length
-                                 0x60,
-                                 0x00,  // Local Channel ID
-                                 0x06,
-                                 0x00,  // SDU length
-                                        // Payload:
-                                 0x00,
-                                 0x01,
-                                 0x02,
-                                 0x03,
-                                 0x04,
-                                 0x05};
-  RxEngine::HandlePduFromControllerReturnValue result =
-      engine().HandlePduFromController(pdu);
-  ASSERT_TRUE(std::holds_alternative<L2capChannelEvent>(result));
-  EXPECT_EQ(std::get<L2capChannelEvent>(result), L2capChannelEvent::kRxInvalid);
+  auto pdu =
+      MakeFirstKFrame(/*sdu_length=*/6, {0x00, 0x01, 0x02, 0x03, 0x04, 0x05});
+  ExpectRxEvent(pdu, L2capChannelEvent::kRxInvalid);
 }
 
 TEST_F(CreditBasedFlowControlRxEngineTest, SduLengthExceedsMtu) {
-  std::array<uint8_t, 8> pdu = {// L2cap K-Frame:
-                                0x04,
-                                0x00,  // PDU length
-                                0x60,
-                                0x00,  // Local Channel ID
-                                0x08,
-                                0x00,  // SDU length
-                                       // Payload:
-                                0x00,
-                                0x01};
-  RxEngine::HandlePduFromControllerReturnValue result =
-      engine().HandlePduFromController(pdu);
-  ASSERT_TRUE(std::holds_alternative<L2capChannelEvent>(result));
-  EXPECT_EQ(std::get<L2capChannelEvent>(result), L2capChannelEvent::kRxInvalid);
+  auto pdu = MakeFirstKFrame(/*sdu_length=*/8, {0x00, 0x01});
+  ExpectRxEvent(pdu, L2capChannelEvent::kRxInvalid);
 }
 
 TEST_F(CreditBasedFlowControlRxEngineTest, BufferTooSmallForKFrame) {
@@ -266,81 +188,34 @@ TEST_F(CreditBasedFlowControlRxEngineTest, BufferTooSmallForKFrame) {
       0x04,
       0x00  // PDU length
   };
-  RxEngine::HandlePduFromControllerReturnValue result =
-      engine().HandlePduFromController(pdu);
-  ASSERT_TRUE(std::holds_alternative<L2capChannelEvent>(result));
-  EXPECT_EQ(std::get<L2capChannelEvent>(result), L2capChannelEvent::kRxInvalid);
+  ExpectRxEvent(pdu, L2capChannelEvent::kRxInvalid);
 }
 
 TEST_F(CreditBasedFlowControlRxEngineTest, OutOfMemory) {
   std::optional<multibuf::MultiBuf> large_buffer =
       multibuf_allocator().AllocateContiguous(kAllocatorSize);
   ASSERT_TRUE(large_buffer);
-  std::array<uint8_t, 8> pdu = {// L2cap K-Frame:
-                                0x04,
-                                0x00,  // PDU length
-                                0x60,
-                                0x00,  // Local Channel ID
-                                0x02,
-                                0x00,  // SDU length
-                                       // Payload:
-                                0x00,
-                                0x01};
-  RxEngine::HandlePduFromControllerReturnValue result =
-      engine().HandlePduFromController(pdu);
-  ASSERT_TRUE(std::holds_alternative<L2capChannelEvent>(result));
-  EXPECT_EQ(std::get<L2capChannelEvent>(result),
-            L2capChannelEvent::kRxOutOfMemory);
+  auto pdu = MakeFirstKFrame(/*sdu_length=*/2, {0x00, 0x01});
+  ExpectRxEvent(pdu, L2capChannelEvent::kRxOutOfMemory);
 }
 
 TEST_F(CreditBasedFlowControlRxEngineTest, AddCredits) {
   PW_TEST_ASSERT_OK(engine().AddRxCredits(10 - kCredits));
 
-  std::array<uint8_t, 9> pdu_0 = {// L2cap K-Frame:
-                                  0x05,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                  0x03,
-                                  0x00,  // SDU length
-                                         // Payload:
-                                  0x07,
-                                  0x08,
-                                  0x09};
-
+  auto pdu_0 = MakeFirstKFrame(/*sdu_length=*/3, {0x07, 0x08, 0x09});
   RxEngine::HandlePduFromControllerReturnValue result_0 =
       engine().HandlePduFromController(pdu_0);
   ASSERT_TRUE(std::holds_alternative<multibuf::MultiBuf>(result_0));
   EXPECT_EQ(replenished_credits(), 0u);
 
-  std::array<uint8_t, 9> pdu_1 = {// L2cap K-Frame:
-                                  0x05,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                  0x03,
-                                  0x00,  // SDU length
-                                         // Payload:
-                                  0x09,
-                                  0x09,
-                                  0x09};
+  auto pdu_1 = MakeFirstKFrame(/*sdu_length=*/3, {0x09, 0x09, 0x09});
   RxEngine::HandlePduFromControllerReturnValue result_1 =
       engine().HandlePduFromController(pdu_1);
   ASSERT_TRUE(std::holds_alternative<multibuf::MultiBuf>(result_1));
   // The threshold should not be exceeded
   EXPECT_EQ(replenished_credits(), 0u);
 
-  std::array<uint8_t, 9> pdu_2 = {// L2cap K-Frame:
-                                  0x05,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                  0x03,
-                                  0x00,  // SDU length
-                                         // Payload:
-                                  0x08,
-                                  0x09,
-                                  0x08};
+  auto pdu_2 = MakeFirstKFrame(/*sdu_length=*/3, {0x08, 0x09, 0x08});
   RxEngine::HandlePduFromControllerReturnValue result_2 =
       engine().HandlePduFromController(pdu_2);
   ASSERT_TRUE(std::holds_alternative<multibuf::MultiBuf>(result_2));
@@ -350,17 +225,7 @@ TEST_F(CreditBasedFlowControlRxEngineTest, AddCredits) {
 
 TEST_F(CreditBasedFlowControlRxEngineTest, Reset) {
   // Send first PDU of a segmented SDU.
-  std::array<uint8_t, 9> pdu_0 = {// L2cap K-Frame:
-                                  0x05,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                  0x07,
-                                  0x00,  // SDU length
-                                         // Payload:
-                                  0x00,
-                                  0x01,
-                                  0x02};
+  auto pdu_0 = MakeFirstKFrame(/*sdu_length=*/7, {0x00, 0x01, 0x02});
   RxEngine::HandlePduFromControllerReturnValue result_0 =
       engine().HandlePduFromController(pdu_0);
   ASSERT_TRUE(std::holds_alternative<std::monostate>(result_0));
@@ -370,17 +235,7 @@ TEST_F(CreditBasedFlowControlRxEngineTest, Reset) {
 
   // Send a new first PDU of a different SDU.
   const std::array<uint8_t, 3> kExpectedSdu = {0x0a, 0x0b, 0x0c};
-  std::array<uint8_t, 9> pdu_1 = {// L2cap K-Frame:
-                                  0x05,
-                                  0x00,  // PDU length
-                                  0x60,
-                                  0x00,  // Local Channel ID
-                                  0x03,
-                                  0x00,  // SDU length
-                                         // Payload:
-                                  0x0a,
-                                  0x0b,
-                                  0x0c};
+  auto pdu_1 = MakeFirstKFrame(/*sdu_length=*/3, {0x0a, 0x0b, 0x0c});
   RxEngine::HandlePduFromControllerReturnValue result_1 =
       engine().HandlePduFromController(pdu_1);
   // It should be complete because SDU length is 3 and we sent 3 bytes.
