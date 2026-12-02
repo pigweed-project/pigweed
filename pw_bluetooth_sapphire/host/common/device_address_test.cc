@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <map>
+#include <optional>
 #include <unordered_map>
 
 #include "pw_unit_test/framework.h"
@@ -360,6 +362,84 @@ TEST(DeviceAddressTest,
   // With a 32-bit uniform hash over 16,384 keys, the maximum bucket size is
   // bounded by a small constant instead of degenerating to kNumAddresses.
   EXPECT_LE(max_bucket_size, 16u);
+}
+
+TEST(DeviceAddressTest, LeAddrToDeviceAddr) {
+  using pw::bluetooth::emboss::LEAddressType;
+  using pw::bluetooth::emboss::LEExtendedAddressType;
+  using pw::bluetooth::emboss::LEPeerAddressType;
+  using pw::bluetooth::emboss::LEPeerAddressTypeNoAnon;
+  constexpr uint16_t kMaxAddressType = std::numeric_limits<uint8_t>::max();
+
+  EXPECT_EQ(DeviceAddress::Type::kLEPublic,
+            DeviceAddress::LeAddrToDeviceAddr(LEAddressType::PUBLIC));
+  EXPECT_EQ(DeviceAddress::Type::kLEPublic,
+            DeviceAddress::LeAddrToDeviceAddr(LEAddressType::PUBLIC_IDENTITY));
+  EXPECT_EQ(DeviceAddress::Type::kLERandom,
+            DeviceAddress::LeAddrToDeviceAddr(LEAddressType::RANDOM));
+  EXPECT_EQ(DeviceAddress::Type::kLERandom,
+            DeviceAddress::LeAddrToDeviceAddr(LEAddressType::RANDOM_IDENTITY));
+  constexpr uint16_t kLeAddrStart =
+      static_cast<uint16_t>(LEAddressType::RANDOM_IDENTITY) + 1;
+  for (uint16_t v = kLeAddrStart; v <= kMaxAddressType; ++v) {
+    EXPECT_EQ(std::nullopt,
+              DeviceAddress::LeAddrToDeviceAddr(static_cast<LEAddressType>(v)))
+        << "v=" << v;
+  }
+
+  EXPECT_EQ(DeviceAddress::Type::kLEPublic,
+            DeviceAddress::LeAddrToDeviceAddr(LEPeerAddressType::PUBLIC));
+  EXPECT_EQ(DeviceAddress::Type::kLERandom,
+            DeviceAddress::LeAddrToDeviceAddr(LEPeerAddressType::RANDOM));
+  EXPECT_EQ(DeviceAddress::Type::kLEAnonymous,
+            DeviceAddress::LeAddrToDeviceAddr(LEPeerAddressType::ANONYMOUS));
+  constexpr uint16_t kLePeerAddrStart =
+      static_cast<uint16_t>(LEPeerAddressType::RANDOM) + 1;
+  constexpr uint16_t kLePeerAddrAnon =
+      static_cast<uint16_t>(LEPeerAddressType::ANONYMOUS);
+  for (uint16_t v = kLePeerAddrStart; v < kLePeerAddrAnon; ++v) {
+    EXPECT_EQ(
+        std::nullopt,
+        DeviceAddress::LeAddrToDeviceAddr(static_cast<LEPeerAddressType>(v)))
+        << "v=" << v;
+  }
+
+  EXPECT_EQ(DeviceAddress::Type::kLEPublic,
+            DeviceAddress::LeAddrToDeviceAddr(LEPeerAddressTypeNoAnon::PUBLIC));
+  EXPECT_EQ(DeviceAddress::Type::kLERandom,
+            DeviceAddress::LeAddrToDeviceAddr(LEPeerAddressTypeNoAnon::RANDOM));
+  constexpr uint16_t kLePeerNoAnonStart =
+      static_cast<uint16_t>(LEPeerAddressTypeNoAnon::RANDOM) + 1;
+  for (uint16_t v = kLePeerNoAnonStart; v <= kMaxAddressType; ++v) {
+    EXPECT_EQ(std::nullopt,
+              DeviceAddress::LeAddrToDeviceAddr(
+                  static_cast<LEPeerAddressTypeNoAnon>(v)))
+        << "v=" << v;
+  }
+
+  EXPECT_EQ(DeviceAddress::Type::kLEPublic,
+            DeviceAddress::LeAddrToDeviceAddr(LEExtendedAddressType::PUBLIC));
+  EXPECT_EQ(DeviceAddress::Type::kLEPublic,
+            DeviceAddress::LeAddrToDeviceAddr(
+                LEExtendedAddressType::PUBLIC_IDENTITY));
+  EXPECT_EQ(DeviceAddress::Type::kLERandom,
+            DeviceAddress::LeAddrToDeviceAddr(LEExtendedAddressType::RANDOM));
+  EXPECT_EQ(DeviceAddress::Type::kLERandom,
+            DeviceAddress::LeAddrToDeviceAddr(
+                LEExtendedAddressType::RANDOM_IDENTITY));
+  EXPECT_EQ(
+      DeviceAddress::Type::kLEAnonymous,
+      DeviceAddress::LeAddrToDeviceAddr(LEExtendedAddressType::ANONYMOUS));
+  constexpr uint16_t kLeExtAddrStart =
+      static_cast<uint16_t>(LEExtendedAddressType::RANDOM_IDENTITY) + 1;
+  constexpr uint16_t kLeExtAddrAnon =
+      static_cast<uint16_t>(LEExtendedAddressType::ANONYMOUS);
+  for (uint16_t v = kLeExtAddrStart; v < kLeExtAddrAnon; ++v) {
+    EXPECT_EQ(std::nullopt,
+              DeviceAddress::LeAddrToDeviceAddr(
+                  static_cast<LEExtendedAddressType>(v)))
+        << "v=" << v;
+  }
 }
 
 }  // namespace

@@ -14,6 +14,9 @@
 
 #include "pw_bluetooth_sapphire/internal/host/hci/android_batch_low_energy_scanner.h"
 
+#include <cstring>
+#include <vector>
+
 #include "pw_bluetooth/hci_common.emb.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/vendor_protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/advertising_packet_filter.h"
@@ -814,6 +817,91 @@ TEST_F(AndroidBatchLowEnergyScannerTest,
   RunFor(AndroidBatchLowEnergyScanner::kMaxReadDelay);
   RunUntilIdle();
   EXPECT_EQ(2, peers_found);
+}
+
+TEST_F(AndroidBatchLowEnergyScannerTest,
+       ReadScanResultsSkipsInvalidAddressTypeAndDeliversValidRecord) {
+  int read_count = 0;
+  test_device()->pause_responses_for_opcode(
+      android_hci::kLEBatchScan, [&](fit::closure resume) {
+        read_count++;
+        if (read_count > 1) {
+          // Clear peers so the follow-up read returns 0 records and ends chain.
+          test_device()->RemovePeer(kPublicAddr1);
+          test_device()->RemovePeer(kPublicAddr2);
+          resume();
+        }
+      });
+
+  std::vector<DeviceAddress> found_addresses;
+  set_peer_found_callback([&](const LowEnergyScanResult& result) {
+    found_addresses.push_back(result.address());
+  });
+
+  test_device()->SendScanStorageThresholdBreachEvent();
+  RunUntilIdle();
+  ASSERT_EQ(1, read_count);
+
+  const size_t record_size =
+      android_emb::LEBatchScanFullResult::MinSizeInBytes() +
+      kPlainAdvDataBytes.size();
+  const size_t packet_size =
+      android_emb::LEBatchScanReadResultsCommandCompleteEvent::
+          MinSizeInBytes() +
+      2 * record_size;
+
+  auto event = hci::EventPacket::New<
+      android_emb::LEBatchScanReadResultsCommandCompleteEventWriter>(
+      hci_spec::kCommandCompleteEventCode, packet_size);
+  auto view = event.view_t();
+  view.command_complete().num_hci_command_packets().Write(1);
+  view.command_complete().command_opcode_uint().Write(
+      android_hci::kLEBatchScan);
+  view.status().Write(pw::bluetooth::emboss::StatusCode::SUCCESS);
+  view.sub_opcode().Write(
+      android_emb::BatchScanSubOpcode::READ_RESULT_PARAMETERS);
+  view.read_mode().Write(android_emb::BatchScanReadMode::FULL);
+  view.num_records().Write(2);
+
+  uint8_t* records_base = view.full_results().BackingStorage().begin();
+
+  // Record 0: invalid peer_address_type 0x05.
+  android_emb::LEBatchScanFullResultWriter bad_record(records_base,
+                                                      record_size);
+  bad_record.peer_address().CopyFrom(kPublicAddr1.value().view());
+  bad_record.peer_address_type().UncheckedWrite(
+      static_cast<pw::bluetooth::emboss::LEAddressType>(0x05));
+  bad_record.tx_power().Write(0);
+  bad_record.rssi().Write(-60);
+  bad_record.timestamp().Write(0);
+  bad_record.advertising_data_length().Write(kPlainAdvDataBytes.size());
+  std::memcpy(bad_record.advertising_data().BackingStorage().begin(),
+              kPlainAdvDataBytes.data(),
+              kPlainAdvDataBytes.size());
+  bad_record.scan_response_length().Write(0);
+
+  // Record 1: valid peer_address_type PUBLIC.
+  android_emb::LEBatchScanFullResultWriter good_record(
+      records_base + record_size, record_size);
+  good_record.peer_address().CopyFrom(kPublicAddr3.value().view());
+  good_record.peer_address_type().Write(
+      pw::bluetooth::emboss::LEAddressType::PUBLIC);
+  good_record.tx_power().Write(0);
+  good_record.rssi().Write(-50);
+  good_record.timestamp().Write(0);
+  good_record.advertising_data_length().Write(kPlainAdvDataBytes.size());
+  std::memcpy(good_record.advertising_data().BackingStorage().begin(),
+              kPlainAdvDataBytes.data(),
+              kPlainAdvDataBytes.size());
+  good_record.scan_response_length().Write(0);
+
+  test_device()->SendCommandChannelPacket(event.data());
+  RunUntilIdle();
+
+  ASSERT_EQ(1u, found_addresses.size());
+  EXPECT_EQ(kPublicAddr3, found_addresses[0]);
+  EXPECT_EQ(2, read_count);
+  EXPECT_TRUE(wake_alarm_provider().HasPendingAlarms());
 }
 
 }  // namespace bt::hci

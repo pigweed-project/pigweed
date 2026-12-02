@@ -216,6 +216,7 @@ static std::optional<std::tuple<DeviceAddress, bool>> BuildDeviceAddress(
       break;
     case pw::bluetooth::emboss::LEAddressType::PUBLIC:
     case pw::bluetooth::emboss::LEAddressType::RANDOM:
+    default:
       resolved = false;
       break;
   }

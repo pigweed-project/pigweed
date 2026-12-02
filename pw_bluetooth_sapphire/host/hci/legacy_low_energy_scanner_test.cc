@@ -14,6 +14,9 @@
 
 #include "pw_bluetooth_sapphire/internal/host/hci/legacy_low_energy_scanner.h"
 
+#include <cstring>
+#include <vector>
+
 #include "pw_bluetooth/hci_events.emb.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/advertising_packet_filter.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/fake_local_address_delegate.h"
@@ -297,6 +300,70 @@ TEST_F(LegacyLowEnergyScannerTest, ParseAdvertisingReportsInvalidAddressType) {
 
   test_device()->SendCommandChannelPacket(buffer);
   RunUntilIdle();
+
+  // 0xFF (anonymous in extended advertising) is also invalid in legacy reports.
+  buffer[5] = 0xFF;
+  test_device()->SendCommandChannelPacket(buffer);
+  RunUntilIdle();
+}
+
+TEST_F(LegacyLowEnergyScannerTest,
+       ParseAdvertisingReportsSkipsInvalidAddressTypeAndDeliversValidReport) {
+  const size_t report_size = report_prefix_size + kPlainAdvDataBytes.size();
+  const size_t packet_size = event_prefix_size + 2 * report_size;
+
+  auto event = hci::EventPacket::New<
+      pw::bluetooth::emboss::LEAdvertisingReportSubeventWriter>(
+      hci_spec::kLEMetaEventCode, packet_size);
+  auto packet = event.view_t();
+  packet.le_meta_event().subevent_code().Write(
+      hci_spec::kLEAdvertisingReportSubeventCode);
+  packet.num_reports().Write(2);
+
+  uint8_t* reports_base = packet.reports().BackingStorage().begin();
+  const DeviceAddress kRandomAddr(DeviceAddress::Type::kLERandom, {2});
+
+  // First report has out-of-range address_type 0x05.
+  pw::bluetooth::emboss::LEAdvertisingReportDataWriter bad_report(reports_base,
+                                                                  report_size);
+  bad_report.event_type().Write(pw::bluetooth::emboss::LEAdvertisingEventType::
+                                    CONNECTABLE_AND_SCANNABLE_UNDIRECTED);
+  bad_report.address_type().UncheckedWrite(
+      static_cast<pw::bluetooth::emboss::LEAddressType>(0x05));
+  bad_report.address().CopyFrom(kRandomAddr.value().view());
+  bad_report.data_length().Write(kPlainAdvDataBytes.size());
+  std::memcpy(bad_report.data().BackingStorage().begin(),
+              kPlainAdvDataBytes.data(),
+              kPlainAdvDataBytes.size());
+  bad_report.rssi().Write(-60);
+
+  // Second report has a valid public address.
+  pw::bluetooth::emboss::LEAdvertisingReportDataWriter good_report(
+      reports_base + report_size, report_size);
+  good_report.event_type().Write(pw::bluetooth::emboss::LEAdvertisingEventType::
+                                     CONNECTABLE_AND_SCANNABLE_UNDIRECTED);
+  good_report.address_type().Write(
+      pw::bluetooth::emboss::LEAddressType::PUBLIC);
+  good_report.address().CopyFrom(kPublicAddr.value().view());
+  good_report.data_length().Write(kPlainAdvDataBytes.size());
+  std::memcpy(good_report.data().BackingStorage().begin(),
+              kPlainAdvDataBytes.data(),
+              kPlainAdvDataBytes.size());
+  good_report.rssi().Write(-50);
+
+  std::vector<DeviceAddress> found_peers;
+  set_peer_found_callback([&](const LowEnergyScanResult& result) {
+    found_peers.push_back(result.address());
+  });
+
+  ASSERT_TRUE(StartScan(/*active=*/false));
+  RunUntilIdle();
+
+  test_device()->SendCommandChannelPacket(event.data());
+  RunUntilIdle();
+
+  ASSERT_EQ(1u, found_peers.size());
+  EXPECT_EQ(kPublicAddr, found_peers[0]);
 }
 
 // Verify that receiving a truncated LE Advertising Report event packet

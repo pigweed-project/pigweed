@@ -15,6 +15,7 @@
 #include "pw_bluetooth_sapphire/internal/host/hci/extended_low_energy_scanner.h"
 
 #include <unordered_map>
+#include <vector>
 
 #include "pw_bluetooth_sapphire/internal/host/hci/advertising_packet_filter.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/fake_local_address_delegate.h"
@@ -506,6 +507,65 @@ TEST_F(ExtendedLowEnergyScannerTest,
   set_peer_found_callback([&](const LowEnergyScanResult&) { FAIL(); });
 
   RunUntilIdle();
+}
+
+TEST_F(ExtendedLowEnergyScannerTest,
+       ParseAdvertisingReportsSkipsInvalidAddressTypeAndDeliversValidReports) {
+  const size_t data_size = peer(1)->advertising_data().size();
+  const size_t single_report_size = report_prefix_size + data_size;
+  const size_t reports_size = 3 * single_report_size;
+  const size_t packet_size = event_prefix_size + reports_size;
+
+  auto event = hci::EventPacket::New<LEExtendedAdvertisingReportSubeventWriter>(
+      hci_spec::kLEMetaEventCode, packet_size);
+  auto packet = event.view_t();
+  packet.le_meta_event().subevent_code().Write(
+      hci_spec::kLEExtendedAdvertisingReportSubeventCode);
+  packet.num_reports().Write(3);
+
+  uint8_t* reports_base = packet.reports().BackingStorage().begin();
+
+  // Report 0: out-of-range address_type 0x05 (must be skipped).
+  LEExtendedAdvertisingReportDataWriter bad_report(reports_base,
+                                                   single_report_size);
+  peer(2)->FillExtendedAdvertisingReport(bad_report,
+                                         peer(2)->advertising_data(),
+                                         /*is_fragmented=*/false,
+                                         /*is_scan_response=*/false);
+  bad_report.address_type().UncheckedWrite(
+      static_cast<pw::bluetooth::emboss::LEExtendedAddressType>(0x05));
+
+  // Report 1: anonymous address_type 0xFF (valid for extended advertising).
+  LEExtendedAdvertisingReportDataWriter anon_report(
+      reports_base + single_report_size, single_report_size);
+  peer(1)->FillExtendedAdvertisingReport(anon_report,
+                                         peer(1)->advertising_data(),
+                                         /*is_fragmented=*/false,
+                                         /*is_scan_response=*/false);
+  anon_report.event_type().connectable().Write(false);
+  anon_report.event_type().scannable().Write(false);
+  anon_report.address_type().Write(
+      pw::bluetooth::emboss::LEExtendedAddressType::ANONYMOUS);
+
+  // Report 2: valid address from peer(1).
+  LEExtendedAdvertisingReportDataWriter good_report(
+      reports_base + 2 * single_report_size, single_report_size);
+  peer(1)->FillExtendedAdvertisingReport(good_report,
+                                         peer(1)->advertising_data(),
+                                         /*is_fragmented=*/false,
+                                         /*is_scan_response=*/false);
+
+  std::vector<DeviceAddress> found_addresses;
+  set_peer_found_callback([&](const LowEnergyScanResult& result) {
+    found_addresses.push_back(result.address());
+  });
+
+  test_device()->SendCommandChannelPacket(event.data());
+  RunUntilIdle();
+
+  ASSERT_EQ(2u, found_addresses.size());
+  EXPECT_EQ(DeviceAddress::Type::kLEAnonymous, found_addresses[0].type());
+  EXPECT_EQ(peer(1)->address(), found_addresses[1]);
 }
 
 // Verify that receiving a truncated LE Extended Advertising Report event packet
