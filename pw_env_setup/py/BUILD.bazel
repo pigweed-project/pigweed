@@ -35,6 +35,7 @@ exports_files([
     "pw_env_setup/virtualenv_setup/upstream_requirements_darwin_lock.txt",
     "pw_env_setup/virtualenv_setup/upstream_requirements_linux_lock.txt",
     "pw_env_setup/virtualenv_setup/upstream_requirements_windows_lock.txt",
+    "pw_env_setup/virtualenv_setup/zephyr_constraint.list",
 ] + glob(["pw_env_setup/**/*.json"]))
 
 compile_pip_requirements(
@@ -183,6 +184,7 @@ pw_py_library(
         "pw_env_setup/virtualenv_setup/constraint.list",
         "pw_env_setup/virtualenv_setup/constraint_hashes_linux.list",
         "pw_env_setup/virtualenv_setup/python_base_requirements.txt",
+        "pw_env_setup/virtualenv_setup/zephyr_constraint.list",
         # LINT.ThenChange(//pw_env_setup/py/BUILD.bazel,//pw_env_setup/py/BUILD.gn,//pw_env_setup/py/setup.cfg)
         ":pigweed_json",
     ],

@@ -132,11 +132,17 @@ class Zephyr(pw_package.git_repo.GitRepo):
         super().install(path)
 
         self.__populate_download_cache_from_cipd(path)
-        with importlib.resources.as_file(
-            importlib.resources.files(pw_env_setup.virtualenv_setup).joinpath(
-                'constraint.list'
-            )
-        ) as constraint:
+        virtualenv_setup_files = importlib.resources.files(
+            pw_env_setup.virtualenv_setup
+        )
+        with (
+            importlib.resources.as_file(
+                virtualenv_setup_files.joinpath('constraint.list')
+            ) as constraint,
+            importlib.resources.as_file(
+                virtualenv_setup_files.joinpath('zephyr_constraint.list')
+            ) as zephyr_constraint,
+        ):
             # spsdk is not compatible with newer versions of
             #   click, cryptography, setuptools
             # spsdk is specified in the zephyr requirements-extras.txt file:
@@ -165,9 +171,8 @@ class Zephyr(pw_package.git_repo.GitRepo):
                     f'{path}/scripts/requirements.txt',
                     '-c',
                     str(constraint),
-                    # Pin zephyr numpy to a version with prebuilts available for
-                    # Python: 3.11, 3.12, 3.13, 3.14
-                    'numpy==2.3.5',
+                    '-c',
+                    str(zephyr_constraint),
                 ]
             )
 
