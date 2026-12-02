@@ -379,13 +379,36 @@ pw_source_set("vector") {
   public = [ "public/pw_containers/vector.h" ]
 }
 
+pw_source_set("vector_common") {
+  public = [ "public/pw_containers/internal/generic_vector.h" ]
+  public_configs = [ ":public_include_path" ]
+  visibility = [ ":*" ]
+  public_deps = [
+    ":common",
+    ":iterator",
+    "$dir_pigweed/third_party/fuchsia:stdcompat",
+    "$dir_pw_numeric:checked_arithmetic",
+    dir_pw_assert,
+  ]
+}
+
+pw_source_set("inline_vector") {
+  public_configs = [ ":public_include_path" ]
+  public_deps = [
+    ":raw_storage",
+    ":vector_common",
+  ]
+  public = [ "public/pw_containers/inline_vector.h" ]
+}
+
 pw_source_set("dynamic_vector") {
   public_configs = [ ":public_include_path" ]
   public = [ "public/pw_containers/dynamic_vector.h" ]
   public_deps = [
-    ":dynamic_deque",
-    ":iterator",
+    ":vector_common",
+    "$dir_pw_numeric:saturating_arithmetic",
     dir_pw_allocator,
+    dir_pw_assert,
   ]
 }
 
@@ -548,6 +571,7 @@ pw_test_group("tests") {
     ":inline_deque_test",
     ":inline_queue_test",
     ":inline_var_len_entry_queue_test",
+    ":inline_vector_test",
     ":intrusive_forward_list_test",
     ":intrusive_queue_test",
     ":intrusive_item_test",
@@ -838,13 +862,28 @@ pw_test("vector_test") {
   negative_compilation_tests = true
 }
 
+pw_test("inline_vector_test") {
+  sources = [ "inline_vector_test.cc" ]
+  deps = [
+    ":inline_vector",
+    ":test_helpers",
+    dir_pw_polyfill,
+  ]
+
+  negative_compilation_tests = true
+}
+
 pw_test("dynamic_vector_test") {
   sources = [ "dynamic_vector_test.cc" ]
   deps = [
     ":dynamic_vector",
     ":test_helpers",
+    "$dir_pw_allocator:null_allocator",
     "$dir_pw_allocator:testing",
+    dir_pw_polyfill,
   ]
+
+  negative_compilation_tests = true
 }
 
 pw_test("dynamic_ptr_vector_test") {

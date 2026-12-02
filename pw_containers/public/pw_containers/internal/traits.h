@@ -15,8 +15,15 @@
 
 #include <iterator>
 #include <type_traits>
+#include <utility>
 
 namespace pw::containers::internal {
+
+template <typename T>
+using EnableIfIterable =
+    std::enable_if_t<true,
+                     decltype(std::declval<const T&>().begin(),
+                              std::declval<const T&>().end())>;
 
 template <typename Iterator>
 using EnableIfInputIterator = std::enable_if_t<std::is_convertible_v<

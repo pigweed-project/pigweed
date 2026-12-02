@@ -406,7 +406,7 @@ class DynamicPtrVector {
     vector_.clear();
   }
 
-  /// @copydoc DynamicDeque::reset
+  /// @copydoc DynamicVector::reset
   void reset() {
     clear();
     vector_.reset();

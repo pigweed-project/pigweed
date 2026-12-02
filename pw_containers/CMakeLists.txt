@@ -415,6 +415,29 @@ pw_add_library(pw_containers.vector INTERFACE
     pw_toolchain.constexpr_tag
 )
 
+pw_add_library(pw_containers._vector_common INTERFACE
+  HEADERS
+    public/pw_containers/internal/generic_vector.h
+  PUBLIC_INCLUDES
+    public
+  PUBLIC_DEPS
+    pw_assert
+    pw_containers._common
+    pw_containers.iterator
+    pw_numeric.checked_arithmetic
+    pw_third_party.fuchsia.stdcompat
+)
+
+pw_add_library(pw_containers.inline_vector INTERFACE
+  HEADERS
+    public/pw_containers/inline_vector.h
+  PUBLIC_INCLUDES
+    public
+  PUBLIC_DEPS
+    pw_containers._raw_storage
+    pw_containers._vector_common
+)
+
 pw_add_library(pw_containers.dynamic_vector INTERFACE
   HEADERS
     public/pw_containers/dynamic_vector.h
@@ -422,8 +445,9 @@ pw_add_library(pw_containers.dynamic_vector INTERFACE
     public
   PUBLIC_DEPS
     pw_allocator
-    pw_containers.dynamic_deque
-    pw_containers.iterator
+    pw_assert
+    pw_containers._vector_common
+    pw_numeric.saturating_arithmetic
 )
 
 pw_add_library(pw_containers.dynamic_ptr_vector INTERFACE
@@ -907,13 +931,29 @@ pw_add_test(pw_containers.vector_test
     pw_containers
 )
 
+pw_add_test(pw_containers.inline_vector_test
+  SOURCES
+    inline_vector_test.cc
+  PRIVATE_DEPS
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_containers._test_helpers
+    pw_containers.inline_vector
+    pw_polyfill
+  GROUPS
+    modules
+    pw_containers
+)
+
 pw_add_test(pw_containers.dynamic_vector_test
   SOURCES
     dynamic_vector_test.cc
   PRIVATE_DEPS
+    pw_allocator.null_allocator
     pw_allocator.testing
+    pw_compilation_testing._pigweed_only_negative_compilation
     pw_containers._test_helpers
     pw_containers.dynamic_vector
+    pw_polyfill
   GROUPS
     modules
     pw_containers

@@ -16,16 +16,65 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <limits>
 #include <utility>
 
 #include "pw_allocator/fault_injecting_allocator.h"
+#include "pw_allocator/null_allocator.h"
 #include "pw_allocator/testing.h"
+#include "pw_compilation_testing/negative_compilation.h"
 #include "pw_containers/internal/test_helpers.h"
+#include "pw_polyfill/language_feature_macros.h"
 #include "pw_unit_test/framework.h"
 
 namespace {
 
+using pw::containers::test::CopyOnly;
 using pw::containers::test::Counter;
+using pw::containers::test::MoveOnly;
+
+class InputIt {
+ public:
+  using iterator_category = std::input_iterator_tag;
+  using value_type = int;
+  using difference_type = void;
+  using pointer = const int*;
+  using reference = const int&;
+
+  explicit constexpr InputIt(value_type value) : value_(value) {}
+
+  constexpr InputIt(const InputIt&) = default;
+  constexpr InputIt& operator=(const InputIt&) = default;
+
+  constexpr InputIt& operator++() {
+    value_ += 1;
+    return *this;
+  }
+  constexpr void operator++(int) { operator++(); }
+
+  constexpr pointer operator->() const { return &value_; }
+  constexpr reference operator*() const { return value_; }
+
+  constexpr bool operator!=(const InputIt& other) const {
+    return value_ != other.value_;
+  }
+
+ private:
+  value_type value_;
+};
+
+PW_CONSTINIT pw::allocator::NullAllocator null_allocator;
+PW_CONSTINIT const pw::DynamicVector<int> kEmpty(null_allocator);
+
+TEST(DynamicVector, Constinit) {
+  EXPECT_TRUE(kEmpty.empty());
+
+  for (auto unused : kEmpty) {
+    ADD_FAILURE() << unused;
+  }
+}
 
 class DynamicVectorTest : public ::testing::Test {
  protected:
@@ -34,10 +83,6 @@ class DynamicVectorTest : public ::testing::Test {
   pw::allocator::test::AllocatorForTest<1024> allocator_for_test_;
   pw::allocator::test::FaultInjectingAllocator allocator_;
 };
-
-TEST_F(DynamicVectorTest, BasicOperations) {
-  pw::DynamicVector<Counter> queue(allocator_);
-}
 
 TEST_F(DynamicVectorTest, Constructor) {
   pw::DynamicVector<Counter> vec(allocator_);
@@ -634,5 +679,141 @@ TEST_F(DynamicVectorTest, Swap) {
   EXPECT_EQ(vec2.size(), 2u);
   EXPECT_EQ(vec2[0], 1);
 }
+
+TEST_F(DynamicVectorTest, MoveConstruct) {
+  pw::DynamicVector<MoveOnly> vec(allocator_);
+  vec.emplace_back(1);
+  vec.emplace_back(2);
+  vec.emplace_back(3);
+
+  pw::DynamicVector<MoveOnly> moved_into(std::move(vec));
+  EXPECT_EQ(vec.size(), 0u);  // NOLINT(bugprone-use-after-move)
+  EXPECT_EQ(vec.capacity(), 0u);
+  EXPECT_EQ(vec.data(), nullptr);
+
+  ASSERT_EQ(moved_into.size(), 3u);
+  EXPECT_EQ(moved_into[0].value, 1);
+  EXPECT_EQ(moved_into[1].value, 2);
+  EXPECT_EQ(moved_into[2].value, 3);
+}
+
+TEST_F(DynamicVectorTest, SelfMoveAssign) {
+  pw::DynamicVector<Counter> vec(allocator_);
+  vec.assign({1, 2, 3});
+  Counter::Reset();
+
+  pw::DynamicVector<Counter>* vec_ptr = &vec;  // Avoid self-move warnings.
+  vec = std::move(*vec_ptr);
+  EXPECT_EQ(vec.size(), 3u);
+  EXPECT_EQ(vec[0], 1);
+  EXPECT_EQ(vec[1], 2);
+  EXPECT_EQ(vec[2], 3);
+  EXPECT_EQ(Counter::destroyed, 0);
+}
+
+TEST_F(DynamicVectorTest, InsertInputIterator) {
+  pw::DynamicVector<int> vec(allocator_);
+  vec.assign({1, 5});
+
+  auto it = vec.insert(vec.begin() + 1, InputIt(2), InputIt(5));
+  EXPECT_EQ(it, vec.begin() + 1);
+  ASSERT_EQ(vec.size(), 5u);
+  EXPECT_EQ(vec[0], 1);
+  EXPECT_EQ(vec[1], 2);
+  EXPECT_EQ(vec[2], 3);
+  EXPECT_EQ(vec[3], 4);
+  EXPECT_EQ(vec[4], 5);
+
+  // When capacity is already reserved, inserting from an InputIt must not
+  // allocate any temporary buffer.
+  vec.reserve_exact(8);
+  allocator_.DisableAll();
+  it = vec.insert(vec.begin() + 1, InputIt(10), InputIt(13));
+  EXPECT_EQ(it, vec.begin() + 1);
+  ASSERT_EQ(vec.size(), 8u);
+  EXPECT_EQ(vec[0], 1);
+  EXPECT_EQ(vec[1], 10);
+  EXPECT_EQ(vec[2], 11);
+  EXPECT_EQ(vec[3], 12);
+  EXPECT_EQ(vec[4], 2);
+}
+
+TEST_F(DynamicVectorTest, CopyOnlySupport) {
+  pw::DynamicVector<CopyOnly> vec(allocator_);
+  vec.reserve_exact(2);
+  vec.emplace_back(1);
+  vec.emplace_back(3);
+
+  // Trigger ReallocateBuffer and ShiftRight on CopyOnly elements.
+  const CopyOnly two(2);
+  vec.insert(vec.begin() + 1, two);
+  ASSERT_EQ(vec.size(), 3u);
+  EXPECT_EQ(vec[0].value, 1);
+  EXPECT_EQ(vec[1].value, 2);
+  EXPECT_EQ(vec[2].value, 3);
+
+  vec.erase(vec.begin() + 1);
+  ASSERT_EQ(vec.size(), 2u);
+  EXPECT_EQ(vec[0].value, 1);
+  EXPECT_EQ(vec[1].value, 3);
+}
+
+TEST_F(DynamicVectorTest, Compare) {
+  pw::DynamicVector<int> v1(allocator_);
+  pw::DynamicVector<int> v2(allocator_);
+  pw::DynamicVector<int> v3(allocator_);
+  v1.assign({1, 2, 3});
+  v2.assign({1, 2, 3});
+  v3.assign({1, 2, 4});
+
+  EXPECT_EQ(v1, v2);
+  EXPECT_NE(v1, v3);
+  EXPECT_LT(v1, v3);
+  EXPECT_LE(v1, v2);
+  EXPECT_LE(v1, v3);
+  EXPECT_GT(v3, v1);
+  EXPECT_GE(v2, v1);
+  EXPECT_GE(v3, v1);
+}
+
+TEST_F(DynamicVectorTest, MaxSizeAndUint8Overflow) {
+  EXPECT_EQ((pw::DynamicVector<int, uint8_t>(allocator_).max_size()), 255u);
+  EXPECT_EQ((pw::DynamicVector<int, uint16_t>(allocator_).max_size()), 65535u);
+  EXPECT_EQ((pw::DynamicVector<int, uint32_t>(allocator_).max_size()),
+            std::numeric_limits<uint32_t>::max());
+
+  pw::DynamicVector<int, uint8_t> vec(allocator_);
+  std::array<int, 256> large_range{};
+  EXPECT_FALSE(vec.try_assign(large_range.begin(), large_range.end()));
+  EXPECT_TRUE(vec.empty());
+  EXPECT_FALSE(
+      vec.try_insert(vec.begin(), large_range.begin(), large_range.end())
+          .has_value());
+  EXPECT_TRUE(vec.empty());
+}
+
+// Check padding / layout of the object.
+struct Uint8Layout {
+  uint8_t fields[2];
+  void* allocator;
+  void* buffer;
+};
+
+struct Uint16Layout {
+  uint16_t fields[2];
+  void* allocator;
+  void* buffer;
+};
+
+static_assert(sizeof(pw::DynamicVector<int, uint8_t>) == sizeof(Uint8Layout));
+static_assert(sizeof(pw::DynamicVector<long long, uint16_t>) ==
+              sizeof(Uint16Layout));
+static_assert(sizeof(pw::DynamicVector<int, uint32_t>) ==
+              2 * sizeof(uint32_t) + 2 * sizeof(void*));
+
+#if PW_NC_TEST(DynamicVector_FullHidden)
+PW_NC_EXPECT("(is inaccessible|is (a )?private member of)");
+void Test(pw::DynamicVector<int>& vector) { (void)vector.full(); }
+#endif
 
 }  // namespace

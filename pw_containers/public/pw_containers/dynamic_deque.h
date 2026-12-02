@@ -220,9 +220,6 @@ class DynamicDeque
   template <typename, typename>
   friend class containers::internal::GenericQueue;
 
-  template <typename, typename>
-  friend class DynamicVector;  // Allow direct access to data()
-
   static constexpr bool kFixedCapacity = false;  // uses dynamic allocation
 
   // Hide full() since the capacity can grow.

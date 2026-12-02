@@ -59,7 +59,7 @@ pw_add_library(pw_transfer.handler_allocator STATIC
   PUBLIC_DEPS
     pw_assert
     pw_allocator
-    pw_containers.dynamic_vector
+    pw_containers.dynamic_deque
     pw_sync.mutex
     pw_transfer.core
 )

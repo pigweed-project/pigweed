@@ -36,10 +36,6 @@
 
 namespace pw::containers::internal {
 
-template <typename T>
-using EnableIfIterable =
-    std::enable_if_t<true, decltype(T().begin(), T().end())>;
-
 /// @module{pw_containers}
 
 /// @addtogroup pw_containers_queues
@@ -651,7 +647,7 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   }
 
   template <typename ForwardIt>
-  void MoveAt(size_type absolute_index, size_type count, ForwardIt first) {
+  void CopyAt(size_type absolute_index, size_type count, ForwardIt first) {
     // Optimize insertion using at most two contiguous destination ranges.
     // For trivially copyable types, this can allow the compiler to use memcpy()
     // rather than copying item-by-item.
@@ -662,10 +658,11 @@ class GenericDeque : public GenericDequeBase<SizeType> {
         std::min(count, static_cast<size_type>(capacity() - absolute_index));
     const size_type second_segment_count = count - first_segment_count;
 
-    auto [mid, _] = std::uninitialized_move_n(
+    std::uninitialized_copy_n(
         first, first_segment_count, data() + absolute_index);
     if (second_segment_count > 0) {
-      std::uninitialized_move_n(mid, second_segment_count, data());
+      std::advance(first, first_segment_count);
+      std::uninitialized_copy_n(first, second_segment_count, data());
     }
   }
 
@@ -764,7 +761,7 @@ bool GenericDeque<Derived, ValueType, SizeType>::try_assign(It start,
 
   clear();
   Base::PushBack(count);
-  std::uninitialized_move(start, finish, data());
+  std::uninitialized_copy(start, finish, data());
   return true;
 }
 
@@ -1023,7 +1020,7 @@ GenericDeque<Derived, ValueType, SizeType>::try_insert(const_iterator pos,
     return std::nullopt;
   }
 
-  MoveAt(Base::AbsoluteIndex(pos.pos_), count, first);
+  CopyAt(Base::AbsoluteIndex(pos.pos_), count, first);
   return it;
 }
 
@@ -1078,7 +1075,7 @@ GenericDeque<Derived, ValueType, SizeType>::try_insert_shift_right(
     return std::nullopt;
   }
   ShiftRight(pos.pos_, count);
-  MoveAt(Base::AbsoluteIndex(pos.pos_), count, first);
+  CopyAt(Base::AbsoluteIndex(pos.pos_), count, first);
   return it;
 }
 

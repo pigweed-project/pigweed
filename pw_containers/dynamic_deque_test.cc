@@ -674,6 +674,60 @@ TEST_F(DynamicDequeWrappedTest, Insert_InputIterator_MoreThanSize) {
       Equal(deque_, std::array{1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 2}));
 }
 
+TEST_F(DynamicDequeTest, Assign_ForwardIterator_CopiesNotMoves) {
+  pw::DynamicDeque<Counter> deque(allocator_);
+  std::array<Counter, 4> source = {
+      Counter(1), Counter(2), Counter(3), Counter(4)};
+  Counter::Reset();
+  deque.assign(source.begin(), source.end());
+  EXPECT_EQ(Counter::moved, 0);
+  EXPECT_EQ(deque.size(), 4u);
+  EXPECT_EQ(source[0].value, 1);
+  EXPECT_EQ(source[1].value, 2);
+  EXPECT_EQ(source[2].value, 3);
+  EXPECT_EQ(source[3].value, 4);
+
+  std::array<CopyOnly, 3> copy_source = {
+      CopyOnly(10), CopyOnly(20), CopyOnly(30)};
+  pw::DynamicDeque<CopyOnly> copy_deque(allocator_);
+  copy_deque.assign(copy_source.begin(), copy_source.end());
+  EXPECT_EQ(copy_deque.size(), 3u);
+  EXPECT_EQ(copy_deque[0].value, 10);
+  EXPECT_EQ(copy_deque[1].value, 20);
+  EXPECT_EQ(copy_deque[2].value, 30);
+}
+
+TEST_F(DynamicDequeTest, InsertWrapped_ForwardIterator_CopiesNotMoves) {
+  pw::DynamicDeque<Counter> deque(allocator_);
+  deque.reserve_exact(10);
+  for (int i = 0; i < 10; ++i) {
+    deque.push_back(i);
+  }
+  for (int i = 0; i < 5; ++i) {
+    deque.pop_front();
+    deque.push_back(i + 10);
+  }
+  ASSERT_EQ(deque.size(), 10u);
+  ASSERT_LT(&deque.back(), &deque.front()) << "Deque must be wrapped";
+
+  std::array<Counter, 3> source = {Counter(97), Counter(98), Counter(99)};
+  const int original_val0 = source[0].value;
+  const int original_val1 = source[1].value;
+  const int original_val2 = source[2].value;
+
+  // Insert 3 elements near end (pos = end() - 2, which is at absolute index 3).
+  // Elements must be inserted across the boundary, exercising CopyAt's
+  // second_segment_count > 0 branch (lines 704–707 of generic_deque.h).
+  deque.insert(deque.end() - 2, source.begin(), source.end());
+
+  // Source elements must NOT have been moved from! (When Counter is moved from,
+  // other.value is reset to 0 in its move constructor).
+  EXPECT_EQ(source[0].value, original_val0);
+  EXPECT_EQ(source[1].value, original_val1);
+  EXPECT_EQ(source[2].value, original_val2);
+  EXPECT_EQ(deque.size(), 13u);
+}
+
 TEST_F(DynamicDequeTest, Swap_BothEmpty) {
   pw::DynamicDeque<Counter> container_1(allocator_);
   pw::DynamicDeque<Counter> container_2(null_allocator);

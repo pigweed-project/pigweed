@@ -13,16 +13,22 @@
 // the License.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
+#include <memory>
+#include <new>
 #include <optional>
+#include <type_traits>
+#include <utility>
 
 #include "pw_allocator/allocator.h"
 #include "pw_assert/assert.h"
-#include "pw_containers/dynamic_deque.h"
-#include "pw_containers/ptr_iterator.h"
+#include "pw_containers/internal/generic_vector.h"
+#include "pw_numeric/saturating_arithmetic.h"
 
 namespace pw {
 
@@ -38,14 +44,18 @@ namespace pw {
 /// - Uses a `pw::Allocator` for memory operations.
 /// - Provides the `std::vector` API, but adds `try_*` versions of
 ///   operations that crash on allocation failure.
-///   - `assign()` & `try_assign()`.
+///   - `assign()` & `try_assign()`
 ///   - `push_back()` & `try_push_back()`
 ///   - `emplace_back()` & `try_emplace_back()`
-///   - `resize()` & `try_resize()`.
-/// - Offers `reserve()`/`try_reserve()` and `shrink_to_fit()` to manage memory
-///   usage.
+///   - `insert()` & `try_insert()`
+///   - `emplace()` & `try_emplace()`
+///   - `resize()` & `try_resize()`
+/// - Offers `reserve()`/`try_reserve()`,
+///   `reserve_exact()`/`try_reserve_exact()`, and `shrink_to_fit()` to manage
+///   memory usage.
 /// - Never allocates in the constructor. `constexpr` constructible.
-/// - Compact representation when used with a `size_type` of `uint16_t`.
+/// - Compact representation when used with a `size_type` of `uint8_t` or
+///   `uint16_t`.
 /// - Uses `pw::Allocator::Resize()` when possible to maximize efficiency.
 ///
 /// @warning The container's allocator MUST outlive the container, unless one of
@@ -57,539 +67,262 @@ namespace pw {
 ///
 /// @warning Calling `clear()` is NOT sufficient; an empty container may still
 /// hold a pointer to an allocated buffer.
-///
-/// @note `pw::DynamicVector` is currently implemented as a wrapper around
-/// `pw::DynamicDeque`. Some operations are more expensive than they need to be,
-/// and `DynamicVector` objects are larger than necessary. This overhead will be
-/// eliminated in the future (see <a href="http://pwbug.dev/424613355">
-/// b/424613355</a>).
-template <typename T, typename SizeType = uint16_t>
-class DynamicVector {
+template <typename ValueType, typename SizeType = uint16_t>
+class DynamicVector : public containers::internal::GenericVector<
+                          DynamicVector<ValueType, SizeType>,
+                          ValueType,
+                          SizeType> {
+ private:
+  using Base = containers::internal::
+      GenericVector<DynamicVector<ValueType, SizeType>, ValueType, SizeType>;
+
  public:
-  using value_type = T;
-  using size_type = SizeType;
-  using reference = value_type&;
-  using const_reference = const value_type&;
-  using pointer = value_type*;
-  using const_pointer = const value_type*;
-  using iterator = containers::PtrIterator<DynamicVector>;
-  using const_iterator = containers::ConstPtrIterator<DynamicVector>;
-  using reverse_iterator = std::reverse_iterator<iterator>;
-  using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+  using typename Base::const_iterator;
+  using typename Base::const_pointer;
+  using typename Base::const_reference;
+  using typename Base::const_reverse_iterator;
+  using typename Base::difference_type;
+  using typename Base::iterator;
+  using typename Base::pointer;
+  using typename Base::reference;
+  using typename Base::reverse_iterator;
+  using typename Base::size_type;
+  using typename Base::value_type;
+
+  using Base::try_assign;
+  using Base::try_emplace;
+  using Base::try_emplace_back;
+  using Base::try_insert;
+  using Base::try_push_back;
+  using Base::try_resize;
+
   using allocator_type = Allocator;
 
-  /// Constructs an empty `DynamicVector` using the provided allocator.
+  /// Constructs an empty `DynamicVector`. No memory is allocated.
   ///
-  /// @param allocator The allocator to use for memory management.
-  explicit constexpr DynamicVector(Allocator& allocator) : deque_(allocator) {}
+  /// Since allocations can fail, initialization in the constructor is not
+  /// supported.
+  explicit constexpr DynamicVector(Allocator& allocator) noexcept
+      : Base(0), allocator_(&allocator), buffer_(nullptr) {}
 
   DynamicVector(const DynamicVector&) = delete;
   DynamicVector& operator=(const DynamicVector&) = delete;
 
-  constexpr DynamicVector(DynamicVector&&) = default;
-  constexpr DynamicVector& operator=(DynamicVector&&) = default;
-
-  // Iterators
-
-  iterator begin() { return iterator(data()); }
-  const_iterator begin() const { return cbegin(); }
-  const_iterator cbegin() const { return const_iterator(data()); }
-
-  iterator end() { return iterator(data() + size()); }
-  const_iterator end() const { return cend(); }
-  const_iterator cend() const { return const_iterator(data() + size()); }
-
-  reverse_iterator rbegin() { return reverse_iterator(end()); }
-  const_reverse_iterator rbegin() const { return crbegin(); }
-  const_reverse_iterator crbegin() const {
-    return const_reverse_iterator(end());
+  /// Move construction/assignment is supported since it cannot fail. Copy
+  /// construction/assignment is not supported. Can use
+  /// `assign()`/`try_assign()` instead.
+  constexpr DynamicVector(DynamicVector&& other) noexcept
+      : Base(0), allocator_(other.allocator_), buffer_(other.buffer_) {
+    other.buffer_ = nullptr;  // clear other's buffer_, but not its allocator_
+    Base::MoveAssignIndices(other);
   }
 
-  reverse_iterator rend() { return reverse_iterator(begin()); }
-  const_reverse_iterator rend() const { return crend(); }
-  const_reverse_iterator crend() const {
-    return const_reverse_iterator(begin());
-  }
+  DynamicVector& operator=(DynamicVector&& other) noexcept;
 
-  // Capacity
-
-  /// Returns the vector's allocator.
-  constexpr allocator_type& get_allocator() const {
-    return deque_.get_allocator();
-  }
-
-  /// Checks if the vector is empty.
-  bool empty() const { return deque_.empty(); }
-
-  /// Returns the number of elements in the vector.
-  size_type size() const { return deque_.size(); }
-
-  /// Returns the total number of elements that the vector can hold without
-  /// requiring reallocation.
-  size_type capacity() const { return deque_.capacity(); }
-
-  /// Maximum possible value of `size()`, ignoring allocator limitations.
-  size_type max_size() const { return deque_.max_size(); }
-
-  /// Requests that the vector capacity be at least `new_capacity` elements.
-  ///
-  /// Crashes if allocation fails.
-  ///
-  /// @param new_capacity The minimum desired capacity.
-  void reserve(size_type new_capacity) { deque_.reserve(new_capacity); }
-
-  /// Requests that the vector capacity be exactly `new_capacity` elements.
-  ///
-  /// Crashes if allocation fails.
-  ///
-  /// @param new_capacity The minimum desired capacity.
-  void reserve_exact(size_type new_capacity) {
-    deque_.reserve_exact(new_capacity);
-  }
-
-  /// Attempts to request that the vector capacity be at least `new_capacity`
-  /// elements.
-  ///
-  /// Returns `true` on success, or `false` if allocation fails.
-  ///
-  /// @param new_capacity The minimum desired capacity.
-  /// @return `true` if successful, `false` otherwise.
-  [[nodiscard]] bool try_reserve(size_type new_capacity) {
-    return deque_.try_reserve(new_capacity);
-  }
-
-  /// Attempts to set the vector capacity to exactly `new_capacity` elements.
-  ///
-  /// Returns `true` on success, or `false` if allocation fails.
-  ///
-  /// @param new_capacity The exact desired capacity.
-  /// @return `true` if successful, `false` otherwise.
-  [[nodiscard]] bool try_reserve_exact(size_type new_capacity) {
-    return deque_.try_reserve_exact(new_capacity);
-  }
-
-  /// Reduces memory usage by releasing unused capacity.
-  void shrink_to_fit() { deque_.shrink_to_fit(); }
-
-  // Element access
-
-  /// Returns a reference to the element at specified location `pos`.
-  ///
-  /// No bounds checking is performed.
-  ///
-  /// @param pos The index of the element to access.
-  /// @return Reference to the element.
-  reference operator[](size_type pos) { return data()[pos]; }
-
-  /// Returns a const reference to the element at specified location `pos`.
-  ///
-  /// No bounds checking is performed.
-  ///
-  /// @param pos The index of the element to access.
-  /// @return Const reference to the element.
-  const_reference operator[](size_type pos) const { return data()[pos]; }
-
-  /// Returns a reference to the element at specified location `pos`, with
-  /// bounds checking.
-  ///
-  /// Crashes if `pos` is not within the range `[0, size())`.
-  ///
-  /// @param pos The index of the element to access.
-  /// @return Reference to the element.
-  reference at(size_type pos) { return deque_.at(pos); }
-
-  /// Returns a const reference to the element at specified location `pos`, with
-  /// bounds checking.
-  ///
-  /// Crashes if `pos` is not within the range `[0, size())`.
-  ///
-  /// @param pos The index of the element to access.
-  /// @return Const reference to the element.
-  const_reference at(size_type pos) const { return deque_.at(pos); }
-
-  /// Returns a reference to the first element in the vector.
-  ///
-  /// Calling `front()` on an empty vector is undefined behavior.
-  reference front() { return deque_.front(); }
-
-  /// Returns a const reference to the first element in the vector.
-  ///
-  /// Calling `front()` on an empty vector is undefined behavior.
-  const_reference front() const { return deque_.front(); }
-
-  /// Returns a reference to the last element in the vector.
-  ///
-  /// Calling `back()` on an empty vector is undefined behavior.
-  reference back() { return deque_.back(); }
-
-  /// Returns a const reference to the last element in the vector.
-  ///
-  /// Calling `back()` on an empty vector is undefined behavior.
-  const_reference back() const { return deque_.back(); }
+  ~DynamicVector();
 
   /// Returns a pointer to the underlying array serving as element storage.
   ///
   /// The pointer is such that `[data(), data() + size())` is a valid range.
   ///
-  /// @return A pointer to the first element, or `nullptr` if the vector is
-  /// empty.
-  pointer data() { return deque_.data(); }
+  /// @returns A pointer to the first element, or `nullptr` if no buffer is
+  /// allocated.
+  pointer data() noexcept {
+    return std::launder(reinterpret_cast<pointer>(buffer_));
+  }
 
   /// Returns a const pointer to the underlying array serving as element
   /// storage.
   ///
-  /// @return A const pointer to the first element, or `nullptr` if the vector
-  /// is empty.
-  const_pointer data() const { return deque_.data(); }
-
-  // Modifiers
-
-  /// Assigns new contents to the vector, replacing its current contents.
-  ///
-  /// @param count The number of elements to assign.
-  /// @param value The value to copy.
-  void assign(size_type count, const value_type& value) {
-    deque_.assign(count, value);
+  /// @returns A const pointer to the first element, or `nullptr` if no buffer
+  /// is allocated.
+  const_pointer data() const noexcept {
+    return std::launder(reinterpret_cast<const_pointer>(buffer_));
   }
 
-  [[nodiscard]] bool try_assign(size_type count, const value_type& value) {
-    return deque_.try_assign(count, value);
+  /// Attempts to increase `capacity()` to at least `new_capacity`, allocating
+  /// memory if needed. Does nothing if `new_capacity` is less than or equal to
+  /// `capacity()`. Iterators are invalidated if allocation occurs.
+  ///
+  /// `try_reserve` may increase the capacity to be larger than `new_capacity`,
+  /// with the same behavior as if the size were increased to `new_capacity`.
+  /// To increase the capacity to a precise value, use `try_reserve_exact()`.
+  ///
+  /// @returns true if allocation succeeded or `capacity()` was already large
+  /// enough; false if allocation failed
+  [[nodiscard]] bool try_reserve(size_type new_capacity);
+
+  /// Increases `capacity()` to at least `new_capacity`. Crashes on failure.
+  void reserve(size_type new_capacity) { PW_ASSERT(try_reserve(new_capacity)); }
+
+  /// Attempts to increase `capacity()` to `new_capacity`, allocating memory if
+  /// needed. Does nothing if `new_capacity` is less than or equal to
+  /// `capacity()`.
+  ///
+  /// This differs from `try_reserve()`, which may reserve space for more than
+  /// `new_capacity`.
+  ///
+  /// @returns true if allocation succeeded or `capacity()` was already large
+  /// enough; false if allocation failed
+  [[nodiscard]] bool try_reserve_exact(size_type new_capacity) {
+    return new_capacity <= Base::capacity() || IncreaseCapacity(new_capacity);
   }
 
-  /// Assigns new contents to the vector from an initializer list.
-  ///
-  /// @param init The initializer list to copy elements from.
-  void assign(std::initializer_list<T> init) { deque_.assign(init); }
-
-  [[nodiscard]] bool try_assign(std::initializer_list<T> init) {
-    return deque_.try_assign(init);
+  /// Increases `capacity()` to exactly `new_capacity`. Crashes on failure.
+  void reserve_exact(size_type new_capacity) {
+    PW_ASSERT(try_reserve_exact(new_capacity));
   }
 
-  /// Adds an element to the back of the vector.
-  ///
-  /// Note: This operation is potentially fallible if memory allocation is
-  /// required and fails. Use `try_push_back()` for a fallible version.
-  void push_back(const value_type& value) { deque_.push_back(value); }
+  /// Attempts to reduce `capacity()` to `size()`. Always succeeds when the
+  /// container is empty, but is not guaranteed to succeed otherwise.
+  void shrink_to_fit();
 
-  /// Adds an element to the back of the vector (move version).
+  /// @brief Clears the vector and deallocates its buffer.
   ///
-  /// Note: This operation is potentially fallible if memory allocation is
-  /// required and fails.
-  void push_back(value_type&& value) { deque_.push_back(std::move(value)); }
-
-  /// Attempts to add an element to the back of the vector.
+  /// `reset()` destroys all elements and deallocates the underlying buffer,
+  /// returning the container to a state where it uses no memory. This is
+  /// equivalent to calling `clear()` and `shrink_to_fit()`.
   ///
-  /// Returns `true` on success, or `false` if allocation fails.
-  ///
-  /// @param value The value to add.
-  /// @return `true` if successful, `false` otherwise.
-  [[nodiscard]] bool try_push_back(const value_type& value) {
-    return deque_.try_push_back(value);
+  /// After calling `reset()`, the container can be reused, but if the
+  /// allocator has been destroyed, it must not be used for any operations
+  /// that require allocation (including destruction if it still held items).
+  void reset() {
+    Base::clear();
+    DeallocateBuffer();
   }
 
-  /// Attempts to add an element to the back of the vector (move version).
-  ///
-  /// Returns `true` on success, or `false` if allocation fails.
-  ///
-  /// @param value The value to add.
-  /// @return `true` if successful, `false` otherwise.
-  [[nodiscard]] bool try_push_back(value_type&& value) {
-    return deque_.try_push_back(std::move(value));
+  constexpr size_type max_size() const noexcept {
+    return std::numeric_limits<size_type>::max();
   }
 
-  /// Removes the last element from the vector.
-  ///
-  /// Calling `pop_back()` on an empty vector is undefined behavior.
-  void pop_back() { deque_.pop_back(); }
+  /// Returns the vector's allocator.
+  constexpr allocator_type& get_allocator() const { return *allocator_; }
 
-  /// Constructs an element in place at the back of the vector.
-  ///
-  /// Note: This operation is potentially fallible if memory allocation is
-  /// required and fails. Use `try_emplace_back()` for a fallible version.
-  template <typename... Args>
-  void emplace_back(Args&&... args) {
-    deque_.emplace_back(std::forward<Args>(args)...);
+  /// Swaps the contents of two vectors. No allocations occur.
+  void swap(DynamicVector& other) noexcept {
+    Base::SwapIndices(other);
+    std::swap(allocator_, other.allocator_);
+    std::swap(buffer_, other.buffer_);
   }
-
-  /// Attempts to construct an element in place at the back of the vector.
-  ///
-  /// Returns `true` on success, or `false` if allocation fails.
-  ///
-  /// @param args Arguments to forward to the element's constructor.
-  /// @return `true` if successful, `false` otherwise.
-  template <typename... Args>
-  [[nodiscard]] bool try_emplace_back(Args&&... args) {
-    return deque_.try_emplace_back(std::forward<Args>(args)...);
-  }
-
-  /// Constructs an element in-place at the specified position.
-  ///
-  /// Crashes if allocation fails.
-  ///
-  /// @param pos The position at which to construct the element.
-  /// @param args Arguments to forward to the element's constructor.
-  /// @return Iterator to the emplaced element.
-  template <typename... Args>
-  iterator emplace(const_iterator pos, Args&&... args) {
-    auto deque_it = deque_.try_emplace_shift_right(ToDequeIterator(pos),
-                                                   std::forward<Args>(args)...);
-    PW_ASSERT(deque_it.has_value());
-    return iterator(data() + deque_it->pos_);
-  }
-
-  /// Attempts to construct an element in-place at the specified position.
-  ///
-  /// Returns an iterator to the new element on success, or `std::nullopt` if
-  /// allocation fails.
-  ///
-  /// @param pos The position at which to construct the element.
-  /// @param args Arguments to forward to the element's constructor.
-  /// @return Iterator to the emplaced element, or `std::nullopt` on failure.
-  template <typename... Args>
-  [[nodiscard]] std::optional<iterator> try_emplace(const_iterator pos,
-                                                    Args&&... args) {
-    auto deque_it = deque_.try_emplace_shift_right(ToDequeIterator(pos),
-                                                   std::forward<Args>(args)...);
-    if (!deque_it.has_value()) {
-      return std::nullopt;
-    }
-    return iterator(data() + deque_it->pos_);
-  }
-
-  /// Inserts an element at the specified position.
-  ///
-  /// Crashes if allocation fails.
-  ///
-  /// @param pos The position at which to insert the element.
-  /// @param value The value to insert.
-  /// @return Iterator to the inserted element.
-  iterator insert(const_iterator pos, const T& value) {
-    return emplace(pos, value);
-  }
-
-  /// Inserts an element at the specified position (move version).
-  ///
-  /// Crashes if allocation fails.
-  ///
-  /// @param pos The position at which to insert the element.
-  /// @param value The value to insert.
-  /// @return Iterator to the inserted element.
-  iterator insert(const_iterator pos, T&& value) {
-    return emplace(pos, std::move(value));
-  }
-
-  /// Inserts multiple copies of an element at the specified position.
-  ///
-  /// Crashes if allocation fails.
-  ///
-  /// @param pos The position at which to insert the elements.
-  /// @param count The number of elements to insert.
-  /// @param value The value to insert.
-  /// @return Iterator to the first inserted element.
-  iterator insert(const_iterator pos, size_type count, const T& value) {
-    auto deque_it =
-        deque_.try_insert_shift_right(ToDequeIterator(pos), count, value);
-    PW_ASSERT(deque_it.has_value());
-    return iterator(data() + deque_it->pos_);
-  }
-
-  /// Inserts elements from an iterator range at the specified position.
-  ///
-  /// Crashes if allocation fails.
-  ///
-  /// @param pos The position at which to insert the elements.
-  /// @param first The beginning of the range to insert.
-  /// @param last The end of the range to insert.
-  /// @return Iterator to the first inserted element.
-  template <typename InputIt>
-  iterator insert(const_iterator pos, InputIt first, InputIt last) {
-    auto deque_it =
-        deque_.try_insert_shift_right(ToDequeIterator(pos), first, last);
-    PW_ASSERT(deque_it.has_value());
-    return iterator(data() + deque_it->pos_);
-  }
-
-  /// Inserts elements from an initializer list at the specified position.
-  ///
-  /// Crashes if allocation fails.
-  ///
-  /// @param pos The position at which to insert the elements.
-  /// @param ilist The initializer list to insert.
-  /// @return Iterator to the first inserted element.
-  iterator insert(const_iterator pos, std::initializer_list<T> ilist) {
-    return insert(pos, ilist.begin(), ilist.end());
-  }
-
-  /// Attempts to insert an element at the specified position.
-  ///
-  /// Returns an iterator to the new element on success, or `std::nullopt` if
-  /// allocation fails.
-  ///
-  /// @param pos The position at which to insert the element.
-  /// @param value The value to insert.
-  /// @return Iterator to the inserted element, or `std::nullopt` on failure.
-  [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
-                                                   const T& value) {
-    return try_emplace(pos, value);
-  }
-
-  /// Attempts to insert an element at the specified position (move version).
-  ///
-  /// Returns an iterator to the new element on success, or `std::nullopt` if
-  /// allocation fails.
-  ///
-  /// @param pos The position at which to insert the element.
-  /// @param value The value to insert.
-  /// @return Iterator to the inserted element, or `std::nullopt` on failure.
-  [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
-                                                   T&& value) {
-    return try_emplace(pos, std::move(value));
-  }
-
-  /// Attempts to insert multiple copies of an element at the specified
-  /// position.
-  ///
-  /// Returns an iterator to the first new element on success, or `std::nullopt`
-  /// if allocation fails.
-  ///
-  /// @param pos The position at which to insert the elements.
-  /// @param count The number of elements to insert.
-  /// @param value The value to insert.
-  /// @return Iterator to the first inserted element, or `std::nullopt` on
-  /// failure.
-  [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
-                                                   size_type count,
-                                                   const T& value) {
-    auto deque_it =
-        deque_.try_insert_shift_right(ToDequeIterator(pos), count, value);
-    if (!deque_it.has_value()) {
-      return std::nullopt;
-    }
-    return iterator(data() + deque_it->pos_);
-  }
-
-  /// Attempts to insert elements from an iterator range at the specified
-  /// position.
-  ///
-  /// Returns an iterator to the first new element on success, or `std::nullopt`
-  /// if allocation fails.
-  ///
-  /// @param pos The position at which to insert the elements.
-  /// @param first The beginning of the range to insert.
-  /// @param last The end of the range to insert.
-  /// @return Iterator to the first inserted element, or `std::nullopt` on
-  /// failure.
-  template <typename InputIt>
-  [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
-                                                   InputIt first,
-                                                   InputIt last) {
-    auto deque_it =
-        deque_.try_insert_shift_right(ToDequeIterator(pos), first, last);
-    if (!deque_it.has_value()) {
-      return std::nullopt;
-    }
-    return iterator(data() + deque_it->pos_);
-  }
-
-  /// Attempts to insert elements from an initializer list at the specified
-  /// position.
-  ///
-  /// Returns an iterator to the first new element on success, or `std::nullopt`
-  /// if allocation fails.
-  ///
-  /// @param pos The position at which to insert the elements.
-  /// @param ilist The initializer list to insert.
-  /// @return Iterator to the first inserted element, or `std::nullopt` on
-  /// failure.
-  [[nodiscard]] std::optional<iterator> try_insert(
-      const_iterator pos, std::initializer_list<T> ilist) {
-    return try_insert(pos, ilist.begin(), ilist.end());
-  }
-
-  // TODO: b/424613355 - Implement insert, emplace
-
-  /// Erases the specified element from the vector.
-  ///
-  /// @param pos Iterator to the element to remove.
-  /// @return Iterator following the last removed element.
-  iterator erase(const_iterator pos) { return erase(pos, pos + 1); }
-
-  /// Erases the specified range of elements from the vector.
-  ///
-  /// @param first The first element to erase.
-  /// @param last The last element to erase.
-  /// @return Iterator following the last removed element.
-  iterator erase(const_iterator first, const_iterator last) {
-    auto first_ptr = const_cast<pointer>(&*first);
-    if (first != last) {
-      std::move(const_cast<pointer>(&*last), data() + size(), first_ptr);
-      size_t items_to_pop = static_cast<SizeType>(last - first);
-      for (size_t i = 0; i < items_to_pop; ++i) {
-        deque_.pop_back();
-      }
-    }
-    return iterator(first_ptr);
-  }
-
-  /// Resizes the vector to contain `count` elements.
-  ///
-  /// If `count` is smaller than the current size, the content is reduced to
-  /// the first `count` elements. If `count` is greater than the current size,
-  /// new elements are appended and default-constructed.
-  ///
-  /// @param count New size of the vector.
-  void resize(size_type count) { deque_.resize(count); }
-
-  /// Resizes the vector to contain `count` elements, value-initializing new
-  /// elements.
-  ///
-  /// If `count` is smaller than the current size, the content is reduced to
-  /// the first `count` elements. If `count` is greater than the current size,
-  /// new elements are appended and copy-constructed from `value`.
-  ///
-  /// @param count New size of the vector.
-  /// @param value Value to initialize new elements with.
-  void resize(size_type count, const value_type& value) {
-    deque_.resize(count, value);
-  }
-
-  /// Attempts to resize the vector to contain `count` elements.
-  ///
-  /// @param count New size of the vector.
-  /// @return `true` if successful, `false` otherwise.
-  [[nodiscard]] bool try_resize(size_type count) {
-    return deque_.try_resize(count);
-  }
-
-  /// Attempts to resize the vector to contain `count` elements,
-  /// value-initializing new elements.
-  ///
-  /// @param count New size of the vector.
-  /// @param value Value to initialize new elements with.
-  /// @return `true` if successful, `false` otherwise.
-  [[nodiscard]] bool try_resize(size_type count, const value_type& value) {
-    return deque_.try_resize(count, value);
-  }
-
-  /// Removes all elements from the vector.
-  void clear() { deque_.clear(); }
-
-  /// @copydoc DynamicDeque::reset
-  void reset() { deque_.reset(); }
-
-  /// Swaps the contents with another DynamicVector.
-  ///
-  /// @param other The other vector to swap with.
-  void swap(DynamicVector& other) { deque_.swap(other.deque_); }
 
  private:
-  typename DynamicDeque<T, size_type>::const_iterator ToDequeIterator(
-      const_iterator it) const {
-    return {deque_, static_cast<size_type>(it - cbegin())};
+  friend Base;
+
+  static constexpr bool kFixedCapacity = false;  // uses dynamic allocation
+
+  // Hide full() since the capacity can grow.
+  using Base::full;
+
+  [[nodiscard]] bool IncreaseCapacity(size_type new_capacity);
+
+  size_type GetNewCapacity(const size_type new_size) {
+    // For the initial allocation, allocate at least 4 words worth of items.
+    if (Base::capacity() == 0) {
+      return std::max(size_type{4 * sizeof(void*) / sizeof(value_type)},
+                      new_size);
+    }
+    // Double the capacity. May introduce other allocation policies later.
+    return std::max(mul_sat(Base::capacity(), size_type{2}), new_size);
   }
 
-  // The underlying DynamicDeque instance that provides the storage.
-  DynamicDeque<T, size_type> deque_;
+  bool ReallocateBuffer(size_type new_capacity);
+
+  void DeallocateBuffer() {
+    allocator_->Deallocate(buffer_);
+    buffer_ = nullptr;
+    Base::HandleResizedBuffer(0);
+  }
+
+  Allocator* allocator_;
+  std::byte* buffer_;  // raw array for in-place construction and destruction
 };
+
+template <typename ValueType, typename SizeType>
+DynamicVector<ValueType, SizeType>&
+DynamicVector<ValueType, SizeType>::operator=(DynamicVector&& other) noexcept {
+  if (this == &other) {
+    return *this;
+  }
+  Base::DestroyAll();
+  allocator_->Deallocate(buffer_);
+
+  allocator_ = other.allocator_;  // The other vector keeps its allocator
+  buffer_ = std::exchange(other.buffer_, nullptr);
+
+  Base::MoveAssignIndices(other);
+  return *this;
+}
+
+template <typename ValueType, typename SizeType>
+DynamicVector<ValueType, SizeType>::~DynamicVector() {
+  Base::DestroyAll();
+  allocator_->Deallocate(buffer_);
+}
+
+template <typename ValueType, typename SizeType>
+bool DynamicVector<ValueType, SizeType>::try_reserve(size_type new_capacity) {
+  return new_capacity <= Base::capacity() ||
+         IncreaseCapacity(GetNewCapacity(new_capacity)) ||
+         IncreaseCapacity(new_capacity);
+}
+
+template <typename ValueType, typename SizeType>
+bool DynamicVector<ValueType, SizeType>::IncreaseCapacity(
+    size_type new_capacity) {
+  // Try resizing the existing array.
+  if (buffer_ != nullptr &&
+      allocator_->Resize(buffer_, new_capacity * sizeof(value_type))) {
+    Base::HandleResizedBuffer(new_capacity);
+    return true;
+  }
+
+  // Allocate a new array and move items to it.
+  return ReallocateBuffer(new_capacity);
+}
+
+template <typename ValueType, typename SizeType>
+void DynamicVector<ValueType, SizeType>::shrink_to_fit() {
+  if (Base::size() == Base::capacity()) {
+    return;  // Nothing to do; vector is full or buffer_ is nullptr
+  }
+
+  if (Base::empty()) {  // Empty vector, but a buffer_ is allocated; free it
+    DeallocateBuffer();
+    return;
+  }
+
+  // Attempt to shrink the buffer if possible, and reallocate it if needed.
+  if (allocator_->Resize(buffer_, Base::size() * sizeof(value_type))) {
+    Base::HandleResizedBuffer(Base::size());
+  } else {
+    ReallocateBuffer(Base::size());
+  }
+}
+
+template <typename ValueType, typename SizeType>
+bool DynamicVector<ValueType, SizeType>::ReallocateBuffer(
+    size_type new_capacity) {
+  std::byte* new_buffer = static_cast<std::byte*>(
+      allocator_->Allocate(allocator::Layout::Of<value_type[]>(new_capacity)));
+  if (new_buffer == nullptr) {
+    return false;
+  }
+
+  pointer dest = std::launder(reinterpret_cast<pointer>(new_buffer));
+
+  if constexpr (std::is_move_constructible_v<value_type>) {
+    std::uninitialized_move(data(), data() + Base::size(), dest);
+  } else {  // if it can't be moved, try copying
+    std::uninitialized_copy(data(), data() + Base::size(), dest);
+  }
+
+  Base::DestroyAll();
+
+  allocator_->Deallocate(buffer_);
+  buffer_ = new_buffer;
+
+  Base::HandleResizedBuffer(new_capacity);
+  return true;
+}
 
 }  // namespace pw

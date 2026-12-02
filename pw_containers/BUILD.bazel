@@ -457,6 +457,22 @@ cc_library(
 )
 
 cc_library(
+    name = "vector_common",
+    hdrs = [
+        "public/pw_containers/internal/generic_vector.h",
+    ],
+    strip_include_prefix = "public",
+    visibility = ["//visibility:private"],
+    deps = [
+        ":common",
+        ":iterator",
+        "//pw_assert:assert",
+        "//pw_numeric:checked_arithmetic",
+        "//third_party/fuchsia:stdcompat",
+    ],
+)
+
+cc_library(
     name = "vector",
     hdrs = [
         "public/pw_containers/vector.h",
@@ -471,13 +487,26 @@ cc_library(
 )
 
 cc_library(
+    name = "inline_vector",
+    hdrs = [
+        "public/pw_containers/inline_vector.h",
+    ],
+    strip_include_prefix = "public",
+    deps = [
+        ":raw_storage",
+        ":vector_common",
+    ],
+)
+
+cc_library(
     name = "dynamic_vector",
     hdrs = ["public/pw_containers/dynamic_vector.h"],
     strip_include_prefix = "public",
     deps = [
-        ":dynamic_deque",
-        ":iterator",
+        ":vector_common",
         "//pw_allocator",
+        "//pw_assert:assert",
+        "//pw_numeric:saturating_arithmetic",
     ],
 )
 
@@ -654,12 +683,28 @@ pw_cc_test(
 )
 
 pw_cc_test(
+    name = "inline_vector_test",
+    srcs = [
+        "inline_vector_test.cc",
+    ],
+    has_nc_test = True,
+    deps = [
+        ":inline_vector",
+        ":test_helpers",
+        "//pw_polyfill",
+    ],
+)
+
+pw_cc_test(
     name = "dynamic_vector_test",
     srcs = ["dynamic_vector_test.cc"],
+    has_nc_test = True,
     deps = [
         ":dynamic_vector",
         ":test_helpers",
+        "//pw_allocator:null_allocator",
         "//pw_allocator:testing",
+        "//pw_polyfill",
     ],
 )
 
@@ -1060,10 +1105,12 @@ filegroup(
         "public/pw_containers/inline_deque.h",
         "public/pw_containers/inline_queue.h",
         "public/pw_containers/inline_var_len_entry_queue.h",
+        "public/pw_containers/inline_vector.h",
         "public/pw_containers/internal/aa_tree.h",
         "public/pw_containers/internal/generic_deque.h",
         "public/pw_containers/internal/generic_queue.h",
         "public/pw_containers/internal/generic_var_len_entry_queue.h",
+        "public/pw_containers/internal/generic_vector.h",
         "public/pw_containers/internal/intrusive_list.h",
         "public/pw_containers/internal/var_len_entry.h",
         "public/pw_containers/internal/var_len_entry_iterator.h",

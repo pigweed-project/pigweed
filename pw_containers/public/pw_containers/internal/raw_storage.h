@@ -26,10 +26,6 @@ namespace pw::containers::internal {
 // Used as max_size in generic-sized interfaces using RawStorage<T>.
 inline constexpr size_t kGenericSized = static_cast<size_t>(-1);
 
-template <typename T>
-using EnableIfIterable =
-    std::enable_if_t<true, decltype(T().begin(), T().end())>;
-
 template <typename Base,
           typename ValueType,
           size_t kCapacity,

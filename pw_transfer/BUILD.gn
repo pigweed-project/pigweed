@@ -66,7 +66,7 @@ pw_source_set("handler_allocator") {
     ":pw_transfer",
     "$dir_pw_allocator",
     "$dir_pw_assert",
-    "$dir_pw_containers:dynamic_vector",
+    "$dir_pw_containers:dynamic_deque",
     "$dir_pw_sync:mutex",
   ]
   public = [ "public/pw_transfer/handler_allocator.h" ]
