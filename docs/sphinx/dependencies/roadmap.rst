@@ -120,10 +120,14 @@ milestones:
    ``pip.default(index_url = ...)`` with ``envsubst`` on ``pip.parse``, and
    isolate upstream-only dependencies in ``bazel/dev.MODULE.bazel``:
 
-   * **Bzlmod**: Move **3** more non-dev upstream modules (including
-     ``rules_probe_rs``, ``rules_libusb``, and ``picotool``) to the Dev Module
-     File, reducing Core Module File non-dev ``bazel_dep`` entries from
-     **27 to 24** (**38** total), and expand non-root CI leak checks.
+   * **Bzlmod**: Each of the **27** non-dev ``bazel_dep`` entries left in the
+     Core Module File (**38** total) is used by targets that downstream
+     projects can build today, so none can move to the Dev Module File as-is.
+     Moving more (such as ``rules_probe_rs``, ``rules_libusb``, and
+     ``picotool``, which the RP2 flashing and test tools use) first needs a
+     stub repository that downstream projects bind with ``override_repo``,
+     like ``@pw_docs_rules`` and ``@pw_fuzzing_rules``. Also expand non-root
+     CI leak checks.
    * **crates.io**: Split upstream-only test, CLI, and board-example crates out
      of ``crates_std`` (**32** crates) and ``crates_no_std`` (**13** crates)
      into ``crates_std_dev`` and ``crates_no_std_dev``, and audit the
