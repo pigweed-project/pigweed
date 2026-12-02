@@ -2163,5 +2163,250 @@ TEST_F(LegacyPairingStateTest, OnLinkKeyRequestRecallsValidSub16ByteLinkKey) {
   EXPECT_EQ(kTestLinkKey, *connection()->ltk());
 }
 
+TEST_F(LegacyPairingStateTest,
+       SecureConnectionsOnlyIgnoresPreAclCombinationRecalledKey) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  const sm::LTK kLegacyBond(
+      sm::SecurityProperties(hci_spec::LinkKeyType::kCombination,
+                             hci_spec::kBrEdrLinkKeySize),
+      hci_spec::LinkKey(kTestLinkKeyValue, 0, 0));
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(kLegacyBond));
+
+  LegacyPairingState pre_acl_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher());
+  pre_acl_state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
+  EXPECT_EQ(std::nullopt, pre_acl_state.OnLinkKeyRequest());
+  EXPECT_EQ(std::nullopt, pre_acl_state.link_key());
+  EXPECT_FALSE(pre_acl_state.is_pairing());
+}
+
+TEST_F(LegacyPairingStateTest,
+       SecureConnectionsOnlyIgnoresP192AuthenticatedRecalledKey) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  const sm::LTK kP192AuthBond(
+      sm::SecurityProperties(
+          hci_spec::LinkKeyType::kAuthenticatedCombination192,
+          hci_spec::kBrEdrLinkKeySize),
+      hci_spec::LinkKey(kTestLinkKeyValue, 0, 0));
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(kP192AuthBond));
+
+  TestStatusHandler status_handler;
+  LegacyPairingState established_state(peer()->GetWeakPtr(),
+                                       pairing_delegate.GetWeakPtr(),
+                                       connection()->GetWeakPtr(),
+                                       /*outgoing_connection=*/false,
+                                       &dispatcher(),
+                                       MakeAuthRequestCallback(),
+                                       status_handler.MakeStatusCallback());
+  established_state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
+  EXPECT_EQ(std::nullopt, established_state.OnLinkKeyRequest());
+  EXPECT_EQ(std::nullopt, connection()->ltk());
+  EXPECT_FALSE(established_state.is_pairing());
+}
+
+TEST_F(LegacyPairingStateTest,
+       SecureConnectionsOnlyAcceptsPreAclScAuthenticatedRecalledKey) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  const sm::LTK kP256AuthBond(
+      sm::SecurityProperties(
+          hci_spec::LinkKeyType::kAuthenticatedCombination256,
+          hci_spec::kBrEdrLinkKeySize),
+      hci_spec::LinkKey(kTestLinkKeyValue, 0, 0));
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(kP256AuthBond));
+
+  LegacyPairingState pre_acl_sc_state(peer()->GetWeakPtr(),
+                                      pairing_delegate.GetWeakPtr(),
+                                      /*outgoing_connection=*/false,
+                                      &dispatcher());
+  pre_acl_sc_state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
+  std::optional<hci_spec::LinkKey> recalled =
+      pre_acl_sc_state.OnLinkKeyRequest();
+  ASSERT_TRUE(recalled.has_value());
+  EXPECT_EQ(kP256AuthBond.key(), *recalled);
+  EXPECT_EQ(kP256AuthBond.key(), pre_acl_sc_state.link_key());
+
+  TestStatusHandler status_handler;
+  pre_acl_sc_state.BuildEstablishedLink(connection()->GetWeakPtr(),
+                                        MakeAuthRequestCallback(),
+                                        status_handler.MakeStatusCallback());
+  EXPECT_EQ(hci_spec::LinkKeyType::kAuthenticatedCombination256,
+            connection()->ltk_type());
+  EXPECT_TRUE(connection()->use_secure_connections());
+
+  connection()->set_encryption_status(
+      pw::bluetooth::emboss::EncryptionStatus::ON_WITH_AES_FOR_BREDR);
+  connection()->set_encryption_key_size(sm::kMaxEncryptionKeySize);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_EQ(sm::SecurityLevel::kSecureAuthenticated,
+            pre_acl_sc_state.security_properties().level());
+}
+
+TEST_F(LegacyPairingStateTest, RecalledScBondRejectsE0Encryption) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  const sm::LTK kP256AuthBond(
+      sm::SecurityProperties(
+          hci_spec::LinkKeyType::kAuthenticatedCombination256,
+          hci_spec::kBrEdrLinkKeySize),
+      hci_spec::LinkKey(kTestLinkKeyValue, 0, 0));
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(kP256AuthBond));
+
+  TestStatusHandler status_handler;
+  LegacyPairingState state(peer()->GetWeakPtr(),
+                           pairing_delegate.GetWeakPtr(),
+                           connection()->GetWeakPtr(),
+                           /*outgoing_connection=*/false,
+                           &dispatcher(),
+                           MakeAuthRequestCallback(),
+                           status_handler.MakeStatusCallback());
+  ASSERT_TRUE(state.OnLinkKeyRequest().has_value());
+  connection()->set_encryption_status(pw::bluetooth::emboss::EncryptionStatus::
+                                          ON_WITH_E0_FOR_BREDR_OR_AES_FOR_LE);
+  connection()->set_encryption_key_size(sm::kMaxEncryptionKeySize);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *status_handler.status());
+  EXPECT_EQ(sm::SecurityProperties(), state.security_properties());
+}
+
+TEST_F(LegacyPairingStateTest,
+       SecureConnectionsOnlyRejectsPreAclPinCodeRequest) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  LegacyPairingState pre_acl_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher());
+  pre_acl_state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
+  bool pin_replied = false;
+  std::optional<uint16_t> pin;
+  pre_acl_state.OnPinCodeRequest([&](std::optional<uint16_t> reply) {
+    pin_replied = true;
+    pin = reply;
+  });
+  EXPECT_TRUE(pin_replied);
+  EXPECT_EQ(std::nullopt, pin);
+  EXPECT_FALSE(pre_acl_state.is_pairing());
+}
+
+TEST_F(LegacyPairingStateTest,
+       SecureConnectionsOnlyRejectsInitiatePairingWithoutScBond) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  TestStatusHandler status_handler;
+  TestStatusHandler initiator_handler;
+  LegacyPairingState established_state(peer()->GetWeakPtr(),
+                                       pairing_delegate.GetWeakPtr(),
+                                       connection()->GetWeakPtr(),
+                                       /*outgoing_connection=*/true,
+                                       &dispatcher(),
+                                       MakeAuthRequestCallback(),
+                                       status_handler.MakeStatusCallback());
+  established_state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
+  established_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *initiator_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest,
+       SecureConnectionsOnlyRejectsLinkKeyNotificationAfterModeSwitch) {
+  FakePairingDelegate kb_delegate(sm::IOCapability::kKeyboardDisplay);
+  kb_delegate.SetRequestPasskeyCallback(
+      [](PeerId, auto cb) { cb(/*passkey=*/0); });
+  TestStatusHandler status_handler;
+  LegacyPairingState state(peer()->GetWeakPtr(),
+                           kb_delegate.GetWeakPtr(),
+                           connection()->GetWeakPtr(),
+                           /*outgoing_connection=*/false,
+                           &dispatcher(),
+                           MakeAuthRequestCallback(),
+                           status_handler.MakeStatusCallback());
+  state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+  state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
+  EXPECT_FALSE(
+      state.OnLinkKeyNotification(kTestLinkKeyValue, kTestLegacyLinkKeyType));
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *status_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest,
+       SecureConnectionsOnlyRejectsRecalledScBondWithShortAesKey) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  const sm::LTK kP256AuthBond(
+      sm::SecurityProperties(
+          hci_spec::LinkKeyType::kAuthenticatedCombination256,
+          hci_spec::kBrEdrLinkKeySize),
+      hci_spec::LinkKey(kTestLinkKeyValue, 0, 0));
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(kP256AuthBond));
+
+  TestStatusHandler status_handler;
+  LegacyPairingState state(peer()->GetWeakPtr(),
+                           pairing_delegate.GetWeakPtr(),
+                           connection()->GetWeakPtr(),
+                           /*outgoing_connection=*/false,
+                           &dispatcher(),
+                           MakeAuthRequestCallback(),
+                           status_handler.MakeStatusCallback());
+  state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
+  ASSERT_TRUE(state.OnLinkKeyRequest().has_value());
+  connection()->set_encryption_status(
+      pw::bluetooth::emboss::EncryptionStatus::ON_WITH_AES_FOR_BREDR);
+  connection()->set_encryption_key_size(sm::kMaxEncryptionKeySize - 1);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *status_handler.status());
+  EXPECT_EQ(sm::SecurityProperties(), state.security_properties());
+}
+
+TEST_F(LegacyPairingStateTest,
+       SecureConnectionsOnlyAcceptsRecalledScBondWith16ByteAesKey) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  const sm::LTK kP256AuthBond(
+      sm::SecurityProperties(
+          hci_spec::LinkKeyType::kAuthenticatedCombination256,
+          hci_spec::kBrEdrLinkKeySize),
+      hci_spec::LinkKey(kTestLinkKeyValue, 0, 0));
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(kP256AuthBond));
+
+  TestStatusHandler status_handler;
+  size_t auth_requests = 0;
+  LegacyPairingState state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      &dispatcher(),
+      [&]() { ++auth_requests; },
+      status_handler.MakeStatusCallback());
+  state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
+  ASSERT_TRUE(state.OnLinkKeyRequest().has_value());
+  connection()->set_encryption_status(
+      pw::bluetooth::emboss::EncryptionStatus::ON_WITH_AES_FOR_BREDR);
+  connection()->set_encryption_key_size(sm::kMaxEncryptionKeySize);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_EQ(sm::SecurityLevel::kSecureAuthenticated,
+            state.security_properties().level());
+
+  TestStatusHandler fast_path_handler;
+  state.InitiatePairing(fast_path_handler.MakeStatusCallback());
+  EXPECT_EQ(0u, auth_requests);
+  EXPECT_EQ(1, fast_path_handler.call_count());
+  EXPECT_EQ(fit::ok(), *fast_path_handler.status());
+}
+
 }  // namespace
 }  // namespace bt::gap

@@ -165,9 +165,17 @@ class LegacyPairingState final {
 
   sm::SecurityProperties& security_properties() { return bredr_security_; }
 
-  std::optional<hci_spec::LinkKey> link_key() { return link_key_; }
+  void set_security_mode(gap::BrEdrSecurityMode mode) { security_mode_ = mode; }
+
+  std::optional<hci_spec::LinkKey> link_key() const {
+    return link_key_.has_value() ? std::optional(link_key_->key())
+                                 : std::nullopt;
+  }
 
   std::optional<hci_spec::LinkKey> link_ltk() const { return link_->ltk(); }
+
+  // True if a pairing procedure is currently in progress.
+  bool is_pairing() const { return current_pairing_ != nullptr; }
 
  private:
   enum class State : uint8_t {
@@ -278,8 +286,6 @@ class LegacyPairingState final {
     WeakSelf<Pairing> weak_self_;
   };
 
-  bool is_pairing() const { return current_pairing_ != nullptr; }
-
   hci_spec::ConnectionHandle handle() const { return link_->handle(); }
 
   // Called to enable encryption on the link for this peer. Sets |state_| to
@@ -327,14 +333,16 @@ class LegacyPairingState final {
   // Current security properties of the ACL-U link.
   sm::SecurityProperties bredr_security_;
 
+  BrEdrSecurityMode security_mode_ = BrEdrSecurityMode::Mode4;
+
   std::unique_ptr<Pairing> current_pairing_;
 
   PairingDelegate::WeakPtr pairing_delegate_;
 
   // Before the ACL connection is complete, we can temporarily store the link
-  // key in LegacyPairingState. Once the connection is complete, this value will
-  // be stored into the created connection.
-  std::optional<hci_spec::LinkKey> link_key_;
+  // key (and its security metadata) in LegacyPairingState. Once the connection
+  // is complete, this value will be stored into the created connection.
+  std::optional<sm::LTK> link_key_;
 
   // True when the peer has reported it doesn't have a link key.
   bool peer_missing_key_ = false;

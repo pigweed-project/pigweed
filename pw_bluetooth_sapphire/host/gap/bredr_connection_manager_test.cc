@@ -7481,6 +7481,112 @@ TEST_F(BrEdrConnectionManagerTest, SecureConnectionsOnlyRejectsWeakKeySize) {
   ASSERT_TRUE(IsNotConnected(peer));
 }
 
+TEST_F(BrEdrConnectionManagerLegacyPairingTest,
+       PreAclLinkKeyRequestInSecureConnectionsOnlyRejectsNonScBond) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+  connmgr()->SetSecurityMode(BrEdrSecurityMode::SecureConnectionsOnly);
+
+  const sm::LTK kP192AuthLinkKey(
+      sm::SecurityProperties(
+          hci_spec::LinkKeyType::kAuthenticatedCombination192,
+          hci_spec::kBrEdrLinkKeySize),
+      kRawKey);
+  ASSERT_TRUE(peer_cache()->AddBondedPeer(
+      BondingData{.identifier = PeerId(999),
+                  .address = kTestDevAddr,
+                  .name = std::nullopt,
+                  .device_class = {},
+                  .le_pairing_data = {},
+                  .bredr_link_key = kP192AuthLinkKey,
+                  .bredr_services = {}}));
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kAcceptConnectionRequest, &kAcceptConnectionRequestRsp);
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  // In SecureConnectionsOnly mode, pre-ACL HCI_Link_Key_Request for a P-192 or
+  // legacy bond must be answered with HCI_Link_Key_Request_Negative_Reply, and
+  // a follow-up HCI_PIN_Code_Request must also be answered negatively.
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kLinkKeyRequestNegativeReply,
+                        &kLinkKeyRequestNegativeReplyRsp,
+                        &kPinCodeRequest);
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kPinCodeRequestNegativeReply,
+                        &kPinCodeRequestNegativeReplyRsp);
+  test_device()->SendCommandChannelPacket(kLinkKeyRequest);
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_FALSE(peer->bredr()->is_pairing());
+
+  // Cleanly fail the pending incoming connection setup.
+  const auto kConnFailed = testing::ConnectionCompletePacket(
+      TEST_DEV_ADDR,
+      kConnectionHandle,
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  test_device()->SendCommandChannelPacket(kConnFailed);
+  RunUntilIdle();
+}
+
+TEST_F(BrEdrConnectionManagerLegacyPairingTest,
+       PreAclLinkKeyRequestInSecureConnectionsOnlyAcceptsScAuthenticatedBond) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+  connmgr()->SetSecurityMode(BrEdrSecurityMode::SecureConnectionsOnly);
+
+  const sm::LTK kScLinkKey(
+      sm::SecurityProperties(
+          hci_spec::LinkKeyType::kAuthenticatedCombination256,
+          hci_spec::kBrEdrLinkKeySize),
+      kRawKey);
+  ASSERT_TRUE(
+      peer_cache()->AddBondedPeer(BondingData{.identifier = PeerId(999),
+                                              .address = kTestDevAddr,
+                                              .name = std::nullopt,
+                                              .device_class = {},
+                                              .le_pairing_data = {},
+                                              .bredr_link_key = kScLinkKey,
+                                              .bredr_services = {}}));
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kAcceptConnectionRequest, &kAcceptConnectionRequestRsp);
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kLinkKeyRequestReply, &kLinkKeyRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(kLinkKeyRequest);
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+
+  QueueSuccessfulInterrogationNoSsp(kTestDevAddr, kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kConnectionComplete);
+  RunUntilIdle();
+
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kReadEncryptionKeySize, &kReadEncryptionKeySizeRsp);
+  test_device()->SendCommandChannelPacket(kEncryptionChangeEventAes);
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_TRUE(IsConnected(peer));
+  EXPECT_FALSE(peer->bredr()->is_pairing());
+  auto link_security = l2cap()->GetLinkSecurityProperties(kConnectionHandle);
+  ASSERT_TRUE(link_security.has_value());
+  EXPECT_EQ(sm::SecurityLevel::kSecureAuthenticated, link_security->level());
+  EXPECT_EQ(sm::kMaxEncryptionKeySize, link_security->enc_key_size());
+
+  QueueDisconnection(kConnectionHandle);
+}
+
 #undef COMMAND_COMPLETE_RSP
 #undef COMMAND_STATUS_RSP
 

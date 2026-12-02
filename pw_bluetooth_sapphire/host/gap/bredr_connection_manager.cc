@@ -584,6 +584,11 @@ void BrEdrConnectionManager::SetSecurityMode(BrEdrSecurityMode mode) {
   for (auto& [_, connection] : connections_) {
     connection.set_security_mode(mode);
   }
+  for (auto& [_, request] : connection_requests_) {
+    if (request.legacy_pairing_state()) {
+      request.legacy_pairing_state()->set_security_mode(mode);
+    }
+  }
 }
 
 void BrEdrConnectionManager::AttachInspect(inspect::Node& parent,
@@ -854,6 +859,7 @@ void BrEdrConnectionManager::InitializeConnection(
   PW_CHECK(success);
 
   BrEdrConnection& connection = conn_iter->second;
+  connection.set_security_mode(security_mode());
   connection.AttachInspect(inspect_properties_.connections_node_,
                            inspect_properties_.connections_node_.UniqueName(
                                kInspectConnectionNodeNamePrefix));
@@ -1467,6 +1473,7 @@ LegacyPairingState& BrEdrConnectionManager::GetOrCreatePreAclLegacyPairingState(
                                              request.HasOutgoing(),
                                              &dispatcher_));
   }
+  request.legacy_pairing_state()->set_security_mode(security_mode());
   return *request.legacy_pairing_state();
 }
 

@@ -109,7 +109,10 @@ void LegacyPairingState::BuildEstablishedLink(
       fit::bind_member<&LegacyPairingState::OnEncryptionChange>(this));
 
   if (link_key_.has_value()) {
-    link_->set_link_key(link_key_.value(), hci_spec::LinkKeyType::kCombination);
+    link_->set_link_key(link_key_->key(),
+                        link_key_->security().GetLinkKeyType());
+    link_->set_use_secure_connections(
+        link_key_->security().secure_connections());
   }
 }
 
@@ -152,6 +155,12 @@ void LegacyPairingState::InitiatePairing(StatusCallback status_cb) {
     return;
   }
 
+  const BrEdrSecurityRequirements required_security =
+      security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly
+          ? BrEdrSecurityRequirements{.authentication = true,
+                                      .secure_connections = true}
+          : kNoSecurityRequirements;
+
   if (state_ == State::kIdle) {
     PW_CHECK(!is_pairing());
 
@@ -165,9 +174,30 @@ void LegacyPairingState::InitiatePairing(StatusCallback status_cb) {
     if (link_->ltk_type() &&
         SecurityPropertiesMeetRequirements(
             sm::SecurityProperties(link_->ltk_type().value(),
-                                   /*enc_key_size=*/std::nullopt),
-            kNoSecurityRequirements)) {
+                                   link_->encryption_key_size()),
+            required_security)) {
       status_cb(handle(), fit::ok());
+      return;
+    }
+
+    // Legacy PIN pairing only generates Combination keys (kNoSecurity) and can
+    // never satisfy Secure Connections Only mode unless the peer already holds
+    // a recalled kSecureAuthenticated bond (e.g. derived via CTKD).
+    if (security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly &&
+        !(peer_->bredr() && peer_->bredr()->bonded() &&
+          peer_->bredr()->link_key()->security().level() ==
+              sm::SecurityLevel::kSecureAuthenticated)) {
+      bt_log(WARN,
+             "gap-bredr",
+             "Rejecting Legacy Pairing initiation for peer %s in Secure "
+             "Connections Only mode",
+             bt_str(peer_id_));
+      request_queue_.push_back(PairingRequest{
+          .security_requirements = required_security,
+          .status_callback = std::move(status_cb),
+      });
+      state_ = State::kFailed;
+      SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
       return;
     }
 
@@ -176,7 +206,7 @@ void LegacyPairingState::InitiatePairing(StatusCallback status_cb) {
     // upgrade the link security, so we Do not need to bother calling
     // |send_auth_request_callback_|.
 
-    PairingRequest request{.security_requirements = kNoSecurityRequirements,
+    PairingRequest request{.security_requirements = required_security,
                            .status_callback = std::move(status_cb)};
     request_queue_.push_back(std::move(request));
     InitiateNextPairingRequest();
@@ -195,7 +225,7 @@ void LegacyPairingState::InitiatePairing(StatusCallback status_cb) {
            handle(),
            bt_str(peer_id_));
 
-    PairingRequest request{.security_requirements = kNoSecurityRequirements,
+    PairingRequest request{.security_requirements = required_security,
                            .status_callback = std::move(status_cb)};
     request_queue_.push_back(std::move(request));
   } else {
@@ -257,14 +287,29 @@ std::optional<hci_spec::LinkKey> LegacyPairingState::OnLinkKeyRequest() {
              sm::kMaxEncryptionKeySize);
     }
 
-    if (link_.is_alive()) {
-      const hci_spec::LinkKeyType link_key_type =
-          link_key->security().GetLinkKeyType();
-      link_->set_link_key(link_key->key(), link_key_type);
-    } else {
-      // Connection is not complete yet so temporarily store this to later give
-      // to HCI link on the HCI_Connection_Complete event.
-      link_key_ = link_key->key();
+    if (security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly &&
+        link_key->security().level() !=
+            sm::SecurityLevel::kSecureAuthenticated) {
+      bt_log(WARN,
+             "gap-bredr",
+             "Recalled link key for peer %s has insufficient security for "
+             "Secure Connections Only mode; ignoring",
+             bt_str(peer_id_));
+      link_key = std::nullopt;
+    }
+
+    if (link_key.has_value()) {
+      if (link_.is_alive()) {
+        const hci_spec::LinkKeyType link_key_type =
+            link_key->security().GetLinkKeyType();
+        link_->set_link_key(link_key->key(), link_key_type);
+        link_->set_use_secure_connections(
+            link_key->security().secure_connections());
+      } else {
+        // Connection is not complete yet so temporarily store this to later
+        // give to HCI link on the HCI_Connection_Complete event.
+        link_key_ = link_key;
+      }
     }
   } else {
     bt_log(INFO, "gap-bredr", "Peer %s is not bonded", bt_str(peer_id_));
@@ -308,6 +353,18 @@ void LegacyPairingState::OnPinCodeRequest(UserPinCodeCallback cb) {
   if (state_ != State::kIdle && state_ != State::kWaitPinCodeRequest) {
     FailWithUnexpectedEvent(__func__);
     cb(std::nullopt);
+    return;
+  }
+
+  if (security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly) {
+    bt_log(WARN,
+           "gap-bredr",
+           "Rejecting legacy PIN code request for peer %s in Secure "
+           "Connections Only mode",
+           bt_str(peer_id_));
+    state_ = State::kFailed;
+    cb(std::nullopt);
+    SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
     return;
   }
 
@@ -419,6 +476,17 @@ bool LegacyPairingState::OnLinkKeyNotification(const UInt128& link_key,
 
   PW_CHECK(peer_.is_alive());
 
+  if (security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly) {
+    bt_log(WARN,
+           "gap-bredr",
+           "Rejecting legacy link key notification for peer %s in Secure "
+           "Connections Only mode",
+           bt_str(peer_id_));
+    state_ = State::kFailed;
+    SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+    return false;
+  }
+
   // Legacy Pairing generates a Combination key type (Core Spec v5.4, Vol 4,
   // Part E, 7.7.24)
   if (key_type != hci_spec::LinkKeyType::kCombination) {
@@ -449,7 +517,8 @@ bool LegacyPairingState::OnLinkKeyNotification(const UInt128& link_key,
   if (!link_.is_alive()) {
     // Connection is not complete yet so temporarily store this to later give
     // to HCI link on the HCI_Connection_Complete event.
-    link_key_ = hci_spec::LinkKey(link_key, /*rand=*/0, /*ediv=*/0);
+    link_key_ =
+        sm::LTK(sec_props, hci_spec::LinkKey(link_key, /*rand=*/0, /*ediv=*/0));
 
     state_ = State::kIdle;
     SignalStatus(hci::Result<>(fit::ok()), __func__);
@@ -655,10 +724,22 @@ void LegacyPairingState::OnEncryptionChange(hci::Result<bool> result) {
     }
   }
 
-  // E0 encryption shall be used for Legacy Pairing when encryption is enabled
-  // (Core Spec v5.4, Vol 2, Part C, 4.2.5)
-  if (encryption_status != pw::bluetooth::emboss::EncryptionStatus::
-                               ON_WITH_E0_FOR_BREDR_OR_AES_FOR_LE) {
+  if (link_->use_secure_connections()) {
+    if (encryption_status !=
+        pw::bluetooth::emboss::EncryptionStatus::ON_WITH_AES_FOR_BREDR) {
+      bt_log(WARN,
+             "gap-bredr",
+             "AES encryption must be used for Secure Connections when "
+             "encryption is enabled");
+      bredr_security_ = sm::SecurityProperties();
+      state_ = State::kFailed;
+      SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+      return;
+    }
+  } else if (encryption_status != pw::bluetooth::emboss::EncryptionStatus::
+                                      ON_WITH_E0_FOR_BREDR_OR_AES_FOR_LE) {
+    // E0 encryption shall be used for Legacy Pairing when encryption is enabled
+    // (Core Spec v5.4, Vol 2, Part C, 4.2.5)
     bt_log(WARN,
            "gap-bredr",
            "E0 encryption must be used for legacy pairing when encryption is "
@@ -666,6 +747,23 @@ void LegacyPairingState::OnEncryptionChange(hci::Result<bool> result) {
     state_ = State::kFailed;
     SignalStatus(ToResult(HostError::kFailed), __func__);
     return;
+  }
+
+  if (security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly) {
+    const sm::SecurityProperties sec_props(
+        link_->ltk_type().value_or(hci_spec::LinkKeyType::kCombination),
+        link_->encryption_key_size());
+    if (sec_props.level() != sm::SecurityLevel::kSecureAuthenticated) {
+      bt_log(WARN,
+             "gap-bredr",
+             "Encrypted link for peer %s has insufficient security for Secure "
+             "Connections Only mode",
+             bt_str(peer_id_));
+      bredr_security_ = sm::SecurityProperties();
+      state_ = State::kFailed;
+      SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+      return;
+    }
   }
 
   // Encryption indicates the end of pairing so reset state for another pairing
@@ -813,12 +911,7 @@ std::vector<fit::closure> LegacyPairingState::CompletePairingRequests(
     hci::Result<> status) {
   std::vector<fit::closure> callbacks_to_signal;
 
-  if (!is_pairing()) {
-    PW_CHECK(request_queue_.empty());
-    return callbacks_to_signal;
-  }
-
-  if (status.is_ok()) {
+  if (status.is_ok() && is_pairing()) {
     if (!link_.is_alive()) {
       status = ToResult(HostError::kLinkDisconnected);
     } else if (!link_->encryption_key_size().has_value()) {
@@ -829,7 +922,7 @@ std::vector<fit::closure> LegacyPairingState::CompletePairingRequests(
     }
   }
 
-  if (status.is_error()) {
+  if (!is_pairing() || status.is_error()) {
     // On pairing failure, signal all requests
     const hci_spec::ConnectionHandle conn_handle =
         link_.is_alive() ? handle() : hci_spec::ConnectionHandle{0};
@@ -847,7 +940,7 @@ std::vector<fit::closure> LegacyPairingState::CompletePairingRequests(
   PW_CHECK(state_ == State::kIdle);
 
   sm::SecurityProperties security_properties(
-      hci_spec::LinkKeyType::kCombination,
+      link_->ltk_type().value_or(hci_spec::LinkKeyType::kCombination),
       link_->encryption_key_size().value());
 
   // Update the stored security properties for the connection.

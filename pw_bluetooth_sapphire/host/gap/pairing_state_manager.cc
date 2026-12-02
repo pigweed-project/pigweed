@@ -244,6 +244,12 @@ void PairingStateManager::CreateOrUpdatePairingState(
     legacy_pairing_state_->AttachInspect(inspect_node_,
                                          kInspectLegacyPairingStateNodeName);
   }
+  if (secure_simple_pairing_state_) {
+    secure_simple_pairing_state_->set_security_mode(security_mode_);
+  }
+  if (legacy_pairing_state_) {
+    legacy_pairing_state_->set_security_mode(security_mode_);
+  }
   pairing_state_type_ = type;
   inspect_properties_.pairing_state_type.Set(PairingStateTypeToString(type));
 }

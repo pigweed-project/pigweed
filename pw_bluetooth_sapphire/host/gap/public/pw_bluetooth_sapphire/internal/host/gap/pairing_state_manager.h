@@ -201,8 +201,12 @@ class PairingStateManager final {
   // for details of each mode. If a security upgrade is in-progress, only takes
   // effect on the next security upgrade.
   void set_security_mode(gap::BrEdrSecurityMode mode) {
-    if (pairing_state_type_ == PairingStateType::kSecureSimplePairing) {
+    security_mode_ = mode;
+    if (secure_simple_pairing_state_) {
       secure_simple_pairing_state_->set_security_mode(mode);
+    }
+    if (legacy_pairing_state_) {
+      legacy_pairing_state_->set_security_mode(mode);
     }
   }
 
@@ -219,6 +223,7 @@ class PairingStateManager final {
 
  private:
   PairingStateType pairing_state_type_ = PairingStateType::kUnknown;
+  BrEdrSecurityMode security_mode_ = BrEdrSecurityMode::Mode4;
   std::unique_ptr<SecureSimplePairingState> secure_simple_pairing_state_;
   std::unique_ptr<LegacyPairingState> legacy_pairing_state_;
 
