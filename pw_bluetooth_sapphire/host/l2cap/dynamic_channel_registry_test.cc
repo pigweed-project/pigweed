@@ -14,6 +14,8 @@
 
 #include "pw_bluetooth_sapphire/internal/host/l2cap/dynamic_channel_registry.h"
 
+#include <optional>
+
 #include "pw_unit_test/framework.h"
 
 namespace bt::l2cap::internal {
@@ -29,8 +31,10 @@ class FakeDynamicChannel final : public DynamicChannel {
   FakeDynamicChannel(DynamicChannelRegistry* registry,
                      Psm psm,
                      ChannelId local_cid,
-                     ChannelId remote_cid)
-      : DynamicChannel(registry, psm, local_cid, remote_cid) {}
+                     ChannelId remote_cid,
+                     size_t* disconnect_count = nullptr)
+      : DynamicChannel(registry, psm, local_cid, remote_cid),
+        disconnect_count_(disconnect_count) {}
 
   // DynamicChannel overrides
   bool IsConnected() const override { return connected_; }
@@ -74,6 +78,9 @@ class FakeDynamicChannel final : public DynamicChannel {
     open_result_cb_ = std::move(open_result_cb);
   }
   void Disconnect(DisconnectDoneCallback done_cb) override {
+    if (disconnect_count_) {
+      (*disconnect_count_)++;
+    }
     open_ = false;
     connected_ = false;
 
@@ -98,6 +105,7 @@ class FakeDynamicChannel final : public DynamicChannel {
   // test will have to call it explicitly with |disconnect_callback()|.
   bool defer_disconnect_done_callback_ = false;
 
+  size_t* disconnect_count_ = nullptr;
   bool connected_ = false;
   bool open_ = false;
 };
@@ -115,6 +123,9 @@ class TestDynamicChannelRegistry final : public DynamicChannelRegistry {
 
   // Returns previous channel created.
   FakeDynamicChannel* last_channel() { return last_channel_; }
+
+  // Returns total number of Disconnect() calls across all created channels.
+  size_t disconnect_count() const { return disconnect_count_; }
 
   // Make public for testing.
   using DynamicChannelRegistry::AliveChannelCount;
@@ -144,13 +155,14 @@ class TestDynamicChannelRegistry final : public DynamicChannelRegistry {
 
   std::unique_ptr<FakeDynamicChannel> MakeChannelInternal(
       Psm psm, ChannelId local_cid, ChannelId remote_cid) {
-    auto channel =
-        std::make_unique<FakeDynamicChannel>(this, psm, local_cid, remote_cid);
+    auto channel = std::make_unique<FakeDynamicChannel>(
+        this, psm, local_cid, remote_cid, &disconnect_count_);
     last_channel_ = channel.get();
     return channel;
   }
 
   FakeDynamicChannel* last_channel_ = nullptr;
+  size_t disconnect_count_ = 0;
 };
 
 // DynamicChannelCallback static handler
@@ -569,6 +581,110 @@ TEST(DynamicChannelRegistryTest, CloseChannelInForEachCallback) {
   });
 
   EXPECT_FALSE(registry.FindChannelByLocalId(local_cid));
+}
+
+TEST(DynamicChannelRegistryTest,
+     CloseCompletesPendingOutboundChannelWithNullptrAndNoDisconnect) {
+  bool close_cb_called = false;
+  auto close_cb = [&close_cb_called](const DynamicChannel*) {
+    close_cb_called = true;
+  };
+
+  TestDynamicChannelRegistry registry(std::move(close_cb), RejectAllServices);
+
+  int open_cb_count = 0;
+  std::optional<const DynamicChannel*> open_result;
+  registry.OpenOutbound(kPsm, kChannelParams, [&](const DynamicChannel* chan) {
+    open_cb_count++;
+    open_result = chan;
+  });
+
+  EXPECT_EQ(0, open_cb_count);
+  EXPECT_EQ(1u, registry.AliveChannelCount());
+
+  registry.Close();
+
+  EXPECT_EQ(1, open_cb_count);
+  ASSERT_TRUE(open_result.has_value());
+  EXPECT_EQ(nullptr, *open_result);
+  EXPECT_FALSE(close_cb_called);
+  EXPECT_EQ(0u, registry.AliveChannelCount());
+  EXPECT_EQ(0u, registry.disconnect_count());
+}
+
+TEST(DynamicChannelRegistryTest,
+     CloseDoesNotInvokePendingInboundChannelCallback) {
+  bool close_cb_called = false;
+  auto close_cb = [&close_cb_called](const DynamicChannel*) {
+    close_cb_called = true;
+  };
+
+  bool inbound_open_cb_called = false;
+  auto service_request_cb = [&inbound_open_cb_called](Psm psm) {
+    EXPECT_EQ(kPsm, psm);
+    return DynamicChannelRegistry::ServiceInfo{
+        ChannelParameters(),
+        [&inbound_open_cb_called](const DynamicChannel*) {
+          inbound_open_cb_called = true;
+        },
+        sm::SecurityLevel::kNoSecurity};
+  };
+
+  TestDynamicChannelRegistry registry(std::move(close_cb),
+                                      std::move(service_request_cb));
+
+  ChannelId local_cid = registry.FindAvailableChannelId();
+  ASSERT_NE(kInvalidChannelId, local_cid);
+  auto service = registry.FindService(kPsm);
+  ASSERT_TRUE(service);
+  ASSERT_NE(
+      nullptr,
+      registry.OpenInbound(std::move(*service), kPsm, local_cid, kRemoteCId));
+  EXPECT_EQ(1u, registry.AliveChannelCount());
+
+  registry.Close();
+
+  EXPECT_FALSE(inbound_open_cb_called);
+  EXPECT_FALSE(close_cb_called);
+  EXPECT_EQ(0u, registry.AliveChannelCount());
+  EXPECT_EQ(0u, registry.disconnect_count());
+}
+
+TEST(DynamicChannelRegistryTest,
+     CloseDoesNotReinvokeAlreadyOpenChannelCallback) {
+  bool close_cb_called = false;
+  auto close_cb = [&close_cb_called](const DynamicChannel*) {
+    close_cb_called = true;
+  };
+
+  TestDynamicChannelRegistry registry(std::move(close_cb), RejectAllServices);
+
+  int first_open_cb_count = 0;
+  registry.OpenOutbound(kPsm, kChannelParams, [&](const DynamicChannel* chan) {
+    first_open_cb_count++;
+    EXPECT_NE(nullptr, chan);
+  });
+  registry.last_channel()->DoConnect(kRemoteCId);
+  registry.last_channel()->DoOpen();
+  EXPECT_EQ(1, first_open_cb_count);
+
+  int second_open_cb_count = 0;
+  std::optional<const DynamicChannel*> second_open_result;
+  registry.OpenOutbound(kPsm, kChannelParams, [&](const DynamicChannel* chan) {
+    second_open_cb_count++;
+    second_open_result = chan;
+  });
+  EXPECT_EQ(0, second_open_cb_count);
+
+  registry.Close();
+
+  EXPECT_EQ(1, first_open_cb_count);
+  EXPECT_EQ(1, second_open_cb_count);
+  ASSERT_TRUE(second_open_result.has_value());
+  EXPECT_EQ(nullptr, *second_open_result);
+  EXPECT_FALSE(close_cb_called);
+  EXPECT_EQ(0u, registry.AliveChannelCount());
+  EXPECT_EQ(0u, registry.disconnect_count());
 }
 
 }  // namespace

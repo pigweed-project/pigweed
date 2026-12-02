@@ -289,14 +289,15 @@ void LogicalLink::OpenChannel(Psm psm,
   PW_DCHECK(!closed_);
   PW_DCHECK(dynamic_registry_);
 
-  auto create_channel =
-      [this, cb = std::move(callback)](const DynamicChannel* dyn_chan) mutable {
-        CompleteDynamicOpen(dyn_chan, std::move(cb));
-      };
+  auto create_channel = [self = GetWeakPtr(), cb = std::move(callback)](
+                            const DynamicChannel* dyn_chan) mutable {
+    if (!self.is_alive()) {
+      cb(Channel::WeakPtr());
+      return;
+    }
+    self->CompleteDynamicOpen(dyn_chan, std::move(cb));
+  };
   dynamic_registry_->OpenOutbound(psm, params, std::move(create_channel));
-
-  // Reset round robin iterator
-  current_channel_ = channels_.begin();
 }
 
 void LogicalLink::HandleRxPacket(hci::ACLDataPacketPtr packet) {
@@ -661,7 +662,12 @@ void LogicalLink::Close() {
     iter.second->OnClosed();
   }
   channels_.clear();
-  dynamic_registry_.reset();
+  if (dynamic_registry_) {
+    // Move to a local before closing so that |dynamic_registry_| is null if a
+    // pending open callback destroys |this|.
+    auto registry = std::move(dynamic_registry_);
+    registry->Close();
+  }
 }
 
 std::optional<DynamicChannelRegistry::ServiceInfo>
@@ -674,9 +680,12 @@ LogicalLink::OnServiceRequest(Psm psm) {
     return std::nullopt;
   }
 
-  auto channel_cb = [this, chan_cb = std::move(result->channel_cb)](
+  auto channel_cb = [self = GetWeakPtr(),
+                     chan_cb = std::move(result->channel_cb)](
                         const DynamicChannel* dyn_chan) mutable {
-    CompleteDynamicOpen(dyn_chan, std::move(chan_cb));
+    if (self.is_alive()) {
+      self->CompleteDynamicOpen(dyn_chan, std::move(chan_cb));
+    }
   };
   return DynamicChannelRegistry::ServiceInfo(
       result->channel_params, std::move(channel_cb), result->min_security);
@@ -713,12 +722,12 @@ void LogicalLink::OnChannelDisconnectRequest(const DynamicChannel* dyn_chan) {
 
 void LogicalLink::CompleteDynamicOpen(const DynamicChannel* dyn_chan,
                                       ChannelCallback open_cb) {
-  PW_DCHECK(!closed_);
-
   if (!dyn_chan) {
     open_cb(Channel::WeakPtr());
     return;
   }
+
+  PW_DCHECK(!closed_);
 
   const ChannelId local_cid = dyn_chan->local_cid();
   const ChannelId remote_cid = dyn_chan->remote_cid();
@@ -750,6 +759,9 @@ void LogicalLink::CompleteDynamicOpen(const DynamicChannel* dyn_chan,
                                         wake_lease_provider_);
   auto chan_weak = chan->GetWeakPtr();
   channels_[local_cid] = std::move(chan);
+
+  // Reset round robin iterator
+  current_channel_ = channels_.begin();
 
   if (inspect_properties_.channels_node) {
     chan_weak->AttachInspect(inspect_properties_.channels_node,

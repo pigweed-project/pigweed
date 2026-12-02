@@ -253,10 +253,11 @@ class LogicalLink : public hci::AclDataChannel::ConnectionInterface {
 
   // Given a newly-opened dynamic channel as reported by this link's
   // DynamicChannelRegistry, create a ChannelImpl for it to carry user data,
-  // then pass a pointer to it through |open_cb|. If |dyn_chan| is null, then
-  // pass nullptr into |open_cb|.
+  // then pass a pointer to it through |open_cb|. If |dyn_chan| is null (e.g.,
+  // the open failed or the link was closed while opening), then pass a null
+  // Channel::WeakPtr into |open_cb|.
   //
-  // This MUST not be called on a closed link.
+  // |dyn_chan| MUST be null if this link is closed.
   void CompleteDynamicOpen(const DynamicChannel* dyn_chan,
                            ChannelCallback open_cb);
 

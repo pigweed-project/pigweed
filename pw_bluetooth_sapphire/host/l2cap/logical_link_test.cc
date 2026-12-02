@@ -63,10 +63,12 @@ class LogicalLinkTest : public TestingBase {
 
     TestingBase::TearDown();
   }
-  void NewLogicalLink(bt::LinkType type = bt::LinkType::kLE,
-                      bool random_channel_ids = true) {
+  void NewLogicalLink(
+      bt::LinkType type = bt::LinkType::kLE,
+      bool random_channel_ids = true,
+      LogicalLink::QueryServiceCallback query_service_cb =
+          [](bt::LinkType, Psm) { return std::nullopt; }) {
     const size_t kMaxPayload = kDefaultMTU;
-    auto query_service_cb = [](bt::LinkType, Psm) { return std::nullopt; };
     a2dp_offload_manager_ = std::make_unique<A2dpOffloadManager>(
         transport()->command_channel()->AsWeakPtr());
     link_ = std::make_unique<LogicalLink>(
@@ -82,11 +84,14 @@ class LogicalLinkTest : public TestingBase {
         dispatcher(),
         lease_provider_);
   }
-  void ResetAndCreateNewLogicalLink(LinkType type = LinkType::kACL,
-                                    bool random_channel_ids = true) {
+  void ResetAndCreateNewLogicalLink(
+      LinkType type = LinkType::kACL,
+      bool random_channel_ids = true,
+      LogicalLink::QueryServiceCallback query_service_cb =
+          [](bt::LinkType, Psm) { return std::nullopt; }) {
     link()->Close();
     DeleteLink();
-    NewLogicalLink(type, random_channel_ids);
+    NewLogicalLink(type, random_channel_ids, std::move(query_service_cb));
   }
 
   LogicalLink* link() const { return link_.get(); }
@@ -946,6 +951,236 @@ TEST_F(LogicalLinkTest, AutosniffModeChangeUndersizedEvent) {
   // This packet should be dropped without causing a crash.
   test_device()->SendCommandChannelPacket(undersized_event);
   RunUntilIdle();
+}
+
+TEST_F(LogicalLinkTest, CloseCompletesPendingOutboundBrEdrDynamicChannel) {
+  ResetAndCreateNewLogicalLink(LinkType::kACL, /*random_channel_ids=*/false);
+
+  constexpr Psm kPsm = 0x0015;
+  constexpr ChannelParameters kParams;
+
+  EXPECT_ACL_PACKET_OUT(test_device(),
+                        l2cap::testing::AclExtFeaturesInfoReq(1, kConnHandle));
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      l2cap::testing::AclFixedChannelsSupportedInfoReq(2, kConnHandle));
+  EXPECT_ACL_PACKET_OUT(test_device(),
+                        l2cap::testing::AclConnectionReq(
+                            3, kConnHandle, kFirstDynamicChannelId, kPsm));
+
+  int open_cb_count = 0;
+  Channel::WeakPtr opened_chan;
+  link()->OpenChannel(kPsm, kParams, [&](Channel::WeakPtr chan) {
+    open_cb_count++;
+    opened_chan = std::move(chan);
+  });
+
+  RunUntilIdle();
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+  EXPECT_EQ(0, open_cb_count);
+
+  // Closing the link while the outbound dynamic channel is still pending should
+  // invoke the open callback with a null Channel::WeakPtr and send no
+  // Disconnection Request.
+  link()->Close();
+  DeleteLink();
+
+  EXPECT_EQ(1, open_cb_count);
+  EXPECT_FALSE(opened_chan.is_alive());
+}
+
+TEST_F(LogicalLinkTest,
+       CloseCompletesConnectedPendingOutboundBrEdrDynamicChannel) {
+  ResetAndCreateNewLogicalLink(LinkType::kACL, /*random_channel_ids=*/false);
+  transport()->acl_data_channel()->SetDataRxHandler(
+      fit::bind_member<&LogicalLink::HandleRxPacket>(link()));
+
+  constexpr Psm kPsm = 0x0015;
+  constexpr ChannelId kRemoteCid = 0x0041;
+  constexpr ChannelParameters kParams;
+
+  EXPECT_ACL_PACKET_OUT(test_device(),
+                        l2cap::testing::AclExtFeaturesInfoReq(1, kConnHandle));
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      l2cap::testing::AclFixedChannelsSupportedInfoReq(2, kConnHandle));
+  EXPECT_ACL_PACKET_OUT(test_device(),
+                        l2cap::testing::AclConnectionReq(
+                            3, kConnHandle, kFirstDynamicChannelId, kPsm));
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      l2cap::testing::AclConfigReq(4, kConnHandle, kRemoteCid, kParams));
+
+  int open_cb_count = 0;
+  Channel::WeakPtr opened_chan;
+  link()->OpenChannel(kPsm, kParams, [&](Channel::WeakPtr chan) {
+    open_cb_count++;
+    opened_chan = std::move(chan);
+  });
+
+  RunUntilIdle();
+  // Advance to IsConnected() && !IsOpen() by delivering Connection Response and
+  // leaving configuration incomplete.
+  test_device()->SendACLDataChannelPacket(l2cap::testing::AclConnectionRsp(
+      3, kConnHandle, kFirstDynamicChannelId, kRemoteCid));
+  RunUntilIdle();
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+  EXPECT_EQ(0, open_cb_count);
+
+  // Closing the link while connected but not yet open should invoke the open
+  // callback with a null Channel::WeakPtr and send no Disconnection Request.
+  link()->Close();
+  DeleteLink();
+
+  EXPECT_EQ(1, open_cb_count);
+  EXPECT_FALSE(opened_chan.is_alive());
+}
+
+TEST_F(LogicalLinkTest, CloseCompletesPendingOutboundLeDynamicChannel) {
+  ResetAndCreateNewLogicalLink(LinkType::kLE, /*random_channel_ids=*/false);
+
+  constexpr Psm kPsm = 0x0015;
+  constexpr ChannelParameters kParams{
+      .mode = CreditBasedFlowControlMode::kLeCreditBasedFlowControl,
+      .max_rx_sdu_size = std::nullopt,
+      .flush_timeout = std::nullopt,
+  };
+
+  EXPECT_ACL_PACKET_OUT(test_device(),
+                        l2cap::testing::AclLeCreditBasedConnectionReq(
+                            1,
+                            kConnHandle,
+                            kPsm,
+                            kFirstDynamicChannelId,
+                            kDefaultMTU,
+                            kMaxInboundPduPayloadSize,
+                            /*credits=*/kLocalRxCredits));
+
+  int open_cb_count = 0;
+  Channel::WeakPtr opened_chan;
+  link()->OpenChannel(kPsm, kParams, [&](Channel::WeakPtr chan) {
+    open_cb_count++;
+    opened_chan = std::move(chan);
+  });
+
+  RunUntilIdle();
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+  EXPECT_EQ(0, open_cb_count);
+
+  link()->Close();
+  DeleteLink();
+
+  EXPECT_EQ(1, open_cb_count);
+  EXPECT_FALSE(opened_chan.is_alive());
+}
+
+TEST_F(LogicalLinkTest,
+       CloseDoesNotInvokePendingInboundBrEdrDynamicChannelCallback) {
+  constexpr Psm kPsm = 0x0015;
+  constexpr ChannelId kRemoteCid = 0x0041;
+  constexpr ChannelParameters kParams;
+
+  int inbound_open_cb_count = 0;
+  auto query_service_cb =
+      [&](bt::LinkType, Psm psm) -> std::optional<ChannelManager::ServiceInfo> {
+    if (psm != kPsm) {
+      return std::nullopt;
+    }
+    return ChannelManager::ServiceInfo{
+        kParams,
+        [&](Channel::WeakPtr) { inbound_open_cb_count++; },
+        sm::SecurityLevel::kNoSecurity};
+  };
+
+  ResetAndCreateNewLogicalLink(LinkType::kACL,
+                               /*random_channel_ids=*/false,
+                               std::move(query_service_cb));
+  transport()->acl_data_channel()->SetDataRxHandler(
+      fit::bind_member<&LogicalLink::HandleRxPacket>(link()));
+
+  EXPECT_ACL_PACKET_OUT(test_device(),
+                        l2cap::testing::AclExtFeaturesInfoReq(1, kConnHandle));
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      l2cap::testing::AclFixedChannelsSupportedInfoReq(2, kConnHandle));
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      l2cap::testing::AclConnectionRsp(
+          1, kConnHandle, kRemoteCid, kFirstDynamicChannelId));
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      l2cap::testing::AclConfigReq(3, kConnHandle, kRemoteCid, kParams));
+
+  // Receive inbound Connection Request; leave configuration incomplete.
+  test_device()->SendACLDataChannelPacket(
+      l2cap::testing::AclConnectionReq(1, kConnHandle, kRemoteCid, kPsm));
+  RunUntilIdle();
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+  EXPECT_EQ(0, inbound_open_cb_count);
+
+  // Closing the link must not invoke the pending inbound channel callback and
+  // must not send a Disconnection Request.
+  link()->Close();
+  DeleteLink();
+
+  EXPECT_EQ(0, inbound_open_cb_count);
+}
+
+TEST_F(LogicalLinkTest,
+       ClosePendingOutboundDynamicChannelCallbackDestroysLink) {
+  ResetAndCreateNewLogicalLink(LinkType::kLE, /*random_channel_ids=*/false);
+
+  constexpr Psm kPsm = 0x0015;
+  constexpr ChannelParameters kParams{
+      .mode = CreditBasedFlowControlMode::kLeCreditBasedFlowControl,
+      .max_rx_sdu_size = std::nullopt,
+      .flush_timeout = std::nullopt,
+  };
+
+  EXPECT_ACL_PACKET_OUT(test_device(),
+                        l2cap::testing::AclLeCreditBasedConnectionReq(
+                            1,
+                            kConnHandle,
+                            kPsm,
+                            kFirstDynamicChannelId,
+                            kDefaultMTU,
+                            kMaxInboundPduPayloadSize,
+                            /*credits=*/kLocalRxCredits));
+  EXPECT_ACL_PACKET_OUT(test_device(),
+                        l2cap::testing::AclLeCreditBasedConnectionReq(
+                            2,
+                            kConnHandle,
+                            kPsm,
+                            kFirstDynamicChannelId + 1,
+                            kDefaultMTU,
+                            kMaxInboundPduPayloadSize,
+                            /*credits=*/kLocalRxCredits));
+
+  int cb1_count = 0;
+  int cb2_count = 0;
+  link()->OpenChannel(kPsm, kParams, [&](Channel::WeakPtr chan) {
+    cb1_count++;
+    EXPECT_FALSE(chan.is_alive());
+    DeleteLink();
+  });
+  link()->OpenChannel(kPsm, kParams, [&](Channel::WeakPtr chan) {
+    cb2_count++;
+    EXPECT_FALSE(chan.is_alive());
+    DeleteLink();
+  });
+
+  RunUntilIdle();
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+  EXPECT_EQ(0, cb1_count);
+  EXPECT_EQ(0, cb2_count);
+
+  // Destroying the link from inside the first pending open callback must not
+  // cause a use-after-free when notifying the remaining pending open callback.
+  link()->Close();
+
+  EXPECT_EQ(1, cb1_count);
+  EXPECT_EQ(1, cb2_count);
+  EXPECT_EQ(nullptr, link());
 }
 
 }  // namespace

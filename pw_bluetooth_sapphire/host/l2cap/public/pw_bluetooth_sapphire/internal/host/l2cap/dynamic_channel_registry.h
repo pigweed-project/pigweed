@@ -52,6 +52,11 @@ class DynamicChannelRegistry : public WeakSelf<DynamicChannelRegistry> {
 
   virtual ~DynamicChannelRegistry() = default;
 
+  // Destroys all owned channels without sending Disconnection Requests and
+  // completes any pending outbound channel open callbacks with nullptr.
+  // Pending inbound channel open callbacks are discarded without being invoked.
+  void Close();
+
   // Create and connect a dynamic channel. The result will be returned by
   // calling |open_cb| on the L2CAP thread the channel is ready for data
   // transfer, with a nullptr if unsuccessful. The DynamicChannel passed will
@@ -177,6 +182,12 @@ class DynamicChannelRegistry : public WeakSelf<DynamicChannelRegistry> {
   // Maps local CIDs to alive dynamic channels on this logical link.
   using ChannelMap = std::unordered_map<ChannelId, DynamicChannelPtr>;
   ChannelMap channels_;
+
+  struct PendingOpen {
+    DynamicChannelCallback callback;
+    bool pass_failed;
+  };
+  std::unordered_map<ChannelId, PendingOpen> pending_opens_;
 
   bool random_channel_ids_;
 

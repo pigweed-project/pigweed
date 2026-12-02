@@ -16,10 +16,27 @@
 
 #include <pw_assert/check.h>
 
+#include <utility>
+
 #include "pw_bluetooth_sapphire/internal/host/common/log.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/l2cap_defs.h"
 
 namespace bt::l2cap::internal {
+void DynamicChannelRegistry::Close() {
+  // Destroy all channels first so no signaling callbacks or timers fire back
+  // into this registry while pending open callbacks are being notified.
+  channels_.clear();
+
+  // Complete any pending outbound channel open callbacks with nullptr so
+  // callers are not left waiting indefinitely when the link closes.
+  auto pending_opens = std::exchange(pending_opens_, {});
+  for (auto& [id, pending] : pending_opens) {
+    if (pending.pass_failed && pending.callback) {
+      pending.callback(nullptr);
+    }
+  }
+}
+
 // Run return callbacks on the L2CAP thread. LogicalLink takes care of out-of-
 // thread dispatch for delivering the pointer to the channel.
 void DynamicChannelRegistry::OpenOutbound(Psm psm,
@@ -150,15 +167,25 @@ void DynamicChannelRegistry::ActivateChannel(
     DynamicChannel* channel,
     DynamicChannelCallback open_callback,
     bool pass_failed) {
+  const ChannelId local_cid = channel->local_cid();
+  auto [iter, inserted] = pending_opens_.emplace(
+      local_cid, PendingOpen{std::move(open_callback), pass_failed});
+  PW_DCHECK(inserted);
+
   // It's safe to capture |this| here because the callback will be owned by the
   // DynamicChannel, which this registry owns.
-  auto return_chan = [this,
-                      channel,
-                      open_cb = std::move(open_callback),
-                      pass_failed]() mutable {
+  auto return_chan = [this, channel, local_cid]() {
+    auto node = pending_opens_.extract(local_cid);
+    if (node.empty()) {
+      return;
+    }
+    PendingOpen pending = std::move(node.mapped());
+
     if (channel->IsOpen()) {
       channel->set_opened();
-      open_cb(channel);
+      if (pending.callback) {
+        pending.callback(channel);
+      }
       return;
     }
 
@@ -170,16 +197,8 @@ void DynamicChannelRegistry::ActivateChannel(
            channel->psm());
 
     // TODO(fxbug.dev/42057179): Maybe negotiate channel parameters here?
-    // For now, just disconnect the channel. Move the callback to the stack
-    // to prepare for channel destruction.
-    auto pass_failure = [cb = std::move(open_cb), pass_failed] {
-      if (pass_failed) {
-        cb(nullptr);
-      }
-    };
-
-    // This lambda is owned by the channel, so captures are no longer valid
-    // after this call.
+    // For now, just disconnect the channel. |pending| is already on the stack
+    // so it remains valid even if Disconnect synchronously destroys |channel|.
     auto disconn_done_cb = [self = GetWeakPtr(), channel] {
       if (!self.is_alive()) {
         return;
@@ -188,7 +207,9 @@ void DynamicChannelRegistry::ActivateChannel(
     };
     channel->Disconnect(std::move(disconn_done_cb));
 
-    pass_failure();
+    if (pending.pass_failed && pending.callback) {
+      pending.callback(nullptr);
+    }
   };
 
   channel->Open(std::move(return_chan));
@@ -218,6 +239,7 @@ void DynamicChannelRegistry::RemoveChannel(DynamicChannel* channel) {
     return;
   }
 
+  pending_opens_.erase(channel->local_cid());
   channels_.erase(iter);
 }
 

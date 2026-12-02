@@ -241,8 +241,10 @@ ChannelManagerImpl::~ChannelManagerImpl() {
   bt_log(DEBUG, "l2cap", "shutting down");
 
   // Explicitly shut down all links to force associated L2CAP channels to
-  // release their strong references.
-  for (auto& [handle, link] : ll_map_) {
+  // release their strong references. Move ll_map_ out before closing so
+  // re-entrant callbacks cannot observe closed links or invalidate iterators.
+  auto links = std::exchange(ll_map_, {});
+  for (auto& [handle, link] : links) {
     link->Close();
   }
 }
@@ -299,8 +301,8 @@ void ChannelManagerImpl::RemoveConnection(hci_spec::ConnectionHandle handle) {
   bt_log(DEBUG, "l2cap", "unregister link (handle: %#.4x)", handle);
 
   pending_packets_.erase(handle);
-  auto iter = ll_map_.find(handle);
-  if (iter == ll_map_.end()) {
+  auto node = ll_map_.extract(handle);
+  if (node.empty()) {
     bt_log(DEBUG,
            "l2cap",
            "attempt to unregister unknown link (handle: %#.4x)",
@@ -308,10 +310,9 @@ void ChannelManagerImpl::RemoveConnection(hci_spec::ConnectionHandle handle) {
     return;
   }
 
-  // Explicitly shut down the link to force associated L2CAP channels to release
-  // their strong references.
-  iter->second->Close();
-  ll_map_.erase(iter);
+  // Explicitly shut down the link after removing it from ll_map_ so re-entrant
+  // callbacks cannot observe a closed link.
+  node.mapped()->Close();
 }
 
 void ChannelManagerImpl::AssignLinkSecurityProperties(

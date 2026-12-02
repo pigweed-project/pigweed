@@ -5974,5 +5974,44 @@ TEST_F(NeverActivatedSmpChannelTest, BoundedPendingRxSdusAndNoPinnedWakeLease) {
   // Verify that any lease is released once the queue is drained.
   EXPECT_EQ(lease_provider().lease_count(), 0u);
 }
+
+TEST_F(ChannelManagerMockAclChannelTest,
+       RemoveConnectionReentersChannelManagerFromPendingOpenCallback) {
+  QueueRegisterACL(kTestHandle1,
+                   pw::bluetooth::emboss::ConnectionRole::CENTRAL);
+  RunUntilIdle();
+  ASSERT_TRUE(AllExpectedPacketsSent());
+
+  EXPECT_ACL_PACKET_OUT_(testing::AclConnectionReq(
+                             3, kTestHandle1, kFirstDynamicChannelId, kTestPsm),
+                         kHighPriority);
+
+  int open_cb_count = 0;
+  int reentrant_open_cb_count = 0;
+  chanmgr()->OpenL2capChannel(
+      kTestHandle1, kTestPsm, kBasicModeParams, [&](Channel::WeakPtr chan) {
+        open_cb_count++;
+        EXPECT_FALSE(chan.is_alive());
+
+        // Re-entering ChannelManagerImpl for the handle being removed must not
+        // observe the closed link.
+        chanmgr()->OpenL2capChannel(kTestHandle1,
+                                    kTestPsm,
+                                    kBasicModeParams,
+                                    [&](Channel::WeakPtr reentrant_chan) {
+                                      reentrant_open_cb_count++;
+                                      EXPECT_FALSE(reentrant_chan.is_alive());
+                                    });
+        chanmgr()->RemoveConnection(kTestHandle1);
+      });
+  RunUntilIdle();
+  ASSERT_TRUE(AllExpectedPacketsSent());
+  EXPECT_EQ(0, open_cb_count);
+
+  chanmgr()->RemoveConnection(kTestHandle1);
+  EXPECT_EQ(1, open_cb_count);
+  EXPECT_EQ(1, reentrant_open_cb_count);
+  EXPECT_TRUE(AllExpectedPacketsSent());
+}
 }  // namespace
 }  // namespace bt::l2cap
