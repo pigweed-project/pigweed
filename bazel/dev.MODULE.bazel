@@ -330,25 +330,11 @@ bazel_dep(name = "fuchsia_infra", dev_dependency = True)
 
 FUCHSIA_SDK_VERSION = "version:34.20261202.0.1"
 
-# LINT.IfChange(llvm_version)
-# ROLL: Warning: this is automatically updated by
-# ROLL: https://cr-buildbucket.appspot.com/build/8664893828981719937
-LLVM_VERSION = "git_revision:af6388c513b2fa42aeb09f3aaf4d42742858223d"
-# LINT.ThenChange(//MODULE.bazel:llvm_version)
-
-# Use `cipd_ext` and `fuchsia_clang_ext` from `@fuchsia_infra` to override `@fuchsia_infra`'s
-# instantiations of `@rules_fuchsia`, `@fuchsia_sdk` and `@fuchsia_clang`.
-#
-# This simultaneously allows:
-#  - `@rules_fuchsia`/`@fuchsia_sdk` builddefs to have providers compatible with
-#    `@fuchsia_infra` builddefs,
-#  - the version of `@fuchsia_products` to be aligned with `@rules_fuchsia` and `@fuchsia_sdk`,
-#  - not double-fetching large dependencies like `@fuchsia_sdk` and `@fuchsia_clang`, and
-#  - decoupling `@fuchsia_infra` vs `@rules_fuchsia`/`@fuchsia_sdk` vs `@fuchsia_clang` versions.
+# Use `cipd_ext` from `@fuchsia_infra` to override `@fuchsia_infra`'s
+# instantiations of `@rules_fuchsia` and `@fuchsia_sdk` at
+# `FUCHSIA_SDK_VERSION`, keeping providers compatible, aligning
+# `@fuchsia_products`, and avoiding double-fetching `@fuchsia_sdk`.
 fuchsia_cipd_ext = use_extension("@fuchsia_infra//cipd:defs.bzl", "cipd_ext", dev_dependency = True)
-
-fuchsia_clang_ext = use_extension("@fuchsia_infra//:extensions.bzl", "fuchsia_clang_ext", dev_dependency = True)
-
 fuchsia_cipd_ext.repository(
     name = "rules_fuchsia",
     cipd_bin = "@cipd_client//:cipd",
@@ -384,10 +370,19 @@ fuchsia_products_repository(
     metadata_file = "@fuchsia_products_metadata//:product_bundles.json",
 )
 
-fuchsia_clang_ext.cipd_tag(
-    cipd_tag = LLVM_VERSION,
+# Reuse `@llvm_toolchain` instead of downloading a second copy of clang, and
+# override `@fuchsia_infra`'s CIPD-only `fuchsia_clang_ext` with it.
+fuchsia_clang_repository = use_repo_rule("@rules_fuchsia//fuchsia:clang.bzl", "fuchsia_clang_repository")
+
+fuchsia_clang_repository(
+    name = "fuchsia_clang",
+    dev_dependency = True,
+    from_workspace = "@llvm_toolchain//:BUILD",
 )
-use_repo(fuchsia_clang_ext, "fuchsia_clang")
+
+fuchsia_clang_ext = use_extension("@fuchsia_infra//:extensions.bzl", "fuchsia_clang_ext", dev_dependency = True)
+
+override_repo(fuchsia_clang_ext, "fuchsia_clang")
 
 register_toolchains(
     "//pw_toolchain/fuchsia:fuchsia_sdk_toolchain",

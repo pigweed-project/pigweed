@@ -1121,7 +1121,7 @@
     "@@fuchsia_infra+//:extensions.bzl%fuchsia_clang_ext": {
       "general": {
         "bzlTransitiveDigest": "2FLTXQQzGrrKGyNq/zCqNc+73g3K7Pyk8mlahV9IPyA=",
-        "usagesDigest": "ZSWOsI3H3aHBtYLXJqmWccvDgRZfcdb6OtXZ7VH4u8M=",
+        "usagesDigest": "HFXTzwASCWJa1wEbEssws+IFF0r4mFDB/o3ad2nSET4=",
         "recordedInputs": [
           "REPO_MAPPING:bazel_tools,rules_cc rules_cc+",
           "REPO_MAPPING:fuchsia_infra+,rules_fuchsia fuchsia_infra++cipd_ext+rules_fuchsia",
@@ -1137,7 +1137,9 @@
           "fuchsia_clang": {
             "repoRuleId": "@@fuchsia_infra++cipd_ext+rules_fuchsia//fuchsia/workspace:fuchsia_clang_repository.bzl%fuchsia_clang_repository",
             "attributes": {
-              "cipd_tag": "git_revision:af6388c513b2fa42aeb09f3aaf4d42742858223d",
+              "cipd_bin": "@@fuchsia_infra++_repo_rules+cipd_tool//:cipd",
+              "cipd_ensure_file": "@@fuchsia_infra+//manifests:clang.ensure",
+              "cipd_tag": "",
               "sha256": {}
             }
           }

@@ -95,11 +95,9 @@ use_repo(cipd_ext, "cipd_client")
 pw_cxx_toolchain = use_extension("//pw_toolchain/cc:pw_cxx_toolchain.bzl", "pw_cxx_toolchain")
 
 # Fetch llvm toolchain.
-# LINT.IfChange(llvm_version)
 # ROLL: Warning: this is automatically updated by
 # ROLL: https://cr-buildbucket.appspot.com/build/8664893828981719937
 LLVM_VERSION = "git_revision:af6388c513b2fa42aeb09f3aaf4d42742858223d"
-# LINT.ThenChange(//bazel/dev.MODULE.bazel:llvm_version)
 
 pw_cxx_toolchain.llvm(cipd_tag = LLVM_VERSION)
 pw_cxx_toolchain.arm_gcc(cipd_tag = "version:2@15.2.rel1.1")
