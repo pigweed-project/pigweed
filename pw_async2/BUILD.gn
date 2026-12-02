@@ -36,6 +36,16 @@ config("public_include_path") {
   visibility = [ ":*" ]
 }
 
+config("assert_leaked_wakes_config") {
+  defines = [ "PW_ASYNC2_CONFIG_ASSERT_LEAKED_WAKES=1" ]
+  visibility = [ ":*" ]
+}
+
+# Use this for pw_async2_CONFIG to assert on unhandled woken wakers.
+pw_source_set("assert_leaked_wakes") {
+  public_configs = [ ":assert_leaked_wakes_config" ]
+}
+
 pw_test("poll_test") {
   deps = [
     ":pw_async2",

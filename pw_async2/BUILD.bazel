@@ -12,6 +12,7 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
+load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(
@@ -77,7 +78,6 @@ cc_library(
     ],
     strip_include_prefix = "public",
     deps = [
-        ":config_override",
         ":internal",
         "//pw_allocator",
         "//pw_assert:assert",
@@ -129,6 +129,7 @@ cc_library(
     strip_include_prefix = "public",
     visibility = ["//visibility:private"],
     deps = [
+        ":config_override",
         "//pw_memory:no_destructor",
         "//pw_polyfill",
         "//pw_sync:interrupt_spin_lock",
@@ -158,6 +159,31 @@ cc_library(
 label_flag(
     name = "config_override",
     build_setting_default = "//pw_build:default_module_config",
+)
+
+# Use this for //pw_async2:config_override to assert on unhandled woken wakers.
+cc_library(
+    name = "assert_leaked_wakes",
+    defines = [
+        "PW_ASYNC2_CONFIG_ASSERT_LEAKED_WAKES=1",
+    ],
+)
+
+# pw_async2 config for upstream builds.
+alias(
+    name = "upstream_default_config",
+    actual = selects.with_or({
+        (
+            "@platforms//os:android",
+            "@platforms//os:chromiumos",
+            "@platforms//os:fuchsia",
+            "@platforms//os:linux",
+            "@platforms//os:macos",
+            "@platforms//os:windows",
+        ): ":assert_leaked_wakes",
+        "//conditions:default": "//pw_build:default_module_config",
+    }),
+    visibility = ["//visibility:private"],
 )
 
 constraint_setting(

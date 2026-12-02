@@ -26,6 +26,12 @@ pw_add_library(pw_async2.config INTERFACE
     ${pw_async2_CONFIG}
 )
 
+# Use this for pw_async2_CONFIG to assert on unhandled woken wakers.
+pw_add_library(pw_async2.assert_leaked_wakes INTERFACE
+  PUBLIC_DEFINES
+    PW_ASYNC2_CONFIG_ASSERT_LEAKED_WAKES=1
+)
+
 pw_add_test(pw_async2.poll_test
   SOURCES
     poll_test.cc

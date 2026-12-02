@@ -307,6 +307,7 @@ pw_target_toolchain_host_list = [
 
 # Additional configuration intended only for upstream Pigweed use.
 _pigweed_internal = {
+  pw_async2_CONFIG = "$dir_pw_async2:assert_leaked_wakes"
   pw_status_CONFIG =
       "$dir_pigweed/targets/host/pigweed_internal:pw_status_config"
 
