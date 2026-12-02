@@ -2183,6 +2183,30 @@ TEST_F(ServerTest, ReadBlobRequestStaticOverflowError) {
   fake_chan()->Receive(kRequest);
 }
 
+// Reading a static attribute at an offset equal to its value length returns a
+// zero-length Read Blob Response (Core Spec v6.2, Vol 3, Part F,
+// Section 3.4.4.5).
+TEST_F(ServerTest, ReadBlobRequestStaticOffsetEqualsLength) {
+  const StaticByteBuffer kTestValue('s', 'h', 'o', 'r', 't', 'e', 'r');
+
+  auto* grp = db()->NewGrouping(types::kPrimaryService, 0, kTestValue);
+  grp->set_active(true);
+
+  // clang-format off
+  const StaticByteBuffer kRequest(
+      0x0C,        // opcode: read blob request
+      0x01, 0x00,  // handle: 0x0001
+      0x07, 0x00   // offset: 0x0007 (== value size)
+  );
+  const StaticByteBuffer kExpected(
+      0x0D  // opcode: read blob response (zero-length part value)
+  );
+  // clang-format on
+
+  EXPECT_PACKET_OUT(kExpected);
+  fake_chan()->Receive(kRequest);
+}
+
 TEST_F(ServerTest, ReadBlobRequestInvalidHandleError) {
   const StaticByteBuffer kTestValue('A',
                                     ' ',

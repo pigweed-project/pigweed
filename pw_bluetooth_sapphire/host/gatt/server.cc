@@ -648,13 +648,11 @@ class AttBasedServer final : public Server {
 
     // Use the cached value if there is one.
     if (attr->value()) {
-      if (offset >= attr->value()->size()) {
+      if (offset > attr->value()->size()) {
         att_->ReplyWithError(tid, handle, att::ErrorCode::kInvalidOffset);
         return;
       }
-      size_t value_size =
-          std::min(attr->value()->size(), self->att_->mtu() - kHeaderSize);
-      callback(fit::ok(), attr->value()->view(offset, value_size));
+      callback(fit::ok(), attr->value()->view(offset));
       return;
     }
 
