@@ -164,7 +164,6 @@ zx_status_t EmulatorDevice::Initialize(std::string_view name,
 }
 
 zx_status_t EmulatorDevice::PublishEmulatorService() {
-  // A failed AddService() removes the instance, so never add it twice.
   if (emulator_service_published_) {
     return ZX_ERR_ALREADY_EXISTS;
   }

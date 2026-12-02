@@ -127,8 +127,7 @@ class VirtualControllerTest : public testing::OutgoingLoopTestFixture {
   }
 
   // Publishes an `EmulatorService` instance `name` that nothing serves, so that
-  // an emulator of that name cannot publish its own. The emulator's failed
-  // `AddService` removes this instance too.
+  // an emulator of that name cannot publish its own.
   void OccupyEmulatorServiceInstance(const std::string& name) {
     zx::result result = outgoing()->AddService<fhb::EmulatorService>(
         fhb::EmulatorService::InstanceHandler(
@@ -138,8 +137,7 @@ class VirtualControllerTest : public testing::OutgoingLoopTestFixture {
   }
 
   // Publishes a vendor Service instance `name` that nothing serves, so that a
-  // loopback device of that name cannot publish its own. The device's failed
-  // `AddService` removes this instance too.
+  // loopback device of that name cannot publish its own.
   void OccupyVendorServiceInstance(std::string_view name) {
     zx::result result = outgoing()->AddService<fhb::Service>(
         fhb::Service::InstanceHandler(
@@ -286,6 +284,12 @@ TEST_F(VirtualControllerTest, LoopbackInitializeFailureDestroysDevice) {
   zx::channel first_uart = CreateLoopbackDevice();
   EXPECT_TRUE(PeerClosed(first_uart));
   EXPECT_FALSE(VendorServiceIsServed(VirtualController::kLoopbackName));
+
+  // The failed AddService() left the placeholder in place; remove it so the
+  // next device can publish.
+  zx::result removed =
+      outgoing()->RemoveService<fhb::Service>(VirtualController::kLoopbackName);
+  ASSERT_TRUE(removed.is_ok()) << removed.status_string();
 
   zx::channel second_uart = CreateLoopbackDevice();
   EXPECT_TRUE(VendorServiceIsServed(VirtualController::kLoopbackName));
