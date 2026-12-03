@@ -22,7 +22,7 @@ Features include:
 Just install this extension and open your Pigweed project. The extension will
 prompt you to set up a few things on first run.
 
-For more details, check out the [full documentation](https://pigweed.dev/pw_ide/guide/vscode).
+For more details, check out the [full documentation](https://pigweed.dev/pw_ide/guide/bazel/).
 
 ## Found a bug?
 
@@ -32,7 +32,7 @@ Run `Pigweed: File Bug` to let us know!
 
 Between main channel releases, pre-release versions will be published off of
 Pigweed's `main` branch. Features available in pre-release versions can be
-discovered in Pigweed's [changelog](https://pigweed.dev/changelog.html) or in
+discovered in Pigweed's [changelog](https://pigweed.dev/changelog/) or in
 the [list of merged changes](https://pigweed-review.googlesource.com/q/status:merged).
 
 You can opt in to the pre-release version on the Pigweed extension page in the
@@ -45,4 +45,4 @@ page.
 ## Developing
 
 If you want to contribute to this extension, or just build it locally, refer
-to the [development docs](https://pigweed.dev/pw_ide/guide/vscode/development.html).
+to the [development docs](https://pigweed.dev/pw_ide/contributing/development.html).

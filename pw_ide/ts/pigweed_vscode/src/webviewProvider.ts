@@ -16,6 +16,7 @@ import path from 'path';
 import fs from 'fs';
 import * as vscode from 'vscode';
 import { checkExtensionsAndGetStatus } from './extensionManagement';
+import { fileBug, isDocsSection, openDocs } from './links';
 import {
   restartClangd,
   setTargetWithClangd,
@@ -337,17 +338,12 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
           break;
         }
         case 'openDocs': {
-          vscode.env.openExternal(
-            vscode.Uri.parse(
-              'https://pigweed.dev/pw_ide/guide/bazel/usage.html#code-intelligence',
-            ),
-          );
+          const section = isDocsSection(data.data) ? data.data : 'bazelGuide';
+          await openDocs(section);
           break;
         }
         case 'fileBug': {
-          vscode.env.openExternal(
-            vscode.Uri.parse('https://issues.pigweed.dev/issues?q=status:open'),
-          );
+          await fileBug();
           break;
         }
         case 'selectTarget': {

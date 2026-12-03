@@ -61,6 +61,12 @@ from pw_ide.vscode import (
 _LOG = logging.getLogger(__package__)
 env = pigweed_environment()
 
+PW_IDE_DOCS_BASE_URL = 'https://pigweed.dev/pw_ide'
+VSCODE_DISABLED_DOCS_URL = (
+    f'{PW_IDE_DOCS_BASE_URL}/guide/bootstrap/'
+    '#pw_ide.settings.PigweedIdeSettings.editors'
+)
+
 
 def _inject_reporter(func):
     """Inject a status reporter instance based on selected output type."""
@@ -213,8 +219,7 @@ def cmd_vscode(
         reporter.wrn(
             'Visual Studio Code support is disabled in settings! If this is '
             'unexpected, see this page for information on enabling support: '
-            'https://pigweed.dev/pw_ide/'
-            '#pw_ide.settings.PigweedIdeSettings.editors'
+            f'{VSCODE_DISABLED_DOCS_URL}'
         )
         sys.exit(1)
 

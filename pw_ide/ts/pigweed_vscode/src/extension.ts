@@ -41,7 +41,11 @@ import { didChangeTarget, didInit, linkRefreshManagerToEvents } from './events';
 import { checkExtensions } from './extensionManagement';
 import { InactiveFileDecorationProvider } from './inactiveFileDecoration';
 import logger, { output } from './logging';
-import { fileBug, launchTroubleshootingLink } from './links';
+import {
+  fileBug,
+  launchTroubleshootingLink,
+  TROUBLESHOOTING_ANCHORS,
+} from './links';
 
 import {
   getPigweedProjectRoot,
@@ -258,7 +262,7 @@ async function configureProject(
               break;
             }
             case 'Get Help': {
-              launchTroubleshootingLink('project-type');
+              launchTroubleshootingLink(TROUBLESHOOTING_ANCHORS.projectType);
               break;
             }
           }

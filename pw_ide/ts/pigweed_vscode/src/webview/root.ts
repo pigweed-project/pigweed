@@ -177,6 +177,11 @@ export class Root extends LitElement {
     }
   }
 
+  private _openDocs(section: string, e?: Event) {
+    e?.preventDefault();
+    vscode.postMessage({ type: 'openDocs', data: section });
+  }
+
   private _renderCodeIntelligenceStatus() {
     const header = html`<h3>Pigweed C++ Code Intelligence</h3>
       <p class="description">
@@ -185,10 +190,7 @@ export class Root extends LitElement {
         platform. Learn how
         <a
           href="#"
-          @click=${(e: MouseEvent) => {
-            e.preventDefault();
-            vscode.postMessage({ type: 'openDocs' });
-          }}
+          @click=${(e: MouseEvent) => this._openDocs('codeIntelligence', e)}
           >Pigweed's C++ code intelligence works</a
         >.
       </p>`;
@@ -246,7 +248,7 @@ export class Root extends LitElement {
         <div class="status-line status-error">
           <span>❌</span>
           <span style="color: red">
-            <a href="https://pigweed.dev/pw_ide/" target="_blank"
+            <a href="#" @click=${(e: MouseEvent) => this._openDocs('home', e)}
               >Configure compile commands in your project</a
             >
           </span>
@@ -283,7 +285,9 @@ export class Root extends LitElement {
                     </p>
                     <p>
                       See the
-                      <a href="https://pigweed.dev/pw_ide/" target="_blank"
+                      <a
+                        href="#"
+                        @click=${(e: MouseEvent) => this._openDocs('home', e)}
                         >Pigweed IDE Guide</a
                       >
                       for more details.
@@ -586,11 +590,11 @@ export class Root extends LitElement {
             <div
               class="row link-row"
               @click="${() => {
-                vscode.postMessage({ type: 'openDocs' });
+                this._openDocs('bazelGuide');
               }}"
               @keydown=${(e: KeyboardEvent) => {
                 if (e.key === ' ' || e.key === 'Enter') {
-                  vscode.postMessage({ type: 'openDocs' });
+                  this._openDocs('bazelGuide');
                 }
               }}
               tabindex="0"

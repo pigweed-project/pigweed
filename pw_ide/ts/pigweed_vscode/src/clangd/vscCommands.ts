@@ -30,7 +30,7 @@ import { decodeBazelName } from '../bazelUtils';
 
 import { didChangeClangdConfig, didChangeTarget } from '../events';
 
-import { launchTroubleshootingLink } from '../links';
+import { launchTroubleshootingLink, TROUBLESHOOTING_ANCHORS } from '../links';
 import logger from '../logging';
 import { OK, RefreshCallbackResult, RefreshManager } from '../refreshManager';
 import {
@@ -235,7 +235,7 @@ export async function setCompileCommandsTarget(
       .then((selection) => {
         switch (selection) {
           case 'Get Help': {
-            launchTroubleshootingLink('bazel-no-targets');
+            launchTroubleshootingLink(TROUBLESHOOTING_ANCHORS.bazelNoTargets);
             break;
           }
         }
