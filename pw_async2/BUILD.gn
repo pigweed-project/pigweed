@@ -89,6 +89,8 @@ pw_source_set("pw_async2") {
     "$dir_pw_assert",
     "$dir_pw_containers:intrusive_forward_list",
     "$dir_pw_containers:intrusive_list",
+    "$dir_pw_containers:maybe",
+    "$dir_pw_containers:tag",
     "$dir_pw_log:args",
     "$dir_pw_result",
     "$dir_pw_string:to_string",

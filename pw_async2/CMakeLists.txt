@@ -65,6 +65,8 @@ pw_add_library(pw_async2 STATIC
     pw_chrono.system_clock
     pw_containers.intrusive_forward_list
     pw_containers.intrusive_list
+    pw_containers._maybe
+    pw_containers._tag
     pw_result
     pw_function
     pw_log

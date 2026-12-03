@@ -701,6 +701,241 @@ void ShouldRejectConstFutureReturn() {
   [[maybe_unused]] FutureTask task(
       std::in_place, []() -> const ValueFuture<int> { return {}; });
 }
+#elif PW_NC_TEST(FutureTaskRejectsVoid)
+PW_NC_EXPECT("FutureTask requires a Future type");
+void ShouldRejectVoid() { [[maybe_unused]] FutureTask<void> task; }
+#elif PW_NC_TEST(FutureTaskRejectsVoidDiscard)
+PW_NC_EXPECT("FutureTask requires a Future type");
+void ShouldRejectVoidDiscard() {
+  [[maybe_unused]] FutureTask<void, ReturnValuePolicy::kDiscard> task;
+}
+#elif PW_NC_TEST(FutureTaskRejectsFunctionType)
+PW_NC_EXPECT("FutureTask requires a Future type");
+void ShouldRejectFunctionType() { [[maybe_unused]] FutureTask<int()> task; }
+#elif PW_NC_TEST(FutureTaskRejectsRvalueReferenceKeep)
+PW_NC_EXPECT("Futures in FutureTask must not be rvalue references");
+void ShouldRejectRvalueReferenceKeep() {
+  [[maybe_unused]] FutureTask<ValueFuture<int>&&> task(ValueFuture<int>{});
+}
+#elif PW_NC_TEST(FutureTaskRejectsRvalueReferenceDiscard)
+PW_NC_EXPECT("Futures in FutureTask must not be rvalue references");
+void ShouldRejectRvalueReferenceDiscard() {
+  [[maybe_unused]] FutureTask<VoidFuture&&> task(VoidFuture{});
+}
+#elif PW_NC_TEST(FutureTaskInPlaceRejectsRvalueReference)
+PW_NC_EXPECT("Futures in FutureTask must not be rvalue references");
+void ShouldRejectInPlaceRvalueReference() {
+  [[maybe_unused]] FutureTask<ValueFuture<int>&&> task(
+      std::in_place, [] { return ValueFuture<int>{}; });
+}
 #endif  // PW_NC_TEST
+
+template <typename T>
+class ExpectedFutureTaskKeepLayout : public pw::async2::Task {
+ public:
+  explicit ExpectedFutureTaskKeepLayout(T future)
+      : future_(std::forward<T>(future)), output_(Pending()) {}
+
+ private:
+  Poll<> DoPend(pw::async2::Context&) override { return Pending(); }
+  T future_;
+  Poll<typename std::remove_reference_t<T>::value_type> output_;
+};
+
+template <typename T>
+class ExpectedFutureTaskDiscardLayout : public pw::async2::Task {
+ public:
+  explicit ExpectedFutureTaskDiscardLayout(T future)
+      : future_(std::forward<T>(future)) {}
+
+ private:
+  Poll<> DoPend(pw::async2::Context&) override { return Pending(); }
+  T future_;
+};
+
+static_assert(sizeof(FutureTask<ValueFuture<int>>) ==
+              sizeof(ExpectedFutureTaskKeepLayout<ValueFuture<int>>));
+static_assert(alignof(FutureTask<ValueFuture<int>>) ==
+              alignof(ExpectedFutureTaskKeepLayout<ValueFuture<int>>));
+static_assert(
+    sizeof(FutureTask<ValueFuture<int>, ReturnValuePolicy::kDiscard>) ==
+    sizeof(ExpectedFutureTaskDiscardLayout<ValueFuture<int>>));
+static_assert(
+    alignof(FutureTask<ValueFuture<int>, ReturnValuePolicy::kDiscard>) ==
+    alignof(ExpectedFutureTaskDiscardLayout<ValueFuture<int>>));
+static_assert(sizeof(FutureTask<ValueFuture<int>&>) ==
+              sizeof(ExpectedFutureTaskKeepLayout<ValueFuture<int>&>));
+static_assert(alignof(FutureTask<ValueFuture<int>&>) ==
+              alignof(ExpectedFutureTaskKeepLayout<ValueFuture<int>&>));
+
+class ConstAndRefMemberFuture {
+ public:
+  using value_type = int;
+
+  ConstAndRefMemberFuture() = default;
+
+  ConstAndRefMemberFuture(int constant,
+                          int& target,
+                          MoveCounters* counters = nullptr)
+      : constant_(constant),
+        target_(target),
+        counters_(counters),
+        state_(pw::async2::FutureState::kReadyForCompletion) {
+    if (counters_ != nullptr) {
+      ++counters_->constructed;
+    }
+  }
+
+  ConstAndRefMemberFuture(const ConstAndRefMemberFuture&) = delete;
+  ConstAndRefMemberFuture& operator=(const ConstAndRefMemberFuture&) = delete;
+
+  ConstAndRefMemberFuture(ConstAndRefMemberFuture&& other) noexcept
+      : constant_(other.constant_),
+        target_(other.target_),
+        counters_(std::exchange(other.counters_, nullptr)),
+        state_(std::move(other.state_)) {
+    if (counters_ != nullptr) {
+      ++counters_->moved;
+    }
+  }
+
+  ConstAndRefMemberFuture& operator=(ConstAndRefMemberFuture&& other) noexcept {
+    // Defined solely to satisfy `pw::async2::Future` movability; tests replace
+    // instances in place without rebinding `constant_` or `target_`.
+    if (this != &other) {
+      Destroy();
+      counters_ = std::exchange(other.counters_, nullptr);
+      state_ = std::move(other.state_);
+      if (counters_ != nullptr) {
+        ++counters_->moved;
+      }
+    }
+    return *this;
+  }
+
+  ~ConstAndRefMemberFuture() { Destroy(); }
+
+  [[nodiscard]] constexpr bool is_pendable() const {
+    return state_.is_pendable();
+  }
+  [[nodiscard]] constexpr bool is_complete() const {
+    return state_.is_complete();
+  }
+
+  Poll<int> Pend(pw::async2::Context&) {
+    PW_ASSERT(is_pendable());
+    target_ += constant_;
+    state_.MarkComplete();
+    return Ready(constant_ * 100 + target_);
+  }
+
+ private:
+  void Destroy() {
+    if (counters_ != nullptr) {
+      ++counters_->destroyed;
+      counters_ = nullptr;
+    }
+  }
+
+  inline static int kEmptyTarget = 0;
+
+  const int constant_ = 0;
+  int& target_ = kEmptyTarget;
+  MoveCounters* counters_ = nullptr;
+  pw::async2::FutureState state_;
+};
+
+static_assert(pw::async2::Future<ConstAndRefMemberFuture>);
+
+TEST(FutureTask, EmplaceAndResetConstAndRefMemberFutureKeep) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  int first = 10;
+  int second = 20;
+  int third = 30;
+  {
+    FutureTask<ConstAndRefMemberFuture> task(1, first, &counters);
+    EXPECT_EQ(counters.constructed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 111);
+    EXPECT_EQ(first, 11);
+
+    task.emplace_future(2, second, &counters);
+    EXPECT_EQ(counters.constructed, 2);
+    EXPECT_EQ(counters.destroyed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 222);
+    EXPECT_EQ(first, 11);
+    EXPECT_EQ(second, 22);
+
+    task.emplace_future(std::in_place, [&] {
+      return ConstAndRefMemberFuture(3, third, &counters);
+    });
+    EXPECT_EQ(counters.constructed, 3);
+    EXPECT_EQ(counters.destroyed, 2);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_EQ(task.Wait(), 333);
+    EXPECT_EQ(first, 11);
+    EXPECT_EQ(second, 22);
+    EXPECT_EQ(third, 33);
+
+    task.reset();
+    EXPECT_FALSE(task.is_pendable());
+    EXPECT_FALSE(task.is_complete());
+    EXPECT_FALSE(task.has_value());
+    EXPECT_EQ(counters.destroyed, 3);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 3);
+}
+
+TEST(FutureTask, EmplaceAndResetConstAndRefMemberFutureDiscard) {
+  DispatcherForTest dispatcher;
+  MoveCounters counters;
+  int first = 10;
+  int second = 20;
+  int third = 30;
+  {
+    FutureTask<ConstAndRefMemberFuture, ReturnValuePolicy::kDiscard> task(
+        1, first, &counters);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_TRUE(task.is_complete());
+    EXPECT_EQ(first, 11);
+
+    task.emplace_future(2, second, &counters);
+    EXPECT_EQ(counters.constructed, 2);
+    EXPECT_EQ(counters.destroyed, 1);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_TRUE(task.is_complete());
+    EXPECT_EQ(second, 22);
+
+    task.emplace_future(std::in_place, [&] {
+      return ConstAndRefMemberFuture(3, third, &counters);
+    });
+    EXPECT_EQ(counters.constructed, 3);
+    EXPECT_EQ(counters.destroyed, 2);
+    EXPECT_EQ(counters.moved, 0);
+    dispatcher.Post(task);
+    dispatcher.RunToCompletion();
+    EXPECT_TRUE(task.is_complete());
+    EXPECT_EQ(third, 33);
+
+    task.reset();
+    EXPECT_FALSE(task.is_pendable());
+    EXPECT_FALSE(task.is_complete());
+    EXPECT_EQ(counters.destroyed, 3);
+    EXPECT_EQ(counters.moved, 0);
+  }
+  EXPECT_EQ(counters.destroyed, 3);
+}
 
 }  // namespace

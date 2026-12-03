@@ -13,8 +13,6 @@
 // the License.
 #pragma once
 
-#include <memory>
-#include <new>
 #include <type_traits>
 #include <utility>
 
@@ -22,6 +20,9 @@
 #include "pw_async2/future.h"
 #include "pw_async2/poll.h"
 #include "pw_async2/task.h"
+#include "pw_containers/internal/maybe.h"
+#include "pw_containers/internal/tag.h"
+#include "pw_polyfill/language_feature_macros.h"
 namespace pw::async2 {
 namespace internal {
 
@@ -50,6 +51,96 @@ struct FutureTaskTraits<
   static constexpr ReturnValuePolicy kDefaultPolicy =
       std::is_void_v<value_type> ? ReturnValuePolicy::kDiscard
                                  : ReturnValuePolicy::kKeep;
+};
+
+template <typename T>
+inline constexpr bool kIsValidFutureTaskType =
+    !std::is_rvalue_reference_v<T> &&
+    !std::is_const_v<std::remove_reference_t<T>> &&
+    !std::is_volatile_v<std::remove_reference_t<T>> &&
+    Future<std::remove_reference_t<T>>;
+
+// Placeholder specialization for invalid `T` so `FutureTask` fails cleanly at
+// its `static_assert`s without secondary instantiation errors inside
+// `Maybe<T>`.
+template <typename T, bool kValid = kIsValidFutureTaskType<T>>
+class FutureTaskStorage {
+ public:
+  template <typename... Args>
+  explicit constexpr FutureTaskStorage(Args&&...) noexcept {}
+
+  FutureTaskStorage(const FutureTaskStorage&) = delete;
+  FutureTaskStorage& operator=(const FutureTaskStorage&) = delete;
+  FutureTaskStorage(FutureTaskStorage&&) = delete;
+  FutureTaskStorage& operator=(FutureTaskStorage&&) = delete;
+  ~FutureTaskStorage() = default;
+};
+
+// Stores an owned future inside `Maybe<T>` so `emplace_future` / `reset` can
+// destroy and reconstruct it in place via `std::launder`, avoiding C++17
+// `[basic.life]/8` UB on direct members.
+template <typename T>
+class FutureTaskStorage<T, true> {
+ public:
+  template <typename U = T,
+            std::enable_if_t<std::is_default_constructible_v<U>, int> = 0>
+  constexpr FutureTaskStorage() noexcept
+      : storage_(containers::internal::ValueInitTag{}) {}
+
+  template <typename... Args>
+  explicit constexpr FutureTaskStorage(std::in_place_t, Args&&... args) noexcept
+      : storage_(std::forward<Args>(args)...) {}
+
+  template <typename Fn>
+  explicit constexpr FutureTaskStorage(
+      containers::internal::ConstructFromFactoryTag tag,
+      Fn&& make_future) noexcept
+      : storage_(tag, std::forward<Fn>(make_future)) {}
+
+  FutureTaskStorage(const FutureTaskStorage&) = delete;
+  FutureTaskStorage& operator=(const FutureTaskStorage&) = delete;
+  FutureTaskStorage(FutureTaskStorage&&) = delete;
+  FutureTaskStorage& operator=(FutureTaskStorage&&) = delete;
+
+  // Runs after ~FutureTask() { Deregister(); }, preserving destruction order.
+  PW_CONSTEXPR_CPP20 ~FutureTaskStorage() { storage_.Destroy(); }
+
+  constexpr T& get() noexcept { return storage_.get(); }
+  constexpr const T& get() const noexcept { return storage_.get(); }
+
+  template <typename... Args>
+  void Emplace(Args&&... args) noexcept {
+    storage_.Destroy();
+    storage_.Construct(std::forward<Args>(args)...);
+  }
+
+  template <typename Fn>
+  void EmplaceFromFactory(Fn&& make_future) noexcept {
+    storage_.Destroy();
+    storage_.ConstructWith(std::forward<Fn>(make_future));
+  }
+
+ private:
+  containers::internal::Maybe<T> storage_;
+};
+
+template <typename T>
+class FutureTaskStorage<T&, true> {
+ public:
+  explicit constexpr FutureTaskStorage(std::in_place_t, T& future) noexcept
+      : future_(future) {}
+
+  FutureTaskStorage(const FutureTaskStorage&) = delete;
+  FutureTaskStorage& operator=(const FutureTaskStorage&) = delete;
+  FutureTaskStorage(FutureTaskStorage&&) = delete;
+  FutureTaskStorage& operator=(FutureTaskStorage&&) = delete;
+  ~FutureTaskStorage() = default;
+
+  constexpr T& get() noexcept { return future_; }
+  constexpr const T& get() const noexcept { return future_; }
+
+ private:
+  T& future_;
 };
 
 }  // namespace internal
@@ -91,6 +182,9 @@ template <typename T,
           ReturnValuePolicy policy =
               internal::FutureTaskTraits<T>::kDefaultPolicy>
 class FutureTask final : public internal::FutureTaskBase {
+ private:
+  static constexpr bool kValid = internal::kIsValidFutureTaskType<T>;
+
  public:
   /// The type of the future that is pended by this task.
   using future_type = std::remove_reference_t<T>;
@@ -119,21 +213,23 @@ class FutureTask final : public internal::FutureTaskBase {
                 std::is_constructible_v<T, Arg, Args...>>>
   explicit constexpr FutureTask(Arg&& arg, Args&&... args)
       : FutureTaskBase(),
-        future_(std::forward<Arg>(arg), std::forward<Args>(args)...),
+        future_(
+            std::in_place, std::forward<Arg>(arg), std::forward<Args>(args)...),
         output_(Pending()) {}
 
   /// Constructs a `FutureTask` by invoking `make_future` to construct the
   /// inner future directly in place.
   template <typename Fn,
             typename =
-                std::enable_if_t<!std::is_reference_v<T> &&
+                std::enable_if_t<kValid && !std::is_reference_v<T> &&
                                  std::is_same_v<std::invoke_result_t<Fn&&>, T>>>
   explicit constexpr FutureTask(std::in_place_t, Fn&& make_future)
       : FutureTaskBase(),
-        future_(std::forward<Fn>(make_future)()),
+        future_(containers::internal::ConstructFromFactoryTag{},
+                std::forward<Fn>(make_future)),
         output_(Pending()) {}
 
-  template <bool kInvalid = !Future<future_type>,
+  template <bool kInvalid = !kValid,
             typename... InvalidArgs,
             std::enable_if_t<kInvalid, int> = 0>
   explicit constexpr FutureTask(std::in_place_t, InvalidArgs&&...)
@@ -153,11 +249,12 @@ class FutureTask final : public internal::FutureTaskBase {
             typename = std::enable_if_t<
                 !std::is_same_v<std::remove_cv_t<std::remove_reference_t<U>>,
                                 FutureTask> &&
-                !std::is_reference_v<T> && std::is_assignable_v<T&, U>>>
+                !std::is_reference_v<T> &&
+                std::is_assignable_v<std::add_lvalue_reference_t<T>, U>>>
   FutureTask& operator=(U&& future) {
     PW_ASSERT(!IsRegistered());
-    future_ = std::forward<U>(future);
     output_ = Pending();
+    future_.get() = std::forward<U>(future);
     return *this;
   }
 
@@ -171,8 +268,6 @@ class FutureTask final : public internal::FutureTaskBase {
   /// @pre The task MUST NOT be registered with a `Dispatcher`
   /// (`!IsRegistered()`).
   /// @pre None of `args` may alias this `FutureTask`.
-  /// @note In C++17 (`[basic.life]/8`), `T` must not have `const` or reference
-  /// non-static data members.
   template <
       typename... Args,
       typename = std::enable_if_t<!std::is_reference_v<T> &&
@@ -180,10 +275,8 @@ class FutureTask final : public internal::FutureTaskBase {
                                   std::is_constructible_v<T, Args...>>>
   void emplace_future(Args&&... args) {
     PW_ASSERT(!IsRegistered());
-    std::destroy_at(std::addressof(future_));
-    ::new (static_cast<void*>(std::addressof(future_)))
-        T(std::forward<Args>(args)...);
     output_ = Pending();
+    future_.Emplace(std::forward<Args>(args)...);
   }
 
   /// Constructs a new future in place from a factory callable, resetting any
@@ -194,18 +287,14 @@ class FutureTask final : public internal::FutureTaskBase {
   /// @pre The task MUST NOT be registered with a `Dispatcher`
   /// (`!IsRegistered()`).
   /// @pre `make_future` must not access this `FutureTask`.
-  /// @note In C++17 (`[basic.life]/8`), `T` must not have `const` or reference
-  /// non-static data members.
   template <typename Fn,
             typename =
                 std::enable_if_t<!std::is_reference_v<T> &&
                                  std::is_same_v<std::invoke_result_t<Fn&&>, T>>>
   void emplace_future(std::in_place_t, Fn&& make_future) {
     PW_ASSERT(!IsRegistered());
-    std::destroy_at(std::addressof(future_));
-    ::new (static_cast<void*>(std::addressof(future_)))
-        T(std::forward<Fn>(make_future)());
     output_ = Pending();
+    future_.EmplaceFromFactory(std::forward<Fn>(make_future));
   }
 
   /// Resets the inner future to a default-constructed state and clears any
@@ -223,8 +312,8 @@ class FutureTask final : public internal::FutureTaskBase {
   ///
   /// A default-constructed future or a completed future is not pendable.
   [[nodiscard]] constexpr bool is_pendable() const {
-    if constexpr (Future<future_type>) {
-      return future_.is_pendable();
+    if constexpr (kValid) {
+      return future_.get().is_pendable();
     } else {
       return false;
     }
@@ -232,8 +321,8 @@ class FutureTask final : public internal::FutureTaskBase {
 
   /// Returns whether the inner future has completed.
   [[nodiscard]] constexpr bool is_complete() const {
-    if constexpr (Future<future_type>) {
-      return future_.is_complete();
+    if constexpr (kValid) {
+      return future_.get().is_complete();
     } else {
       return false;
     }
@@ -281,6 +370,8 @@ class FutureTask final : public internal::FutureTaskBase {
   static_assert(
       !std::is_same_v<T, internal::InvalidFutureTaskReferenceFactory>,
       "FutureTask(std::in_place, ...) factories must return a Future by value");
+  static_assert(!std::is_rvalue_reference_v<T>,
+                "Futures in FutureTask must not be rvalue references");
   static_assert(!std::is_const_v<future_type>,
                 "Futures in FutureTask must not be const");
   static_assert(!std::is_volatile_v<future_type>,
@@ -288,20 +379,20 @@ class FutureTask final : public internal::FutureTaskBase {
   static_assert(
       internal::kIsInvalidInPlaceFactory<T> ||
           std::is_same_v<T, internal::InvalidFutureTaskReferenceFactory> ||
-          std::is_const_v<future_type> || std::is_volatile_v<future_type> ||
-          Future<future_type>,
+          std::is_rvalue_reference_v<T> || std::is_const_v<future_type> ||
+          std::is_volatile_v<future_type> || Future<future_type>,
       "FutureTask requires a Future type");
 
   Poll<> DoPend(Context& cx) override {
-    if constexpr (Future<future_type>) {
-      output_ = future_.Pend(cx);
+    if constexpr (kValid) {
+      output_ = future_.get().Pend(cx);
       return output_.Readiness();
     } else {
       return Pending();
     }
   }
 
-  T future_;
+  internal::FutureTaskStorage<T> future_;
   Poll<value_type> output_;
 };
 
@@ -309,6 +400,9 @@ class FutureTask final : public internal::FutureTaskBase {
 template <typename T>
 class FutureTask<T, ReturnValuePolicy::kDiscard> final
     : public internal::FutureTaskBase {
+ private:
+  static constexpr bool kValid = internal::kIsValidFutureTaskType<T>;
+
  public:
   /// The type of the future that is pended by this task.
   using future_type = std::remove_reference_t<T>;
@@ -333,17 +427,21 @@ class FutureTask<T, ReturnValuePolicy::kDiscard> final
                 std::is_constructible_v<T, Arg, Args...>>>
   explicit constexpr FutureTask(Arg&& arg, Args&&... args)
       : FutureTaskBase(),
-        future_(std::forward<Arg>(arg), std::forward<Args>(args)...) {}
+        future_(std::in_place,
+                std::forward<Arg>(arg),
+                std::forward<Args>(args)...) {}
 
   /// @copydoc FutureTask::FutureTask(std::in_place_t, Fn&&)
   template <typename Fn,
             typename =
-                std::enable_if_t<!std::is_reference_v<T> &&
+                std::enable_if_t<kValid && !std::is_reference_v<T> &&
                                  std::is_same_v<std::invoke_result_t<Fn&&>, T>>>
   explicit constexpr FutureTask(std::in_place_t, Fn&& make_future)
-      : FutureTaskBase(), future_(std::forward<Fn>(make_future)()) {}
+      : FutureTaskBase(),
+        future_(containers::internal::ConstructFromFactoryTag{},
+                std::forward<Fn>(make_future)) {}
 
-  template <bool kInvalid = !Future<future_type>,
+  template <bool kInvalid = !kValid,
             typename... InvalidArgs,
             std::enable_if_t<kInvalid, int> = 0>
   explicit constexpr FutureTask(std::in_place_t, InvalidArgs&&...)
@@ -359,10 +457,11 @@ class FutureTask<T, ReturnValuePolicy::kDiscard> final
             typename = std::enable_if_t<
                 !std::is_same_v<std::remove_cv_t<std::remove_reference_t<U>>,
                                 FutureTask> &&
-                !std::is_reference_v<T> && std::is_assignable_v<T&, U>>>
+                !std::is_reference_v<T> &&
+                std::is_assignable_v<std::add_lvalue_reference_t<T>, U>>>
   FutureTask& operator=(U&& future) {
     PW_ASSERT(!IsRegistered());
-    future_ = std::forward<U>(future);
+    future_.get() = std::forward<U>(future);
     return *this;
   }
 
@@ -375,8 +474,6 @@ class FutureTask<T, ReturnValuePolicy::kDiscard> final
   /// @pre The task MUST NOT be registered with a `Dispatcher`
   /// (`!IsRegistered()`).
   /// @pre None of `args` may alias this `FutureTask`.
-  /// @note In C++17 (`[basic.life]/8`), `T` must not have `const` or reference
-  /// non-static data members.
   template <
       typename... Args,
       typename = std::enable_if_t<!std::is_reference_v<T> &&
@@ -384,9 +481,7 @@ class FutureTask<T, ReturnValuePolicy::kDiscard> final
                                   std::is_constructible_v<T, Args...>>>
   void emplace_future(Args&&... args) {
     PW_ASSERT(!IsRegistered());
-    std::destroy_at(std::addressof(future_));
-    ::new (static_cast<void*>(std::addressof(future_)))
-        T(std::forward<Args>(args)...);
+    future_.Emplace(std::forward<Args>(args)...);
   }
 
   /// Constructs a new future in place from a factory callable to be pended by
@@ -397,17 +492,13 @@ class FutureTask<T, ReturnValuePolicy::kDiscard> final
   /// @pre The task MUST NOT be registered with a `Dispatcher`
   /// (`!IsRegistered()`).
   /// @pre `make_future` must not access this `FutureTask`.
-  /// @note In C++17 (`[basic.life]/8`), `T` must not have `const` or reference
-  /// non-static data members.
   template <typename Fn,
             typename =
                 std::enable_if_t<!std::is_reference_v<T> &&
                                  std::is_same_v<std::invoke_result_t<Fn&&>, T>>>
   void emplace_future(std::in_place_t, Fn&& make_future) {
     PW_ASSERT(!IsRegistered());
-    std::destroy_at(std::addressof(future_));
-    ::new (static_cast<void*>(std::addressof(future_)))
-        T(std::forward<Fn>(make_future)());
+    future_.EmplaceFromFactory(std::forward<Fn>(make_future));
   }
 
   /// @copydoc FutureTask::reset
@@ -419,8 +510,8 @@ class FutureTask<T, ReturnValuePolicy::kDiscard> final
 
   /// @copydoc FutureTask::is_pendable
   [[nodiscard]] constexpr bool is_pendable() const {
-    if constexpr (Future<future_type>) {
-      return future_.is_pendable();
+    if constexpr (kValid) {
+      return future_.get().is_pendable();
     } else {
       return false;
     }
@@ -428,32 +519,34 @@ class FutureTask<T, ReturnValuePolicy::kDiscard> final
 
   /// @copydoc FutureTask::is_complete
   [[nodiscard]] constexpr bool is_complete() const {
-    if constexpr (Future<future_type>) {
-      return future_.is_complete();
+    if constexpr (kValid) {
+      return future_.get().is_complete();
     } else {
       return false;
     }
   }
 
  private:
+  static_assert(!std::is_rvalue_reference_v<T>,
+                "Futures in FutureTask must not be rvalue references");
   static_assert(!std::is_const_v<future_type>,
                 "Futures in FutureTask must not be const");
   static_assert(!std::is_volatile_v<future_type>,
                 "Futures in FutureTask must not be volatile");
-  static_assert(std::is_const_v<future_type> ||
+  static_assert(std::is_rvalue_reference_v<T> || std::is_const_v<future_type> ||
                     std::is_volatile_v<future_type> || Future<future_type>,
                 "FutureTask requires a Future type");
 
   Poll<> DoPend(Context& cx) override {
-    if constexpr (Future<future_type>) {
-      Poll<value_type> poll = future_.Pend(cx);
+    if constexpr (kValid) {
+      Poll<value_type> poll = future_.get().Pend(cx);
       return poll.Readiness();
     } else {
       return Pending();
     }
   }
 
-  T future_;
+  internal::FutureTaskStorage<T> future_;
 };
 
 template <typename T>
