@@ -14,12 +14,15 @@
 
 #include "pw_async_fuchsia/fake_dispatcher.h"
 
+#include "pw_assert/check.h"
 #include "pw_async_fuchsia/util.h"
 
 namespace pw::async::test::backend {
 
 NativeFakeDispatcher::NativeFakeDispatcher(Dispatcher& test_dispatcher)
     : dispatcher_(test_dispatcher) {}
+
+void NativeFakeDispatcher::RequestStop() { fake_loop_.Quit(); }
 
 bool NativeFakeDispatcher::DestroyLoop() { return fake_loop_.Shutdown(); }
 
@@ -30,12 +33,14 @@ chrono::SystemClock::time_point NativeFakeDispatcher::now() {
 void NativeFakeDispatcher::Post(Task& task) {
   ::pw::async::backend::NativeTask& native_task = task.native_type();
   if (native_task.is_posted()) {
+    PW_CHECK(native_task.dispatcher_ == &dispatcher_,
+             "Attempted to post a task that is already posted to a different "
+             "Dispatcher.");
     if (native_task.due_time() <= now()) {
       // If the task is posted and due run, don't cancel and re-post, which
       // would push it to the back of the queue.
       return;
     }
-    Cancel(task);
   }
   PostAt(task, now());
 }
@@ -47,42 +52,59 @@ void NativeFakeDispatcher::PostAfter(Task& task,
 
 void NativeFakeDispatcher::PostAt(Task& task,
                                   chrono::SystemClock::time_point time) {
+  ::pw::async::backend::NativeTask& native_task = task.native_type();
+  if (native_task.is_posted()) {
+    PW_CHECK(native_task.dispatcher_ == &dispatcher_,
+             "Attempted to post a task that is already posted to a different "
+             "Dispatcher.");
+    Cancel(task);
+  }
   // TODO: https://fxbug.dev/42075952 - Return errors once these methods return
   // a Status.
-  if (!fake_loop_.Runnable()) {
+  if (fake_loop_.IsShutdown()) {
     Context ctx{.dispatcher = &dispatcher_, .task = &task};
     task(ctx, Status::Cancelled());
     return;
   }
-  ::pw::async::backend::NativeTask& native_task = task.native_type();
   native_task.set_due_time(time);
   native_task.dispatcher_ = &dispatcher_;
   native_task.set_posted(true);
-  fake_loop_.PostTask(&native_task);
+  zx_status_t status = fake_loop_.PostTask(&native_task);
+  ZX_ASSERT(status == ZX_OK);
 }
 
 bool NativeFakeDispatcher::Cancel(Task& task) {
-  if (fake_loop_.Runnable() &&
-      fake_loop_.CancelTask(&task.native_type()) == ZX_OK) {
-    task.native_type().set_posted(false);
+  ::pw::async::backend::NativeTask& native_task = task.native_type();
+  if (native_task.dispatcher_ == &dispatcher_ &&
+      fake_loop_.CancelTask(&native_task) == ZX_OK) {
+    native_task.set_posted(false);
+    native_task.dispatcher_ = nullptr;
     return true;
   }
   return false;
 }
 
 bool NativeFakeDispatcher::RunUntilIdle() {
-  if (stop_requested_) {
+  if (!fake_loop_.Runnable()) {
     return DestroyLoop();
   }
-  return fake_loop_.RunUntilIdle();
+  bool task_invoked = fake_loop_.RunUntilIdle();
+  if (!fake_loop_.Runnable()) {
+    task_invoked |= DestroyLoop();
+  }
+  return task_invoked;
 }
 
 bool NativeFakeDispatcher::RunUntil(chrono::SystemClock::time_point end_time) {
-  if (stop_requested_) {
+  if (!fake_loop_.Runnable()) {
     return DestroyLoop();
   }
-  return fake_loop_.Run(pw::async_fuchsia::TimepointToZxTime(end_time).get(),
-                        false);
+  bool task_invoked = fake_loop_.Run(
+      pw::async_fuchsia::TimepointToZxTime(end_time).get(), false);
+  if (!fake_loop_.Runnable()) {
+    task_invoked |= DestroyLoop();
+  }
+  return task_invoked;
 }
 
 bool NativeFakeDispatcher::RunFor(chrono::SystemClock::duration duration) {
@@ -268,6 +290,12 @@ bool NativeFakeDispatcher::FakeAsyncLoop::DispatchTasks() {
   }
 
   return task_invoked;
+}
+
+void NativeFakeDispatcher::FakeAsyncLoop::Quit() {
+  if (state_ == ASYNC_LOOP_RUNNABLE) {
+    state_ = ASYNC_LOOP_QUIT;
+  }
 }
 
 bool NativeFakeDispatcher::FakeAsyncLoop::Shutdown() {

@@ -64,6 +64,7 @@ cc_library(
     ],
     deps = [
         ":task",
+        "//pw_assert:check",
         "//pw_async:fake_dispatcher.facade",
     ],
 )

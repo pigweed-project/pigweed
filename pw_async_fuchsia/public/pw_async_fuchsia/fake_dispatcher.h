@@ -26,7 +26,7 @@ class NativeFakeDispatcher {
   explicit NativeFakeDispatcher(Dispatcher& test_dispatcher);
   ~NativeFakeDispatcher() { DestroyLoop(); }
 
-  void RequestStop() { stop_requested_ = true; }
+  void RequestStop();
 
   // Synchronously destroys the loop, runs pending tasks with a cancelled
   // status, and frees the loop memory. Returns true if any task was invoked.
@@ -57,6 +57,7 @@ class NativeFakeDispatcher {
     explicit FakeAsyncLoop();
     ~FakeAsyncLoop() { Shutdown(); }
 
+    void Quit();
     // Returns true iff any task was invoked.
     bool Shutdown();
     chrono::SystemClock::time_point Now() const;
@@ -67,6 +68,7 @@ class NativeFakeDispatcher {
     // Returns true iff any task was invoked.
     bool Run(zx_time_t deadline, bool once);
     bool Runnable() const { return state_ == ASYNC_LOOP_RUNNABLE; }
+    bool IsShutdown() const { return state_ == ASYNC_LOOP_SHUTDOWN; }
 
    private:
     static inline list_node_t* TaskToNode(async_task_t* task) {
@@ -106,7 +108,6 @@ class NativeFakeDispatcher {
 
   Dispatcher& dispatcher_;
   FakeAsyncLoop fake_loop_;
-  bool stop_requested_ = false;
 };
 
 }  // namespace pw::async::test::backend
