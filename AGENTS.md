@@ -31,6 +31,9 @@ remember:
   descriptively. The test suite name often corresponds to the class or module
   being tested, and the test case name describes the specific behavior being
   tested.
+- **What to Test:** Before writing tests, read the
+  `docs-code_reviews-checklist-tests` section of `docs/sphinx/code_reviews.rst`
+  and follow it.
 - **Focused Tests:** Focus each test on one behavior with minimal setup and
   assertions. Instead of multi-"paragraph" tests separated by comments, split
   independent scenarios into separate `TEST` cases named after each comment.

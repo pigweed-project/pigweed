@@ -160,8 +160,10 @@ than absent. See :ref:`style-doxygen`.
 Tests
 =====
 New behavior has a test; a bug fix has a regression test; a contract has a
-negative-compilation or death test where practical. Tests should assert on
-behavior, not on implementation details that a refactor would change.
+negative-compilation or death test where practical. Every new branch or early
+return has a test, and a bug fix's tests cover the other inputs that trigger
+the bug, not only the reported one. Tests should assert on behavior, not on
+implementation details that a refactor would change.
 
 Keep each test focused on one behavior with minimal setup and assertions. Flag
 multi-"paragraph" tests separated by comments that cover independent scenarios

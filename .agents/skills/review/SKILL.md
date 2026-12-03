@@ -192,8 +192,8 @@ these six Pigweed dimensions:
 
 #### 4. Test Rigor & Negative Compilation Tests
 - Every bugfix or behavior change requires a focused `pw_unit_test`
-  (`*_test.cc`) test case; apply `docs/sphinx/code_reviews.rst`
-  `#docs-code-reviews-checklist-tests`.
+  (`*_test.cc`) test case; apply the `docs-code_reviews-checklist-tests`
+  section of `docs/sphinx/code_reviews.rst`.
 - Assertions on `pw::Status` / `pw::Result` should use `PW_TEST_EXPECT_OK` and
   `PW_TEST_ASSERT_OK`.
 - Template/constexpr API constraints should include `PW_NC_TEST` negative
