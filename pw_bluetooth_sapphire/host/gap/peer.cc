@@ -23,6 +23,7 @@
 
 #include "pw_bluetooth_sapphire/internal/host/common/advertising_data.h"
 #include "pw_bluetooth_sapphire/internal/host/common/manufacturer_names.h"
+#include "pw_bluetooth_sapphire/internal/host/common/supplement_data.h"
 #include "pw_bluetooth_sapphire/internal/host/common/uuid.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/gap.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/util.h"
@@ -33,6 +34,15 @@ namespace {
 // To prevent log spam, we only log every Nth failure to parse AdvertisingData
 // from each peer. This value controls N.
 const int64_t kAdvDataParseFailureWarnLogInterval = 25;
+
+constexpr bool IsServiceUuidDataType(DataType type) {
+  return type == DataType::kIncomplete16BitServiceUuids ||
+         type == DataType::kComplete16BitServiceUuids ||
+         type == DataType::kIncomplete32BitServiceUuids ||
+         type == DataType::kComplete32BitServiceUuids ||
+         type == DataType::kIncomplete128BitServiceUuids ||
+         type == DataType::kComplete128BitServiceUuids;
+}
 }  // namespace
 
 std::string Peer::ConnectionStateToString(Peer::ConnectionState state) {
@@ -571,33 +581,35 @@ bool Peer::BrEdrData::SetEirData(const ByteBuffer& eir) {
   while (reader.GetNextField(&type, &data)) {
     if (type == DataType::kCompleteLocalName) {
       // TODO(armansito): Parse more fields.
-      changed = peer_->RegisterNameInternal(
-          data.ToString(), Peer::NameSource::kInquiryResultComplete);
-    } else if (type == DataType::kIncomplete16BitServiceUuids ||
-               type == DataType::kComplete16BitServiceUuids) {
-      // TODO(fxbug.dev/42082102): Consider adding 32-bit and 128-bit UUIDs to
-      // the list
-      // Hoist the InspectableGuard so the full-set string is rebuilt once per
-      // EIR rather than once per UUID, and cap the set size so an
-      // unauthenticated peer cannot exhaust the heap via rotated UUID lists.
-      if (services().size() >= kMaxPeerEirServices) {
+      if (peer_->RegisterNameInternal(
+              data.ToString(), Peer::NameSource::kInquiryResultComplete)) {
+        changed = true;
+      }
+    } else if (IsServiceUuidDataType(type)) {
+      const UUIDElemSize uuid_size = SizeForType(type);
+      // Skip empty or malformed fields, and cap the set size across all UUID
+      // widths so an unauthenticated peer cannot exhaust the heap via rotated
+      // UUID lists.
+      if (services().size() >= kMaxPeerEirServices || data.empty() ||
+          data.size() % uuid_size != 0) {
         continue;
       }
+      // Hoist the InspectableGuard so the full-set string is rebuilt once per
+      // field rather than once per UUID.
       auto guard = services_.Mutable();
-      ParseUuids(
-          data, UUIDElemSize::k16Bit, [&guard, &changed](const UUID& uuid) {
-            if (guard->size() >= kMaxPeerEirServices) {
-              return false;
-            }
+      ParseUuids(data, uuid_size, [&guard, &changed](const UUID& uuid) {
+        if (guard->size() >= kMaxPeerEirServices) {
+          return false;
+        }
 
-            auto [_, inserted] = guard->insert(uuid);
+        auto [_, inserted] = guard->insert(uuid);
 
-            if (inserted) {
-              changed = true;
-            }
+        if (inserted) {
+          changed = true;
+        }
 
-            return true;
-          });
+        return true;
+      });
     }
   }
   return changed;

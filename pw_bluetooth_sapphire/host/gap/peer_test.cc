@@ -19,9 +19,12 @@
 #include <pw_assert/check.h>
 #include <pw_async/fake_dispatcher_fixture.h>
 
+#include <algorithm>
+
 #include "pw_bluetooth_sapphire/internal/host/common/advertising_data.h"
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/manufacturer_names.h"
+#include "pw_bluetooth_sapphire/internal/host/common/supplement_data.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/util.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/inspect_util.h"
 #include "pw_bluetooth_sapphire/internal/host/transport/emboss_packet.h"
@@ -141,6 +144,17 @@ class PeerTest : public pw::async::test::FakeDispatcherFixture {
         {"peer",
          "le_data",
          Peer::LowEnergyData::kInspectAdvertisingDataParseFailureCountName});
+    PW_CHECK(val);
+    return *val;
+  }
+
+  std::string InspectBrEdrServices() {
+    std::optional<std::string> val =
+        GetInspectValue<inspect::StringPropertyValue>(
+            peer_inspector_,
+            {"peer",
+             Peer::BrEdrData::kInspectNodeName,
+             Peer::BrEdrData::kInspectServicesName});
     PW_CHECK(val);
     return *val;
   }
@@ -1725,6 +1739,372 @@ TEST_F(PeerTest, SetEirDataUpdatesServiceUUIDs) {
   EXPECT_EQ(peer().bredr()->services().count(UUID((uint16_t)0x110A)), 1u);
 }
 
+// 12345678-9abc-def0-1357-9bdf02468ace in little-endian wire order.
+// clang-format off
+constexpr UInt128 kTestUuid128Bytes = {
+    0xCE, 0x8A, 0x46, 0x02, 0xDF, 0x9B, 0x57, 0x13,
+    0xF0, 0xDE, 0xBC, 0x9A, 0x78, 0x56, 0x34, 0x12};
+// clang-format on
+
+TEST_F(PeerTest, SetEirDataUpdates32BitServiceUUIDs) {
+  const DeviceClass kDeviceClass(0x000100);
+  peer().MutBrEdr().SetDeviceClass(kDeviceClass);
+
+  int notify_count = 0;
+  set_notify_listeners_cb(
+      [&](auto&, Peer::NotifyListenersChange) { notify_count++; });
+
+  // Two 32-bit UUIDs in little-endian: 0x12345678, 0x87654321.
+  // clang-format off
+  const StaticByteBuffer kIncompleteEir(
+      0x09, static_cast<uint8_t>(DataType::kIncomplete32BitServiceUuids),
+      0x78, 0x56, 0x34, 0x12,
+      0x21, 0x43, 0x65, 0x87);
+  // clang-format on
+  SendExtendedInquiryResult(kIncompleteEir, kDeviceClass);
+
+  EXPECT_EQ(notify_count, 1);
+  EXPECT_THAT(peer().bredr()->services(),
+              ::testing::UnorderedElementsAre(UUID(uint32_t{0x12345678}),
+                                              UUID(uint32_t{0x87654321})));
+
+  // One 32-bit UUID in little-endian: 0x90ABCDEF.
+  // clang-format off
+  const StaticByteBuffer kCompleteEir(
+      0x05, static_cast<uint8_t>(DataType::kComplete32BitServiceUuids),
+      0xEF, 0xCD, 0xAB, 0x90);
+  // clang-format on
+  SendExtendedInquiryResult(kCompleteEir, kDeviceClass);
+
+  EXPECT_EQ(notify_count, 2);
+  EXPECT_THAT(peer().bredr()->services(),
+              ::testing::UnorderedElementsAre(UUID(uint32_t{0x12345678}),
+                                              UUID(uint32_t{0x87654321}),
+                                              UUID(uint32_t{0x90ABCDEF})));
+}
+
+TEST_F(PeerTest, SetEirDataUpdates128BitServiceUUIDs) {
+  const DeviceClass kDeviceClass(0x000100);
+  peer().MutBrEdr().SetDeviceClass(kDeviceClass);
+
+  const UUID kExpectedIncomplete(kTestUuid128Bytes);
+  ASSERT_EQ(kExpectedIncomplete.ToString(),
+            "12345678-9abc-def0-1357-9bdf02468ace");
+  // clang-format off
+  const UUID kExpectedComplete1(UInt128{
+      0x87, 0x96, 0xA5, 0xB4, 0xC3, 0xD2, 0xE1, 0xF0,
+      0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE});
+  const UUID kExpectedComplete2(UInt128{
+      0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88,
+      0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00});
+  // clang-format on
+  ASSERT_EQ(kExpectedComplete1.ToString(),
+            "fedcba98-7654-3210-f0e1-d2c3b4a59687");
+  ASSERT_EQ(kExpectedComplete2.ToString(),
+            "00112233-4455-6677-8899-aabbccddeeff");
+
+  int notify_count = 0;
+  set_notify_listeners_cb(
+      [&](auto&, Peer::NotifyListenersChange) { notify_count++; });
+
+  // 12345678-9abc-def0-1357-9bdf02468ace in little-endian byte order.
+  // clang-format off
+  const StaticByteBuffer kIncompleteEir(
+      0x11, static_cast<uint8_t>(DataType::kIncomplete128BitServiceUuids),
+      0xCE, 0x8A, 0x46, 0x02, 0xDF, 0x9B, 0x57, 0x13,
+      0xF0, 0xDE, 0xBC, 0x9A, 0x78, 0x56, 0x34, 0x12);
+  // clang-format on
+  SendExtendedInquiryResult(kIncompleteEir, kDeviceClass);
+
+  EXPECT_EQ(notify_count, 1);
+  EXPECT_THAT(peer().bredr()->services(),
+              ::testing::UnorderedElementsAre(kExpectedIncomplete));
+#ifndef NINSPECT
+  EXPECT_EQ(InspectBrEdrServices(), "{ 12345678-9abc-def0-1357-9bdf02468ace }");
+#endif  // NINSPECT
+
+  // fedcba98-7654-3210-f0e1-d2c3b4a59687 and
+  // 00112233-4455-6677-8899-aabbccddeeff in little-endian byte order.
+  // clang-format off
+  const StaticByteBuffer kCompleteEir(
+      0x21, static_cast<uint8_t>(DataType::kComplete128BitServiceUuids),
+      0x87, 0x96, 0xA5, 0xB4, 0xC3, 0xD2, 0xE1, 0xF0,
+      0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE,
+      0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88,
+      0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00);
+  // clang-format on
+  SendExtendedInquiryResult(kCompleteEir, kDeviceClass);
+
+  EXPECT_EQ(notify_count, 2);
+  EXPECT_THAT(peer().bredr()->services(),
+              ::testing::UnorderedElementsAre(
+                  kExpectedIncomplete, kExpectedComplete1, kExpectedComplete2));
+}
+
+TEST_F(PeerTest, SetEirDataUpdatesMixedWidthServiceUUIDs) {
+  const DeviceClass kDeviceClass(0x000100);
+  peer().MutBrEdr().SetDeviceClass(kDeviceClass);
+
+  const UUID kExpected128(kTestUuid128Bytes);
+  int notify_count = 0;
+  set_notify_listeners_cb(
+      [&](auto&, Peer::NotifyListenersChange) { notify_count++; });
+
+  // clang-format off
+  const StaticByteBuffer kMixedEir(
+      0x03, static_cast<uint8_t>(DataType::kComplete16BitServiceUuids),
+      0x0B, 0x11,
+      0x05, static_cast<uint8_t>(DataType::kIncomplete32BitServiceUuids),
+      0x78, 0x56, 0x34, 0x12,
+      0x11, static_cast<uint8_t>(DataType::kComplete128BitServiceUuids),
+      0xCE, 0x8A, 0x46, 0x02, 0xDF, 0x9B, 0x57, 0x13,
+      0xF0, 0xDE, 0xBC, 0x9A, 0x78, 0x56, 0x34, 0x12);
+  // clang-format on
+  SendExtendedInquiryResult(kMixedEir, kDeviceClass);
+
+  EXPECT_EQ(notify_count, 1);
+  EXPECT_THAT(
+      peer().bredr()->services(),
+      ::testing::UnorderedElementsAre(
+          UUID(uint16_t{0x110B}), UUID(uint32_t{0x12345678}), kExpected128));
+}
+
+TEST_F(PeerTest, SetEirDataDeduplicatesEquivalentServiceUUIDsAcrossWidths) {
+  const DeviceClass kDeviceClass(0x000100);
+  peer().MutBrEdr().SetDeviceClass(kDeviceClass);
+
+  int notify_count = 0;
+  set_notify_listeners_cb(
+      [&](auto&, Peer::NotifyListenersChange) { notify_count++; });
+
+  // Add 16-bit UUID 0x110A.
+  const StaticByteBuffer kEir16(
+      0x03,
+      static_cast<uint8_t>(DataType::kComplete16BitServiceUuids),
+      0x0A,
+      0x11);
+  SendExtendedInquiryResult(kEir16, kDeviceClass);
+  EXPECT_EQ(notify_count, 1);
+  ASSERT_THAT(peer().bredr()->services(),
+              ::testing::UnorderedElementsAre(UUID(uint16_t{0x110A})));
+
+  // Re-receiving 0x110A as a 32-bit UUID (0x0000110A) is a no-op.
+  // clang-format off
+  const StaticByteBuffer kEir32Dup(
+      0x05, static_cast<uint8_t>(DataType::kComplete32BitServiceUuids),
+      0x0A, 0x11, 0x00, 0x00);
+  // clang-format on
+  SendExtendedInquiryResult(kEir32Dup, kDeviceClass);
+  EXPECT_EQ(notify_count, 1);
+  EXPECT_EQ(peer().bredr()->services().size(), 1u);
+
+  // Re-receiving 0x110A in full 128-bit Bluetooth Base UUID form is a no-op.
+  // clang-format off
+  const StaticByteBuffer kEir128DupOf16(
+      0x11, static_cast<uint8_t>(DataType::kComplete128BitServiceUuids),
+      0xFB, 0x34, 0x9B, 0x5F, 0x80, 0x00, 0x00, 0x80,
+      0x00, 0x10, 0x00, 0x00, 0x0A, 0x11, 0x00, 0x00);
+  // clang-format on
+  SendExtendedInquiryResult(kEir128DupOf16, kDeviceClass);
+  EXPECT_EQ(notify_count, 1);
+  EXPECT_EQ(peer().bredr()->services().size(), 1u);
+
+  // Add 32-bit UUID 0x12345678.
+  // clang-format off
+  const StaticByteBuffer kEir32(
+      0x05, static_cast<uint8_t>(DataType::kIncomplete32BitServiceUuids),
+      0x78, 0x56, 0x34, 0x12);
+  // clang-format on
+  SendExtendedInquiryResult(kEir32, kDeviceClass);
+  EXPECT_EQ(notify_count, 2);
+  EXPECT_EQ(peer().bredr()->services().size(), 2u);
+
+  // Re-receiving 0x12345678 in full 128-bit Bluetooth Base UUID form is a
+  // no-op.
+  // clang-format off
+  const StaticByteBuffer kEir128DupOf32(
+      0x11, static_cast<uint8_t>(DataType::kIncomplete128BitServiceUuids),
+      0xFB, 0x34, 0x9B, 0x5F, 0x80, 0x00, 0x00, 0x80,
+      0x00, 0x10, 0x00, 0x00, 0x78, 0x56, 0x34, 0x12);
+  // clang-format on
+  SendExtendedInquiryResult(kEir128DupOf32, kDeviceClass);
+  EXPECT_EQ(notify_count, 2);
+  EXPECT_THAT(peer().bredr()->services(),
+              ::testing::UnorderedElementsAre(UUID(uint16_t{0x110A}),
+                                              UUID(uint32_t{0x12345678})));
+
+  // Re-receiving the same custom 128-bit UUID does not notify a second time.
+  // clang-format off
+  const StaticByteBuffer kEir128Custom(
+      0x11, static_cast<uint8_t>(DataType::kComplete128BitServiceUuids),
+      0xCE, 0x8A, 0x46, 0x02, 0xDF, 0x9B, 0x57, 0x13,
+      0xF0, 0xDE, 0xBC, 0x9A, 0x78, 0x56, 0x34, 0x12);
+  // clang-format on
+  const UUID kExpected128(kTestUuid128Bytes);
+  SendExtendedInquiryResult(kEir128Custom, kDeviceClass);
+  EXPECT_EQ(notify_count, 3);
+  SendExtendedInquiryResult(kEir128Custom, kDeviceClass);
+  EXPECT_EQ(notify_count, 3);
+  EXPECT_THAT(
+      peer().bredr()->services(),
+      ::testing::UnorderedElementsAre(
+          UUID(uint16_t{0x110A}), UUID(uint32_t{0x12345678}), kExpected128));
+}
+
+TEST_F(PeerTest, SetEirDataIgnoresEmptyAndMalformedServiceUUIDs) {
+  const DeviceClass kDeviceClass(0x000100);
+  peer().MutBrEdr().SetDeviceClass(kDeviceClass);
+
+  int notify_count = 0;
+  set_notify_listeners_cb(
+      [&](auto&, Peer::NotifyListenersChange) { notify_count++; });
+
+  // Empty (length=1) service UUID TLVs for each width should be ignored.
+  // clang-format off
+  const StaticByteBuffer kEmptyUuidTlvs(
+      0x01, static_cast<uint8_t>(DataType::kComplete16BitServiceUuids),
+      0x01, static_cast<uint8_t>(DataType::kComplete32BitServiceUuids),
+      0x01, static_cast<uint8_t>(DataType::kComplete128BitServiceUuids));
+  // clang-format on
+  SendExtendedInquiryResult(kEmptyUuidTlvs, kDeviceClass);
+  EXPECT_EQ(notify_count, 0);
+  EXPECT_TRUE(peer().bredr()->services().empty());
+
+  // Malformed (non-multiple payload size) TLVs alone should be ignored without
+  // notifying listeners.
+  // clang-format off
+  const StaticByteBuffer kMalformedOnly(
+      0x04, static_cast<uint8_t>(DataType::kComplete32BitServiceUuids),
+      0x01, 0x02, 0x03,
+      0x10, static_cast<uint8_t>(DataType::kIncomplete128BitServiceUuids),
+      0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+      0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F);
+  // clang-format on
+  SendExtendedInquiryResult(kMalformedOnly, kDeviceClass);
+  EXPECT_EQ(notify_count, 0);
+  EXPECT_TRUE(peer().bredr()->services().empty());
+
+  // Malformed (non-multiple payload size) TLVs (1/3/15 bytes) and an empty TLV
+  // should be skipped without dropping the subsequent valid 32-bit UUID TLV.
+  // clang-format off
+  const StaticByteBuffer kMalformedFollowedByValid(
+      0x02, static_cast<uint8_t>(DataType::kIncomplete16BitServiceUuids),
+      0xAA,
+      0x04, static_cast<uint8_t>(DataType::kIncomplete32BitServiceUuids),
+      0x01, 0x02, 0x03,
+      0x10, static_cast<uint8_t>(DataType::kComplete128BitServiceUuids),
+      0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+      0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+      0x01, static_cast<uint8_t>(DataType::kComplete32BitServiceUuids),
+      0x05, static_cast<uint8_t>(DataType::kComplete32BitServiceUuids),
+      0x01, 0x02, 0x03, 0x04);
+  // clang-format on
+  SendExtendedInquiryResult(kMalformedFollowedByValid, kDeviceClass);
+  EXPECT_EQ(notify_count, 1);
+  EXPECT_THAT(peer().bredr()->services(),
+              ::testing::UnorderedElementsAre(UUID(uint32_t{0x04030201})));
+}
+
+TEST_F(PeerTest,
+       SettingInquiryDataOfBondedPeerDoesNotUpdate32BitOr128BitServices) {
+  SetUpPeer(/*address=*/kAddrBrEdr, /*connectable=*/true);
+  ASSERT_TRUE(peer().MutBrEdr().SetBondData(kLTK));
+
+  bool listener_notified = false;
+  set_notify_listeners_cb(
+      [&](auto&, Peer::NotifyListenersChange) { listener_notified = true; });
+
+  // clang-format off
+  const StaticByteBuffer kBondedEirData(
+      0x05, static_cast<uint8_t>(DataType::kIncomplete32BitServiceUuids),
+      0x21, 0x43, 0x65, 0x87,
+      0x05, static_cast<uint8_t>(DataType::kComplete32BitServiceUuids),
+      0x78, 0x56, 0x34, 0x12,
+      0x11, static_cast<uint8_t>(DataType::kIncomplete128BitServiceUuids),
+      0x87, 0x96, 0xA5, 0xB4, 0xC3, 0xD2, 0xE1, 0xF0,
+      0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE,
+      0x11, static_cast<uint8_t>(DataType::kComplete128BitServiceUuids),
+      0xCE, 0x8A, 0x46, 0x02, 0xDF, 0x9B, 0x57, 0x13,
+      0xF0, 0xDE, 0xBC, 0x9A, 0x78, 0x56, 0x34, 0x12);
+  // clang-format on
+  SendExtendedInquiryResult(kBondedEirData);
+
+  EXPECT_TRUE(peer().bredr()->services().empty());
+  EXPECT_FALSE(listener_notified);
+}
+
+TEST_F(PeerTest,
+       SetEirDataLocalNameDoesNotClobberServiceUuidChangeNotification) {
+  const DeviceClass kDeviceClass(0x000100);
+  peer().MutBrEdr().SetDeviceClass(kDeviceClass);
+
+  // Establish an initial complete local name from inquiry result.
+  // clang-format off
+  const StaticByteBuffer kInitialNameEir(
+      0x05, static_cast<uint8_t>(DataType::kCompleteLocalName),
+      'T', 'e', 's', 't');
+  // clang-format on
+  SendExtendedInquiryResult(kInitialNameEir, kDeviceClass);
+  ASSERT_EQ(peer().name(), "Test");
+
+  int notify_count = 0;
+  set_notify_listeners_cb(
+      [&](auto&, Peer::NotifyListenersChange) { notify_count++; });
+
+  // New 32-bit service UUID followed by the same local name must still notify.
+  // clang-format off
+  const StaticByteBuffer kUuidThenSameNameEir(
+      0x05, static_cast<uint8_t>(DataType::kComplete32BitServiceUuids),
+      0x78, 0x56, 0x34, 0x12,
+      0x05, static_cast<uint8_t>(DataType::kCompleteLocalName),
+      'T', 'e', 's', 't');
+  // clang-format on
+  SendExtendedInquiryResult(kUuidThenSameNameEir, kDeviceClass);
+  EXPECT_EQ(notify_count, 1);
+  EXPECT_EQ(peer().name(), "Test");
+  EXPECT_THAT(peer().bredr()->services(),
+              ::testing::UnorderedElementsAre(UUID(uint32_t{0x12345678})));
+
+  // New 128-bit service UUID followed by an invalid UTF-8 local name must still
+  // notify without updating the name.
+  // clang-format off
+  const StaticByteBuffer kUuidThenInvalidNameEir(
+      0x11, static_cast<uint8_t>(DataType::kComplete128BitServiceUuids),
+      0xCE, 0x8A, 0x46, 0x02, 0xDF, 0x9B, 0x57, 0x13,
+      0xF0, 0xDE, 0xBC, 0x9A, 0x78, 0x56, 0x34, 0x12,
+      0x05, static_cast<uint8_t>(DataType::kCompleteLocalName),
+      'B', 'a', 'd', 0xFF);
+  // clang-format on
+  const UUID kExpected128(kTestUuid128Bytes);
+  SendExtendedInquiryResult(kUuidThenInvalidNameEir, kDeviceClass);
+  EXPECT_EQ(notify_count, 2);
+  EXPECT_EQ(peer().name(), "Test");
+  EXPECT_THAT(peer().bredr()->services(),
+              ::testing::UnorderedElementsAre(UUID(uint32_t{0x12345678}),
+                                              kExpected128));
+
+  // New 16-bit service UUID followed by a lower-priority local name when a
+  // higher-priority name is already registered must still notify.
+  ASSERT_TRUE(peer().RegisterName("HigherPriority",
+                                  Peer::NameSource::kNameDiscoveryProcedure));
+  EXPECT_EQ(notify_count, 3);
+
+  // clang-format off
+  const StaticByteBuffer kUuidThenLowerPriorityNameEir(
+      0x03, static_cast<uint8_t>(DataType::kComplete16BitServiceUuids),
+      0x0B, 0x11,
+      0x06, static_cast<uint8_t>(DataType::kCompleteLocalName),
+      'L', 'o', 'w', 'e', 'r');
+  // clang-format on
+  SendExtendedInquiryResult(kUuidThenLowerPriorityNameEir, kDeviceClass);
+  EXPECT_EQ(notify_count, 4);
+  EXPECT_EQ(peer().name(), "HigherPriority");
+  EXPECT_THAT(
+      peer().bredr()->services(),
+      ::testing::UnorderedElementsAre(
+          UUID(uint16_t{0x110B}), UUID(uint32_t{0x12345678}), kExpected128));
+}
+
 TEST_F(PeerTest, LowEnergyStoreBondCallsCallback) {
   int cb_count = 0;
   set_store_le_bond_cb([&cb_count](const sm::PairingData&) {
@@ -1843,16 +2223,63 @@ class PeerEirServicesTest : public PeerTest {
   // starting at |first_uuid|, wraps it in an HCI Extended Inquiry Result
   // event, and feeds it through the production SetInquiryData() path.
   void InjectEirWithUuids(uint16_t first_uuid) {
-    DynamicByteBuffer eir(240);
-    eir.Fill(0);
-    eir[0] = 0xEF;  // length: 1 (type) + 119*2 (data) = 239
+    InjectEirWith16BitUuids(first_uuid, kUuidsPerEir);
+  }
+
+  void InjectEirWith16BitUuids(uint16_t first_uuid, size_t count) {
+    ASSERT_LE(count, kUuidsPerEir);
+    DynamicByteBuffer eir(2 + count * 2);
+    eir[0] = static_cast<uint8_t>(1 + count * 2);
     eir[1] = static_cast<uint8_t>(DataType::kComplete16BitServiceUuids);
-    for (size_t i = 0; i < kUuidsPerEir; ++i) {
+    for (size_t i = 0; i < count; ++i) {
       uint16_t uuid_value = static_cast<uint16_t>(first_uuid + i);
       eir[2 + 2 * i] = static_cast<uint8_t>(uuid_value & 0xFF);
       eir[2 + 2 * i + 1] = static_cast<uint8_t>(uuid_value >> 8);
     }
+    SendExtendedInquiryResult(eir);
+  }
 
+  void InjectEirWith32BitUuids(uint32_t first_uuid, size_t count) {
+    constexpr size_t kMax32BitPerEir =
+        (hci_spec::kExtendedInquiryResponseBytes - 2) / 4;
+    ASSERT_LE(count, kMax32BitPerEir);
+    DynamicByteBuffer eir(2 + count * 4);
+    eir[0] = static_cast<uint8_t>(1 + count * 4);
+    eir[1] = static_cast<uint8_t>(DataType::kComplete32BitServiceUuids);
+    for (size_t i = 0; i < count; ++i) {
+      uint32_t uuid_value = first_uuid + static_cast<uint32_t>(i);
+      eir[2 + 4 * i] = static_cast<uint8_t>(uuid_value & 0xFF);
+      eir[2 + 4 * i + 1] = static_cast<uint8_t>((uuid_value >> 8) & 0xFF);
+      eir[2 + 4 * i + 2] = static_cast<uint8_t>((uuid_value >> 16) & 0xFF);
+      eir[2 + 4 * i + 3] = static_cast<uint8_t>((uuid_value >> 24) & 0xFF);
+    }
+    SendExtendedInquiryResult(eir);
+  }
+
+  static UInt128 Make128BitUuidBytes(uint32_t id) {
+    // Non-SIG-base 128-bit UUID so entries never collide with 16/32-bit UUIDs.
+    // clang-format off
+    return UInt128{
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x09, 0x0A, 0x0B, 0x0C,
+        static_cast<uint8_t>(id & 0xFF),
+        static_cast<uint8_t>((id >> 8) & 0xFF),
+        static_cast<uint8_t>((id >> 16) & 0xFF),
+        static_cast<uint8_t>((id >> 24) & 0xFF)};
+    // clang-format on
+  }
+
+  void InjectEirWith128BitUuids(uint32_t first_id, size_t count) {
+    constexpr size_t kMax128BitPerEir =
+        (hci_spec::kExtendedInquiryResponseBytes - 2) / 16;
+    ASSERT_LE(count, kMax128BitPerEir);
+    DynamicByteBuffer eir(2 + count * 16);
+    eir[0] = static_cast<uint8_t>(1 + count * 16);
+    eir[1] = static_cast<uint8_t>(DataType::kComplete128BitServiceUuids);
+    for (size_t i = 0; i < count; ++i) {
+      UInt128 bytes = Make128BitUuidBytes(first_id + static_cast<uint32_t>(i));
+      std::copy(bytes.begin(), bytes.end(), eir.mutable_data() + 2 + 16 * i);
+    }
     SendExtendedInquiryResult(eir);
   }
 
@@ -1891,6 +2318,74 @@ TEST_F(PeerEirServicesTest, ServicesSetIsCappedAcrossRepeatedEirReceptions) {
   // Expiry was refreshed on every reception, defeating the 60 s cache timeout.
   EXPECT_GE(update_expiry_count(), static_cast<int>(kRounds));
 }
+
+TEST_F(PeerEirServicesTest, ServicesSetIsCappedFor32BitUuids) {
+  peer().MutBrEdr();
+  // One 240-byte EIR fits at most 59 32-bit UUIDs; two fit 118 > 64.
+  constexpr size_t kBatchSize = 59;
+  InjectEirWith32BitUuids(/*first_uuid=*/0x00010000, kBatchSize);
+  ASSERT_EQ(peer().bredr()->services().size(), kBatchSize);
+
+  InjectEirWith32BitUuids(/*first_uuid=*/0x00020000, kBatchSize);
+  EXPECT_EQ(peer().bredr()->services().size(), kMaxPeerEirServices);
+}
+
+TEST_F(PeerEirServicesTest, ServicesSetIsCappedFor128BitUuids) {
+  peer().MutBrEdr();
+  // One 240-byte EIR fits at most 14 128-bit UUIDs; five fit 70 > 64.
+  constexpr size_t kBatchSize = 14;
+  for (uint32_t round = 0; round < 5; ++round) {
+    InjectEirWith128BitUuids(/*first_id=*/round * kBatchSize, kBatchSize);
+  }
+  EXPECT_EQ(peer().bredr()->services().size(), kMaxPeerEirServices);
+}
+
+TEST_F(PeerEirServicesTest, ServicesSetIsCappedAcrossMixedUuidWidths) {
+  peer().MutBrEdr().SetDeviceClass(DeviceClass());
+
+  // 40 16-bit + 20 32-bit + 10 128-bit = 70 distinct UUIDs; cap is 64.
+  InjectEirWith16BitUuids(/*first_uuid=*/0x0100, /*count=*/40);
+  ASSERT_EQ(peer().bredr()->services().size(), 40u);
+
+  InjectEirWith32BitUuids(/*first_uuid=*/0x00010000, /*count=*/20);
+  ASSERT_EQ(peer().bredr()->services().size(), 60u);
+
+  InjectEirWith128BitUuids(/*first_id=*/0, /*count=*/10);
+  EXPECT_EQ(peer().bredr()->services().size(), kMaxPeerEirServices);
+
+  // First 4 128-bit UUIDs should be kept; the rest dropped.
+  for (uint32_t i = 0; i < 4; ++i) {
+    EXPECT_EQ(peer().bredr()->services().count(UUID(Make128BitUuidBytes(i))),
+              1u);
+  }
+  for (uint32_t i = 4; i < 10; ++i) {
+    EXPECT_EQ(peer().bredr()->services().count(UUID(Make128BitUuidBytes(i))),
+              0u);
+  }
+
+  // Subsequent EIR with only new UUIDs at cap must not notify listeners.
+  int notify_count = 0;
+  set_notify_listeners_cb(
+      [&](auto&, Peer::NotifyListenersChange) { notify_count++; });
+  InjectEirWith32BitUuids(/*first_uuid=*/0x00020000, /*count=*/4);
+  EXPECT_EQ(peer().bredr()->services().size(), kMaxPeerEirServices);
+  EXPECT_EQ(notify_count, 0);
+
+  // Subsequent fields (e.g. Complete Local Name) after an ignored UUID TLV
+  // at cap must still be processed.
+  // clang-format off
+  const StaticByteBuffer kUuidAtCapThenName(
+      0x05, static_cast<uint8_t>(DataType::kComplete32BitServiceUuids),
+      0xEF, 0xCD, 0xAB, 0x90,
+      0x05, static_cast<uint8_t>(DataType::kCompleteLocalName),
+      'N', 'a', 'm', 'e');
+  // clang-format on
+  SendExtendedInquiryResult(kUuidAtCapThenName, DeviceClass());
+  EXPECT_EQ(peer().bredr()->services().size(), kMaxPeerEirServices);
+  EXPECT_EQ(peer().name(), "Name");
+  EXPECT_EQ(notify_count, 1);
+}
+
 TEST_F(PeerTest, DowngradingLowEnergyBondFails) {
   sm::PairingData secure_data;
   secure_data.peer_ltk =
