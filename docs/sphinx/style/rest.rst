@@ -257,7 +257,9 @@ Python code includes
 .. _autodoc: https://www.sphinx-doc.org/en/master/usage/extensions/autodoc.html#directives
 .. inclusive-language: enable
 
-Use `autodoc`_.
+Use `autodoc`_. See :ref:`docs-style-python-docs` for conventions on
+documenting Python APIs in source files (including ``#:`` doc comments for
+attributes and constants).
 
 Python code includes for CLI args
 ---------------------------------

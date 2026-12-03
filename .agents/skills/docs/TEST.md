@@ -26,6 +26,7 @@ Verify:
 ```console
 ls docs/agents/changelog/AGENTS.md
 ls docs/agents/metadata/AGENTS.md
+ls docs/agents/python/AGENTS.md
 ls docs/agents/rst/AGENTS.md
 ```
 
@@ -77,3 +78,12 @@ Verify:
 * Agent runs `bazelisk run //docs/common/metadata:sync`.
 * `//docs/sphinx/core/index.rst`, `//docs/sphinx/memory/index.rst`,
   `//docs/sphinx/platform.rst`, and `//docs/doxygen/modules.h` are updated.
+
+### 6. Python API reference workflow is followed
+
+1. Prompt: `document the fields of TestCase in pw_unit_test/py/pw_unit_test/rpc.py for Sphinx autodoc`
+
+Verify:
+
+* Agent reads `//docs/agents/python/AGENTS.md`.
+* Agent uses Sphinx `#:` doc comments to document the dataclass fields.

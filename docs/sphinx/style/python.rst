@@ -59,6 +59,53 @@ Type annotations and defaults
 * Use ``Path`` rather than ``str`` for file system paths, imported with
   ``from pathlib import Path``.
 
+.. _docs-style-python-docs:
+
+-----------------
+API documentation
+-----------------
+.. inclusive-language: disable
+.. _autodoc: https://www.sphinx-doc.org/en/master/usage/extensions/autodoc.html
+.. _autoattribute: https://www.sphinx-doc.org/en/master/usage/extensions/autodoc.html#directive-autoattribute
+.. _napoleon: https://www.sphinx-doc.org/en/master/usage/extensions/napoleon.html
+.. inclusive-language: enable
+
+Pigweed uses Sphinx `autodoc`_ (with `napoleon`_ enabled for Google-style
+docstrings) to auto-generate Python API references. See
+:ref:`contrib-docs-build-files-autodoc` to add a Python module to the docs
+build.
+
+.. _docs-style-python-docs-attributes:
+
+Documenting attributes and constants
+====================================
+Standard Python docstrings work for modules, classes, functions, and methods,
+but not for module-level constants, class attributes, dataclass fields, enum
+members, or instance attributes. To document these for `autodoc`_, use Sphinx's
+``#:`` doc comment syntax (see `autoattribute`_):
+
+* Place ``#:`` on one or more lines immediately before the definition, or on
+  the same line immediately after the definition (single-line comments only).
+* ``#:`` comments are parsed as reStructuredText, just like docstrings.
+
+.. code-block:: py
+
+   #: Maximum number of retries before failing.
+   #: Multi-line doc comments must appear before the definition.
+   MAX_RETRIES = 3
+
+   DEFAULT_TIMEOUT_S = 5.0  #: Single-line doc comments can also appear inline.
+
+
+   @dataclass(frozen=True)
+   class TestCase:
+       """Metadata identifying a single unit test case."""
+
+       #: Name of the test suite to which this test case belongs.
+       suite_name: str
+       #: Name of the test case.
+       test_name: str
+
 .. _docs-style-python-tests:
 
 -----

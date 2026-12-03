@@ -130,7 +130,8 @@ Auto-generate complete API references
 .. inclusive-language: enable
 
 If your module has a C++ API, use :ref:`Doxygen <style-doxygen>` to
-auto-generate your API reference. For a Python API use `autodoc`_.
+auto-generate your API reference. For a Python API, use `autodoc`_ (see
+:ref:`docs-style-python-docs`).
 
 .. tip::
 

@@ -2,7 +2,8 @@
 name: docs
 description: >-
   Use for ALL documentation-related workflows: rst style guide, module
-  metadata and categories, changelog updates, C/C++ API reference (Doxygen)
+  metadata and categories, changelog updates, C/C++ API reference (Doxygen),
+  Python API reference (autodoc)
 ---
 
 # Docs
@@ -41,6 +42,7 @@ Each of the sections below represents a workflow. Summary:
   (`//<module>/module.toml` and `//docs/common/metadata/categories.toml`).
 * changelog: Update the Pigweed changelog.
 * doxygen: Create C/C++ API reference content.
+* python: Create Python API reference content (autodoc).
 * security: Annotate a vulernability false positive.
 * bulletin: Create a security bulletin for a fixed vulnerability.
 
@@ -122,6 +124,24 @@ Guards:
 * "search the doxygen docs"
 
 Path: `//docs/agents/doxygen/AGENTS.md`
+
+### python
+
+Triggers:
+
+* The user is creating, updating, or fixing Python API reference content
+* A change adds or modifies Sphinx `automodule`, `autoclass`, `autofunction`,
+  or `autoattribute` directives, or Python docstrings / `#:` doc comments
+  rendered by `autodoc`
+* A Sphinx `autodoc` warning or error occurs during `bazelisk build //docs`
+
+Guards:
+
+* General Python implementation or test work that does not touch Python API
+  reference docs
+* "search the python docs"
+
+Path: `//docs/agents/python/AGENTS.md`
 
 ### security
 

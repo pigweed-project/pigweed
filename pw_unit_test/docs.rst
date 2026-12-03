@@ -774,6 +774,8 @@ Python API reference
 .. automodule:: pw_unit_test.serial_test_runner
    :members:
      DEFAULT_TEST_START_CHARACTER,
+     DeviceNotFound,
+     FlashingFailure,
      SerialTestingDevice,
      run_device_test,
 
@@ -782,7 +784,13 @@ Python API reference
 ``pw_unit_test.rpc``
 ====================
 .. automodule:: pw_unit_test.rpc
-   :members: EventHandler, run_tests, TestRecord
+   :members:
+     EventHandler,
+     TestCase,
+     TestCaseResult,
+     TestExpectation,
+     TestRecord,
+     run_tests,
 
 .. _module-pw_unit_test-helpers:
 

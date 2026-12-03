@@ -28,8 +28,13 @@ _LOG = logging.getLogger(__package__)
 
 @dataclass(frozen=True)
 class TestCase:
+    """Metadata identifying a single unit test case."""
+
+    #: Name of the test suite to which this test case belongs.
     suite_name: str
+    #: Name of the test case.
     test_name: str
+    #: Path to the file in which the test case is defined.
     file_name: str
 
     def __str__(self) -> str:
@@ -49,10 +54,17 @@ def _test_case(raw_test_case: unit_test_pb2.TestCaseDescriptor) -> TestCase:
 
 @dataclass(frozen=True)
 class TestExpectation:
+    """Result of a single expectation or assertion within a test case."""
+
+    #: Source code of the evaluated expression.
     expression: str
+    #: Expression with its arguments evaluated.
     evaluated_expression: str
+    #: Path to the file where the expectation is located.
     file_name: str
+    #: Line number where the expectation is located.
     line_number: int
+    #: Whether the expectation succeeded.
     success: bool
 
     def __str__(self) -> str:
@@ -63,12 +75,19 @@ class TestExpectation:
 
 
 class TestCaseResult(enum.IntEnum):
+    """Result of a completed unit test case."""
+
+    #: The test case passed.
     SUCCESS = unit_test_pb2.TestCaseResult.SUCCESS
+    #: The test case failed.
     FAILURE = unit_test_pb2.TestCaseResult.FAILURE
+    #: The test case was skipped.
     SKIPPED = unit_test_pb2.TestCaseResult.SKIPPED
 
 
 class EventHandler(abc.ABC):
+    """Handles unit test events streamed over RPC."""
+
     @abc.abstractmethod
     def run_all_tests_start(self) -> None:
         """Called before all tests are run."""
