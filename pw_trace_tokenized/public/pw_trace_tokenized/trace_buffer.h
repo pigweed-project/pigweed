@@ -38,29 +38,38 @@ class TraceBufferImpl;
 /// methods used by callers of `pw::trace::GetBuffer`.
 class TraceBuffer {
  public:
+  /// Returns the underlying variable-length entry queue storing encoded trace
+  /// events.
+  ///
+  /// @returns Reference to the underlying `InlineVarLenEntryQueue`.
   InlineVarLenEntryQueue<>& queue() { return queue_; }
 
-  /// Read the oldest stored data chunk of data from the ring buffer to
-  /// the provided destination span. The number of bytes read is written
-  /// to bytes_read
+  /// Reads the oldest stored trace event chunk from the ring buffer into `data`
+  /// without removing it.
+  ///
+  /// @param[out] data Destination span into which the oldest entry's bytes are
+  /// copied.
+  /// @param[out] bytes_read_out Receives the number of bytes written to `data`.
   ///
   /// @returns
   /// * @OK: Data successfully read from the ring buffer.
-  /// * @OUT_OF_RANGE: No entries in ring buffer to pop.
-  /// * @RESOURCE_EXHAUSTED - Destination data span was smaller number of bytes
-  ///   than the data size of the data chunk being read. Available destination
-  ///   bytes were filled, remaining bytes of the data chunk were ignored.
+  /// * @OUT_OF_RANGE: No entries in ring buffer to read.
+  /// * @RESOURCE_EXHAUSTED: Destination `data` span was smaller than the entry
+  ///   being read; available destination bytes were filled and remaining bytes
+  ///   of the entry were ignored.
   constexpr Status PeekFront(ByteSpan data, size_t* bytes_read_out) const;
 
-  /// Pop and discard the oldest stored data chunk of data from the ring
-  /// buffer.
+  /// Pops and discards the oldest stored data chunk from the ring buffer.
   ///
   /// @returns
-  /// * @OK: Data successfully read from the ring buffer.
+  /// * @OK: Entry successfully removed from the ring buffer.
   /// * @OUT_OF_RANGE: No entries in ring buffer to pop.
   constexpr Status PopFront();
 
-  /// Get the number of variable-length entries currently in the ring buffer.
+  /// Returns the number of variable-length entries currently in the ring
+  /// buffer.
+  ///
+  /// @returns Number of stored trace entries.
   constexpr size_t EntryCount() const { return queue_.size(); }
 
   /// Determines if the ring buffer has corrupted entries.
@@ -68,12 +77,18 @@ class TraceBuffer {
   /// This method is kept strictly for compatibility reasons. As long as access
   /// to this object is properly synchronized, it should not be possible to
   /// corrupt the queue through its public API.
+  ///
+  /// @returns
+  /// * @OK: The buffer is valid.
   constexpr Status CheckForCorruption() { return OkStatus(); }
 
   /// Removes all data from the ring buffer.
   constexpr void Clear() { queue_.clear(); }
 
-  /// Get the size in bytes of all the current entries in the ring buffer.
+  /// Returns the encoded size in bytes of all entries currently in the ring
+  /// buffer.
+  ///
+  /// @returns Total encoded size in bytes.
   constexpr size_t TotalUsedBytes() const {
     return queue_.encoded_size_bytes();
   }
@@ -90,13 +105,18 @@ class TraceBuffer {
 /// Resets the trace buffer. All data currently stored in the buffer is lost.
 void ClearBuffer();
 
-/// Gets the ring buffer which contains the data.
+/// Gets the ring buffer that stores encoded trace events.
+///
+/// @returns Pointer to the global `TraceBuffer` instance.
 TraceBuffer* GetBuffer();
 
-/// Makes all entries contiguous (i.e. "dering") and then provides a raw view
-/// of the data. This allows for bulk access to the trace events buffer. Since
-/// this also derings the underlying ring_buffer, ensure that tracing is
-/// disabled when calling this function.
+/// Makes all entries contiguous ("derings" the underlying ring buffer) and
+/// returns a raw view of the encoded entries for bulk zero-copy access.
+///
+/// @pre Tracing must be disabled before calling this function and while reading
+/// from the returned span.
+///
+/// @returns Contiguous byte span viewing the raw encoded trace buffer entries.
 ConstByteSpan DeringAndViewRawBuffer();
 
 ////////////////////////////////////////////////////////////////////////////////

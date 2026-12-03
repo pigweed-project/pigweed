@@ -20,26 +20,33 @@ namespace pw::trace {
 
 /// @module{pw_trace_tokenized}
 
-/// A ReadOnlyHandler that transfers trace buffer data via pw_transfer.
+/// A `transfer::ReadOnlyHandler` that transfers trace buffer data via
+/// `pw_transfer`.
 ///
-/// To use, create a handler object and register with
-/// `pw::transfer::TransferService::RegisterHandler`
+/// To use, create a handler object and register it with
+/// `pw::transfer::TransferService::RegisterHandler`.
 ///
-/// Stop tracing before transfer if the reader object passed
-/// to the constructor does not provide synchronization between
-/// concurrent read and write on the trace buffer.
+/// Stop tracing before starting a transfer if the `reader` passed to the
+/// constructor does not synchronize concurrent reads and writes on the trace
+/// buffer.
 class TraceTransferHandler : public transfer::ReadOnlyHandler {
  public:
+  /// Constructs a read-only transfer handler for trace data.
+  ///
+  /// @param[in] id `pw_transfer` resource ID for this handler.
+  /// @param[in] reader Stream reader providing encoded trace buffer data.
   TraceTransferHandler(uint32_t id, stream::Reader& reader)
       : ReadOnlyHandler(id, reader) {}
 };
 
-/// A reader that reads data from trace buffer.
+/// A `stream::NonSeekableReader` that drains encoded entries from the global
+/// trace buffer.
 ///
-/// The implementation does not provide synchronization between
-/// concurrent read and write on the trace buffer.
+/// @note This reader does not synchronize concurrent reads and writes on the
+/// trace buffer; disable tracing while reading.
 class TraceBufferReader : public stream::NonSeekableReader {
  public:
+  /// Constructs a `TraceBufferReader`.
   constexpr TraceBufferReader() = default;
 
  private:
@@ -51,8 +58,11 @@ class TraceBufferReader : public stream::NonSeekableReader {
   ByteSpan block_cache_ = {};
 };
 
+/// Returns the global `TraceBufferReader` instance.
+///
+/// @returns Reference to the global `TraceBufferReader`.
 TraceBufferReader& GetTraceBufferReader();
 
-/// @}
+/// @endmodule
 
 }  // namespace pw::trace

@@ -43,11 +43,11 @@ triggering tracing to turn on and off. This flexibility can help maximize the
 effectiveness of a limited trace buffer as well as be a valuable tool while
 debugging.
 
-
 Compatibility
 =============
 Most of this module is compatible with C and C++, the only exception to this is
-the ``RegisterCallbackWhenCreated`` helper class.
+the :cc:`RegisterCallbackWhenCreated <pw::trace::RegisterCallbackWhenCreated>`
+helper class.
 
 Dependencies
 ============
@@ -65,17 +65,17 @@ Macro API
 All code should use the trace API facade directly. This backend fully
 implements all features of the tracing facade.
 
-
 Event Callbacks & Data Sinks
 ============================
 The tokenized trace module adds both event callbacks and data sinks which
 provide hooks into tracing.
 
 The *event callbacks* are called when trace events occur, with the trace event
-data, before the event is encoded or sent to the sinks. The callbacks may
-modify the run-time fields of the trace event, i.e. ``trace_id``,
-``data_buffer`` and ``data_size``. Using the return flags, these callbacks can
-be used to adjust the trace behaviour at runtime in response to specific events.
+data (:cc:`pw_trace_tokenized_TraceEvent`), before the event is encoded or sent
+to the sinks. The callbacks may modify the run-time fields of the trace event,
+i.e. ``trace_id``, ``data_buffer`` and ``data_size``. Using the return flags,
+these callbacks can be used to adjust the trace behaviour at runtime in response
+to specific events.
 
 If requested (using ``called_on_every_event``) the callback will be called on
 every trace event regardless if tracing is currently enabled or not. Using this,
@@ -87,51 +87,39 @@ The event callback is called in the context of the traced task. It must be
 ISR-safe to support tracing within ISRs. It must be lightweight to prevent
 performance issues in the trace tasks.
 
-The return flags ``pw_trace_TraceEventReturnFlags`` support the following
+The return flags :cc:`pw_trace_TraceEventReturnFlags` support the following
 behaviors:
 
-* ``PW_TRACE_EVENT_RETURN_FLAGS_SKIP_EVENT`` can be set true to skip this
+* :cc:`PW_TRACE_EVENT_RETURN_FLAGS_SKIP_EVENT` can be set true to skip this
   sample.
-* ``PW_TRACE_EVENT_RETURN_FLAGS_DISABLE_AFTER_PROCESSING`` can be set true to
+* :cc:`PW_TRACE_EVENT_RETURN_FLAGS_DISABLE_AFTER_PROCESSING` can be set true to
   disable tracing after this sample.
 
-.. cpp:function:: pw_trace_TraceEventReturnFlags pw_trace_EventCallback( \
-    void* user_data,  \
-    pw_trace_tokenized_TraceEvent* event)
-.. cpp:function:: pw_Status pw_trace_RegisterEventCallback( \
-    pw_trace_EventCallback callback, \
-    pw_trace_EventCallbackFlags flags, \
-    void* user_data, \
-    pw_trace_EventCallbackHandle* handle)
-.. cpp:function:: pw_Status pw_trace_UnregisterEventCallback( \
-    pw_trace_EventCallbackHandle handle)
+Event callback API:
 
+* :cc:`pw_trace_EventCallback`
+* :cc:`pw_trace_RegisterEventCallback`
+* :cc:`pw_trace_UnregisterEventCallback`
 
 The *data sinks* are called only for trace events which get processed (tracing
 is enabled, and the sample not skipped). The sink callback is called with the
 encoded bytes of the trace event, which can be used by the application to
-connect different data sinks. The callback is broken into three callbacks
-``pw_trace_SinkStartBlock``, ``pw_trace_SinkAddBytes``, and
-``pw_trace_SinkEndBlock``. ``Start`` is called with the size of the block,
+connect different data sinks. The callback is broken into three callbacks:
+:cc:`pw_trace_SinkStartBlock`, :cc:`pw_trace_SinkAddBytes`, and
+:cc:`pw_trace_SinkEndBlock`. ``Start`` is called with the size of the block,
 before any bytes are emitted and can be used if needed to allocate space.
 ``AddBytes`` is then called multiple times with chunks of bytes. Finally ``End``
-is called to allow any cleanup to be done by the sink if neccessary. Not all
-callbacks are required, it is acceptible to provide nullptr for any callbacks
-which you don't require.
+is called to allow any cleanup to be done by the sink if necessary. Not all
+callbacks are required; it is acceptable to provide ``nullptr`` for any
+callbacks which you don't require.
 
-.. cpp:function:: void pw_trace_SinkStartBlock(void* user_data, size_t size)
-.. cpp:function:: void pw_trace_SinkAddBytes( \
-    void* user_data, \
-    const void* bytes, \
-    size_t size)
-.. cpp:function:: void pw_trace_SinkEndBlock(void* user_data)
-.. cpp:function:: pw_Status pw_trace_RegisterSink( \
-    pw_trace_SinkStartBlock start, \
-    pw_trace_SinkAddBytes add_bytes, \
-    pw_trace_SinkEndBlock end_block, \
-    void* user_data, \
-    pw_trace_SinkHandle* handle)
-.. cpp:function:: pw_Status pw_trace_UnregisterSink(pw_trace_SinkHandle handle)
+Data sink API:
+
+* :cc:`pw_trace_SinkStartBlock`
+* :cc:`pw_trace_SinkAddBytes`
+* :cc:`pw_trace_SinkEndBlock`
+* :cc:`pw_trace_RegisterSink`
+* :cc:`pw_trace_UnregisterSink`
 
 Trace Reference
 ===============
@@ -139,11 +127,11 @@ Some use-cases might involve referencing a specific trace event, for example
 to use it as a trigger or filtering. Since the trace events are tokenized, a
 macro is provided to generate the token to use as a reference. All the fields
 must match exactly to generate the correct trace reference. If the trace does
-not have a group, use ``PW_TRACE_GROUP_LABEL_DEFAULT``.
+not have a group, use :cc:`PW_TRACE_GROUP_LABEL_DEFAULT`.
 
-.. cpp:function:: PW_TRACE_REF(event_type, module, label, flags, group)
-.. cpp:function:: PW_TRACE_REF_DATA( \
-   event_type, module, label, flags, group, type)
+* :cc:`PW_TRACE_REF(event_type, module, label, flags, group) <PW_TRACE_REF>`
+* :cc:`PW_TRACE_REF_DATA(event_type, module, label, flags, group, type)
+  <PW_TRACE_REF_DATA>`
 
 -----------
 Time source
@@ -154,10 +142,10 @@ be done in one of a few ways.
 1. Create a file with the default time functions, and provide as build variable
    ``pw_trace_tokenized_time``, which will get pulled in as a dependency.
 2. Provide time functions elsewhere in project, and ensure they are included.
-3. Provide definitions of the following trace time functions.
+3. Provide definitions of the following trace time functions:
 
-.. cpp:function:: PW_TRACE_TIME_TYPE pw_trace_GetTraceTime()
-.. cpp:function:: size_t pw_trace_GetTraceTimeTicksPerSecond()
+   * :cc:`pw_trace_GetTraceTime`
+   * :cc:`pw_trace_GetTraceTimeTicksPerSecond`
 
 In the Bazel build, set the ``@pigweed//pw_trace_tokenized:trace_time`` `label
 flag <https://bazel.build/extending/config#label-typed-build-settings>`__ to
@@ -173,27 +161,26 @@ data. This is still a work in progress, in particular better methods for
 retrieving the data still need to be added. Currently there is an accessor for
 the underlying ring buffer object, but this is a short term solution.
 
-.. cpp:function:: void ClearBuffer()
-.. cpp:function:: pw::trace::TraceBuffer* GetBuffer()
+* :cc:`ClearBuffer <pw::trace::ClearBuffer>`
+* :cc:`GetBuffer <pw::trace::GetBuffer>`
 
 The buffer has two configurable options:
 
-1. PW_TRACE_BUFFER_SIZE_BYTES: The total size of the ring buffer in bytes.
-2. PW_TRACE_BUFFER_MAX_BLOCK_SIZE_BYTES: The maximum single trace object size.
-   Including the token, time, and any attached data. Any trace object larger
-   then this will be dropped.
+1. :cc:`PW_TRACE_BUFFER_SIZE_BYTES`: The total size of the ring buffer in bytes.
+2. :cc:`PW_TRACE_BUFFER_MAX_BLOCK_SIZE_BYTES`: The maximum single trace object
+   size. Including the token, time, and any attached data. Any trace object
+   larger than this will be dropped.
 
 In the Bazel build, set the ``@pigweed//pw_trace_tokenized:config_backend`` to
-define the value of PW_TRACE_BUFFER_SIZE_BYTES. This label flag should point to
-a ``cc_library`` target that has a "defines" field for PW_TRACE_BUFFER_SIZE_BYTES.
+define the value of :cc:`PW_TRACE_BUFFER_SIZE_BYTES`. This label flag should
+point to a ``cc_library`` target that has a ``defines`` field for
+:cc:`PW_TRACE_BUFFER_SIZE_BYTES`.
 
-.. cpp:function:: ConstByteSpan DeringAndViewRawBuffer()
-
-The DeringAndViewRawBuffer function can be used to get bulk access of the full
-deringed prefixed-ring-buffer data. This might be neccessary for large zero-copy
-bulk transfers. It is the caller's responsibility to disable tracing during
-access to the buffer. The data in the block is defined by the
-prefixed-ring-buffer format without any user-preamble.
+The :cc:`DeringAndViewRawBuffer <pw::trace::DeringAndViewRawBuffer>` function
+can be used to get bulk access of the full deringed prefixed-ring-buffer data.
+This might be necessary for large zero-copy bulk transfers. It is the caller's
+responsibility to disable tracing during access to the buffer. The data in the
+block is defined by the prefixed-ring-buffer format without any user-preamble.
 
 Added dependencies
 ==================
@@ -222,14 +209,15 @@ Two backends are provided:
 -------
 Logging
 -------
-The optional trace buffer logging adds support to dump trace buffers to the log.
-Buffers are converted to base64-encoding then split across log lines. Trace logs
-are surrounded by 'begin' and 'end' tags.
+The optional trace buffer logging adds support to dump trace buffers to the log
+with :cc:`DumpTraceBufferToLog <pw::trace::DumpTraceBufferToLog>`. Buffers are
+converted to base64-encoding then split across log lines. Trace logs are
+surrounded by 'begin' and 'end' tags.
 
-Ex. Invoking PW_TRACE_INSTANT with 'test1' and 'test2', then calling this
+Ex. Invoking :cc:`PW_TRACE_INSTANT` with 'test1' and 'test2', then calling this
 function would produce this in the output logs:
 
-.. code-block:: text
+.. code-block:: output
 
    [TRACE] begin
    [TRACE] data: BWdDMRoABWj52YMB
@@ -250,8 +238,9 @@ Decoder
 
 C++ decoder
 ===========
-The :cc:`pw::trace::TokenizedDecoder` class will decode binary trace data into
-:cc:`pw::trace::DecodedEvent` objects for custom consumption.
+The :cc:`TokenizedDecoder <pw::trace::TokenizedDecoder>` class will decode
+binary trace data into :cc:`DecodedEvent <pw::trace::DecodedEvent>` objects for
+custom consumption.
 
 Python decoder
 ==============
@@ -269,7 +258,7 @@ decoding tokenized labels (format ``@pw_trace_tokenized_token_label``).
 --------
 Examples
 --------
-The examples all use `pw_trace` sample app to provide the trace data. Details
+The examples all use ``pw_trace`` sample app to provide the trace data. Details
 for how to build, run, and decode the traces are included at the top of each
 example. This is early work, and is provided as an example of how different
 tracing concepts can look.
@@ -282,8 +271,8 @@ on the command line.
 Trigger
 =======
 The trigger example demonstrates how a trace event can be used as a trigger to
-start and stop capturing a trace. The examples makes use of ``PW_TRACE_REF``
-and ``PW_TRACE_REF_DATA`` to specify a start and stop event for the capture.
+start and stop capturing a trace. The examples makes use of :cc:`PW_TRACE_REF`
+and :cc:`PW_TRACE_REF_DATA` to specify a start and stop event for the capture.
 This can be useful if the trace buffer is small and you wish to capture a
 specific series of events.
 
@@ -302,7 +291,7 @@ Snapshot integration
 Tokenized trace buffers can be captured to a ``pw.snapshot.Snapshot`` or
 ``pw.trace.SnapshotTraceInfo`` proto in the ``trace_data`` field. The expected
 format is a de-ringed raw tokenized trace buffer, which can be retrieved via
-``pw::trace::DeringAndViewRawBuffer()``.
+:cc:`DeringAndViewRawBuffer() <pw::trace::DeringAndViewRawBuffer>`.
 
 ``pw_trace_tokenized`` does not yet have Python tooling integration for
 interpretation of serialized snapshots with a populated ``trace_data`` field.

@@ -31,55 +31,65 @@ namespace pw::trace {
 ///
 /// See also `pw_trace_tokenized_TraceEvent`.
 struct DecodedEvent {
+  /// Trace event category.
   EventType type = EventType::PW_TRACE_EVENT_TYPE_INVALID;
   // TODO: https://pwbug.dev/448489618 - The 'flag' field in the token is
   // ostensibly a decimal integer string, but could actually be any arbitrary C
   // expression that evaluates to an integer. Rather than try to parse it and
   // risk failing, simply return it as a string for now.
+  /// Unparsed compile-time flags expression from the event token.
   std::string flags_str;
+  /// Module name (`PW_TRACE_MODULE_NAME`).
   std::string module;
+  /// Group label, or empty if ungrouped.
   std::string group;
+  /// Event label string.
   std::string label;
+  /// Data format string for `data`, or empty if no payload is attached.
   std::string data_fmt;
+  /// Accumulated timestamp of the event in microseconds.
   uint64_t timestamp_usec{};
+  /// Optional runtime trace ID for asynchronous events.
   std::optional<uint64_t> trace_id;
+  /// Optional raw payload bytes attached to the event.
   std::vector<std::byte> data;
 };
 
-/// TokenizedDecoder can decode pw_trace_tokenized-encoded trace events.
+/// Decodes `pw_trace_tokenized`-encoded binary trace events.
 class TokenizedDecoder {
  public:
   /// Creates a new event decoder.
   ///
-  /// @param[in] detokenizer The Detokenizer responsible for converting
+  /// @param[in] detokenizer The `Detokenizer` responsible for converting
   ///            embedded tokens back to strings. This must reference a token
   ///            database with valid tokens for the originating firmware.
-  /// @param[in] ticks_per_sec The rate at which the pw_trace clock ticks for
+  /// @param[in] ticks_per_sec The rate at which the `pw_trace` clock ticks for
   ///            the target device/firmware. This is typically retrieved using
   ///            the `TraceService::GetClockParameters()` RPC method.
   TokenizedDecoder(tokenizer::Detokenizer& detokenizer, uint64_t ticks_per_sec)
       : detokenizer_(detokenizer), ticks_per_sec_(ticks_per_sec) {}
 
-  /// Sets the current time offset; the base for future decoded event
+  /// Sets the current time offset used as the base for future decoded event
   /// timestamps.
+  ///
+  /// @param[in] time_offset Base timestamp offset in microseconds.
   void SetTimeOffset(uint64_t time_offset) { last_timestamp_us_ = time_offset; }
 
-  /// Reads from reader a size-prefixed DecodedEvent as returned by
-  /// pw_trace_tokenized:transfer_handler.
+  /// Reads and decodes a size-prefixed `DecodedEvent` from `reader`, as
+  /// produced by `TraceBufferReader` / `TraceTransferHandler`.
   ///
-  /// @param[in] reader The stream from which size-prefixed Events are read and
+  /// @param[in] reader The stream from which size-prefixed events are read and
   ///            decoded.
   /// @returns @Result{a decoded event}
   /// * @OUT_OF_RANGE: The stream hit EOF before reading an event.
   /// * @DATA_LOSS: The event could not be decoded.
   Result<DecodedEvent> ReadSizePrefixed(stream::Reader& reader);
 
-  /// Decodes a DecodedEvent from a span of data.
+  /// Decodes a single `DecodedEvent` from a byte span.
   ///
-  /// @param[in] data The byte span which a DecodedEvent is decoded.
-  /// @note All of the data is assumed to be part of a single DecodedEvent.
-  ///       Don't use this method if the data may include multiple encoded
-  ///       DecodedEvents.
+  /// @param[in] data Byte span containing a single encoded trace event.
+  /// @note All of `data` is assumed to belong to a single event. Do not pass a
+  ///       buffer containing multiple concatenated events.
   /// @returns @Result{a decoded event}
   /// * @OUT_OF_RANGE: The data was truncated.
   /// * @DATA_LOSS: The event could not be decoded.
@@ -93,6 +103,6 @@ class TokenizedDecoder {
   uint64_t usec_per_tick() const { return 1'000'000 / ticks_per_sec_; }
 };
 
-/// @}
+/// @endmodule
 
 }  // namespace pw::trace

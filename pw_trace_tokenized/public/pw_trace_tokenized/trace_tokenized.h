@@ -37,7 +37,12 @@
 namespace pw {
 namespace trace {
 
+/// @module{pw_trace_tokenized}
+
+/// C++ alias for `pw_trace_EventType`.
 using EventType = pw_trace_EventType;
+
+/// @endmodule
 
 namespace internal {
 
@@ -118,12 +123,25 @@ class TraceQueue {
 
 /// @module{pw_trace_tokenized}
 
-/// C++ API interfact to the tokenized tracer
-/// Example: pw::trace::GetTokenizedTracer().Enable(true);
 class Callbacks;
+
+/// C++ interface to the tokenized trace backend.
+///
+/// Example:
+/// @code{.cpp}
+/// pw::trace::GetTokenizedTracer().Enable(true);
+/// @endcode
 class TokenizedTracer {
  public:
+  /// Constructs a `TokenizedTracer` backed by `callbacks`.
+  ///
+  /// @param[in] callbacks Callback and sink registry used by this tracer.
   TokenizedTracer(Callbacks& callbacks) : callbacks_(callbacks) {}
+
+  /// Enables or disables trace capture. Enabling resets the internal event
+  /// queue and timestamp delta base.
+  ///
+  /// @param[in] enable `true` to enable tracing, `false` to disable tracing.
   void Enable(bool enable) {
     if (enable != enabled_ && enable) {
       event_queue_.Clear();
@@ -131,8 +149,22 @@ class TokenizedTracer {
     }
     enabled_ = enable;
   }
+
+  /// Checks whether tracing is currently enabled.
+  ///
+  /// @returns `true` if tracing is enabled, `false` otherwise.
   bool IsEnabled() const { return enabled_; }
 
+  /// Processes a tokenized trace event, invoking registered event callbacks and
+  /// forwarding the encoded event to registered sinks when enabled.
+  ///
+  /// @param[in] trace_token Tokenized metadata identifier for the event.
+  /// @param[in] event_type Category of the trace event.
+  /// @param[in] module Module name (`PW_TRACE_MODULE_NAME`).
+  /// @param[in] trace_id Runtime trace ID, or `PW_TRACE_TRACE_ID_DEFAULT`.
+  /// @param[in] flags Compile-time flags value.
+  /// @param[in] data_buffer Optional attached payload buffer, or `nullptr`.
+  /// @param[in] data_size Size of `data_buffer` in bytes.
   void HandleTraceEvent(uint32_t trace_token,
                         EventType event_type,
                         const char* module,
@@ -152,7 +184,9 @@ class TokenizedTracer {
       const volatile TraceQueue::QueueEventBlock* event_block);
 };
 
-/// @returns A reference of the global tokenized tracer
+/// Returns the global `TokenizedTracer` instance.
+///
+/// @returns Reference to the global tokenized tracer.
 TokenizedTracer& GetTokenizedTracer();
 
 /// @endmodule
@@ -163,62 +197,74 @@ TokenizedTracer& GetTokenizedTracer();
 
 /// @module{pw_trace_tokenized}
 
-/// Enables or disables tracing.
+/// Enables or disables tokenized tracing at runtime.
+///
+/// @param[in] enabled `true` to enable tracing, `false` to disable tracing.
 #define PW_TRACE_SET_ENABLED(enabled) pw_trace_Enable(enabled)
 
-/// Provides the `uint32_t` token value for a specific trace event. This
-/// can be used in the callback to perform specific actions for that trace.
-/// All the fields must match exactly to generate the correct trace reference.
-/// If the trace does not have a group, use `PW_TRACE_GROUP_LABEL_DEFAULT`.
+/// Generates the compile-time `uint32_t` token value for a non-data trace
+/// event so callbacks can match specific events (for example, as triggers or
+/// filters).
 ///
-/// For example this can be used to skip a specific trace:
+/// All arguments must match the trace call site exactly. If the trace event
+/// does not specify a group, pass `PW_TRACE_GROUP_LABEL_DEFAULT`.
+///
+/// For example, to skip a specific trace event in an event callback:
 ///
 /// @code{.cpp}
-///   pw_trace_TraceEventReturnFlags TraceEventCallback(
-///       uint32_t trace_ref,
-///       pw_trace_EventType event_type,
-///       const char* module,
-///       uint32_t trace_id,
-///       uint8_t flags) {
-///     auto skip_trace_ref = PW_TRACE_REF(PW_TRACE_TYPE_INSTANT,
-///                                        "test_module",    // Module
-///                                        "test_label",     // Label
-///                                        PW_TRACE_FLAGS_DEFAULT,
-///                                        PW_TRACE_GROUP_LABEL_DEFAULT);
-///     if (trace_ref == skip_trace_ref) {
-///       return PW_TRACE_EVENT_RETURN_FLAGS_SKIP_EVENT;
-///     }
-///     return 0;
+/// pw_trace_TraceEventReturnFlags TraceEventCallback(
+///     void* /* user_data */, pw_trace_tokenized_TraceEvent* event) {
+///   constexpr uint32_t kSkipTraceRef =
+///       PW_TRACE_REF(PW_TRACE_TYPE_INSTANT,
+///                    "test_module",  // Module
+///                    "test_label",   // Label
+///                    PW_TRACE_FLAGS_DEFAULT,
+///                    PW_TRACE_GROUP_LABEL_DEFAULT);
+///   if (event->trace_token == kSkipTraceRef) {
+///     return PW_TRACE_EVENT_RETURN_FLAGS_SKIP_EVENT;
 ///   }
+///   return 0;
+/// }
 /// @endcode
 ///
-/// The above trace ref would provide the token value for the string:
-/// `1|0|test_module||test_label`
+/// @param[in] event_type The `PW_TRACE_TYPE_*` macro for the event.
+/// @param[in] module Module name string literal (`PW_TRACE_MODULE_NAME`).
+/// @param[in] label Event label string literal.
+/// @param[in] flags Flags value (`PW_TRACE_FLAGS_DEFAULT` if default).
+/// @param[in] group Group label string literal (`PW_TRACE_GROUP_LABEL_DEFAULT`
+/// if ungrouped).
 ///
-/// Another example:
-///
-/// @code{.cpp}
-///    #define PW_TRACE_MODULE test_module
-///    PW_TRACE_INSTANT_DATA_FLAG(2, "label", "group", id, "%d", 5, 1);
-/// @endcode
-///
-/// Would internally generate a token value for the string:
-/// `1|2|test_module|group|label|%d`
-///
-/// The `trace_id` and `data` value are runtime values and not included in the
-/// token string.
+/// @returns The `uint32_t` token in the `"trace"` tokenizer domain.
 #define PW_TRACE_REF(event_type, module, label, flags, group)          \
   PW_TOKENIZE_STRING_DOMAIN("trace",                                   \
                             PW_STRINGIFY(event_type) "|" PW_STRINGIFY( \
                                 flags) "|" module "|" group "|" label)
 
+/// Generates the compile-time `uint32_t` token value for a trace event with
+/// attached data (`PW_TRACE_*_DATA*`) so callbacks can match specific events.
+///
+/// All arguments must match the trace call site exactly. Runtime values
+/// (`trace_id` and `data`) are not part of the token. If the trace event does
+/// not specify a group, pass `PW_TRACE_GROUP_LABEL_DEFAULT`.
+///
+/// @param[in] event_type The `PW_TRACE_TYPE_*` macro for the event.
+/// @param[in] module Module name string literal (`PW_TRACE_MODULE_NAME`).
+/// @param[in] label Event label string literal.
+/// @param[in] flags Flags value (`PW_TRACE_FLAGS_DEFAULT` if default).
+/// @param[in] group Group label string literal (`PW_TRACE_GROUP_LABEL_DEFAULT`
+/// if ungrouped).
+/// @param[in] type Data format string literal passed to the `*_DATA` trace
+/// macro (for example, `"@pw_py_struct_fmt:B"`).
+///
+/// @returns The `uint32_t` token in the `"trace"` tokenizer domain.
 #define PW_TRACE_REF_DATA(event_type, module, label, flags, group, type)    \
   PW_TOKENIZE_STRING_DOMAIN(                                                \
       "trace",                                                              \
       PW_STRINGIFY(event_type) "|" PW_STRINGIFY(flags) "|" module "|" group \
                                                        "|" label "|" type)
 
-/// data format string that this backend supports
+/// Built-in data format string indicating that the 4-byte trace payload is a
+/// little-endian token to detokenize as the event label.
 #define PW_TRACE_TOKENIZED_TOKEN_LABEL "@pw_trace_tokenized_token_label"
 
 /// @endmodule

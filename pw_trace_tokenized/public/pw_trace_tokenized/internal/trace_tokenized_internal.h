@@ -52,28 +52,62 @@
 
 PW_EXTERN_C_START
 
+/// @module{pw_trace_tokenized}
+
+/// Type of a tokenized trace event.
 typedef enum {
+  /// Invalid or unrecognized trace event type.
   PW_TRACE_EVENT_TYPE_INVALID = 0,
+  /// Instant event with only a label.
   PW_TRACE_EVENT_TYPE_INSTANT = 1,
+  /// Instant event with a label and a group.
   PW_TRACE_EVENT_TYPE_INSTANT_GROUP = 2,
+  /// Asynchronous start event with a label, group, and trace ID.
   PW_TRACE_EVENT_TYPE_ASYNC_START = 3,
+  /// Asynchronous step (instant) event with a label, group, and trace ID.
   PW_TRACE_EVENT_TYPE_ASYNC_STEP = 4,
+  /// Asynchronous end event with a label, group, and trace ID.
   PW_TRACE_EVENT_TYPE_ASYNC_END = 5,
+  /// Duration start event with only a label.
   PW_TRACE_EVENT_TYPE_DURATION_START = 6,
+  /// Duration end event with only a label.
   PW_TRACE_EVENT_TYPE_DURATION_END = 7,
+  /// Duration start event with a label and a group.
   PW_TRACE_EVENT_TYPE_DURATION_GROUP_START = 8,
+  /// Duration end event with a label and a group.
   PW_TRACE_EVENT_TYPE_DURATION_GROUP_END = 9,
 } pw_trace_EventType;
 
+/// Runtime representation of a trace event passed to `pw_trace_EventCallback`
+/// before encoding.
+///
+/// Event callbacks may modify the runtime fields (`trace_id`, `data_size`, and
+/// `data_buffer`) before the event is encoded and dispatched to sinks.
 typedef struct {
+  /// Tokenized identifier for the event's compile-time metadata.
   uint32_t trace_token;
+  /// Event category.
   pw_trace_EventType event_type;
+  /// Module name (`PW_TRACE_MODULE_NAME`) where the event originated.
   const char* module;
+  /// Compile-time flags associated with the event.
   uint8_t flags;
+  /// Runtime trace ID used to correlate asynchronous events; modifiable by
+  /// event callbacks.
   uint32_t trace_id;
+  /// Size in bytes of `data_buffer`; modifiable by event callbacks.
   size_t data_size;
+  /// Optional payload buffer attached to the event; modifiable by event
+  /// callbacks.
   const void* data_buffer;
 } pw_trace_tokenized_TraceEvent;
+
+/// Checks whether tokenized tracing is currently enabled.
+///
+/// @returns `true` if tracing is enabled, `false` otherwise.
+bool pw_trace_IsEnabled(void);
+
+/// @endmodule
 
 // This should not be called directly, instead use the PW_TRACE_* macros.
 void pw_trace_TraceEvent(uint32_t trace_token,
@@ -86,9 +120,6 @@ void pw_trace_TraceEvent(uint32_t trace_token,
 
 // This should not be called directly, insted: PW_TRACE_SET_ENABLED
 void pw_trace_Enable(bool enabled);
-
-// Returns true if tracing is currently enabled.
-bool pw_trace_IsEnabled(void);
 
 PW_EXTERN_C_END
 

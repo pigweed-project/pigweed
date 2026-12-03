@@ -45,20 +45,37 @@
 #define PW_TRACE_TIME_TYPE uint32_t
 #endif  // PW_TRACE_TIME_TYPE
 
-/// The macro which is called to get the current time for a trace event. It
-/// must be provided by the platform.
+/// Returns the current timestamp for a trace event. Must be provided by the
+/// platform.
+///
+/// @returns The current trace timestamp in ticks.
 extern PW_TRACE_TIME_TYPE pw_trace_GetTraceTime(void);
 
-/// The function which is called to determine the unit of the trace time. It
-/// must be provided by the platform.
+/// Returns the tick rate of `pw_trace_GetTraceTime` in ticks per second. Must
+/// be provided by the platform.
+///
+/// @returns The number of trace clock ticks per second.
 extern size_t pw_trace_GetTraceTimeTicksPerSecond(void);
 
-/// The macro which is called to determine the delta between two
-/// `PW_TRACE_TIME_TYPE` variables. It should return a delta of the two times,
-/// in the same type. The default implementation just subtracts the two, which
-/// is suitable if values either never wrap, or are unsigned and do not wrap
-/// multiple times between trace events. If either of these are not the case a
-/// different implementation should be used.
+/// Computes the elapsed time delta between two `PW_TRACE_TIME_TYPE` values.
+///
+/// The default implementation subtracts `last_time` from `current_time`. This
+/// is suitable in either of these cases:
+///
+/// * Timestamp values never wrap.
+/// * `PW_TRACE_TIME_TYPE` is unsigned and timestamp values wrap at most once
+///   between consecutive trace events.
+///
+/// In C++, the default implementation requires `PW_TRACE_TIME_TYPE` to be
+/// unsigned regardless of wrapping; signed types must override this macro even
+/// if timestamps never wrap. Override this macro if your platform's trace clock
+/// does not meet these requirements.
+///
+/// @param[in] last_time Timestamp of the previous trace event.
+/// @param[in] current_time Timestamp of the current trace event.
+///
+/// @returns The elapsed ticks between `last_time` and `current_time`, as a
+/// `PW_TRACE_TIME_TYPE`.
 #ifndef PW_TRACE_GET_TIME_DELTA
 #define PW_TRACE_GET_TIME_DELTA(last_time, current_time) \
   ((current_time) - (last_time))
@@ -94,24 +111,30 @@ static_assert(
 #define PW_TRACE_BUFFER_SIZE_BYTES 256
 #endif  // PW_TRACE_BUFFER_SIZE_BYTES
 
-/// The maximum size any individual encoded trace event could be. This is used
-/// internally to buffer up a sample before saving into the buffer.
 #ifndef PW_TRACE_BUFFER_MAX_BLOCK_SIZE_BYTES
-/// The below calculation is provided to help determine a suitable value, using
-/// the max data size bytes.
 #ifndef PW_TRACE_BUFFER_MAX_DATA_SIZE_BYTES
+/// Maximum attached payload data size in bytes per trace event.
+///
+/// Used both to calculate `PW_TRACE_BUFFER_MAX_BLOCK_SIZE_BYTES` and to size
+/// the per-event payload buffer in `TokenizedTracer`'s internal queue. Trace
+/// events with a payload larger than this limit are dropped when enqueued.
 #define PW_TRACE_BUFFER_MAX_DATA_SIZE_BYTES (32)
-#endif  // PW_TRACE_BUFFER_MAX_BLOCK_SIZE_BYTES
+#endif  // PW_TRACE_BUFFER_MAX_DATA_SIZE_BYTES
 
 #ifndef PW_TRACE_BUFFER_MAX_HEADER_SIZE_BYTES
+/// Worst-case encoded header size in bytes (token, delta timestamp varint, and
+/// trace ID varint) used to calculate `PW_TRACE_BUFFER_MAX_BLOCK_SIZE_BYTES`.
 #define PW_TRACE_BUFFER_MAX_HEADER_SIZE_BYTES                                  \
   (pw::varint::kMaxVarint64SizeBytes) +     /* worst case delta time varint */ \
       (sizeof(uint32_t)) +                  /* trace token size */             \
       (pw::varint::kMaxVarint64SizeBytes) + /* worst case trace id varint */
 #endif  // PW_TRACE_BUFFER_MAX_HEADER_SIZE_BYTES
 
+/// The maximum size in bytes of any single encoded trace event (including the
+/// token, timestamp delta, trace ID, and attached data). Any trace event larger
+/// than this size is dropped by the trace buffer.
 #define PW_TRACE_BUFFER_MAX_BLOCK_SIZE_BYTES \
   PW_TRACE_BUFFER_MAX_HEADER_SIZE_BYTES + PW_TRACE_BUFFER_MAX_DATA_SIZE_BYTES
 #endif  // PW_TRACE_BUFFER_MAX_BLOCK_SIZE_BYTES
 
-/// @}
+/// @endmodule

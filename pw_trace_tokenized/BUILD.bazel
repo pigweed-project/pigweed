@@ -307,6 +307,7 @@ filegroup(
         "public/pw_trace_tokenized/base_trace_service.h",
         "public/pw_trace_tokenized/config.h",
         "public/pw_trace_tokenized/decoder.h",
+        "public/pw_trace_tokenized/internal/trace_tokenized_internal.h",
         "public/pw_trace_tokenized/trace_buffer.h",
         "public/pw_trace_tokenized/trace_buffer_log.h",
         "public/pw_trace_tokenized/trace_callback.h",

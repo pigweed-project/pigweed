@@ -21,19 +21,26 @@
 namespace pw {
 namespace trace {
 
-/// Dumps the trace buffer to the log. The output format to the log is the
-/// Base64-encoded buffer, split into lines of an implementation-defined
-/// length. The trace logs are surrounded by `begin` and `end` tags.
+/// @module{pw_trace_tokenized}
+
+/// Dumps the trace buffer to `pw_log` as Base64-encoded lines surrounded by
+/// `[TRACE] begin` and `[TRACE] end` markers. Tracing is paused while the
+/// buffer is drained and restored afterward.
 ///
-/// E.g. invoking `PW_TRACE_INSTANT` with `test1` and `test2`, then calling this
-/// function, would produce this in the output logs:
+/// For example, invoking `PW_TRACE_INSTANT` with `"test1"` and `"test2"` and
+/// then calling `DumpTraceBufferToLog()` produces log output like:
 ///
 /// @code{.unparsed}
 /// [TRACE] begin
 /// [TRACE] data: BWdDMRoABWj52YMB
 /// [TRACE] end
 /// @endcode
+///
+/// @returns
+/// * @OK: The trace buffer was dumped to the log.
 pw::Status DumpTraceBufferToLog();
+
+/// @endmodule
 
 }  // namespace trace
 }  // namespace pw
