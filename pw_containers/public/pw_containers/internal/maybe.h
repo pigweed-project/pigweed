@@ -70,13 +70,26 @@ union MaybeImpl;
                              int> = 0>                                         \
   explicit constexpr MaybeImpl(NullPlaceholder) noexcept : none{} {}           \
                                                                                \
+  template <typename U = T,                                                    \
+            std::enable_if_t<std::is_default_constructible_v<U>, int> = 0>     \
+  explicit constexpr MaybeImpl(ValueInitTag) noexcept : value() {}             \
+                                                                               \
+  template <typename Fn,                                                       \
+            std::enable_if_t<std::is_same_v<std::invoke_result_t<Fn&&>, T>,    \
+                             int> = 0>                                         \
+  explicit constexpr MaybeImpl(ConstructFromFactoryTag, Fn&& factory) noexcept \
+      : value(std::forward<Fn>(factory)()) {}                                  \
+                                                                               \
   template <                                                                   \
       typename Arg,                                                            \
       typename... Rest,                                                        \
       std::enable_if_t<                                                        \
           !(sizeof...(Rest) == 0 &&                                            \
             (std::is_same_v<cpp20::remove_cvref_t<Arg>, MaybeImpl> ||          \
-             std::is_same_v<cpp20::remove_cvref_t<Arg>, NullPlaceholder>)) &&  \
+             std::is_same_v<cpp20::remove_cvref_t<Arg>, NullPlaceholder> ||    \
+             std::is_same_v<cpp20::remove_cvref_t<Arg>, ValueInitTag>)) &&     \
+              !std::is_same_v<cpp20::remove_cvref_t<Arg>,                      \
+                              ConstructFromFactoryTag> &&                      \
               std::is_constructible_v<T, Arg, Rest...>,                        \
           int> = 0>                                                            \
   constexpr MaybeImpl(Arg&& arg, Rest&&... rest) noexcept                      \
@@ -91,6 +104,28 @@ union MaybeImpl;
   PW_CONSTEXPR_CPP20 T& Construct(Args&&... args) noexcept {                   \
     return ConstructAt(value, std::forward<Args>(args)...);                    \
   }                                                                            \
+                                                                               \
+  template <typename Fn,                                                       \
+            std::enable_if_t<std::is_same_v<std::invoke_result_t<Fn&&>, T>,    \
+                             int> = 0>                                         \
+  T& ConstructWith(Fn&& factory) noexcept {                                    \
+    return *::new (const_cast<void*>(static_cast<const volatile void*>(        \
+        std::addressof(value)))) T(std::forward<Fn>(factory)());               \
+  }                                                                            \
+                                                                               \
+  /* Use `std::launder` so `ptr()` / `get()` remain valid in C++17 after    */ \
+  /* `Destroy()` + `Construct()` / `ConstructWith()` when `T` has `const`   */ \
+  /* or reference members (`[basic.life]/8`). Callers should prefer         */ \
+  /* `get()` / `ptr()` over accessing `value` directly.                     */ \
+  constexpr T* ptr() noexcept { return std::launder(std::addressof(value)); }  \
+  constexpr const T* ptr() const noexcept {                                    \
+    return std::launder(std::addressof(value));                                \
+  }                                                                            \
+                                                                               \
+  constexpr T& get() noexcept { return *ptr(); }                               \
+  constexpr const T& get() const noexcept { return *ptr(); }                   \
+                                                                               \
+  PW_CONSTEXPR_CPP20 void Destroy() noexcept { std::destroy_at(ptr()); }       \
                                                                                \
   Empty none;                                                                  \
   T value

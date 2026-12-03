@@ -13,7 +13,9 @@
 // the License.
 
 #include <cstddef>
+#include <memory>
 #include <optional>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -30,6 +32,7 @@
 namespace {
 
 using pw::containers::internal::ConstructAt;
+using pw::containers::internal::ConstructFromFactoryTag;
 using pw::containers::internal::ConstructFromTag;
 using pw::containers::internal::Empty;
 using pw::containers::internal::InvalidTypeIndex;
@@ -49,6 +52,7 @@ using pw::containers::internal::SelectConstexprSpecialMembers;
 using pw::containers::internal::SelectSpecialMembers;
 using pw::containers::internal::SpecialMemberTrait;
 using pw::containers::internal::UninitializedTag;
+using pw::containers::internal::ValueInitTag;
 using pw::containers::test::CopyOnly;
 using pw::containers::test::Counter;
 using pw::containers::test::MoveOnly;
@@ -67,6 +71,13 @@ static_assert(std::is_trivially_default_constructible_v<UninitializedTag>);
 
 static_assert(std::is_empty_v<ConstructFromTag>);
 static_assert(std::is_trivially_default_constructible_v<ConstructFromTag>);
+
+static_assert(std::is_empty_v<ValueInitTag>);
+static_assert(std::is_trivially_default_constructible_v<ValueInitTag>);
+
+static_assert(std::is_empty_v<ConstructFromFactoryTag>);
+static_assert(
+    std::is_trivially_default_constructible_v<ConstructFromFactoryTag>);
 
 constexpr auto kNullPlaceholder = NullPlaceholder::InternalUseOnly();
 static_assert(
@@ -137,6 +148,93 @@ struct EvilAddressOf {
   constexpr void operator&() const = delete;  // NOLINT(google-runtime-operator)
 };
 
+struct Immovable {
+  int value = 7;
+
+  constexpr Immovable() = default;
+  constexpr explicit Immovable(int v) : value(v) {}
+  Immovable(const Immovable&) = delete;
+  Immovable& operator=(const Immovable&) = delete;
+  Immovable(Immovable&&) = delete;
+  Immovable& operator=(Immovable&&) = delete;
+  ~Immovable() = default;
+};
+
+struct NonTrivialImmovable {
+  int value = 7;
+  int* destroyed = nullptr;
+
+  constexpr NonTrivialImmovable() = default;
+  constexpr explicit NonTrivialImmovable(int v, int* d = nullptr)
+      : value(v), destroyed(d) {}
+  NonTrivialImmovable(const NonTrivialImmovable&) = delete;
+  NonTrivialImmovable& operator=(const NonTrivialImmovable&) = delete;
+  NonTrivialImmovable(NonTrivialImmovable&&) = delete;
+  NonTrivialImmovable& operator=(NonTrivialImmovable&&) = delete;
+  ~NonTrivialImmovable() {
+    if (destroyed != nullptr) {
+      ++(*destroyed);
+    }
+  }
+};
+
+struct TrackedDefaultNonTrivial {
+  inline static int destroyed = 0;
+  int value;
+
+  TrackedDefaultNonTrivial() = default;
+  explicit constexpr TrackedDefaultNonTrivial(int v) : value(v) {}
+  ~TrackedDefaultNonTrivial() { ++destroyed; }
+};
+
+struct GreedyCtor {
+  int value = 0;
+
+  constexpr GreedyCtor() : value(11) {}
+  template <typename... Args>
+  constexpr explicit GreedyCtor(Args&&...) : value(99) {}
+  ~GreedyCtor() = default;
+};
+
+struct ConstAndRefMembers {
+  const int constant;
+  int& ref;
+
+  constexpr ConstAndRefMembers(int c, int& r) : constant(c), ref(r) {}
+  ~ConstAndRefMembers() = default;
+};
+
+struct DefaultCtorNonTrivialDtor {
+  int x;
+  PW_CONSTEXPR_CPP20 ~DefaultCtorNonTrivialDtor() {}
+};
+
+static_assert(!std::is_trivially_destructible_v<DefaultCtorNonTrivialDtor>);
+
+inline int ReturnInt() { return 1; }
+static_assert(!std::is_constructible_v<Maybe<NonDefaultTrivial>, ValueInitTag>);
+static_assert(
+    !std::is_constructible_v<Maybe<GreedyCtor>, ConstructFromFactoryTag>);
+static_assert(
+    !std::is_constructible_v<Maybe<GreedyCtor>, ConstructFromFactoryTag, int>);
+static_assert(!std::is_constructible_v<Maybe<GreedyCtor>,
+                                       ConstructFromFactoryTag,
+                                       int,
+                                       int>);
+static_assert(!std::is_constructible_v<Maybe<GreedyCtor>,
+                                       ConstructFromFactoryTag,
+                                       decltype(&ReturnInt)>);
+
+static_assert(sizeof(Maybe<int>) == sizeof(int));
+static_assert(alignof(Maybe<int>) == alignof(int));
+static_assert(sizeof(Maybe<NonDefaultTrivial>) == sizeof(NonDefaultTrivial));
+static_assert(alignof(Maybe<NonDefaultTrivial>) == alignof(NonDefaultTrivial));
+static_assert(sizeof(Maybe<NonTrivialDtor>) == sizeof(NonTrivialDtor));
+static_assert(alignof(Maybe<NonTrivialDtor>) == alignof(NonTrivialDtor));
+static_assert(sizeof(Maybe<ConstAndRefMembers>) == sizeof(ConstAndRefMembers));
+static_assert(alignof(Maybe<ConstAndRefMembers>) ==
+              alignof(ConstAndRefMembers));
+
 static_assert(std::is_trivially_destructible_v<Maybe<int>>);
 static_assert(std::is_trivially_copy_constructible_v<Maybe<int>>);
 static_assert(std::is_trivially_move_constructible_v<Maybe<int>>);
@@ -188,6 +286,11 @@ TEST(MaybeTest, ConstructAtAndInPlaceSwitch) {
   PW_NC_EXPECT_GCC("is private within this context");
   NullPlaceholder tag{};
   std::ignore = tag;
+#elif PW_NC_TEST(MaybeConstructWithRejectsWrongReturnType)
+  PW_NC_EXPECT_CLANG("no matching member function for call to 'ConstructWith'");
+  PW_NC_EXPECT_GCC("no matching function for call to");
+  Maybe<NonDefaultTrivial> bad_maybe(NullPlaceholder::InternalUseOnly());
+  bad_maybe.ConstructWith([] { return 42; });
 #endif  // PW_NC_TEST
 }
 
@@ -201,6 +304,109 @@ PW_CONSTEXPR_TEST_IF_CPP20(MaybeTest, ConstexprConstructInPlaceSwitch, {
   PW_TEST_EXPECT_EQ(m2.value.value, 77);
   m2.value.~NonTrivialDtor();
 });
+
+PW_CONSTEXPR_TEST(MaybeTest, ValueInitAndFactoryConstexpr, {
+  Maybe<int> m_int(ValueInitTag{});
+  PW_TEST_EXPECT_EQ(m_int.get(), 0);
+
+  Maybe<Immovable> m_default(ValueInitTag{});
+  PW_TEST_EXPECT_EQ(m_default.get().value, 7);
+
+  Maybe<Immovable> m_factory(ConstructFromFactoryTag{},
+                             [] { return Immovable(55); });
+  PW_TEST_EXPECT_EQ(m_factory.get().value, 55);
+
+  Maybe<GreedyCtor> m_greedy_default(ValueInitTag{});
+  PW_TEST_EXPECT_EQ(m_greedy_default.get().value, 11);
+
+  Maybe<GreedyCtor> m_greedy_factory(ConstructFromFactoryTag{},
+                                     [] { return GreedyCtor(); });
+  PW_TEST_EXPECT_EQ(m_greedy_factory.get().value, 11);
+});
+
+PW_CONSTEXPR_TEST_IF_CPP20(MaybeTest, NullPlaceholderSkipsNonTrivialDtor, {
+  Maybe<DefaultCtorNonTrivialDtor> m(NullPlaceholder::InternalUseOnly());
+  // `none` is the active union member when `T` is not trivially destructible.
+  Empty active_empty = m.none;
+  std::ignore = active_empty;
+  m.Construct(DefaultCtorNonTrivialDtor{123});
+  PW_TEST_EXPECT_EQ(m.get().x, 123);
+  m.Destroy();
+});
+
+TEST(MaybeTest, NullPlaceholderRuntimeSkipsDestructor) {
+  TrackedDefaultNonTrivial::destroyed = 0;
+  {
+    Maybe<TrackedDefaultNonTrivial> m(NullPlaceholder::InternalUseOnly());
+    std::ignore = m;
+  }
+  EXPECT_EQ(TrackedDefaultNonTrivial::destroyed, 0);
+
+  {
+    Maybe<TrackedDefaultNonTrivial> m(NullPlaceholder::InternalUseOnly());
+    m.Construct(7);
+    EXPECT_EQ(m.get().value, 7);
+    EXPECT_EQ(TrackedDefaultNonTrivial::destroyed, 0);
+    m.Destroy();
+    EXPECT_EQ(TrackedDefaultNonTrivial::destroyed, 1);
+  }
+  EXPECT_EQ(TrackedDefaultNonTrivial::destroyed, 1);
+}
+
+TEST(MaybeTest, ConstructWithImmovableZeroMoves) {
+  int destroyed = 0;
+  Maybe<NonTrivialImmovable> m(NullPlaceholder::InternalUseOnly());
+  m.ConstructWith([&] { return NonTrivialImmovable(42, &destroyed); });
+  const auto& cm = m;
+  EXPECT_EQ(m.get().value, 42);
+  EXPECT_EQ(cm.get().value, 42);
+  EXPECT_EQ(m.ptr(), std::addressof(m.get()));
+  EXPECT_EQ(cm.ptr(), std::addressof(cm.get()));
+  EXPECT_EQ(destroyed, 0);
+  m.Destroy();
+  EXPECT_EQ(destroyed, 1);
+
+  m.ConstructWith([&] { return NonTrivialImmovable(84, &destroyed); });
+  EXPECT_EQ(m.get().value, 84);
+  m.Destroy();
+  EXPECT_EQ(destroyed, 2);
+}
+
+TEST(MaybeTest, EvilAddressOfSupport) {
+  Maybe<EvilAddressOf> m(NullPlaceholder::InternalUseOnly());
+  m.Construct(10);
+  const auto& cm = m;
+  EXPECT_EQ(m.get().value, 10);
+  EXPECT_EQ(cm.get().value, 10);
+  EXPECT_EQ(m.ptr(), std::addressof(m.get()));
+  EXPECT_EQ(cm.ptr(), std::addressof(cm.get()));
+  m.Destroy();
+
+  m.ConstructWith([] { return EvilAddressOf(20); });
+  EXPECT_EQ(m.get().value, 20);
+  m.Destroy();
+}
+
+TEST(MaybeTest, DestroyAndReconstructConstAndRefMembers) {
+  int a = 10;
+  int b = 20;
+  Maybe<ConstAndRefMembers> m(1, a);
+  EXPECT_EQ(m.get().constant, 1);
+  EXPECT_EQ(&m.get().ref, &a);
+  EXPECT_EQ(m.get().ref, 10);
+
+  m.Destroy();
+  m.Construct(2, b);
+  EXPECT_EQ(m.get().constant, 2);
+  EXPECT_EQ(&m.get().ref, &b);
+  EXPECT_EQ(m.get().ref, 20);
+
+  m.Destroy();
+  m.ConstructWith([&] { return ConstAndRefMembers(3, a); });
+  EXPECT_EQ(m.get().constant, 3);
+  EXPECT_EQ(&m.get().ref, &a);
+  m.Destroy();
+}
 
 // ============================================================================
 // special_members.h tests

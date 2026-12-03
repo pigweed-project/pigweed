@@ -28,6 +28,13 @@ struct UninitializedTag {};
 // Internal tag for copy- or move-constructing storage from another instance.
 struct ConstructFromTag {};
 
+// Internal tag for value-initializing union storage.
+struct ValueInitTag {};
+
+// Internal tag for constructing union storage directly from a zero-argument
+// factory callable.
+struct ConstructFromFactoryTag {};
+
 // Empty tag type to indicate that an optional container element (such as in
 // `pw::OptionalTuple`) is not set. Equivalent to `std::nullopt_t`. Use
 // `pw::kTupleNull` to refer to a value of this type.
