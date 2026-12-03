@@ -280,6 +280,9 @@ void Engine::MaybeSendQueuedData() {
   while (it != pending_pdus_.end() &&
          NumUnackedFrames() < n_frames_in_tx_window_) {
     PW_DCHECK(it->tx_count == 0);
+    // Per "Send-Data" in Core Spec v5.0, Vol 3, Part A, Sec 8.6.5.6,
+    // Start-RetransTimer is invoked for each newly transmitted I-frame.
+    StartReceiverReadyPollTimer();
     SendPdu(&*it);
     last_tx_seq_ = it->buf.To<SimpleInformationFrameHeader>().tx_seq();
     ++it;
@@ -389,6 +392,7 @@ uint8_t Engine::NumUnackedFrames() {
 
 void Engine::SendPdu(PendingPdu* pdu) {
   PW_DCHECK(pdu);
+  PW_DCHECK(receiver_ready_poll_task_.is_pending());
   pdu->buf.AsMutable<SimpleInformationFrameHeader>()->set_receive_seq_num(
       req_seqnum_);
 
@@ -399,7 +403,6 @@ void Engine::SendPdu(PendingPdu* pdu) {
   if (pdu->tx_count != std::numeric_limits<decltype(pdu->tx_count)>::max()) {
     pdu->tx_count++;
   }
-  StartReceiverReadyPollTimer();
   channel().SendFrame(std::make_unique<DynamicByteBuffer>(pdu->buf));
 }
 
@@ -460,8 +463,12 @@ bool Engine::RetransmitUnackedData(std::optional<uint8_t> only_with_seq,
       set_is_poll_response = false;
     }
 
-    // TODO(fxbug.dev/42087625): If the task is already running, we should not
-    // restart it.
+    // Per "Retransmit-I-frames" and "Retransmit-Requested-I-frame" in Core Spec
+    // v5.0, Vol 3, Part A, Sec 8.6.5.6, start the RetransTimer only if it is
+    // not already running.
+    if (!receiver_ready_poll_task_.is_pending()) {
+      StartReceiverReadyPollTimer();
+    }
     SendPdu(&*cur_frame);
     *cur_frame->buf.AsMutable<EnhancedControlField>() = control_field;
   }

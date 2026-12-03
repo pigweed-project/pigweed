@@ -2102,6 +2102,90 @@ TEST_F(
 }
 
 TEST_F(EnhancedRetransmissionModeTxEngineTest,
+       SetRangeRetransmitDoesNotRestartReceiverReadyPollTimeout) {
+  size_t n_info_frames = 0;
+  ByteBufferPtr last_pdu;
+  channel().HandleSendFrame([&](ByteBufferPtr pdu) {
+    if (pdu && pdu->size() >= sizeof(EnhancedControlField) &&
+        pdu->To<EnhancedControlField>().designates_information_frame()) {
+      ++n_info_frames;
+    }
+    last_pdu = std::move(pdu);
+  });
+  TxEngine tx_engine(/*channel_id=*/kTestChannelId,
+                     /*max_tx_sdu_size=*/kDefaultMTU,
+                     /*max_transmissions=*/2,
+                     /*n_frames_in_tx_window=*/kDefaultTxWindow,
+                     /*channel=*/channel(),
+                     /*connection_failure_callback=*/NoOpFailureCallback,
+                     dispatcher());
+
+  QueueSdu(tx_engine, std::make_unique<DynamicByteBuffer>(kDefaultPayload));
+  QueueSdu(tx_engine, std::make_unique<DynamicByteBuffer>(kDefaultPayload));
+  RunUntilIdle();
+  ASSERT_EQ(2u, n_info_frames);
+
+  ASSERT_FALSE(RunFor(std::chrono::seconds(1)));
+
+  n_info_frames = 0;
+  tx_engine.SetRangeRetransmit(/*is_poll_request=*/false);
+  tx_engine.UpdateAckSeq(0u, /*is_poll_response=*/false);
+  RunUntilIdle();
+  ASSERT_EQ(2u, n_info_frames);
+  last_pdu = nullptr;
+
+  // Retransmission must not restart the already-running poll timer, so it
+  // should fire at its original 2-second deadline.
+  ASSERT_TRUE(RunFor(std::chrono::seconds(1)));
+  SCOPED_TRACE("");
+  VerifyIsReceiverReadyPollFrame(last_pdu.get());
+}
+
+TEST_F(EnhancedRetransmissionModeTxEngineTest,
+       SetRangeRetransmitStartsReceiverReadyPollTimeoutWhenNotPending) {
+  size_t n_info_frames = 0;
+  ByteBufferPtr last_pdu;
+  channel().HandleSendFrame([&](ByteBufferPtr pdu) {
+    if (pdu && pdu->size() >= sizeof(EnhancedControlField) &&
+        pdu->To<EnhancedControlField>().designates_information_frame()) {
+      ++n_info_frames;
+    }
+    last_pdu = std::move(pdu);
+  });
+  TxEngine tx_engine(/*channel_id=*/kTestChannelId,
+                     /*max_tx_sdu_size=*/kDefaultMTU,
+                     /*max_transmissions=*/2,
+                     /*n_frames_in_tx_window=*/kDefaultTxWindow,
+                     /*channel=*/channel(),
+                     /*connection_failure_callback=*/NoOpFailureCallback,
+                     dispatcher());
+
+  QueueSdu(tx_engine, std::make_unique<DynamicByteBuffer>(kDefaultPayload));
+  RunUntilIdle();
+  ASSERT_EQ(1u, n_info_frames);
+
+  // Receiving RNR cancels the receiver-ready poll timer.
+  tx_engine.SetRemoteBusy();
+  tx_engine.UpdateAckSeq(0u, /*is_poll_response=*/false);
+  ASSERT_FALSE(RunFor(std::chrono::seconds(2)));
+
+  // Receiving REJ clears remote busy and retransmits, which must start the
+  // poll timer because it is not currently running.
+  n_info_frames = 0;
+  tx_engine.ClearRemoteBusy();
+  tx_engine.SetRangeRetransmit(/*is_poll_request=*/false);
+  tx_engine.UpdateAckSeq(0u, /*is_poll_response=*/false);
+  RunUntilIdle();
+  ASSERT_EQ(1u, n_info_frames);
+  last_pdu = nullptr;
+
+  ASSERT_FALSE(RunFor(std::chrono::seconds(1)));
+  ASSERT_TRUE(RunFor(std::chrono::seconds(1)));
+  SCOPED_TRACE("");
+  VerifyIsReceiverReadyPollFrame(last_pdu.get());
+}
+
+TEST_F(EnhancedRetransmissionModeTxEngineTest,
        SetSingleRetransmitCausesUpdateAckSeqToRetransmit) {
   size_t n_info_frames = 0;
   std::optional<uint8_t> tx_seq;
@@ -2417,6 +2501,132 @@ TEST_F(
   // test, the latter's SrejActioned state suppresses this retransmission.
   EXPECT_EQ(0u, n_info_frames);
 }
+
+TEST_F(EnhancedRetransmissionModeTxEngineTest,
+       SetSingleRetransmitDoesNotRestartReceiverReadyPollTimeout) {
+  size_t n_info_frames = 0;
+  ByteBufferPtr last_pdu;
+  channel().HandleSendFrame([&](ByteBufferPtr pdu) {
+    if (pdu && pdu->size() >= sizeof(EnhancedControlField) &&
+        pdu->To<EnhancedControlField>().designates_information_frame()) {
+      ++n_info_frames;
+    }
+    last_pdu = std::move(pdu);
+  });
+  TxEngine tx_engine(/*channel_id=*/kTestChannelId,
+                     /*max_tx_sdu_size=*/kDefaultMTU,
+                     /*max_transmissions=*/2,
+                     /*n_frames_in_tx_window=*/kDefaultTxWindow,
+                     /*channel=*/channel(),
+                     /*connection_failure_callback=*/NoOpFailureCallback,
+                     dispatcher());
+
+  QueueSdu(tx_engine, std::make_unique<DynamicByteBuffer>(kDefaultPayload));
+  QueueSdu(tx_engine, std::make_unique<DynamicByteBuffer>(kDefaultPayload));
+  RunUntilIdle();
+  ASSERT_EQ(2u, n_info_frames);
+
+  ASSERT_FALSE(RunFor(std::chrono::seconds(1)));
+
+  n_info_frames = 0;
+  tx_engine.SetSingleRetransmit(/*is_poll_request=*/false);
+  tx_engine.UpdateAckSeq(1u, /*is_poll_response=*/false);
+  RunUntilIdle();
+  ASSERT_EQ(1u, n_info_frames);
+  last_pdu = nullptr;
+
+  // Retransmission must not restart the already-running poll timer, so it
+  // should fire at its original 2-second deadline.
+  ASSERT_TRUE(RunFor(std::chrono::seconds(1)));
+  SCOPED_TRACE("");
+  VerifyIsReceiverReadyPollFrame(last_pdu.get());
+}
+
+TEST_F(
+    EnhancedRetransmissionModeTxEngineTest,
+    SetSingleRetransmitWithPollRequestDoesNotRestartReceiverReadyPollTimeout) {
+  size_t n_info_frames = 0;
+  ByteBufferPtr last_pdu;
+  channel().HandleSendFrame([&](ByteBufferPtr pdu) {
+    if (pdu && pdu->size() >= sizeof(EnhancedControlField) &&
+        pdu->To<EnhancedControlField>().designates_information_frame()) {
+      ++n_info_frames;
+    }
+    last_pdu = std::move(pdu);
+  });
+  TxEngine tx_engine(/*channel_id=*/kTestChannelId,
+                     /*max_tx_sdu_size=*/kDefaultMTU,
+                     /*max_transmissions=*/2,
+                     /*n_frames_in_tx_window=*/kDefaultTxWindow,
+                     /*channel=*/channel(),
+                     /*connection_failure_callback=*/NoOpFailureCallback,
+                     dispatcher());
+
+  QueueSdu(tx_engine, std::make_unique<DynamicByteBuffer>(kDefaultPayload));
+  QueueSdu(tx_engine, std::make_unique<DynamicByteBuffer>(kDefaultPayload));
+  RunUntilIdle();
+  ASSERT_EQ(2u, n_info_frames);
+
+  ASSERT_FALSE(RunFor(std::chrono::seconds(1)));
+
+  n_info_frames = 0;
+  tx_engine.SetSingleRetransmit(/*is_poll_request=*/true);
+  tx_engine.UpdateAckSeq(1u, /*is_poll_response=*/false);
+  RunUntilIdle();
+  ASSERT_EQ(1u, n_info_frames);
+  last_pdu = nullptr;
+
+  // Retransmission must not restart the already-running poll timer, so it
+  // should fire at its original 2-second deadline.
+  ASSERT_TRUE(RunFor(std::chrono::seconds(1)));
+  SCOPED_TRACE("");
+  VerifyIsReceiverReadyPollFrame(last_pdu.get());
+}
+
+TEST_F(EnhancedRetransmissionModeTxEngineTest,
+       SetSingleRetransmitStartsReceiverReadyPollTimeoutWhenNotPending) {
+  size_t n_info_frames = 0;
+  ByteBufferPtr last_pdu;
+  channel().HandleSendFrame([&](ByteBufferPtr pdu) {
+    if (pdu && pdu->size() >= sizeof(EnhancedControlField) &&
+        pdu->To<EnhancedControlField>().designates_information_frame()) {
+      ++n_info_frames;
+    }
+    last_pdu = std::move(pdu);
+  });
+  TxEngine tx_engine(/*channel_id=*/kTestChannelId,
+                     /*max_tx_sdu_size=*/kDefaultMTU,
+                     /*max_transmissions=*/2,
+                     /*n_frames_in_tx_window=*/kDefaultTxWindow,
+                     /*channel=*/channel(),
+                     /*connection_failure_callback=*/NoOpFailureCallback,
+                     dispatcher());
+
+  QueueSdu(tx_engine, std::make_unique<DynamicByteBuffer>(kDefaultPayload));
+  RunUntilIdle();
+  ASSERT_EQ(1u, n_info_frames);
+
+  // Receiving RNR cancels the receiver-ready poll timer.
+  tx_engine.SetRemoteBusy();
+  tx_engine.UpdateAckSeq(0u, /*is_poll_response=*/false);
+  ASSERT_FALSE(RunFor(std::chrono::seconds(2)));
+
+  // Receiving SREJ clears remote busy and retransmits, which must start the
+  // poll timer because it is not currently running.
+  n_info_frames = 0;
+  tx_engine.ClearRemoteBusy();
+  tx_engine.SetSingleRetransmit(/*is_poll_request=*/false);
+  tx_engine.UpdateAckSeq(0u, /*is_poll_response=*/false);
+  RunUntilIdle();
+  ASSERT_EQ(1u, n_info_frames);
+  last_pdu = nullptr;
+
+  ASSERT_FALSE(RunFor(std::chrono::seconds(1)));
+  ASSERT_TRUE(RunFor(std::chrono::seconds(1)));
+  SCOPED_TRACE("");
+  VerifyIsReceiverReadyPollFrame(last_pdu.get());
+}
+
 // Verify that the queue does not grow unbounded when the peer signals it is
 // busy (RNR). SDUs should be queued up to the cap and then rejected/dropped.
 TEST_F(EnhancedRetransmissionModeTxEngineTest, RnrStallBoundsPendingPdus) {

@@ -187,11 +187,16 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   // acknowledged.
   uint8_t NumUnackedFrames();
 
+  // Updates the frame's ReqSeq and transmit count, then transmits it via
+  // |channel()|. Callers must ensure |receiver_ready_poll_task_| is running
+  // (restarting it for initial transmissions or starting it if not already
+  // running for retransmissions).
   void SendPdu(PendingPdu* pdu);
 
   // Retransmits frames from |pending_pdus_|. Invokes
   // |connection_failure_callback_| on error and returns false. Cancels
-  // |monitor_task_| if it's running.
+  // |monitor_task_| if it's running and starts |receiver_ready_poll_task_| if
+  // it is not already running before sending a retransmitted frame.
   //
   // If |only_with_seq| is set, then only the unacked frame with that TxSeq will
   // be retransmitted.
