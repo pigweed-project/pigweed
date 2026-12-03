@@ -321,6 +321,25 @@ copy_file(
     is_executable = True,
 )
 
+copy_file(
+    name = "clang_tidy_with_include_cleaner",
+    src = "//pw_toolchain/py:pw_toolchain/clang_tidy_with_include_cleaner.py",
+    out = "clang-tidy-with-include-cleaner",
+    allow_symlink = False,
+    is_executable = True,
+    visibility = ["//:__subpackages__"],
+)
+
+filegroup(
+    name = "clang_tidy_additional_deps",
+    srcs = [
+        ":copy_clang_tidy",
+        ":sysroot_root",
+        "//pw_toolchain:clang_tidy_include_cleaner_exceptions.txt",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
 # TODO: b/419617754 - Anything that depends on this target is forcefully bound
 # to a specific clang package/tool version. Please avoid proliferation of this
 # pattern.

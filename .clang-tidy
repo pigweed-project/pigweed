@@ -86,6 +86,9 @@ WarningsAsErrors: >
 HeaderFilterRegex: '.*'
 ExcludeHeaderFilterRegex: 'external/.*'
 CheckOptions:
+  misc-include-cleaner.MissingIncludes: 'true'
+  misc-include-cleaner.UnusedIncludes: 'false'
+  misc-include-cleaner.IgnoreHeaders: '(^|[/<"])(__|_types/|sys/_|machine/_|bits/|asm(-generic)?/).*'
   # Do not require std::nullptr_t in place of decltype(nullptr). The vendored
   # Fuchsia fit headers use decltype(nullptr), and the diagnostic also fires on
   # macro arguments such as PW_TOKENIZER_ARG_TYPES(nullptr).

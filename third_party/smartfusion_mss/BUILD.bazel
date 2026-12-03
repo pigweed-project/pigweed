@@ -22,6 +22,7 @@ cc_library(
     ],
     copts = ["-Dmss_CONFIG_FILE=\"configs/config_default.h\""],
     strip_include_prefix = ".",
+    tags = ["noclangtidy"],
 )
 
 cc_library(
@@ -32,6 +33,7 @@ cc_library(
     ],
     copts = ["-Dmss_CONFIG_FILE=\"configs/config_debug.h\""],
     strip_include_prefix = ".",
+    tags = ["noclangtidy"],
 )
 
 label_flag(
@@ -82,7 +84,10 @@ cc_library(
         "-Iexternal/smartfusion_mss/exported_firmware/hal/CortexM3",
         "-Iexternal/smartfusion_mss",
     ],
-    tags = ["manual"],
+    tags = [
+        "manual",
+        "noclangtidy",
+    ],
     target_compatible_with = [
         "//pw_build/constraints/arm:cortex-m3",
     ],

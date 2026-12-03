@@ -48,6 +48,9 @@ default_args = {
   pw_build_PYTHON_PIP_INSTALL_FIND_LINKS =
       [ "${pw_env_setup_CIPD_MSRV_PYTHON}/pip_cache" ]
 
+  pw_toolchain_STATIC_ANALYSIS_INCLUDE_CLEANER_EXCEPTIONS =
+      "//pw_toolchain/clang_tidy_include_cleaner_exceptions.txt"
+
   pw_toolchain_STATIC_ANALYSIS_SKIP_SOURCES_RES = [
     # Exclude third-party headers from static analysis.
     "third_party/.*",

@@ -47,6 +47,10 @@ declare_args() {
   #   pw_toolchain_STATIC_ANALYSIS_SKIP_INCLUDE_PATHS = [".*/third_party/.*"]
   #
   pw_toolchain_STATIC_ANALYSIS_SKIP_INCLUDE_PATHS = []
+
+  # Optional GN path to an exception list for misc-include-cleaner. When set,
+  # clang_tidy.py enables misc-include-cleaner on all non-exempt sources.
+  pw_toolchain_STATIC_ANALYSIS_INCLUDE_CLEANER_EXCEPTIONS = ""
 }
 
 # Third-party software with Pigweed-supported build files that do not pass all
@@ -127,6 +131,13 @@ template("pw_static_analysis_toolchain") {
         "--clang-tidy " +
         rebase_path(_static_analysis_args.clang_tidy_path, root_build_dir)
   }
+  _include_cleaner_exceptions = ""
+  if (pw_toolchain_STATIC_ANALYSIS_INCLUDE_CLEANER_EXCEPTIONS != "") {
+    _include_cleaner_exceptions =
+        "--include-cleaner-exceptions '" +
+        rebase_path(pw_toolchain_STATIC_ANALYSIS_INCLUDE_CLEANER_EXCEPTIONS,
+                    root_build_dir) + "'"
+  }
 
   toolchain(target_name) {
     # Uncomment this line to see which toolchains generate other toolchains.
@@ -161,6 +172,7 @@ template("pw_static_analysis_toolchain") {
                               _source_exclude,
                               _skip_include_path,
                               _clang_tidy_path,
+                              _include_cleaner_exceptions,
                               "--source-file {{source}}",
                               "--source-root '${_source_root}'",
                               "--export-fixes {{output}}.yaml",
@@ -197,6 +209,7 @@ template("pw_static_analysis_toolchain") {
                               _source_exclude,
                               _skip_include_path,
                               _clang_tidy_path,
+                              _include_cleaner_exceptions,
                               "--source-file {{source}}",
                               "--source-root '${_source_root}'",
                               "--export-fixes {{output}}.yaml",

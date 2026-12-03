@@ -22,16 +22,19 @@ clang-tidy:
   - TODO(henrichataing): infer platform options from the full compile command
 """
 
+from __future__ import annotations
+
 import argparse
+from collections.abc import Iterable, Sequence
 import logging
 from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
-from typing import Iterable
 
 import pw_cli.env
+from pw_toolchain import clang_tidy_with_include_cleaner
 
 _LOG = logging.getLogger(__name__)
 
@@ -104,6 +107,17 @@ def _parse_args() -> argparse.Namespace:
         ),
     )
 
+    parser.add_argument(
+        '--include-cleaner-exceptions',
+        required=False,
+        type=Path,
+        default=None,
+        help=(
+            'Path to exception list for misc-include-cleaner. When provided, '
+            'non-exempt source files also run misc-include-cleaner.'
+        ),
+    )
+
     # Add a silent placeholder arg for everything that was left over.
     parser.add_argument(
         'extra_args', nargs=argparse.REMAINDER, help=argparse.SUPPRESS
@@ -137,6 +151,30 @@ def _filter_include_paths(
         yield arg
 
 
+def _repo_relative_posix_path(
+    source_file: Path, source_root: Path
+) -> str | None:
+    resolved_source = source_file.resolve()
+    resolved_root = source_root.resolve()
+    resolved_cwd = Path.cwd().resolve()
+
+    if (
+        resolved_cwd != resolved_root
+        and not resolved_root.is_relative_to(resolved_cwd)
+        and resolved_source.is_relative_to(resolved_cwd)
+    ):
+        cwd_rel = resolved_source.relative_to(resolved_cwd).as_posix()
+        prefixed = f'/{cwd_rel}'
+        if '/gen/' in prefixed:
+            return prefixed.split('/gen/', 1)[1]
+        return None
+
+    if resolved_source.is_relative_to(resolved_root):
+        return resolved_source.relative_to(resolved_root).as_posix()
+
+    return None
+
+
 def run_clang_tidy(
     clang_tidy: str,
     verbose: bool,
@@ -144,6 +182,7 @@ def run_clang_tidy(
     export_fixes: Path | None,
     skip_include_path: list[str],
     extra_args: list[str],
+    extra_checks: Sequence[str] = (),
 ) -> int:
     """Executes clang_tidy via subprocess. Returns true if no failures."""
     command: list[str | Path] = [clang_tidy, source_file]
@@ -156,6 +195,9 @@ def run_clang_tidy(
 
     if export_fixes is not None:
         command.extend(['--export-fixes', export_fixes])
+
+    if extra_checks:
+        command.append(f"--checks={','.join(extra_checks)}")
 
     # Append extra compilation flags.  Extra args up to
     # END_OF_INVOKER are skipped.
@@ -207,7 +249,9 @@ def main(
     source_exclude: list[str],
     skip_include_path: list[str],
     extra_args: list[str],
+    include_cleaner_exceptions: Path | None = None,
 ) -> int:
+    """Runs clang-tidy on a single source file."""
     # Rebase the source file path on source_root.
     # If source_file is not relative to source_root (which may be the case for
     # generated files) stick with the original source_file.
@@ -220,6 +264,17 @@ def main(
         if re.match(pattern, str(relative_source_file)):
             return 0
 
+    extra_checks: tuple[str, ...] = ()
+    if include_cleaner_exceptions is not None:
+        exceptions = clang_tidy_with_include_cleaner.load_exceptions(
+            include_cleaner_exceptions
+        )
+        repo_rel = _repo_relative_posix_path(source_file, source_root)
+        if repo_rel is not None and not (
+            clang_tidy_with_include_cleaner.is_exempt(repo_rel, exceptions)
+        ):
+            extra_checks = ('misc-include-cleaner',)
+
     source_file_path = source_file.resolve()
     export_fixes_path = (
         export_fixes.resolve() if export_fixes is not None else None
@@ -231,6 +286,7 @@ def main(
         export_fixes_path,
         skip_include_path,
         extra_args,
+        extra_checks=extra_checks,
     )
 
 

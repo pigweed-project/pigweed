@@ -23,6 +23,11 @@ package(default_visibility = ["//visibility:public"])
 
 licenses(["notice"])
 
+exports_files(
+    ["clang_tidy_include_cleaner_exceptions.txt"],
+    visibility = ["//pw_toolchain:__subpackages__"],
+)
+
 # One specific flavor of duct tape for now.
 string_flag(
     name = "cortex-m_toolchain_kind",

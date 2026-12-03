@@ -120,6 +120,12 @@ to ``pw_toolchain_STATIC_ANALYSIS_SKIP_INCLUDE_PATHS``, but *not* by adding
 ``drivers/.*``: this last regex matches the header file path, but not the
 include path.
 
+The optional build argument
+``pw_toolchain_STATIC_ANALYSIS_INCLUDE_CLEANER_EXCEPTIONS`` specifies a GN path
+to an allowlist file (one repo-relative POSIX prefix per line, trailing ``/``
+for directories) of paths exempted from ``misc-include-cleaner``. When set,
+``misc-include-cleaner`` is enabled on all other non-excluded source files.
+
 Provided toolchains
 ===================
 ``pw_toolchain`` provides static analysis GN toolchains that may be used to

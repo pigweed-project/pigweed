@@ -16,6 +16,8 @@ load("//pw_build:python.bzl", "pw_py_library", "pw_py_test")
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files(["pw_toolchain/clang_tidy_with_include_cleaner.py"])
+
 pw_py_library(
     name = "pw_toolchain",
     srcs = [
@@ -24,6 +26,7 @@ pw_py_library(
         "pw_toolchain/clang_apply_replacements.py",
         "pw_toolchain/clang_arm_toolchain.py",
         "pw_toolchain/clang_tidy.py",
+        "pw_toolchain/clang_tidy_with_include_cleaner.py",
         "pw_toolchain/copy_with_metadata.py",
     ],
     imports = ["."],

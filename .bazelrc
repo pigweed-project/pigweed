@@ -227,8 +227,8 @@ import %workspace%/pw_fuzzer/fuzztest.bazelrc
 build:clang-tidy --aspects @bazel_clang_tidy//clang_tidy:clang_tidy.bzl%clang_tidy_aspect
 build:clang-tidy --output_groups=report
 build:clang-tidy --@bazel_clang_tidy//:clang_tidy_config=//:clang_tidy_config
-build:clang-tidy --@bazel_clang_tidy//:clang_tidy_executable=//pw_toolchain/host_clang:copy_clang_tidy
-build:clang-tidy --@bazel_clang_tidy//:clang_tidy_additional_deps=//pw_toolchain/host_clang:sysroot_root
+build:clang-tidy --@bazel_clang_tidy//:clang_tidy_executable=//pw_toolchain/host_clang:clang_tidy_with_include_cleaner
+build:clang-tidy --@bazel_clang_tidy//:clang_tidy_additional_deps=//pw_toolchain/host_clang:clang_tidy_additional_deps
 build:clang-tidy --build_tag_filters=-noclangtidy
 # We need to disable this warning to avoid spurious "#pragma once in main file"
 # warnings for header-only libraries. For another approach, see
