@@ -19,6 +19,7 @@ import("$dir_pw_build/facade.gni")
 import("$dir_pw_build/target_types.gni")
 import("$dir_pw_crypto/backend.gni")
 import("$dir_pw_unit_test/test.gni")
+import("$pw_external_tf_psa_crypto/tf_psa_crypto.gni")
 
 _is_host_toolchain = defined(pw_toolchain_SCOPE.is_host_toolchain) &&
                      pw_toolchain_SCOPE.is_host_toolchain
@@ -46,11 +47,13 @@ pw_test_group("tests") {
   tests = [
     ":aes_test",
     ":sha256_test",
+    ":sha256_psa_test",
     ":sha256_mock_test",
     ":ecdh_test",
     ":ecdsa_test",
     ":chacha20_test",
   ]
+  group_deps = [ "$pw_external_tf_psa_crypto:tests" ]
 }
 
 # Sha256 tests against the selected real backend.
@@ -115,6 +118,35 @@ pw_source_set("sha256_mbedtls_v3") {
     ":sha256.facade",
     "$pw_external_mbedtls:mbedtls_v3",
   ]
+}
+
+config("psa_config") {
+  visibility = [ ":*" ]
+  include_dirs = [ "public_overrides/psa" ]
+}
+
+pw_source_set("sha256_psa") {
+  public_configs = [ ":psa_config" ]
+  public = [
+    "public/pw_crypto/sha256_psa.h",
+    "public_overrides/psa/pw_crypto/sha256_backend.h",
+  ]
+  sources = [ "sha256_psa.cc" ]
+  public_deps = [
+    ":sha256.facade",
+    "$pw_external_tf_psa_crypto",
+  ]
+}
+
+pw_test("sha256_psa_test") {
+  enable_if = dir_pw_third_party_tf_psa_crypto != "" ||
+              pw_third_party_tf_psa_crypto_ALIAS != ""
+  deps = [
+    ":sha256.facade",
+    ":sha256_psa",
+    "$dir_pw_stream",
+  ]
+  sources = [ "sha256_test.cc" ]
 }
 
 pw_facade("ecdsa") {

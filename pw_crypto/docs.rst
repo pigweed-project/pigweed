@@ -471,6 +471,110 @@ MbedTLS config.
 
    #define MBEDTLS_CHACHA20_C
 
+.. _module-pw_crypto-psa:
+
+PSA Crypto (TF-PSA-Crypto / MbedTLS 4.x)
+========================================
+The `PSA Certified Crypto API <https://arm-software.github.io/psa-api/crypto/>`_
+(``<psa/crypto.h>``) is the standard cryptographic primitive interface
+implemented by `TF-PSA-Crypto <https://github.com/Mbed-TLS/TF-PSA-Crypto>`_
+(the cryptographic core of MbedTLS 4.x) and other PSA Crypto providers.
+
+``pw_crypto`` provides a PSA Crypto backend for SHA-256
+(``//pw_crypto:sha256_psa``) alongside the MbedTLS 3.x backend
+(``//pw_crypto:sha256_mbedtls``) so both backends can build and run in the same
+workspace and test suite. Hardware cryptographic accelerators registered as PSA
+Crypto drivers are used automatically without backend-specific ``ALT`` glue
+when the configured PSA Crypto provider is built with driver wrappers for them.
+
+.. note::
+   A single binary cannot link a standalone TF-PSA-Crypto library together
+   with MbedTLS 3.x backends (``*_mbedtls``) because TF-PSA-Crypto and MbedTLS
+   3.x define overlapping ``mbedtls_*`` symbols. To combine ``*_psa`` and
+   ``*_mbedtls`` backends in the same binary, redirect
+   ``@pigweed//third_party/tf_psa_crypto:psa_crypto`` to that same ``@mbedtls``
+   provider with ``MBEDTLS_PSA_CRYPTO_C`` enabled.
+
+Enabling PSA Crypto Backends
+----------------------------
+Always depend on the ``pw_crypto`` facade target and select its ``*_psa``
+backend through the backend setting. Do not depend on a ``*_psa`` backend
+target directly in a binary that configures the same facade with another
+backend. Two backend headers for the same facade in one binary violate the C++
+One Definition Rule (ODR).
+
+Bazel
+^^^^^
+Select ``@pigweed//pw_crypto:sha256_psa`` and bind
+``@pigweed//third_party/tf_psa_crypto:psa_crypto`` to your PSA Crypto provider
+target in your target platform or ``.bazelrc`` (see
+:ref:`module-pw_third_party_tf_psa_crypto` for provider setup):
+
+.. code-block:: bazel
+
+   platform(
+       name = "my_platform",
+       flags = [
+           "--@pigweed//pw_crypto:sha256_backend=@pigweed//pw_crypto:sha256_psa",
+           "--@pigweed//third_party/tf_psa_crypto:psa_crypto=//crypto:psa_crypto",
+       ],
+   )
+
+GN
+^^
+Point ``dir_pw_third_party_tf_psa_crypto`` to a TF-PSA-Crypto 1.1.2+ release
+tarball (or a checkout with generated files pre-built), or set
+``pw_third_party_tf_psa_crypto_ALIAS`` to an existing PSA Crypto target, and
+select ``//pw_crypto:sha256_psa``:
+
+.. code-block:: bash
+
+   gn gen out --args='
+       dir_pw_third_party_tf_psa_crypto="/path/to/tf-psa-crypto-1.1.2"
+       pw_crypto_SHA256_BACKEND="//pw_crypto:sha256_psa"
+   '
+
+   ninja -C out
+
+Configuring PSA Crypto
+----------------------
+In Bazel, ``pw_crypto`` PSA backends depend on the
+``@pigweed//third_party/tf_psa_crypto:psa_crypto`` label flag. This flag
+defaults to ``@pigweed//pw_build:unspecified_backend`` for downstream
+consumers, while Pigweed's own ``.bazelrc`` binds it to the dev-only
+``@tf_psa_crypto`` repository declared in ``//bazel:dev.MODULE.bazel``. See
+:ref:`module-pw_third_party_tf_psa_crypto` for instructions on pointing
+``psa_crypto`` at an existing PSA Crypto target or declaring your own
+``tf_psa_crypto`` archive using
+``@pigweed//third_party/tf_psa_crypto:tf_psa_crypto.BUILD.bazel``.
+
+``<psa/crypto.h>`` requires ``psa_crypto_init()`` before any PSA operation and
+provides no query API to check initialization state. ``pw_crypto`` PSA backends
+call ``psa_crypto_init()`` on operation setup, and repeat calls return
+immediately after initialization. Call ``psa_crypto_init()`` once at boot after
+platform setup. Multi-threaded applications must do so before concurrent
+``pw_crypto`` use, unless the PSA Crypto provider enables thread safety (such
+as ``MBEDTLS_THREADING_C``). Do not construct or run ``pw_crypto`` objects with
+static storage duration, because static initialization runs before ``main()``
+and platform setup.
+
+When ``MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG`` is not enabled, ``psa_crypto_init()``
+seeds the internal PSA DRBG from the configured entropy source and fails if
+entropy is not ready. Pigweed's default MCU configuration
+(``third_party/tf_psa_crypto/configs/config_pigweed.h``) enables
+``MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG`` so freestanding firmware that does not
+generate random numbers needs no OS entropy or heap allocation. Applications
+that call RNG-dependent PSA APIs must configure an entropy or external RNG
+source.
+
+See :ref:`module-pw_third_party_tf_psa_crypto` for supplying a custom
+``TF_PSA_CRYPTO_CONFIG_FILE``
+(``@pigweed//third_party/tf_psa_crypto:tf_psa_crypto_config`` in Bazel or
+``pw_third_party_tf_psa_crypto_CONFIG_HEADER`` in GN) and for binding
+``@pigweed//third_party/tf_psa_crypto:psa_crypto`` to an existing PSA Crypto
+provider or a TF-PSA-Crypto release tarball in your platform or ``.bazelrc``
+(using ``common --@pigweed//...``).
+
 .. _module-pw_crypto-boringssl:
 
 BoringSSL

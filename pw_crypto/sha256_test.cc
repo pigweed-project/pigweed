@@ -87,15 +87,25 @@ TEST(Hash, DigestBufferTooSmallForReaderBasedAPI) {
 
 TEST(Hash, AcceptsLargerDigestBuffer) {
   std::array<std::byte, 33> digest = {};
+  digest[32] = std::byte{0xaa};
   PW_TEST_ASSERT_OK(Hash({}, digest));
+  ASSERT_EQ(0,
+            std::memcmp(
+                digest.data(), SHA256_HASH_OF_EMPTY_STRING, kDigestSizeBytes));
+  ASSERT_EQ(digest[32], std::byte{0xaa});
 }
 
 TEST(Hash, AcceptsLargerDigestBufferForReaderBasedAPI) {
   std::array<std::byte, 33> digest = {};
+  digest[32] = std::byte{0xaa};
 
   ConstByteSpan empty;
   stream::MemoryReader reader(empty);
   PW_TEST_ASSERT_OK(Hash(reader, digest));
+  ASSERT_EQ(0,
+            std::memcmp(
+                digest.data(), SHA256_HASH_OF_EMPTY_STRING, kDigestSizeBytes));
+  ASSERT_EQ(digest[32], std::byte{0xaa});
 }
 
 TEST(Sha256, AllowsSkippedUpdate) {

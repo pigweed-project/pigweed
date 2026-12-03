@@ -90,6 +90,38 @@ pw_cc_test(
 )
 
 cc_library(
+    name = "psa_sha256_public_overrides",
+    hdrs = ["public_overrides/psa/pw_crypto/sha256_backend.h"],
+    strip_include_prefix = "public_overrides/psa",
+    tags = ["noclangtidy"],
+    visibility = ["//visibility:private"],
+)
+
+cc_library(
+    name = "sha256_psa",
+    srcs = ["sha256_psa.cc"],
+    hdrs = [
+        "public/pw_crypto/sha256_psa.h",
+    ],
+    strip_include_prefix = "public",
+    deps = [
+        ":psa_sha256_public_overrides",
+        ":sha256.facade",
+        "//third_party/tf_psa_crypto:psa_crypto",
+    ],
+)
+
+pw_cc_test(
+    name = "sha256_psa_test",
+    srcs = ["sha256_test.cc"],
+    deps = [
+        ":sha256.facade",
+        ":sha256_psa",
+        "//pw_stream",
+    ],
+)
+
+cc_library(
     name = "sha256_mock",
     srcs = ["sha256_mock.cc"],
     hdrs = [
