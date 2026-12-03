@@ -26,6 +26,7 @@ import platform
 import ssl
 import subprocess
 import sys
+import time
 import base64
 
 try:
@@ -82,6 +83,19 @@ DIGESTS_FILE = VERSION_FILE + '.digests'
 
 # Put CIPD client in tools so that users can easily get it in their PATH.
 CIPD_HOST = 'chrome-infra-packages.appspot.com'
+
+# CIPD_HOST normally answers with a single redirect to Cloud Storage; 10 just
+# stops redirect loops.
+_MAX_REDIRECTS = 10
+
+# Fail a stalled connect or read instead of blocking until the CI job's own
+# timeout; 60s still allows for slow proxies and server cold starts.
+_SOCKET_TIMEOUT_SECONDS = 60
+
+# Retry connection errors, timeouts, and HTTP 408, 429, and 5xx up to 3 times
+# (2s, 4s, 8s apart) to ride out brief CIPD or Cloud Storage errors.
+_MAX_DOWNLOAD_ATTEMPTS = 4
+_RETRY_INITIAL_DELAY_SECONDS = 2
 
 try:
     PW_ROOT = os.environ['PW_ROOT']
@@ -192,11 +206,15 @@ def https_connect_with_proxy(target_url):
 
     proxy_env = os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')
     if proxy_env in (None, ''):
-        conn = httplib.HTTPSConnection(target_url)
+        conn = httplib.HTTPSConnection(
+            target_url, timeout=_SOCKET_TIMEOUT_SECONDS
+        )
         return conn
 
     url = urlparse.urlparse(proxy_env)
-    conn = httplib.HTTPSConnection(url.hostname, url.port)
+    conn = httplib.HTTPSConnection(
+        url.hostname, url.port, timeout=_SOCKET_TIMEOUT_SECONDS
+    )
     headers = {}
     if url.username and url.password:
         auth = '%s:%s' % (url.username, url.password)
@@ -239,6 +257,88 @@ Python 3.
 """
 
 
+class _DownloadError(Exception):
+    """A failed attempt to download the CIPD client."""
+
+    def __init__(self, url, detail, retryable):
+        super().__init__(
+            'failed to download client from {}: {}'.format(url, detail)
+        )
+        self.retryable = retryable
+
+
+def _download_client_once(path):
+    """Downloads the CIPD client from CIPD_HOST, following redirects.
+
+    Raises _DownloadError if the download fails.
+    """
+    host = CIPD_HOST
+
+    try:
+        conn = https_connect_with_proxy(host)
+    except AttributeError:
+        print('=' * 70, file=sys.stderr)
+        print(_SSL_ERROR, file=sys.stderr)
+        print('=' * 70, file=sys.stderr)
+        raise
+
+    try:
+        for _ in range(_MAX_REDIRECTS):
+            url = 'https://{}{}'.format(host, path)
+            try:
+                conn.request('GET', path)
+                res = conn.getresponse()
+                # Have to read the response before making a new request, so
+                # make sure we always read it.
+                content = res.read()
+            except (
+                ssl.SSLEOFError,
+                ssl.SSLZeroReturnError,
+                ssl.SSLSyscallError,
+            ) as exc:
+                raise _DownloadError(url, repr(exc), retryable=True) from exc
+            except ssl.SSLError:
+                print(_SSL_ERROR, file=sys.stderr)
+                raise
+            except (httplib.HTTPException, OSError) as exc:
+                raise _DownloadError(url, repr(exc), retryable=True) from exc
+
+            # Found client bytes.
+            if res.status == httplib.OK:
+                return content
+
+            status = 'HTTP {} {}'.format(res.status, res.reason).strip()
+
+            # Some kind of error in this response. 408 Request Timeout, 429 Too
+            # Many Requests, and 5xx errors are usually transient.
+            if res.status != httplib.FOUND:
+                retryable = res.status in (408, 429) or res.status >= 500
+                raise _DownloadError(url, status, retryable)
+
+            # Redirecting to another location.
+            location = res.getheader('location')
+            if not location:
+                raise _DownloadError(
+                    url, status + ' (missing Location header)', retryable=False
+                )
+            redirect = urlparse.urlparse(location)
+            if redirect.netloc and redirect.netloc != host:
+                conn.close()
+                host = redirect.netloc
+                conn = https_connect_with_proxy(host)
+            path = redirect.path or '/'
+            if redirect.query:
+                path += '?' + redirect.query
+
+        raise _DownloadError(
+            'https://{}{}'.format(host, path),
+            'exceeded {} redirects'.format(_MAX_REDIRECTS),
+            retryable=False,
+        )
+    finally:
+        conn.close()
+
+
 def client_bytes():
     """Pull down the CIPD client and return it as a bytes object.
 
@@ -250,50 +350,32 @@ def client_bytes():
     with open(VERSION_FILE, 'r') as ins:
         version = ins.read().strip()
 
-    try:
-        conn = https_connect_with_proxy(CIPD_HOST)
-    except AttributeError:
-        print('=' * 70, file=sys.stderr)
-        print(_SSL_ERROR, file=sys.stderr)
-        print('=' * 70, file=sys.stderr)
-        raise
-
     full_platform = platform_arch_normalized()
     if full_platform not in SUPPORTED_PLATFORMS:
         raise UnsupportedPlatform(full_platform)
 
     path = '/client?platform={}&version={}'.format(full_platform, version)
 
-    for _ in range(10):
+    # Every attempt starts over at CIPD_HOST because the signed Cloud Storage
+    # URL it redirects to expires.
+    for attempt in range(1, _MAX_DOWNLOAD_ATTEMPTS):
         try:
-            conn.request('GET', path)
-            res = conn.getresponse()
-            # Have to read the response before making a new request, so make
-            # sure we always read it.
-            content = res.read()
-        except ssl.SSLError:
-            print(_SSL_ERROR, file=sys.stderr)
-            raise
+            return _download_client_once(path)
+        except _DownloadError as err:
+            if not err.retryable:
+                raise
+            delay = _RETRY_INITIAL_DELAY_SECONDS * 2 ** (attempt - 1)
+            print(
+                '{} (attempt {}/{}); retrying in {}s...'.format(
+                    err, attempt, _MAX_DOWNLOAD_ATTEMPTS, delay
+                ),
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(delay)
 
-        # Found client bytes.
-        if res.status == httplib.OK:  # pylint: disable=no-else-return
-            return content
-
-        # Redirecting to another location.
-        elif res.status == httplib.FOUND:
-            location = res.getheader('location')
-            url = urlparse.urlparse(location)
-            if url.netloc != conn.host:
-                conn = https_connect_with_proxy(url.netloc)
-            path = '{}?{}'.format(url.path, url.query)
-
-        # Some kind of error in this response.
-        else:
-            break
-
-    raise Exception(
-        'failed to download client from https://{}{}'.format(CIPD_HOST, path)
-    )
+    # Last attempt: let any error propagate.
+    return _download_client_once(path)
 
 
 def bootstrap(
