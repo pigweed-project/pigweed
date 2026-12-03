@@ -13,8 +13,6 @@
 // the License.
 #include "pw_thread/thread.h"
 
-#include <new>
-
 #include "FreeRTOS.h"
 #include "pw_assert/check.h"
 #include "pw_preprocessor/compiler.h"
@@ -35,14 +33,6 @@ namespace {
 #if PW_THREAD_JOINING_ENABLED
 constexpr EventBits_t kThreadDoneBit = 1 << 0;
 #endif  // PW_THREAD_JOINING_ENABLED
-
-#if PW_THREAD_FREERTOS_CONFIG_DYNAMIC_ALLOCATION_ENABLED
-void DestroyDynamicContext(Context& context) {
-  context.~Context();
-  vPortFree(&context);
-}
-#endif  // PW_THREAD_FREERTOS_CONFIG_DYNAMIC_ALLOCATION_ENABLED
-
 }  // namespace
 
 void Context::ThreadEntryPoint(void* void_context_ptr) {
@@ -72,7 +62,7 @@ void Context::ThreadEntryPoint(void* void_context_ptr) {
     // The thread was detached before the task finished, free any allocations
     // it ran on.
     if (context.dynamically_allocated()) {
-      DestroyDynamicContext(context);
+      delete &context;
     }
 #endif  // PW_THREAD_FREERTOS_CONFIG_DYNAMIC_ALLOCATION_ENABLED
 
@@ -122,7 +112,7 @@ void Context::TerminateThread(Context& context) {
 #if PW_THREAD_FREERTOS_CONFIG_DYNAMIC_ALLOCATION_ENABLED
   // Then free any allocations it ran on.
   if (context.dynamically_allocated()) {
-    DestroyDynamicContext(context);
+    delete &context;
   }
 #endif  // PW_THREAD_FREERTOS_CONFIG_DYNAMIC_ALLOCATION_ENABLED
 }
@@ -168,14 +158,8 @@ void Context::CreateThread(const freertos::Options& options,
         "dynamic thread allocations are not enabled and no static_context "
         "was provided");
 #else   // PW_THREAD_FREERTOS_CONFIG_DYNAMIC_ALLOCATION_ENABLED
-    // Dynamically allocate the context from FreeRTOS's heap (the same heap used
-    // by xTaskCreate) rather than global operator new, so dynamic threads do
-    // not depend on pw_malloc and vPortFree() is safe inside vTaskSuspendAll().
-    static_assert(alignof(Context) <= portBYTE_ALIGNMENT,
-                  "Context alignment exceeds pvPortMalloc alignment");
-    void* memory = pvPortMalloc(sizeof(Context));
-    PW_CHECK_NOTNULL(memory);
-    native_type_out = new (memory) pw::thread::freertos::Context();
+    // Dynamically allocate the context and the task.
+    native_type_out = new pw::thread::freertos::Context();
     native_type_out->set_dynamically_allocated();
     native_type_out->AddToEventGroup();
 
