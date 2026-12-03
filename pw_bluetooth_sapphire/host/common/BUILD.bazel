@@ -94,6 +94,7 @@ cc_library(
     deps = [
         "//pw_allocator",
         "//pw_allocator:libc_allocator",
+        "//pw_assert:check",
         "//pw_async:dispatcher",
         "//pw_async:task",
         "//pw_bluetooth:emboss_hci",
@@ -101,11 +102,13 @@ cc_library(
         "//pw_bluetooth_sapphire/lib/cpp-string",
         "//pw_bluetooth_sapphire/lib/cpp-type",
         "//pw_chrono:system_clock",
+        "//pw_function",
         "//pw_intrusive_ptr",
         "//pw_log",
         "//pw_preprocessor",
         "//pw_random",
         "//pw_span",
+        "//pw_status",
         "//third_party/fuchsia:fit",
     ] + select({
         "@platforms//os:fuchsia": [
@@ -142,6 +145,7 @@ pw_cc_test(
         "pipeline_monitor_test.cc",
         "retire_log_test.cc",
         "slab_allocator_test.cc",
+        "smart_task_test.cc",
         "supplement_data_test.cc",
         "uuid_test.cc",
         "weak_self_test.cc",
@@ -155,10 +159,12 @@ pw_cc_test(
     deps = [
         ":common",
         ":uuid_string_util",
+        "//pw_async:fake_dispatcher",
         "//pw_async:fake_dispatcher_fixture",
         "//pw_bluetooth_sapphire/host/testing",
         "//pw_bluetooth_sapphire/host/testing:gtest_helpers",
         "//pw_bluetooth_sapphire/host/testing:test_helpers",
+        "//pw_status",
     ],
 )
 

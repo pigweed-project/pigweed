@@ -46,19 +46,12 @@ Autosniff::Autosniff(SniffModeParams params,
                      pw::async::Dispatcher* dispatcher,
                      pw::chrono::SystemClock::duration idle_timeout)
     : params_(params),
-      autosniff_timeout_(*dispatcher, idle_timeout),
+      autosniff_timeout_(
+          *dispatcher, idle_timeout, [this] { return OnTimeout(); }),
       cmd_channel_(channel),
       handle_(handle),
       weak_self_(this) {
   bt_log(INFO, "autosniff", "Initializing autosniff timer");
-  autosniff_timeout_.set_function(
-      [this](pw::async::Context /*ctx*/, pw::Status status) {
-        if (status.ok()) {
-          return OnTimeout();
-        } else {
-          return RecurringDisposition::kRecur;
-        }
-      });
 
   auto event = cmd_channel_->AddOwnedEventHandler(
       hci_spec::kModeChangeEventCode,

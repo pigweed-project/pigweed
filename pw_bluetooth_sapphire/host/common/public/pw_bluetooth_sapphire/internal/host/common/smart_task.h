@@ -16,7 +16,9 @@
 #include <pw_assert/check.h>
 #include <pw_async/dispatcher.h>
 #include <pw_async/task.h>
+#include <pw_chrono/system_clock.h>
 #include <pw_function/function.h>
+#include <pw_status/status.h>
 
 #include <utility>
 
@@ -86,10 +88,14 @@ enum class RecurringDisposition {
   kFinish,
 };
 
-using RecurringTaskFunction =
-    pw::Function<RecurringDisposition(pw::async::Context&, pw::Status)>;
+using RecurringTaskFunction = pw::Function<RecurringDisposition()>;
 
 // A kind of smart task that goes off at a periodic interval.
+//
+// Cancelled (non-OK status) task invocations clear is_pending() and do not
+// invoke the callback or reschedule. Destroying the RecurringTask from inside
+// its callback is only safe when returning RecurringDisposition::kFinish;
+// returning kRecur would call ResetTimeout() on a destroyed instance.
 class RecurringTask {
  public:
   explicit RecurringTask(pw::async::Dispatcher& dispatcher,
@@ -102,8 +108,15 @@ class RecurringTask {
   }
 
   void set_function(RecurringTaskFunction&& func) {
-    task_.set_function([this, cb = std::move(func)](pw::async::Context ctx,
+    if (func == nullptr) {
+      task_.set_function(nullptr);
+      return;
+    }
+    task_.set_function([this, cb = std::move(func)](pw::async::Context& /*ctx*/,
                                                     pw::Status status) {
+      if (!status.ok()) {
+        return;
+      }
       if (task_.dispatcher().now() < next_deadline_) {
         // Assume that the deadline has changed, so repost and skip the
         // callback.
@@ -112,7 +125,7 @@ class RecurringTask {
         task_.PostAt(next_deadline_);
         return;
       }
-      RecurringDisposition choice = cb(ctx, status);
+      RecurringDisposition choice = cb();
       if (choice == RecurringDisposition::kRecur) {
         ResetTimeout();
       }
@@ -148,6 +161,9 @@ class RecurringTask {
   }
   bool Cancel() { return task_.Cancel(); }
   bool is_pending() const { return task_.is_pending(); }
+
+  // Returns whether the task has a valid (non-null) callback.
+  bool is_valid() const { return task_.is_valid(); }
 
  private:
   SmartTask task_;

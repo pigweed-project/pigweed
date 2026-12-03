@@ -86,11 +86,13 @@ pw_source_set("common") {
     "$pw_external_fuchsia:fit",
     dir_pw_allocator,
     dir_pw_assert,
+    dir_pw_function,
     dir_pw_intrusive_ptr,
     dir_pw_log,
     dir_pw_preprocessor,
     dir_pw_random,
     dir_pw_span,
+    dir_pw_status,
   ]
   if (current_os == "fuchsia") {
     public_deps += [
@@ -128,6 +130,7 @@ pw_test("common_test") {
     "pipeline_monitor_test.cc",
     "retire_log_test.cc",
     "slab_allocator_test.cc",
+    "smart_task_test.cc",
     "supplement_data_test.cc",
     "uuid_test.cc",
     "weak_self_test.cc",
@@ -137,10 +140,12 @@ pw_test("common_test") {
   deps = [
     ":common",
     ":uuid_string_util",
+    "$dir_pw_async:fake_dispatcher",
     "$dir_pw_async:fake_dispatcher_fixture",
     "$dir_pw_bluetooth_sapphire/host/testing",
     "$dir_pw_bluetooth_sapphire/host/testing:gtest_helpers",
     "$dir_pw_bluetooth_sapphire/host/testing:test_helpers",
+    dir_pw_status,
   ]
 }
 
