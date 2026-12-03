@@ -62,6 +62,9 @@ const auto kTestLinkKeyValue = UInt128{0x00,
 const hci_spec::LinkKey kTestLinkKey(kTestLinkKeyValue, 0, 0);
 const hci_spec::LinkKeyType kTestLegacyLinkKeyType =
     hci_spec::LinkKeyType::kCombination;
+const hci_spec::LinkKeyType kTestChangedLinkKeyType =
+    hci_spec::LinkKeyType::kChangedCombination;
+const UInt128 kTestChangedLinkKeyValue{0xBB};
 const auto kTestUnauthenticatedLinkKeyType192 =
     hci_spec::LinkKeyType::kUnauthenticatedCombination192;
 
@@ -2096,6 +2099,431 @@ TEST_F(LegacyPairingStateTest, EncryptionDisableUpdatesSecurityProperties) {
   EXPECT_EQ(1, initiate_status_handler.call_count());
   ASSERT_TRUE(initiate_status_handler.status());
   EXPECT_EQ(ToResult(HostError::kCanceled), *initiate_status_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest, PeerMayChangeLinkKeyWhenInIdleState) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+  connection()->set_link_key(kTestLinkKey, kTestLegacyLinkKeyType);
+
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(kTestChangedLinkKeyValue,
+                                                  kTestChangedLinkKeyType));
+
+  ASSERT_TRUE(connection()->ltk().has_value());
+  EXPECT_EQ(kTestChangedLinkKeyValue, connection()->ltk()->value());
+  ASSERT_TRUE(connection()->ltk_type().has_value());
+  EXPECT_EQ(kTestLegacyLinkKeyType, connection()->ltk_type().value());
+  EXPECT_EQ(0, status_handler.call_count());
+  EXPECT_EQ(0, connection()->start_encryption_count());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+
+  // Preserving the key type lets InitiatePairing() succeed without re-pairing.
+  TestStatusHandler initiate_status_handler;
+  pairing_state.InitiatePairing(initiate_status_handler.MakeStatusCallback());
+  EXPECT_EQ(0, auth_request_count());
+  ASSERT_EQ(1, initiate_status_handler.call_count());
+  ASSERT_TRUE(initiate_status_handler.status());
+  EXPECT_EQ(fit::ok(), *initiate_status_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest,
+       PeerMayChangeLinkKeyWhileWaitingForEncryptionOnBondedReconnect) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(sm::LTK(
+      sm::SecurityProperties(kTestLegacyLinkKeyType, sm::kMaxEncryptionKeySize),
+      kTestLinkKey)));
+
+  ASSERT_EQ(kTestLinkKey, pairing_state.OnLinkKeyRequest());
+  ASSERT_EQ(0, connection()->start_encryption_count());
+  ASSERT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(kTestChangedLinkKeyValue,
+                                                  kTestChangedLinkKeyType));
+
+  ASSERT_TRUE(connection()->ltk().has_value());
+  EXPECT_EQ(kTestChangedLinkKeyValue, connection()->ltk()->value());
+  ASSERT_TRUE(connection()->ltk_type().has_value());
+  EXPECT_EQ(kTestLegacyLinkKeyType, connection()->ltk_type().value());
+  EXPECT_EQ(0, status_handler.call_count());
+  EXPECT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  connection()->set_encryption_status(pw::bluetooth::emboss::EncryptionStatus::
+                                          ON_WITH_E0_FOR_BREDR_OR_AES_FOR_LE);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(LegacyPairingStateTest,
+       PeerMayChangeLinkKeyWhileWaitingForEncryptionAfterFreshPairing) {
+  FakePairingDelegate pairing_delegate(kTestLocalIoCap);
+  pairing_delegate.SetRequestPasskeyCallback([this](PeerId peer_id, auto cb) {
+    EXPECT_EQ(peer()->identifier(), peer_id);
+    ASSERT_TRUE(cb);
+    cb(kTestDefaultPinCode);
+  });
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  pairing_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+  ASSERT_TRUE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                  kTestLegacyLinkKeyType));
+  ASSERT_EQ(1, connection()->start_encryption_count());
+  ASSERT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(kTestChangedLinkKeyValue,
+                                                  kTestChangedLinkKeyType));
+
+  ASSERT_TRUE(connection()->ltk().has_value());
+  EXPECT_EQ(kTestChangedLinkKeyValue, connection()->ltk()->value());
+  ASSERT_TRUE(connection()->ltk_type().has_value());
+  EXPECT_EQ(kTestLegacyLinkKeyType, connection()->ltk_type().value());
+  EXPECT_EQ(0, status_handler.call_count());
+  EXPECT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(LegacyPairingStateTest, PeerMayNotChangeLinkKeyDuringPairing) {
+  FakePairingDelegate pairing_delegate(kTestLocalIoCap);
+  pairing_delegate.SetRequestPasskeyCallback([this](PeerId peer_id, auto cb) {
+    EXPECT_EQ(peer()->identifier(), peer_id);
+    ASSERT_TRUE(cb);
+    cb(kTestDefaultPinCode);
+  });
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  pairing_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+  ASSERT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  EXPECT_FALSE(connection()->ltk().has_value());
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.handle());
+  EXPECT_EQ(kTestHandle, *status_handler.handle());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(LegacyPairingStateTest,
+       PeerMayNotChangeLinkKeyDuringPairingBeforeAclConnectionCompletes) {
+  FakePairingDelegate pairing_delegate(kTestLocalIoCap);
+  pairing_delegate.SetRequestPasskeyCallback([this](PeerId peer_id, auto cb) {
+    EXPECT_EQ(peer()->identifier(), peer_id);
+    ASSERT_TRUE(cb);
+    cb(kTestDefaultPinCode);
+  });
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher());
+
+  pairing_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+  ASSERT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  EXPECT_FALSE(pairing_state.link_key().has_value());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(LegacyPairingStateTest,
+       PeerMayNotChangeLinkKeyBeforeAclConnectionCompletes) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher());
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+  EXPECT_FALSE(pairing_state.link_key().has_value());
+}
+
+TEST_F(LegacyPairingStateTest,
+       PeerMayNotChangeLinkKeyBeforeAclConnectionCompletesInWaitEncryption) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher());
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(sm::LTK(
+      sm::SecurityProperties(kTestLegacyLinkKeyType, sm::kMaxEncryptionKeySize),
+      kTestLinkKey)));
+
+  ASSERT_EQ(kTestLinkKey, pairing_state.OnLinkKeyRequest());
+  ASSERT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestChangedLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  ASSERT_TRUE(pairing_state.link_key().has_value());
+  EXPECT_EQ(kTestLinkKey, pairing_state.link_key().value());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(LegacyPairingStateTest, PeerMayNotChangeLinkKeyWithDeadLink) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+  connection()->set_link_key(kTestLinkKey, kTestLegacyLinkKeyType);
+
+  DestroyConnection();
+  RunUntilIdle();
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestChangedLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+  EXPECT_EQ(0, status_handler.call_count());
+}
+
+TEST_F(LegacyPairingStateTest, PeerMayNotChangeLinkKeyWithoutCurrentKey) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  EXPECT_FALSE(connection()->ltk().has_value());
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.handle());
+  EXPECT_EQ(kTestHandle, *status_handler.handle());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *status_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest, PeerMayNotChangeLinkKeyWithoutCurrentKeyType) {
+  class SetLtkOnlyConnection : public hci::BrEdrConnection {
+   public:
+    using hci::BrEdrConnection::BrEdrConnection;
+    using hci::BrEdrConnection::set_ltk;
+  };
+
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  constexpr hci_spec::ConnectionHandle kTempHandle(0x0A0D);
+  auto temp_connection = std::make_unique<SetLtkOnlyConnection>(
+      kTempHandle,
+      kLocalAddress,
+      kPeerAddress,
+      pw::bluetooth::emboss::ConnectionRole::CENTRAL,
+      transport()->GetWeakPtr(),
+      dispatcher());
+  temp_connection->set_ltk(kTestLinkKey);
+  ASSERT_TRUE(temp_connection->ltk().has_value());
+  ASSERT_FALSE(temp_connection->ltk_type().has_value());
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   temp_connection->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestChangedLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  ASSERT_TRUE(temp_connection->ltk().has_value());
+  EXPECT_EQ(kTestLinkKeyValue, temp_connection->ltk()->value());
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *status_handler.status());
+
+  const auto kDisconnectRsp =
+      testing::CommandStatusPacket(hci_spec::kDisconnect);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), testing::DisconnectPacket(kTempHandle), &kDisconnectRsp);
+  temp_connection.reset();
+  RunUntilIdle();
+}
+
+TEST_F(LegacyPairingStateTest,
+       PeerMayNotChangeLinkKeyInInitiatorWaitLinkKeyRequestState) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+  pairing_state.InitiatePairing(NoOpStatusCallback);
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  EXPECT_FALSE(connection()->ltk().has_value());
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(ToResult(HostError::kFailed), *status_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest,
+       PeerMayNotChangeLinkKeyInWaitPinCodeRequestState) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+  pairing_state.InitiatePairing(NoOpStatusCallback);
+  ASSERT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  EXPECT_FALSE(connection()->ltk().has_value());
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(ToResult(HostError::kFailed), *status_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest, PeerMayNotChangeLinkKeyInWaitUserPinCodeState) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+  pairing_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  EXPECT_FALSE(connection()->ltk().has_value());
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(ToResult(HostError::kFailed), *status_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest,
+       PeerMayNotChangeLinkKeyInInitiatorWaitAuthCompleteState) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(sm::LTK(
+      sm::SecurityProperties(kTestLegacyLinkKeyType, sm::kMaxEncryptionKeySize),
+      kTestLinkKey)));
+
+  pairing_state.InitiatePairing(NoOpStatusCallback);
+  ASSERT_EQ(kTestLinkKey, pairing_state.OnLinkKeyRequest());
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestChangedLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  ASSERT_TRUE(connection()->ltk().has_value());
+  EXPECT_EQ(kTestLinkKeyValue, connection()->ltk()->value());
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(ToResult(HostError::kFailed), *status_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest, PeerMayNotChangeLinkKeyInFailedState) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+  connection()->set_link_key(kTestLinkKey, kTestLegacyLinkKeyType);
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                   kTestLegacyLinkKeyType));
+  ASSERT_EQ(1, status_handler.call_count());
+
+  EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestChangedLinkKeyValue,
+                                                   kTestChangedLinkKeyType));
+
+  ASSERT_TRUE(connection()->ltk().has_value());
+  EXPECT_EQ(kTestLinkKeyValue, connection()->ltk()->value());
+  EXPECT_EQ(2, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status());
+  EXPECT_EQ(ToResult(HostError::kFailed), *status_handler.status());
 }
 
 #ifndef NINSPECT

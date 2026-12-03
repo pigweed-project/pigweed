@@ -136,10 +136,12 @@ class LegacyPairingState final {
   void OnPinCodeRequest(UserPinCodeCallback cb);
 
   // If the connection is complete, store |link_key| in the connection.
-  // Otherwise store temporarily in |link_key_|. Returns true if |link_key| was
-  // accepted and may be bonded. Returns false if it was rejected or pairing
-  // otherwise failed (e.g. encryption could not be started), in which case this
-  // object may have been destroyed by the status callback.
+  // Otherwise store temporarily in |link_key_|. For |kChangedCombination|,
+  // replaces the established link's current key while preserving its key type.
+  // Returns true if |link_key| was accepted and may be bonded. Returns false if
+  // it was rejected or pairing otherwise failed (e.g. encryption could not be
+  // started), in which case this object may have been destroyed by the status
+  // callback.
   [[nodiscard]] bool OnLinkKeyNotification(const UInt128& link_key,
                                            hci_spec::LinkKeyType key_type);
 

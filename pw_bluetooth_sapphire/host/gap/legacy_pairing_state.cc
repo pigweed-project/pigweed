@@ -467,8 +467,61 @@ void LegacyPairingState::OnPinCodeRequest(UserPinCodeCallback cb) {
 
 bool LegacyPairingState::OnLinkKeyNotification(const UInt128& link_key,
                                                hci_spec::LinkKeyType key_type) {
-  // TODO(fxbug.dev/581509273): Accept peer-initiated link key changes
-  // (kChangedCombination) on bonded links instead of failing pairing.
+  // Changed Combination keys omit the real key type; preserve the link's
+  // existing type (Core Spec v6.2, Vol 4, Part E, Section 7.7.24).
+  if (key_type == hci_spec::LinkKeyType::kChangedCombination) {
+    if (state_ == State::kWaitLinkKey) {
+      bt_log(WARN,
+             "gap-bredr",
+             "Got Changed Combination key during pairing (id: %s)",
+             bt_str(peer_id_));
+      state_ = State::kFailed;
+      SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+      return false;
+    }
+
+    // Encryption need not be enabled before a key change (Core Spec v6.2,
+    // Vol 2, Part C, Section 4.2.3).
+    if (state_ != State::kIdle && state_ != State::kWaitEncryption) {
+      FailWithUnexpectedEvent(__func__);
+      return false;
+    }
+
+    if (!link_.is_alive()) {
+      bt_log(WARN,
+             "gap-bredr",
+             "Got Changed Combination key without an established link (id: %s)",
+             bt_str(peer_id_));
+      state_ = State::kFailed;
+      SignalStatus(ToResult(HostError::kFailed), __func__);
+      return false;
+    }
+
+    if (!link_->ltk() || !link_->ltk_type()) {
+      bt_log(WARN,
+             "gap-bredr",
+             "Got Changed Combination key but link %#.4x (id: %s) has no "
+             "current key",
+             handle(),
+             bt_str(peer_id_));
+      state_ = State::kFailed;
+      SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+      return false;
+    }
+
+    const hci_spec::LinkKeyType current_key_type = link_->ltk_type().value();
+    PW_CHECK(current_key_type != hci_spec::LinkKeyType::kChangedCombination);
+
+    bt_log(DEBUG,
+           "gap-bredr",
+           "Changing link key on %#.4x (id: %s)",
+           handle(),
+           bt_str(peer_id_));
+    link_->set_link_key(hci_spec::LinkKey(link_key, /*rand=*/0, /*ediv=*/0),
+                        current_key_type);
+    return true;
+  }
+
   if (state_ != State::kWaitLinkKey) {
     FailWithUnexpectedEvent(__func__);
     return false;
