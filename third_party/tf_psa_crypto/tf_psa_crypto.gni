@@ -1,0 +1,41 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+import("//build_overrides/pigweed.gni")
+import("$dir_pw_toolchain/toolchain_args.gni")
+
+if (defined(pw_toolchain_SCOPE.is_host_toolchain) &&
+    pw_toolchain_SCOPE.is_host_toolchain) {
+  _default_config =
+      "$dir_pigweed/third_party/tf_psa_crypto/configs/config_pigweed_host.h"
+} else {
+  _default_config =
+      "$dir_pigweed/third_party/tf_psa_crypto/configs/config_pigweed.h"
+}
+
+declare_args() {
+  # If compiling backends with TF-PSA-Crypto, set this variable to the path to
+  # a TF-PSA-Crypto 1.1.2+ release tarball (or a checkout with generated files
+  # such as core/psa_crypto_driver_wrappers_no_static.c pre-built), not a raw
+  # git checkout. When set, a pw_source_set for TF-PSA-Crypto is created at
+  # "$pw_external_tf_psa_crypto".
+  dir_pw_third_party_tf_psa_crypto = ""
+
+  # Create a "$pw_external_tf_psa_crypto" target that aliases an existing
+  # target. This can be used when a downstream project provides its own PSA
+  # Crypto provider target.
+  pw_third_party_tf_psa_crypto_ALIAS = ""
+
+  pw_third_party_tf_psa_crypto_CONFIG_HEADER = _default_config
+}

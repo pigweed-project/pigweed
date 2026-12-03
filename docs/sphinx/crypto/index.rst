@@ -51,3 +51,4 @@ The following table lists all modules related to Cryptography & security.
    :hidden:
 
    ../third_party/boringssl/docs
+   ../third_party/tf_psa_crypto/docs

@@ -73,6 +73,8 @@ declare_args() {
       get_path_info("$dir_pw_third_party/smartfusion_mss", "abspath")
   pw_external_stm32cube =
       get_path_info("$dir_pw_third_party/stm32cube", "abspath")
+  pw_external_tf_psa_crypto =
+      get_path_info("$dir_pw_third_party/tf_psa_crypto", "abspath")
   pw_external_threadx = get_path_info("$dir_pw_third_party/threadx", "abspath")
   pw_external_tinyusb = get_path_info("$dir_pw_third_party/tinyusb", "abspath")
 }

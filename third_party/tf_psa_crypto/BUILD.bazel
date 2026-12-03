@@ -1,0 +1,116 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
+load("//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+exports_files(["tf_psa_crypto.BUILD.bazel"])
+
+# Indirection label_flag for the PSA Crypto (<psa/crypto.h>) implementation.
+# Downstream projects either point this flag at an existing PSA Crypto provider
+# or declare their own `tf_psa_crypto` archive using
+# `@pigweed//third_party/tf_psa_crypto:tf_psa_crypto.BUILD.bazel`.
+label_flag(
+    name = "psa_crypto",
+    build_setting_default = "//pw_build:unspecified_backend",
+)
+
+# Indirection label_flag for TF-PSA-Crypto's compile-time configuration header
+# (`TF_PSA_CRYPTO_CONFIG_FILE`) when building TF-PSA-Crypto with
+# `//third_party/tf_psa_crypto:tf_psa_crypto.BUILD.bazel`.
+label_flag(
+    name = "tf_psa_crypto_config",
+    build_setting_default = ":default_config",
+)
+
+alias(
+    name = "default_config",
+    actual = select({
+        "@platforms//os:none": "//third_party/tf_psa_crypto:mcu_config",
+        "//conditions:default": "//third_party/tf_psa_crypto:host_config",
+    }),
+)
+
+config_setting(
+    name = "windows_mingw_gcc",
+    constraint_values = ["@platforms//os:windows"],
+    flag_values = {"@rules_cc//cc/compiler:compiler": "mingw-gcc"},
+    visibility = ["//visibility:private"],
+)
+
+config_setting(
+    name = "windows_gcc",
+    constraint_values = ["@platforms//os:windows"],
+    flag_values = {"@rules_cc//cc/compiler:compiler": "gcc"},
+    visibility = ["//visibility:private"],
+)
+
+config_setting(
+    name = "windows_clang",
+    constraint_values = ["@platforms//os:windows"],
+    flag_values = {"@rules_cc//cc/compiler:compiler": "clang"},
+    visibility = ["//visibility:private"],
+)
+
+cc_library(
+    name = "mcu_config",
+    hdrs = [
+        "configs/config_pigweed.h",
+    ],
+    defines = [
+        "TF_PSA_CRYPTO_CONFIG_FILE='\"config_pigweed.h\"'",
+    ],
+    strip_include_prefix = "configs",
+    tags = ["noclangtidy"],
+)
+
+cc_library(
+    name = "host_config",
+    hdrs = [
+        "configs/config_pigweed.h",
+        "configs/config_pigweed_host.h",
+    ],
+    defines = [
+        "TF_PSA_CRYPTO_CONFIG_FILE='\"config_pigweed_host.h\"'",
+    ],
+    linkopts = select({
+        ":windows_clang": ["-lbcrypt"],
+        ":windows_gcc": ["-lbcrypt"],
+        ":windows_mingw_gcc": ["-lbcrypt"],
+        "@platforms//os:linux": ["-pthread"],
+        "@platforms//os:windows": ["-DEFAULTLIB:bcrypt.lib"],
+        "//conditions:default": [],
+    }),
+    strip_include_prefix = "configs",
+    tags = ["noclangtidy"],
+    target_compatible_with = incompatible_with_mcu(),
+)
+
+pw_cc_test(
+    name = "build_test",
+    srcs = ["build_test.cc"],
+    deps = [":psa_crypto"],
+)
+
+sphinx_docs_library(
+    name = "docs",
+    srcs = ["docs.rst"],
+    target_compatible_with = incompatible_with_mcu(),
+)

@@ -1,0 +1,214 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+import("//build_overrides/pigweed.gni")
+import("$dir_pw_build/target_types.gni")
+import("$dir_pw_toolchain/generate_toolchain.gni")
+import("$dir_pw_unit_test/test.gni")
+import("tf_psa_crypto.gni")
+
+if (pw_third_party_tf_psa_crypto_ALIAS != "") {
+  assert(dir_pw_third_party_tf_psa_crypto == "")
+
+  pw_source_set("tf_psa_crypto") {
+    public_deps = [ pw_third_party_tf_psa_crypto_ALIAS ]
+  }
+} else if (dir_pw_third_party_tf_psa_crypto != "") {
+  # Expects a TF-PSA-Crypto 1.1.2+ release tarball (or a checkout with
+  # generated files such as core/psa_crypto_driver_wrappers_no_static.c
+  # pre-built), not a raw git checkout.
+  tf_psa_crypto_sources = [
+    "core/psa_crypto.c",
+    "core/psa_crypto_client.c",
+    "core/psa_crypto_driver_wrappers_no_static.c",
+    "core/psa_crypto_random.c",
+    "core/psa_crypto_slot_management.c",
+    "core/psa_crypto_storage.c",
+    "core/psa_its_file.c",
+    "core/psa_util.c",
+    "core/tf_psa_crypto_config.c",
+    "core/tf_psa_crypto_version.c",
+    "drivers/builtin/src/aes.c",
+    "drivers/builtin/src/aesce.c",
+    "drivers/builtin/src/aesni.c",
+    "drivers/builtin/src/aria.c",
+    "drivers/builtin/src/bignum.c",
+    "drivers/builtin/src/bignum_core.c",
+    "drivers/builtin/src/bignum_mod.c",
+    "drivers/builtin/src/bignum_mod_raw.c",
+    "drivers/builtin/src/block_cipher.c",
+    "drivers/builtin/src/camellia.c",
+    "drivers/builtin/src/ccm.c",
+    "drivers/builtin/src/chacha20.c",
+    "drivers/builtin/src/chacha20_neon.c",
+    "drivers/builtin/src/chachapoly.c",
+    "drivers/builtin/src/cipher.c",
+    "drivers/builtin/src/cipher_wrap.c",
+    "drivers/builtin/src/cmac.c",
+    "drivers/builtin/src/ctr_drbg.c",
+    "drivers/builtin/src/ecdsa.c",
+    "drivers/builtin/src/ecjpake.c",
+    "drivers/builtin/src/ecp.c",
+    "drivers/builtin/src/ecp_curves.c",
+    "drivers/builtin/src/ecp_curves_new.c",
+    "drivers/builtin/src/entropy.c",
+    "drivers/builtin/src/entropy_poll.c",
+    "drivers/builtin/src/gcm.c",
+    "drivers/builtin/src/hmac_drbg.c",
+    "drivers/builtin/src/md5.c",
+    "drivers/builtin/src/poly1305.c",
+    "drivers/builtin/src/psa_crypto_aead.c",
+    "drivers/builtin/src/psa_crypto_cipher.c",
+    "drivers/builtin/src/psa_crypto_ecp.c",
+    "drivers/builtin/src/psa_crypto_ffdh.c",
+    "drivers/builtin/src/psa_crypto_hash.c",
+    "drivers/builtin/src/psa_crypto_mac.c",
+    "drivers/builtin/src/psa_crypto_pake.c",
+    "drivers/builtin/src/psa_crypto_rsa.c",
+    "drivers/builtin/src/psa_crypto_xof.c",
+    "drivers/builtin/src/psa_util_internal.c",
+    "drivers/builtin/src/ripemd160.c",
+    "drivers/builtin/src/rsa.c",
+    "drivers/builtin/src/rsa_alt_helpers.c",
+    "drivers/builtin/src/sha1.c",
+    "drivers/builtin/src/sha256.c",
+    "drivers/builtin/src/sha3.c",
+    "drivers/builtin/src/sha512.c",
+    "drivers/everest/library/Hacl_Curve25519_joined.c",
+    "drivers/everest/library/x25519.c",
+    "drivers/p256-m/p256-m/p256-m.c",
+    "drivers/p256-m/p256-m_driver_entrypoints.c",
+    "extras/lmots.c",
+    "extras/lms.c",
+    "extras/md.c",
+    "extras/nist_kw.c",
+    "extras/pk.c",
+    "extras/pk_ecc.c",
+    "extras/pk_rsa.c",
+    "extras/pk_wrap.c",
+    "extras/pkparse.c",
+    "extras/pkwrite.c",
+    "platform/memory_buffer_alloc.c",
+    "platform/platform.c",
+    "platform/platform_util.c",
+    "platform/threading.c",
+    "utilities/asn1parse.c",
+    "utilities/asn1write.c",
+    "utilities/base64.c",
+    "utilities/constant_time.c",
+    "utilities/oid.c",
+    "utilities/pem.c",
+    "utilities/pkcs5.c",
+  ]
+
+  config("public_config") {
+    include_dirs = [ "$pw_external_tf_psa_crypto/configs" ]
+    config_header_file =
+        rebase_path(pw_third_party_tf_psa_crypto_CONFIG_HEADER,
+                    get_label_info(":tf_psa_crypto", "dir") + "/configs")
+    defines = [ "TF_PSA_CRYPTO_CONFIG_FILE=\"$config_header_file\"" ]
+  }
+
+  pw_system_includes("external_includes") {
+    include_dirs = [
+      "$dir_pw_third_party_tf_psa_crypto/include",
+      "$dir_pw_third_party_tf_psa_crypto/drivers/builtin/include",
+      "$dir_pw_third_party_tf_psa_crypto/drivers/everest/include",
+    ]
+  }
+
+  config("internal_config") {
+    include_dirs = [
+      "$dir_pw_third_party_tf_psa_crypto/core",
+      "$dir_pw_third_party_tf_psa_crypto/dispatch",
+      "$dir_pw_third_party_tf_psa_crypto/drivers/builtin/src",
+      "$dir_pw_third_party_tf_psa_crypto/drivers/everest/include/tf-psa-crypto/private/everest",
+      "$dir_pw_third_party_tf_psa_crypto/drivers/everest/include/tf-psa-crypto/private/everest/kremlib",
+      "$dir_pw_third_party_tf_psa_crypto/drivers/p256-m",
+      "$dir_pw_third_party_tf_psa_crypto/drivers/p256-m/p256-m",
+      "$dir_pw_third_party_tf_psa_crypto/extras",
+      "$dir_pw_third_party_tf_psa_crypto/platform",
+      "$dir_pw_third_party_tf_psa_crypto/utilities",
+    ]
+    cflags = [
+      "-Wno-cast-qual",
+      "-Wno-conversion",
+      "-Wno-implicit-function-declaration",
+      "-Wno-pedantic",
+      "-Wno-redundant-decls",
+      "-Wno-shadow",
+      "-Wno-sign-compare",
+      "-Wno-switch-enum",
+      "-Wno-type-limits",
+      "-Wno-undef",
+      "-Wno-unused-but-set-variable",
+      "-Wno-unused-function",
+      "-Wno-unused-parameter",
+      "-Wno-unused-variable",
+    ]
+    if (defined(pw_toolchain_SCOPE.cc) &&
+        get_path_info(pw_toolchain_SCOPE.cc, "file") == "clang") {
+      cflags += [
+        "-Wno-unknown-warning-option",
+        "-Wno-uninitialized-const-pointer",
+      ]
+    }
+    cflags_c = [ "-Wno-strict-prototypes" ]
+    defines = [ "BUILDING_MBEDTLS_CRYPTO" ]
+  }
+
+  config("linux_threading_config") {
+    ldflags = [ "-pthread" ]
+  }
+
+  pw_source_set("tf_psa_crypto") {
+    check_includes = false
+    sources = []
+    foreach(source, tf_psa_crypto_sources) {
+      sources += [ "$dir_pw_third_party_tf_psa_crypto/" + source ]
+    }
+
+    public = [
+      "configs/config_pigweed.h",
+      "configs/config_pigweed_host.h",
+    ]
+
+    public_configs = [
+      ":public_config",
+      ":external_includes",
+    ]
+    configs = [ ":internal_config" ]
+
+    if (current_os == "linux") {
+      all_dependent_configs = [ ":linux_threading_config" ]
+    }
+    if (current_os == "win") {
+      libs = [ "bcrypt" ]
+    }
+  }
+} else {
+  group("tf_psa_crypto") {
+  }
+}
+
+pw_test_group("tests") {
+  tests = [ ":build_test" ]
+}
+
+pw_test("build_test") {
+  enable_if = dir_pw_third_party_tf_psa_crypto != "" ||
+              pw_third_party_tf_psa_crypto_ALIAS != ""
+  sources = [ "build_test.cc" ]
+  deps = [ ":tf_psa_crypto" ]
+}

@@ -20,6 +20,7 @@ import("$pw_external_boringssl/boringssl.gni")
 import("$pw_external_chre/chre.gni")
 import("$pw_external_googletest/googletest.gni")
 import("$pw_external_mbedtls/mbedtls.gni")
+import("$pw_external_tf_psa_crypto/tf_psa_crypto.gni")
 
 declare_args() {
   # Regular expressions matching the paths of the source files to be excluded
@@ -52,6 +53,7 @@ declare_args() {
 # clang-tidy checks.
 _excluded_third_party_dirs = [
   dir_pw_third_party_mbedtls,
+  dir_pw_third_party_tf_psa_crypto,
   dir_pw_third_party_boringssl,
   dir_pw_third_party_googletest,
   dir_pw_third_party_chre,

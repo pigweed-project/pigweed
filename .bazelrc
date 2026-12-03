@@ -171,6 +171,8 @@ common --@stm32f4xx_hal_driver//:cmsis_device=@cmsis_device_f4//:cmsis_device
 common --@stm32f4xx_hal_driver//:cmsis_init=@cmsis_device_f4//:default_cmsis_init
 common --@cmsis_device_f4//:cmsis_core=@cmsis_core
 
+common --//third_party/tf_psa_crypto:psa_crypto=@tf_psa_crypto
+
 common --//pw_env_setup/py:pigweed_json=//:pigweed_json
 common --experimental_propagate_custom_flag=//pw_env_setup/py:pigweed_json
 

@@ -32,6 +32,7 @@ sphinx_docs_library(
         "//third_party/llvm_libcxx:docs",
         "//third_party/nanopb:docs",
         "//third_party/perfetto:docs",
+        "//third_party/tf_psa_crypto:docs",
         "//third_party/tinyusb:docs",
     ],
     prefix = "third_party/",

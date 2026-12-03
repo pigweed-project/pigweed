@@ -144,6 +144,15 @@ http_archive(
     urls = ["https://github.com/STMicroelectronics/cmsis-core/archive/refs/tags/v5.4.0_cm4.tar.gz"],
 )
 
+http_archive(
+    name = "tf_psa_crypto",
+    build_file = "//third_party/tf_psa_crypto:tf_psa_crypto.BUILD.bazel",
+    dev_dependency = True,
+    sha256 = "799764c15cebd0d8cc161c71f9601009b2992f471828739fb4d72573b87f8298",
+    strip_prefix = "tf-psa-crypto-1.1.2",
+    urls = ["https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/download/tf-psa-crypto-1.1.2/tf-psa-crypto-1.1.2.tar.bz2"],
+)
+
 git_repository(
     name = "mcuxpresso",
     commit = "0cc0caa0c44fc9ceae1ad4c0a9e3b79e8b38d751",
