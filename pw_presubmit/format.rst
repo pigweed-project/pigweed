@@ -175,6 +175,9 @@ Formatters
 .. autoclass:: pw_presubmit.format.gn.GnFormatter
    :members:
 
+.. autoclass:: pw_presubmit.format.go.GofmtFormatter
+   :members:
+
 .. autoclass:: pw_presubmit.format.python.BlackFormatter
    :members:
 

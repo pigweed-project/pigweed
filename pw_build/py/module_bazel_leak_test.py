@@ -77,7 +77,6 @@ _ALLOWED_NON_DEV_CIPD_REPOS = frozenset(
         'pigweed.bloaty',
         'pigweed.buildifier',
         'pigweed.gn',
-        'pigweed.go',
         'pigweed.linux_sysroot',
         'pigweed.qemu',
     }

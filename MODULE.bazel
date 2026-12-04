@@ -416,7 +416,7 @@ use_repo(
 )
 
 go_sdk = use_extension("@io_bazel_rules_go//go:extensions.bzl", "go_sdk")
-go_sdk.download(version = "1.27.1")
+go_sdk.from_file(go_mod = "//:go.mod")
 
 # Configure Java dependencies
 # ===========================
@@ -480,15 +480,6 @@ cipd_ext.require(
     },
 )
 use_repo(cipd_ext, gn = "pigweed.gn")
-
-# This is only used to get access to gofmt for code formatting.
-cipd_ext.require(
-    name = "pigweed.go",
-    packages = {
-        "infra/3pp/tools/go/${platform}": "version:3@1.26.5",
-    },
-)
-use_repo(cipd_ext, go = "pigweed.go")
 
 # Set up Zephyr RTOS support, by default to a stub.
 pw_zephyr_config = use_extension("@pigweed//zephyr/config:pw_zephyr_config.bzl", "pw_zephyr_config")
