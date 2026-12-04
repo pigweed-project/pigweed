@@ -114,6 +114,12 @@ Result<std::vector<std::byte>> ElfReader::ReadSection(std::string_view name) {
     return size.status();
   }
 
+  // Don't allocate more than the stream can provide.
+  if (size.size() > stream().ConservativeReadLimit()) {
+    PW_LOG_ERROR("ELF section extends past the end of the stream");
+    return Status::OutOfRange();
+  }
+
   std::vector<std::byte> data;
   data.resize(size.size());
   PW_TRY(stream().ReadExact(data));

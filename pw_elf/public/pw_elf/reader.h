@@ -76,6 +76,7 @@ class ElfReader {
   /// * @OK: Successfully read the desired section. The result value is a vector
   ///   of the section data.
   /// * @NOT_FOUND: No section was found with the desired name.
+  /// * @OUT_OF_RANGE: The section extends past the end of the stream.
   /// * May return other error codes from the underlying stream.
   Result<std::vector<std::byte>> ReadSection(std::string_view name);
 

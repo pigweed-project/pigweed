@@ -14,6 +14,10 @@
 
 #include "pw_elf/reader.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
 #include "pw_bytes/array.h"
 #include "pw_bytes/endian.h"
 #include "pw_bytes/suffix.h"
@@ -110,6 +114,51 @@ TEST(Reader, ReadSectionWorksOnRealFile) {
   EXPECT_TRUE(std::equal(
       section_data.begin(), section_data.end(), kExpectedData.begin()));
 }
+
+// This test reads a 64-bit ELF file, which `ElfReader` only supports on 64-bit
+// hosts.
+#if UINTPTR_MAX == UINT64_MAX
+
+// Tests that ReadSection() rejects a section whose size exceeds the stream.
+TEST(Reader, ReadSectionRejectsSizeLargerThanStream) {
+  constexpr char kStringTable[] = "\0.big";
+
+  struct {
+    Elf64_Ehdr file_header;
+    Elf64_Shdr string_table_header;
+    Elf64_Shdr big_header;
+    char string_table[sizeof(kStringTable)];
+  } image = {};
+
+  image.file_header.e_ident[EI_MAG0] = ELFMAG0;
+  image.file_header.e_ident[EI_MAG1] = ELFMAG1;
+  image.file_header.e_ident[EI_MAG2] = ELFMAG2;
+  image.file_header.e_ident[EI_MAG3] = ELFMAG3;
+  image.file_header.e_ident[EI_CLASS] = ELFCLASS64;
+  image.file_header.e_ident[EI_DATA] =
+      pw::endian::native == pw::endian::little ? ELFDATA2LSB : ELFDATA2MSB;
+  image.file_header.e_shoff = offsetof(decltype(image), string_table_header);
+  image.file_header.e_shentsize = sizeof(Elf64_Shdr);
+  image.file_header.e_shnum = 2;
+  image.file_header.e_shstrndx = 0;
+
+  image.string_table_header.sh_offset = offsetof(decltype(image), string_table);
+  image.string_table_header.sh_size = sizeof(kStringTable);
+
+  image.big_header.sh_name = 1;
+  image.big_header.sh_offset = offsetof(decltype(image), string_table);
+  // Too large to allocate, so the test fails if the size is not checked.
+  image.big_header.sh_size = uint64_t{1} << 40;
+
+  std::memcpy(image.string_table, kStringTable, sizeof(kStringTable));
+
+  stream::MemoryReader stream(as_bytes(span(&image, 1)));
+  PW_TEST_ASSERT_OK_AND_ASSIGN(auto reader, ElfReader::FromStream(stream));
+
+  EXPECT_EQ(reader.ReadSection(".big").status(), Status::OutOfRange());
+}
+
+#endif  // UINTPTR_MAX == UINT64_MAX
 
 }  // namespace
 }  // namespace pw::elf
