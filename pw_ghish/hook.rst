@@ -83,7 +83,8 @@ execution:
      - **Blocked**: Directs the agent to ``./gh pr create`` (new CL),
        ``./gh pr push`` (new patchset), or ``--stack``.
    * - ``curl``, ``gob-curl``, ``wget``, or ``.gitcookies`` access targeting
-       ``*-review.googlesource.com`` or ``cr-buildbucket.appspot.com``
+       ``*-review.googlesource.com/changes/`` (or ``/a/changes/``) or
+       ``cr-buildbucket.appspot.com``
      - **Blocked**: Directs the agent to ``./gh pr view [<id>] --comments``,
        ``./gh pr diff [<id>]``, ``./gh pr checks [<id>]``, or
        ``./gh run view [<id>] --log-failed``.

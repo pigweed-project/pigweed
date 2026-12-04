@@ -66,6 +66,9 @@ func TestCheckAgentCommand(t *testing.T) {
 		"git fetch origin && git rebase origin/main",
 		"git push --help",
 		"bazelisk test //pw_ghish/...",
+		"gob-curl https://pigweed-review.googlesource.com/a/groups/",
+		"gob-curl https://pigweed-review.googlesource.com/a/projects/pigweed%2Fpigweed/check.access",
+		"gob-curl https://pigweed-review.googlesource.com/a/accounts/self/groups/",
 	}
 	for _, cmd := range allowed {
 		if reason := CheckAgentCommand(cmd); reason != "" {
@@ -114,7 +117,9 @@ func TestCheckAgentCommand(t *testing.T) {
 	blockedRest := []string{
 		"curl -L https://pigweed-review.googlesource.com/changes/472267/revisions/current/patch?raw",
 		"gob-curl https://pigweed-review.googlesource.com/a/changes/472267/comments",
+		"gob-curl 'https://pigweed-review.googlesource.com/a/changes/?q=status:open'",
 		"curl -sb ~/.gitcookies -X POST https://pigweed-review.googlesource.com/a/changes/472267/revisions/current/review",
+		"curl -sb ~/.gitcookies https://pigweed-review.googlesource.com/a/groups/",
 		"curl -X POST https://cr-buildbucket.appspot.com/prpc/buildbucket.v2.Builds/GetBuild",
 		"cat ~/.gitcookies",
 	}

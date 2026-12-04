@@ -184,9 +184,9 @@ disabled).
 2. **NEVER use raw `git push`**: Always use `./gh pr create` to upload new
    changes and `./gh pr push` (or `./gh push`) to upload new patchsets to
    existing changes.
-3. **NEVER use raw `curl`, `gob-curl`, or `.gitcookies` scripts**: Do not craft
-   manual REST calls to `pigweed-review.googlesource.com` or
-   `cr-buildbucket.appspot.com`. `./gh` handles authentication automatically.
+3. **Use `./gh` instead of raw `curl`, `gob-curl`, or `.gitcookies` for CLs and
+   CI**: Do not craft manual REST calls for operations `./gh` already covers
+   (CLs, Buildbucket, Buganizer), and never read `~/.gitcookies`.
 4. **NEVER poll CI in a loop**: To wait on tryjobs, run
    `./gh pr checks --watch --fail-fast` as a background command and stop
    calling tools until notified.

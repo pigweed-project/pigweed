@@ -54,7 +54,7 @@ var (
 
 	gerritBuildbucketRestRegex = regexp.MustCompile(
 		`(?is)\b(?:curl|gob-curl|wget)\b[^;&|]*?` +
-			`(?:[a-z0-9-]+-review\.googlesource\.com|cr-buildbucket\.appspot\.com|\.gitcookies)` +
+			`(?:[a-z0-9-]+-review\.googlesource\.com/(?:a/)?changes\b|cr-buildbucket\.appspot\.com|\.gitcookies)` +
 			`|\b(?:cat|grep|awk|sed|python3?)\b[^;&|]*?\.gitcookies\b`,
 	)
 
@@ -212,7 +212,7 @@ func CheckAgentCommand(command string) string {
 	}
 
 	if gerritBuildbucketRestRegex.MatchString(command) {
-		return "Blocked direct Gerrit/Buildbucket REST call or .gitcookies access. Always use './gh' " +
+		return "Blocked direct Gerrit /changes/ or Buildbucket REST call, or .gitcookies access. Always use './gh' " +
 			"(which handles Gerrit and Buildbucket OAuth2 authentication automatically):\n" +
 			"  • View CL metadata & comments: ./gh pr view [<id>] --comments\n" +
 			"  • View CL unified patch diff:  ./gh pr diff [<id>]\n" +
