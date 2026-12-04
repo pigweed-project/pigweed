@@ -177,8 +177,8 @@ impl MeiGwCtrl {
 #[allow(dead_code)]
 struct MeiGwCtrlValue(u32);
 impl MeiGwCtrlValue {
-    rw_bool_field!(u32, polarity_low, 1, "active low interrupt");
-    rw_bool_field!(u32, type_edge, 0, "edge triggered interrupt");
+    rw_bool_field!(u32, polarity_low, 0, "active low interrupt");
+    rw_bool_field!(u32, type_edge, 1, "edge triggered interrupt");
 }
 
 #[doc = "Machine External Interrupt Gateway Clear"]
