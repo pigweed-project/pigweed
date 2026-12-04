@@ -15,13 +15,22 @@
 
 #include <zephyr/spinlock.h>
 
-#include "pw_assert/assert.h"
 #include "pw_sync/interrupt_spin_lock.h"
+#if PW_SYNC_ZEPHYR_SPIN_LOCK_TRACKS_RECURSION
+#include "pw_assert/assert.h"
+#endif
 
 namespace pw::sync {
 
 constexpr InterruptSpinLock::InterruptSpinLock()
-    : native_type_{.lock = {}, .locked = false, .key = {0}} {}
+    : native_type_{
+          .lock = {},
+#if PW_SYNC_ZEPHYR_SPIN_LOCK_TRACKS_RECURSION
+          .locked = false,
+#endif
+          .key = {0},
+      } {
+}
 
 inline bool InterruptSpinLock::try_lock() {
   // This backend will spin the current processor until the deadlock is
@@ -32,13 +41,20 @@ inline bool InterruptSpinLock::try_lock() {
 }
 
 inline void InterruptSpinLock::lock() {
-  PW_DASSERT(!native_type_.locked);  // Recursive locking is not supported.
-  native_type_.key = k_spin_lock(&native_type_.lock);
+  k_spinlock_key_t key = k_spin_lock(&native_type_.lock);
+#if PW_SYNC_ZEPHYR_SPIN_LOCK_TRACKS_RECURSION
+  // On uniprocessor builds without CONFIG_SPIN_VALIDATE, k_spin_lock() only
+  // masks interrupts and cannot deadlock or assert, so crash on recursive lock.
+  PW_DASSERT(!native_type_.locked);
   native_type_.locked = true;
+#endif
+  native_type_.key = key;
 }
 
 inline void InterruptSpinLock::unlock() {
+#if PW_SYNC_ZEPHYR_SPIN_LOCK_TRACKS_RECURSION
   native_type_.locked = false;
+#endif
   k_spin_unlock(&native_type_.lock, native_type_.key);
 }
 

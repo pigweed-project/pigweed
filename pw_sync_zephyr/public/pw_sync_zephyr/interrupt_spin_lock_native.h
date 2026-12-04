@@ -17,11 +17,21 @@
 
 #include "pw_sync/interrupt_spin_lock.h"
 
+// On uniprocessor builds without CONFIG_SPIN_VALIDATE, k_spin_lock() only
+// masks interrupts and does not spin or assert on recursive lock.
+#if !defined(CONFIG_SMP) && !defined(CONFIG_SPIN_VALIDATE)
+#define PW_SYNC_ZEPHYR_SPIN_LOCK_TRACKS_RECURSION 1
+#else
+#define PW_SYNC_ZEPHYR_SPIN_LOCK_TRACKS_RECURSION 0
+#endif
+
 namespace pw::sync::backend {
 
 struct ZephyrSpinLock {
   struct k_spinlock lock;
-  bool locked;  // Used to detect recursion.
+#if PW_SYNC_ZEPHYR_SPIN_LOCK_TRACKS_RECURSION
+  bool locked;
+#endif
   k_spinlock_key_t key;
 };
 
