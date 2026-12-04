@@ -48,6 +48,11 @@ mark the field as ``optional`` in ``proto3``:
      optional uint32 timeout_ms = 2;
    }
 
+For guidance on designing application error fields and custom error messages in
+your response protobufs, see :ref:`pw_rpc error reporting
+<module-pw_rpc-error-reporting>` and :ref:`pw_rpc2 error reporting
+<module-pw_rpc2-error-reporting>`.
+
 ------------------------------
 2. Configure your build system
 ------------------------------

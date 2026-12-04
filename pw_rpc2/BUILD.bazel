@@ -52,6 +52,7 @@ sphinx_docs_library(
         "comparison.rst",
         "cpp.rst",
         "docs.rst",
+        "error_reporting.rst",
         "examples.rst",
         "module.toml",
         "protocol.rst",

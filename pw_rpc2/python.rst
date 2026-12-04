@@ -499,8 +499,9 @@ not mean that the server did not receive the request.
 --------------
 Error handling
 --------------
-``pw_rpc2`` raises distinct exceptions for RPC statuses, timeouts, and transport
-or encoding failures:
+``pw_rpc2`` raises distinct exceptions for framework-level RPC statuses,
+timeouts, and transport or encoding failures (for application-level errors in
+response protobufs, see :ref:`module-pw_rpc2-error-reporting`):
 
 * :py:class:`pw_rpc2.RpcError`: The RPC ended with a non-OK
   :py:class:`pw_rpc2.RpcStatus`. Provides ``err.method`` (method metadata:

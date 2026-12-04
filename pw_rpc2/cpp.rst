@@ -36,9 +36,10 @@ that endpoint owns all reads and writes on the socket.
 --------------
 Error handling
 --------------
-``pw_rpc2`` APIs report errors as a :cc:`pw::rpc2::RpcStatus`, or as a
-:cc:`pw::rpc2::RpcResult<T> <pw::rpc2::RpcResult>` that holds either a value or
-an :cc:`RpcStatus <pw::rpc2::RpcStatus>`. An :cc:`RpcStatus
+``pw_rpc2`` APIs report framework-level errors as a :cc:`pw::rpc2::RpcStatus`,
+or as a :cc:`pw::rpc2::RpcResult<T> <pw::rpc2::RpcResult>` that holds either a
+value or an :cc:`RpcStatus <pw::rpc2::RpcStatus>`. For application-level domain
+errors, see :ref:`module-pw_rpc2-error-reporting`. An :cc:`RpcStatus
 <pw::rpc2::RpcStatus>` is a single :cc:`pw::rpc2::RpcCode`. Each code maps to
 one distinct action, so the code alone tells the caller what to do next. Check
 for a specific code with its ``Is*()`` function, such as

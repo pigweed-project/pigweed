@@ -95,7 +95,7 @@ Python documentation
 -------------------------
 Protocol and architecture
 -------------------------
-.. grid:: 1
+.. grid:: 2
 
    .. grid-item-card:: :octicon:`file-code` Wire protocol
       :link: module-pw_rpc2-protocol
@@ -105,6 +105,14 @@ Protocol and architecture
       **Binary framing and control plane.**
       Packet header layout, packet types, the opening handshake, and regular
       message exchange.
+
+   .. grid-item-card:: :octicon:`alert` Error reporting
+      :link: module-pw_rpc2-error-reporting
+      :link-type: ref
+      :class-item: sales-pitch-cta-secondary
+
+      **Application errors in protobufs.**
+      Per-method error detail, common error messages, and streaming patterns.
 
 ------------------------
 Evaluation and migration
@@ -158,6 +166,7 @@ Evaluation and migration
    Python client <python>
    Python API reference <python_api>
    Wire protocol <protocol>
+   Error reporting <error_reporting>
    Why RPC2? <why>
    RPC1 vs. RPC2 <comparison>
    RPC1 service adapter <pw://pw_rpc/rpc2_adapter.html>

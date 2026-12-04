@@ -94,6 +94,10 @@ from functions like ``Write()`` or ``Finish()``.
 * ``UNKNOWN`` -- Sending a packet failed due to an unrecoverable
   :cpp:func:`pw::rpc::ChannelOutput::Send` error.
 
+For how to model application-level errors and custom diagnostic details in
+response protobufs (and how RPC1 differs from ``pw_rpc2``), see
+:ref:`module-pw_rpc-error-reporting`.
+
 
 .. _module-pw_rpc-design-errata:
 

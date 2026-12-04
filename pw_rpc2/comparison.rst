@@ -87,9 +87,10 @@ systems, some of which will be described in more detail in sections below.
 
    * - Status handling
      - Two distinct statuses: framework status and redundant "user status" in
-       final responses. Confusing APIs for callers.
+       final responses. Confusing APIs for callers. See
+       :ref:`module-pw_rpc-error-reporting`.
      - Framework-level errors only. Method-level domain errors belong in the
-       application response message.
+       application response message; see :ref:`module-pw_rpc2-error-reporting`.
 
    * - :ref:`Production maturity <module-pw_rpc2-comparison-production>`
      - Proven in production across millions of devices since 2020.

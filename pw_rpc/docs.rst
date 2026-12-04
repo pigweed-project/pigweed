@@ -160,7 +160,15 @@ Where to go next
 
       Packet wire format and envelope protocol specification.
 
-.. grid:: 1
+.. grid:: 2
+
+   .. grid-item-card:: :octicon:`alert` Error reporting
+      :link: module-pw_rpc-error-reporting
+      :link-type: ref
+      :class-item: sales-pitch-cta-secondary
+
+      RPC1 dual status codes, non-OK payload delivery, and forward
+      compatibility with ``pw_rpc2``.
 
    .. grid-item-card:: :octicon:`plug` pw_rpc2 adapter
       :link: module-pw_rpc-rpc2-adapter
@@ -187,5 +195,6 @@ Where to go next
    benchmarking
    protocol
    design
+   error_reporting
    rpc2_adapter
    Serial & HDLC example <pw://pw_hdlc/rpc_example/docs.html>

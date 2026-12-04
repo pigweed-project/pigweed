@@ -956,6 +956,7 @@ sphinx_docs_library(
         "design.rst",
         "docs.rst",
         "echo.proto",
+        "error_reporting.rst",
         "internal/packet.proto",
         "java/docs.rst",
         "module.toml",

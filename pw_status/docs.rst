@@ -295,6 +295,11 @@ follows its code in parentheses:
   the code. :cc:`pw::StatusWithSize` does not have room for a message.
 - Creating a status with a message is ``constexpr`` in C++23 and later, and is
   never ``constexpr`` in earlier standards.
+- Messages are local to the process (for logging) and are not serialized by
+  :ref:`module-pw_rpc`. To send error details over RPC, encode them in the
+  response protobuf; see :ref:`pw_rpc2 error reporting
+  <module-pw_rpc2-error-reporting>` and :ref:`pw_rpc error reporting
+  <module-pw_rpc-error-reporting>`.
 
 Which statuses support messages
 -------------------------------
