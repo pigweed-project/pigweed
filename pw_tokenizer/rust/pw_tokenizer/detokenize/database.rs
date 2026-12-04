@@ -72,12 +72,15 @@ impl Database {
         prefix: Option<char>,
     ) {
         let canonical_domain = crate::detokenize::canonicalize_domain(domain);
+        // Most tokens map to a single entry; pre-sizing to 1 avoids a default
+        // allocated size 0 vector from immediately growing to size 4 and
+        // wasting memory on excess capacity in the common case.
         let entries = self
             .0
             .entry(canonical_domain)
             .or_default()
             .entry(token)
-            .or_default();
+            .or_insert_with(|| Vec::with_capacity(1));
 
         if let Some(existing_entry) = entries
             .iter_mut()
