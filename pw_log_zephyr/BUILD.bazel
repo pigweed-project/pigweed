@@ -13,9 +13,112 @@
 # the License.
 
 load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@zephyr//:cc_test.bzl", "zephyr_cc_test")
 load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
 
 package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+label_flag(
+    name = "config_override",
+    build_setting_default = "//pw_build:default_module_config",
+)
+
+cc_library(
+    name = "config",
+    hdrs = ["public/pw_log_zephyr/config.h"],
+    strip_include_prefix = "public",
+    target_compatible_with = ["@zephyr//constraints:zephyr_autoconf_force_included"],
+    deps = [
+        ":config_override",
+        "@zephyr",
+    ],
+)
+
+cc_library(
+    name = "headers",
+    hdrs = ["public/pw_log_zephyr/log_zephyr.h"],
+    strip_include_prefix = "public",
+    deps = [
+        "//pw_preprocessor",
+    ],
+)
+
+# Backend for //pw_log:backend. Intentionally header-only with no @zephyr
+# dependency so OS-agnostic libraries can include pw_log/log.h cleanly.
+cc_library(
+    name = "pw_log_zephyr",
+    hdrs = ["public_overrides/pw_log_backend/log_backend.h"],
+    strip_include_prefix = "public_overrides",
+    deps = [
+        ":headers",
+        "//pw_preprocessor",
+    ],
+)
+
+# Backend for //pw_log:backend_impl.
+cc_library(
+    name = "impl",
+    srcs = ["log_zephyr.cc"],
+    target_compatible_with = ["@zephyr//constraints:zephyr_autoconf_force_included"],
+    deps = [
+        ":config",
+        ":headers",
+        "//pw_log:pw_log.facade",
+        "@zephyr",
+    ],
+)
+
+cc_library(
+    name = "pigweed_overrides",
+    hdrs = [
+        "zephyr_public_overrides/zephyr_custom_log.h",
+        "zephyr_public_overrides/zephyr_custom_shell.h",
+    ],
+    strip_include_prefix = "zephyr_public_overrides",
+    target_compatible_with = ["@zephyr//constraints:zephyr_autoconf_force_included"],
+    deps = [
+        "//pw_hex_dump:log_bytes",
+        "//pw_log",
+        "//pw_polyfill",
+        "//pw_span",
+        "@zephyr",
+    ],
+)
+
+cc_library(
+    name = "tokenized_handler",
+    srcs = ["pw_log_zephyr_tokenized_handler.cc"],
+    target_compatible_with = ["@zephyr//constraints:zephyr_autoconf_force_included"],
+    deps = [
+        "//pw_log:pw_log.facade",
+        "//pw_log_tokenized:base64",
+        "//pw_log_tokenized:handler.facade",
+        "//pw_log_tokenized:headers",
+        "//pw_span",
+        "//pw_sync:interrupt_spin_lock",
+        "//pw_tokenizer:base64",
+        "@zephyr",
+    ],
+)
+
+zephyr_cc_test(
+    name = "log_zephyr_test",
+    srcs = [
+        "log_zephyr_test.cc",
+        "log_zephyr_test_c.c",
+    ],
+    deps = [
+        ":impl",
+        "//pw_log",
+        "//pw_string:builder",
+        "//pw_sync:counting_semaphore",
+        "//pw_sync:mutex",
+        "//pw_unit_test",
+    ],
+)
 
 sphinx_docs_library(
     name = "docs",

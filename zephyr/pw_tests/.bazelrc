@@ -14,5 +14,8 @@
 
 import %workspace%/common.bazelrc
 
+build --@pigweed//pw_log:backend=@pigweed//pw_log_zephyr
+build --@pigweed//pw_log:backend_impl=@pigweed//pw_log_zephyr:impl
+
 # Pull python packages from AirLock rather than pypi.org.
 import %workspace%/../../pw_build/airlock.bazelrc
