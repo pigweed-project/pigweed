@@ -12,9 +12,10 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 """List of all default Pigweed Formatters."""
-import importlib.resources
-
 from dataclasses import dataclass
+import importlib.resources
+import shutil
+
 from pw_build.runfiles_manager import RunfilesManager
 
 from pw_presubmit.format.core import FileFormatter
@@ -210,6 +211,8 @@ def pigweed_formatters(runfiles: RunfilesManager) -> list[FileFormatter]:
         disabled_formatters = set(_DISABLED_FORMATTERS.read_text().splitlines())
     else:
         disabled_formatters = set()
+        if shutil.which('gofmt') is None:
+            disabled_formatters.add('Go')
 
     # If JavaScript is disabled, also disable CSS since they share a tool.
     if 'JavaScript' in disabled_formatters:

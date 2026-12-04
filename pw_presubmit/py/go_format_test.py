@@ -34,9 +34,12 @@ class TestGofmtFormatter(unittest.TestCase):
     def setUp(self) -> None:
         self.runfiles = RunfilesManager()
         self.runfiles.add_bazel_tool('gofmt', 'pw_presubmit.py.gofmt_runfiles')
-        self.runfiles.add_bootstrapped_tool(
-            'gofmt', 'gofmt', from_shell_path=True
-        )
+        try:
+            self.runfiles.add_bootstrapped_tool(
+                'gofmt', 'gofmt', from_shell_path=True
+            )
+        except FileNotFoundError:
+            self.skipTest('gofmt is not available on PATH')
         self.tool_runner = CapturingToolRunner(
             {'gofmt': self.runfiles['gofmt']}
         )

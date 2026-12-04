@@ -24,11 +24,6 @@ pool("copy_from_cipd") {
   depth = 1
 }
 
-# Pool to limit a single thread to download external Go packages at a time.
-pool("go_download") {
-  depth = 1
-}
-
 # Pool to serialize HIL test execution.
 pool("pw_hil_test") {
   depth = 1

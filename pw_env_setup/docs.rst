@@ -16,7 +16,7 @@ of tools is needed for non-trivial production embedded projects. For example:
 - A debugger like OpenOCD to flash and debug your embedded device (OpenOCD
   support removed for Windows)
 - A known Python version with known modules installed for scripting
-- A Go compiler for the Go-based command line tools
+- A Go compiler for generating BoringSSL GN build files and Go-based tools
 
 …and so on.
 

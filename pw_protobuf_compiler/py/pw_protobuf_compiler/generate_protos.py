@@ -172,15 +172,6 @@ def protoc_pwpb_rpc_args(
     )
 
 
-def protoc_go_args(
-    args: argparse.Namespace, _include_paths: list[str]
-) -> tuple[str, ...]:
-    return (
-        '--go_out',
-        f'plugins=grpc:{args.out_dir}',
-    )
-
-
 def protoc_nanopb_args(
     args: argparse.Namespace, _include_paths: list[str]
 ) -> tuple[str, ...]:
@@ -243,7 +234,6 @@ _DefaultArgsFunction = Callable[
 # Default additional protoc arguments for each supported language.
 # TODO(frolv): Make these overridable with a command-line argument.
 DEFAULT_PROTOC_ARGS: dict[str, _DefaultArgsFunction] = {
-    'go': protoc_go_args,
     'nanopb': protoc_nanopb_args,
     'nanopb_rpc': protoc_nanopb_rpc_args,
     'pwpb': protoc_pwpb_args,
@@ -255,7 +245,7 @@ DEFAULT_PROTOC_ARGS: dict[str, _DefaultArgsFunction] = {
 }
 
 # Languages that protoc internally supports.
-BUILTIN_PROTOC_LANGS = ('go', 'python')
+BUILTIN_PROTOC_LANGS = ('python',)
 
 
 def main(input_args) -> int:

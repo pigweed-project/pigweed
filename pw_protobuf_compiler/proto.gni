@@ -469,32 +469,6 @@ template("_pw_raw_rpc2_proto_library") {
   }
 }
 
-# Generates Go code for proto files, listing the proto output directory in the
-# metadata variable GOPATH. Internal use only.
-template("_pw_go_proto_library") {
-  _proto_gopath = "$root_gen_dir/go"
-
-  _pw_invoke_protoc(target_name) {
-    forward_variables_from(invoker, "*")
-    language = "go"
-    metadata = {
-      gopath = [ "GOPATH+=" + rebase_path(_proto_gopath) ]
-      external_deps = [
-        "github.com/golang/protobuf/proto",
-        "google.golang.org/grpc",
-      ]
-    }
-
-    # Override the default "$base_out_dir/$language" output path.
-    out_dir = "$_proto_gopath/src"
-  }
-
-  group(target_name) {
-    deps =
-        invoker.deps + [ ":$target_name._gen($pw_protobuf_compiler_TOOLCHAIN)" ]
-  }
-}
-
 # Generates Python code for proto files, creating a pw_python_package containing
 # the generated files. This is internal and should not be used outside of this
 # file. Use pw_proto_library instead.
@@ -867,18 +841,6 @@ template("pw_proto_library") {
     }
   }
 
-  _pw_go_proto_library("$target_name.go") {
-    sources = _common.sources
-
-    deps = []
-    foreach(dep, _deps) {
-      _base = get_label_info(dep, "label_no_toolchain")
-      deps += [ "$_base.go(" + get_label_info(dep, "toolchain") + ")" ]
-    }
-
-    forward_variables_from(_common, "*")
-  }
-
   _pw_python_proto_library("$target_name.python") {
     forward_variables_from(_common, "*")
     forward_variables_from(invoker, [ "python_package" ])
@@ -914,7 +876,6 @@ template("pw_proto_library") {
     "nanopb_rpc",
     "raw_rpc",
     "raw_rpc2",
-    "go",
     "python",
   ]
 

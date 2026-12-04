@@ -606,7 +606,7 @@ CODE_FORMATS: tuple[CodeFormat, ...] = tuple(
             CSS_FORMAT,
             C_FORMAT,
             GN_FORMAT,
-            GO_FORMAT,
+            GO_FORMAT if shutil.which('gofmt') else None,
             JAVASCRIPT_FORMAT if shutil.which('npm') else None,
             JAVA_FORMAT,
             JSON_FORMAT,
