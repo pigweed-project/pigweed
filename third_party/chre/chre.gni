@@ -26,4 +26,12 @@ declare_args() {
 
   # CHRE's platform backend implementation. The default is the Pigweed backend.
   pw_chre_PLATFORM_BACKEND = "//pw_chre:chre_backend"
+
+  pw_chre_MESSAGE_ROUTER_ENABLED = false
+  pw_chre_PLATFORM_ID = 1
+  pw_chre_MESSAGE_ROUTER_MAX_MESSAGE_HUBS = 6
+  pw_chre_MESSAGE_ROUTER_MAX_SESSIONS = 40
+  pw_chre_MESSAGE_ROUTER_MAX_HOST_HUBS = 3
+  pw_chre_MESSAGE_ROUTER_MAX_HOST_ENDPOINTS = 16
+  pw_chre_MESSAGE_ROUTER_RESERVED_SESSION_ID = 32768
 }

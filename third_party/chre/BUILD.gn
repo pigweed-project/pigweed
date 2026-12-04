@@ -34,6 +34,7 @@ if (dir_pw_third_party_chre == "") {
       "-Wno-int-in-bool-context",
       "-Wno-nested-anon-types",
       "-Wno-thread-safety-analysis",
+      "-Wno-undef",
       "-Wno-vla",
     ]
     visibility = [ ":*" ]
@@ -46,11 +47,22 @@ if (dir_pw_third_party_chre == "") {
       "-DCHRE_ASSERTIONS_DISABLED",
       "-DCHRE_FILENAME=__FILE__",
       "-DCHRE_PATCH_VERSION=1",
-      "-DCHRE_PLATFORM_ID=1",
+      "-DCHRE_PLATFORM_ID=$pw_chre_PLATFORM_ID",
       "-DCHRE_FIRST_SUPPORTED_API_VERSION=CHRE_API_VERSION_1_1",
       "-DCHRE_VARIANT_SUPPLIES_STATIC_NANOAPP_LIST",
       "-DCHRE_NANOAPP_INTERNAL",
     ]
+
+    if (pw_chre_MESSAGE_ROUTER_ENABLED) {
+      cflags += [
+        "-DCHRE_MESSAGE_ROUTER_SUPPORT_ENABLED",
+        "-DCHRE_MESSAGE_ROUTER_RESERVED_SESSION_ID=$pw_chre_MESSAGE_ROUTER_RESERVED_SESSION_ID",
+        "-DCHRE_MESSAGE_ROUTER_MAX_MESSAGE_HUBS=$pw_chre_MESSAGE_ROUTER_MAX_MESSAGE_HUBS",
+        "-DCHRE_MESSAGE_ROUTER_MAX_SESSIONS=$pw_chre_MESSAGE_ROUTER_MAX_SESSIONS",
+        "-DCHRE_MESSAGE_ROUTER_MAX_HOST_HUBS=$pw_chre_MESSAGE_ROUTER_MAX_HOST_HUBS",
+        "-DCHRE_MESSAGE_ROUTER_MAX_HOST_ENDPOINTS=$pw_chre_MESSAGE_ROUTER_MAX_HOST_ENDPOINTS",
+      ]
+    }
   }
 
   pw_source_set("default_chre_config") {
@@ -75,6 +87,13 @@ if (dir_pw_third_party_chre == "") {
       "$dir_pw_third_party_chre/host/common/include",
       "$dir_pw_third_party_chre/platform/shared/platform_event_loop_unspecialized/include",
     ]
+
+    if (pw_chre_MESSAGE_ROUTER_ENABLED) {
+      include_dirs += [
+        "$dir_pw_third_party_chre/platform/shared/fbs/include",
+        "$dir_pw_third_party_chre/external/flatbuffers/include",
+      ]
+    }
   }
 
   pw_source_set("chre_headers") {
@@ -108,6 +127,10 @@ if (dir_pw_third_party_chre == "") {
       sources += [ "$dir_pw_third_party_chre/platform/shared/version.cc" ]
     }
 
+    if (pw_chre_MESSAGE_ROUTER_ENABLED) {
+      sources += [ "$dir_pw_third_party_chre/platform/shared/chre_api_msg.cc" ]
+    }
+
     public_deps = [
       ":chre_headers",
       "$pw_chre_PLATFORM_BACKEND_HEADERS",
@@ -138,6 +161,18 @@ if (dir_pw_third_party_chre == "") {
       "$dir_pw_third_party_chre/util/system/message_router.cc",
     ]
 
+    if (pw_chre_MESSAGE_ROUTER_ENABLED) {
+      sources += [
+        "$dir_pw_third_party_chre/core/multi_threading_api_mutex.cc",
+        "$dir_pw_third_party_chre/core/wakeup_stats_manager.cc",
+        "$dir_pw_third_party_chre/util/message_proxy.cc",
+        "$dir_pw_third_party_chre/util/message_proxy_transport.cc",
+        "$dir_pw_third_party_chre/util/system/duplicate_message_detector.cc",
+        "$dir_pw_third_party_chre/util/system/message_hub.cc",
+        "$dir_pw_third_party_chre/util/system/service_helpers.cc",
+      ]
+    }
+
     public_deps = [
       ":chre_headers",
       "$pw_chre_PLATFORM_BACKEND",
@@ -154,6 +189,14 @@ if (dir_pw_third_party_chre == "") {
       "$dir_pw_third_party_chre/apps/timer_world/timer_world.cc",
       "$dir_pw_third_party_chre/apps/unload_tester/unload_tester.cc",
     ]
+
+    if (pw_chre_MESSAGE_ROUTER_ENABLED) {
+      sources += [
+        "$dir_pw_third_party_chre/apps/message_proxy_client/message_proxy_client.cc",
+        "$dir_pw_third_party_chre/apps/message_proxy_server/message_proxy_server.cc",
+      ]
+    }
+
     public_deps = [ ":chre" ]
   }
 
