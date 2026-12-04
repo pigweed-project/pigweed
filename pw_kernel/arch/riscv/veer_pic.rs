@@ -153,8 +153,6 @@ impl MpiCfgValue {
     rw_int_field!(u32, prioord, 0, 3, u32, "global priority");
 }
 
-// TODO(cfrantz): meigwctrl is currently unused.
-// Remove if we determine this register is unneeded in a complete PIC implementation.
 #[doc = "Machine External Interrupt Gateway Control"]
 struct MeiGwCtrl {}
 impl MeiGwCtrl {
@@ -170,7 +168,6 @@ impl MeiGwCtrl {
         unsafe { ptr.read_volatile() }
     }
 
-    #[allow(dead_code)]
     fn write<A: PicBaseAddress>(&mut self, addr: &A, irq: u32, val: MeiGwCtrlValue) {
         let ptr = ptr::with_exposed_provenance_mut::<MeiGwCtrlValue>(self.offset(addr, irq));
         unsafe { ptr.write_volatile(val) }
@@ -284,13 +281,17 @@ impl InterruptController for VeerPic {
 
         const IRQ_PRIORITY: u32 = 1;
 
-        // Disable all interrupt sources at init and provide a default priority of 1 (lowest).
+        // Disable all interrupt sources at init, provide a default priority of 1 (lowest),
+        // and configure each gateway as level-triggered, active high. The gateway is
+        // written explicitly because an earlier boot stage may have changed it from its
+        // reset value.
         // It is up to the kernel driver or interrupt object to enable the interrupts (and
         // optionally change the priority).
         // Start at 1, as interrupt source 0 is reserved.
         for irq in 1..VeerPicConfig::MAX_IRQS {
             Self::disable_interrupt(irq);
             set_interrupt_priority(irq, IRQ_PRIORITY);
+            set_gateway_level_high(irq);
         }
 
         const GLOBAL_PRIORITY: u32 = 0;
@@ -430,4 +431,15 @@ fn set_global_priority(priority: u32) {
 fn set_interrupt_priority(irq: u32, priority: u32) {
     let mut ipr = MeiPL {};
     ipr.write(&CONTEXT_0, irq, MeiPLValue(priority));
+}
+
+fn set_gateway_level_high(irq: u32) {
+    let mut gateway = MeiGwCtrl {};
+    gateway.write(
+        &CONTEXT_0,
+        irq,
+        MeiGwCtrlValue(0)
+            .with_type_edge(false)
+            .with_polarity_low(false),
+    );
 }
