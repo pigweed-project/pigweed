@@ -13,58 +13,23 @@
 // the License.
 #pragma once
 
-#include <zephyr/kernel.h>
-#include <zephyr/logging/log.h>
-#include <zephyr/logging/log_ctrl.h>
+#include <stdarg.h>
 
-#include "pw_log_zephyr/config.h"
+#include "pw_preprocessor/compiler.h"
+#include "pw_preprocessor/util.h"
 
-// If the consumer defined PW_LOG_LEVEL use it, otherwise fallback to the global
-// CONFIG_PIGWEED_LOG_LEVEL set by Kconfig.
-#ifdef PW_LOG_LEVEL
-#if PW_LOG_LEVEL == PW_LOG_LEVEL_DEBUG
-// Map PW_LOG_LEVEL_DEBUG to LOG_LEVEL_DBG
-#define LOG_LEVEL LOG_LEVEL_DBG
-#elif PW_LOG_LEVEL == PW_LOG_LEVEL_INFO
-// Map PW_LOG_LEVEL_INFO to LOG_LEVEL_INF
-#define LOG_LEVEL LOG_LEVEL_INF
-#elif PW_LOG_LEVEL == PW_LOG_LEVEL_WARN
-// Map PW_LOG_LEVEL_WARN to LOG_LEVEL_WRN
-#define LOG_LEVEL LOG_LEVEL_WRN
-#elif (PW_LOG_LEVEL == PW_LOG_LEVEL_ERROR) ||  \
-    (PW_LOG_LEVEL == PW_LOG_LEVEL_CRITICAL) || \
-    (PW_LOG_LEVEL == PW_LOG_LEVEL_FATAL)
-// Map PW_LOG_LEVEL_(ERROR|CRITICAL|FATAL) to LOG_LEVEL_ERR
-#define LOG_LEVEL LOG_LEVEL_ERR
-#endif
-#else
-// Default to the Kconfig value
-#define LOG_LEVEL CONFIG_PIGWEED_LOG_LEVEL
-#endif
+PW_EXTERN_C_START
 
-LOG_MODULE_DECLARE(PW_LOG_ZEPHYR_MODULE_NAME, LOG_LEVEL);
+/// Emits a Pigweed log message through Zephyr's logging subsystem.
+///
+/// @param level Pigweed log level (`PW_LOG_LEVEL_*`).
+/// @param fmt Printf-style format string. Must have static storage duration
+///     (such as a string literal) because Zephyr deferred logging stores the
+///     format string pointer without copying it.
+void pw_log_zephyr_HandleLog(int level, const char* fmt, ...)
+    PW_PRINTF_FORMAT(2, 3);
 
-#define PW_HANDLE_LOG(level, module, flags, ...) \
-  do {                                           \
-    switch (level) {                             \
-      case PW_LOG_LEVEL_INFO:                    \
-        LOG_INF(module " " __VA_ARGS__);         \
-        break;                                   \
-      case PW_LOG_LEVEL_WARN:                    \
-        LOG_WRN(module " " __VA_ARGS__);         \
-        break;                                   \
-      case PW_LOG_LEVEL_ERROR:                   \
-      case PW_LOG_LEVEL_CRITICAL:                \
-        LOG_ERR(module " " __VA_ARGS__);         \
-        break;                                   \
-      case PW_LOG_LEVEL_FATAL:                   \
-        LOG_ERR(module " " __VA_ARGS__);         \
-        LOG_PANIC();                             \
-        k_panic();                               \
-        break;                                   \
-      case PW_LOG_LEVEL_DEBUG:                   \
-      default:                                   \
-        LOG_DBG(module " " __VA_ARGS__);         \
-        break;                                   \
-    }                                            \
-  } while (0)
+/// `va_list` overload of `pw_log_zephyr_HandleLog`.
+void pw_log_zephyr_HandleLogVaList(int level, const char* fmt, va_list args);
+
+PW_EXTERN_C_END

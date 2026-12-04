@@ -13,4 +13,25 @@
 // the License.
 #pragma once
 
+#include <zephyr/logging/log_core.h>
+
+#if defined(PW_LOG_ZEPHYR_CONFIG_HEADER)
+#include PW_LOG_ZEPHYR_CONFIG_HEADER
+#endif  // defined(PW_LOG_ZEPHYR_CONFIG_HEADER)
+
+/// Zephyr logging module name used to register Pigweed logs.
+#ifndef PW_LOG_ZEPHYR_MODULE_NAME
 #define PW_LOG_ZEPHYR_MODULE_NAME pigweed
+#endif  // PW_LOG_ZEPHYR_MODULE_NAME
+
+/// Maximum compiled-in Zephyr log level for the Pigweed log module.
+///
+/// Defaults to `CONFIG_PIGWEED_LOG_LEVEL` when defined by Kconfig, or
+/// `LOG_LEVEL_DBG` otherwise so per-file `PW_LOG_LEVEL` controls filtering.
+#ifndef PW_LOG_ZEPHYR_LOG_LEVEL
+#if defined(CONFIG_PIGWEED_LOG_LEVEL)
+#define PW_LOG_ZEPHYR_LOG_LEVEL CONFIG_PIGWEED_LOG_LEVEL
+#else
+#define PW_LOG_ZEPHYR_LOG_LEVEL LOG_LEVEL_DBG
+#endif  // defined(CONFIG_PIGWEED_LOG_LEVEL)
+#endif  // PW_LOG_ZEPHYR_LOG_LEVEL

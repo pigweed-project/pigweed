@@ -24,10 +24,9 @@ pw_add_library(pw_log_zephyr STATIC
     public_overrides
   PUBLIC_DEPS
     pw_log.facade
+    pw_preprocessor
   SOURCES
     log_zephyr.cc
-  PRIVATE_DEPS
-    pw_preprocessor
 )
 pw_zephyrize_libraries_ifdef(CONFIG_PIGWEED_LOG_ZEPHYR
     pw_log.facade

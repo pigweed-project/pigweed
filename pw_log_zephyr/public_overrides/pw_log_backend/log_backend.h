@@ -16,3 +16,11 @@
 // IWYU pragma: private, include "pw_log/log.h"
 
 #include "pw_log_zephyr/log_zephyr.h"  // IWYU pragma: export
+#include "pw_preprocessor/arguments.h"
+
+#define PW_HANDLE_LOG(level, module, flags, message, ...)                   \
+  do {                                                                      \
+    (void)(flags);                                                          \
+    pw_log_zephyr_HandleLog((level),                                        \
+                            module " " message PW_COMMA_ARGS(__VA_ARGS__)); \
+  } while (0)

@@ -65,9 +65,11 @@ where the application provides the handler.
 
 Setting the log level
 ---------------------
-In order to remain compatible with existing Pigweed code, the logging backend
-respects ``PW_LOG_LEVEL``. If set, the backend will translate the Pigweed log
-levels to their closest Zephyr counterparts:
+The ``pw_log`` facade filters logs per file with ``PW_LOG_LEVEL``. The Zephyr
+``pigweed`` log module sets its maximum compiled-in level from
+``CONFIG_PIGWEED_LOG_LEVEL``, or ``PW_LOG_ZEPHYR_LOG_LEVEL`` when configured
+outside Kconfig. Pigweed log levels map to their Zephyr counterparts as
+follows:
 
 +---------------------------+-------------------+
 | Pigweed                   | Zephyr            |
@@ -84,8 +86,5 @@ levels to their closest Zephyr counterparts:
 |                           |                   |
 | ``PW_LOG_LEVEL_FATAL``    |                   |
 +---------------------------+-------------------+
-
-Alternatively, it is also possible to set the Zephyr logging level directly via
-``CONFIG_PIGWEED_LOG_LEVEL``.
 
 .. _`Kconfig options`: https://docs.zephyrproject.org/latest/reference/logging/index.html#global-kconfig-options
