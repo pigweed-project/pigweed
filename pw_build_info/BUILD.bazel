@@ -12,11 +12,12 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
+load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
 load("//pw_build:pw_linker_script.bzl", "pw_linker_script")
-load("//pw_build:python.bzl", "pw_py_binary")
+load("//pw_build:python.bzl", "pw_py_binary", "pw_py_test")
 load(
     "//pw_build_info:substitute_workspace_status.bzl",
     "pw_substitute_workspace_status",
@@ -122,6 +123,17 @@ pw_cc_test(
 pw_py_binary(
     name = "substitute_workspace_status_tool",
     srcs = ["substitute_workspace_status_tool.py"],
+)
+
+pw_py_test(
+    name = "git_workspace_status_command_test",
+    size = "small",
+    srcs = ["git_workspace_status_command_test.py"],
+    data = ["git_workspace_status_command.sh"],
+    target_compatible_with = selects.with_or({
+        ("@platforms//os:linux", "@platforms//os:macos"): [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
 )
 
 # git_build_info

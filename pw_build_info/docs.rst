@@ -178,6 +178,44 @@ the workspace_status_command into source file templates. See
 Auto-generated headers in this module leverage this facility to expose
 workspace status information to C++.
 
+``git_workspace_status_command.sh`` emits the following stable keys:
+
+* ``STABLE_GIT_COMMIT``: Current ``HEAD`` commit SHA, ``UNKNOWN_COG_WORKSPACE``
+  in a CoG workspace, or ``unknown`` when the working directory is not a git
+  checkout.
+* ``STABLE_GIT_TREE_DIRTY``: ``1`` if uncommitted changes are present or the
+  state cannot be determined, otherwise ``0``.
+* ``STABLE_GIT_BRANCH``: Current short branch name (``HEAD`` when detached, or
+  ``unknown`` in a CoG workspace or a non-git checkout).
+
+  .. inclusive-language: disable
+
+* ``STABLE_GIT_UPSTREAM``: Upstream ref (e.g., ``origin/main``), or ``unknown``.
+  The script follows the branch's tracking chain (``@{u}``, through local
+  branches) until it reaches a ``refs/remotes/*`` ref. If that fails it uses
+  ``origin/HEAD`` only when it is explicitly configured; on a detached ``HEAD``
+  without ``origin/HEAD`` the value is ``unknown`` rather than a guess, since a
+  stale ``origin/main`` would list already-merged commits as local. On a
+  branch without a tracking ref it falls back to ``origin/main`` or
+  ``origin/master`` when present.
+
+  .. inclusive-language: enable
+
+* ``STABLE_GIT_MERGE_BASE``: Merge-base commit SHA between ``HEAD`` and
+  ``STABLE_GIT_UPSTREAM``, or ``unknown``.
+* ``STABLE_GIT_LOCAL_COMMIT_COUNT``: Total number of commits in
+  ``refs/remotes/<STABLE_GIT_UPSTREAM>..HEAD``, i.e. commits not reachable from
+  ``STABLE_GIT_UPSTREAM`` as of the build.
+* ``STABLE_GIT_LOCAL_COMMITS``: Tab-delimited single-line summaries (up to 64
+  commits, newest first) of ``refs/remotes/<STABLE_GIT_UPSTREAM>..HEAD``, each
+  as a 12-char abbreviated SHA and subject followed by ``Change-Id`` and
+  ``Reviewed-on`` trailers when present. Tabs and carriage returns in subjects
+  are replaced by spaces.
+
+Because these are ``STABLE_`` keys, stamped targets re-run whenever the branch,
+upstream, merge-base, or list of local commits changes, not only when ``HEAD``
+or the dirty state changes.
+
 Downstream projects may wish to provide their own workspace status script which
 invokes Pigweed-provided workspace status scripts, e.g.:
 
