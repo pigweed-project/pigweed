@@ -23,9 +23,7 @@ use regs::{rw_block_reg, rw_bool_field, rw_int_field};
 
 use crate::exceptions::{_start_trap, RiscVInterruptController};
 use crate::regs::Interrupt;
-use crate::regs::veer::{
-    MEIVT_NUM_ENTRIES, MeiCPCT, MeiCPCTVal, MeiHAP, MeiPT, MeiPTVal, MeiVT, MeiVTVal,
-};
+use crate::regs::veer::{MEIVT_NUM_ENTRIES, MeiHAP, MeiPT, MeiPTVal, MeiVT, MeiVTVal};
 use crate::timer;
 
 const LOG_INTERRUPTS: bool = false;
@@ -242,9 +240,8 @@ impl RiscVInterruptController for VeerPic {
 
 impl VeerPic {
     fn external_interrupt(from_userspace: bool) {
-        // Claim the interrupt.  The VeeR document leads me to believe that I
-        // need to write to MEICPCT to capture the interrupt value into meihap.
-        MeiCPCT::write(MeiCPCTVal::default());
+        // The core captures the claim ID in MEIHAP when it takes the interrupt
+        // and redirects through MEIVT, so read it directly.
         let meihap = MeiHAP::read();
         let irq = u32::from(meihap.claimid());
 
