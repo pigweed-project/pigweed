@@ -233,6 +233,22 @@ class CppStringLiteralTest(unittest.TestCase):
         self.assertEqual(cpp.string_literal(b"\xff\xfeG"), r'"\xff\xfeG"')
         self.assertEqual(cpp.string_literal(b"\xff\na"), r'"\xff\na"')
 
+    def test_repeated_question_marks(self) -> None:
+        self.assertEqual(cpp.string_literal("?"), '"?"')
+        self.assertEqual(cpp.string_literal("What?"), '"What?"')
+        self.assertEqual(cpp.string_literal("??-"), r'"?\?-"')
+        self.assertEqual(cpp.string_literal("???/"), r'"?\?\?/"')
+        self.assertEqual(cpp.string_literal(b"?\xff?"), r'"?\xff?"')
+        self.assertEqual(cpp.string_literal(b'?"?'), r'"?\"?"')
+        self.assertEqual(
+            cpp.string_literal(b"\xe3??-/"),
+            r'"\xe3?\?-/"',
+        )
+        self.assertEqual(
+            cpp.string_literal(b"??\n??="),
+            r'"?\?\n?\?="',
+        )
+
 
 class CppDocCommentTest(unittest.TestCase):
     """Tests C++ /// doc comment generation."""

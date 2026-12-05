@@ -755,9 +755,12 @@ _STRING_ESCAPES: dict[int, str] = {
 
 def _string_literal_parts(data: bytes) -> Iterator[str]:
     hex_byte = False
+    prev_question_mark = False
     yield '"'
 
     for byte in data:
+        was_question_mark = prev_question_mark
+        prev_question_mark = False
         if byte in _STRING_ESCAPES:
             hex_byte = False
             yield _STRING_ESCAPES[byte]
@@ -767,7 +770,12 @@ def _string_literal_parts(data: bytes) -> Iterator[str]:
             if hex_byte and (char.isdigit() or "a" <= char.lower() <= "f"):
                 yield '""'  # Split literal so \x doesn't absorb this hex digit.
             hex_byte = False
-            yield char
+            if char == "?":
+                # Escape consecutive '?' to avoid C++ trigraphs (e.g. "??-").
+                yield r"\?" if was_question_mark else "?"
+                prev_question_mark = True
+            else:
+                yield char
             continue
 
         hex_byte = True
