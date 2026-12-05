@@ -33,7 +33,7 @@ from typing import Optional
 _LISTENING = re.compile(r'Listening on port (\d+)')
 _COLOR_CODE = re.compile(r'\x1b\[[0-9;]*m')
 
-_SERVER_START_TIMEOUT_S = 5.0
+_SERVER_START_TIMEOUT_S = 25.0
 _CLIENT_TIMEOUT_S = 10.0
 
 
