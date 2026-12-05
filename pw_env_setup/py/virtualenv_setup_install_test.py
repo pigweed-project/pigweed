@@ -33,7 +33,12 @@ _TIMEOUT_OUTPUT = (
     "HTTPSConnectionPool(host='files.pythonhosted.org', port=443): "
     'Read timed out.\n'
 )
+_INVALID_WHEEL_OUTPUT = (
+    "ERROR: Wheel 'pip' located at "
+    '/tmp/pip-unpack-123/pip-26.2.1-py3-none-any.whl is invalid.\n'
+)
 _RESOLUTION_OUTPUT = 'ERROR: ResolutionImpossible: conflicting dependencies\n'
+_INVALID_REQUIREMENT_OUTPUT = "ERROR: Invalid requirement: 'foo===bar'\n"
 
 
 def _fake_check_call(outputs):
@@ -82,6 +87,20 @@ class CheckCallTest(unittest.TestCase):
         self.assertIn('ReadTimeoutError', out.getvalue())
         self.assertIn('retrying', out.getvalue())
 
+    def test_retries_invalid_wheel_error(self, unused_sleep) -> None:
+        out = io.StringIO()
+        with mock.patch.object(
+            install.subprocess,
+            'check_call',
+            side_effect=_fake_check_call([_INVALID_WHEEL_OUTPUT, None]),
+        ) as check_call:
+            install._check_call(
+                ['pip', 'install'], retry_on_network_errors=True, stdout=out
+            )
+        self.assertEqual(check_call.call_count, 2)
+        self.assertIn('is invalid.', out.getvalue())
+        self.assertIn('retrying', out.getvalue())
+
     def test_gives_up_after_max_attempts(self, unused_sleep) -> None:
         out = io.StringIO()
         attempts = install._NETWORK_COMMAND_ATTEMPTS
@@ -97,18 +116,26 @@ class CheckCallTest(unittest.TestCase):
         self.assertEqual(check_call.call_count, attempts)
 
     def test_does_not_retry_non_network_error(self, unused_sleep) -> None:
-        out = io.StringIO()
-        with mock.patch.object(
-            install.subprocess,
-            'check_call',
-            side_effect=_fake_check_call([_RESOLUTION_OUTPUT]),
-        ) as check_call:
-            with self.assertRaises(subprocess.CalledProcessError):
-                install._check_call(
-                    ['pip', 'install'], retry_on_network_errors=True, stdout=out
-                )
-        self.assertEqual(check_call.call_count, 1)
-        self.assertIn('ResolutionImpossible', out.getvalue())
+        for output in (
+            _RESOLUTION_OUTPUT,
+            _INVALID_REQUIREMENT_OUTPUT,
+            "ERROR: Wheel 'pip' is invalid.\n",
+        ):
+            with self.subTest(output=output):
+                out = io.StringIO()
+                with mock.patch.object(
+                    install.subprocess,
+                    'check_call',
+                    side_effect=_fake_check_call([output]),
+                ) as check_call:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        install._check_call(
+                            ['pip', 'install'],
+                            retry_on_network_errors=True,
+                            stdout=out,
+                        )
+                self.assertEqual(check_call.call_count, 1)
+                self.assertIn(output.strip(), out.getvalue())
 
     def test_does_not_retry_by_default(self, unused_sleep) -> None:
         out = io.StringIO()

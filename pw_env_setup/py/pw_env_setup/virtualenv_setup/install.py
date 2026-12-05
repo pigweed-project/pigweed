@@ -60,6 +60,13 @@ _TRANSIENT_NETWORK_ERRORS = (
     'Temporary failure in name resolution',
 )
 
+# Regex patterns in pip output that indicate a transient network failure, such
+# as a truncated wheel download that fails validation without raising a socket
+# error.
+_TRANSIENT_NETWORK_PATTERNS = (
+    re.compile(r"ERROR: Wheel '[^'\r\n]+' located at [^\r\n]+ is invalid\."),
+)
+
 
 def _is_windows() -> bool:
     return platform.system().lower() == 'windows'
@@ -114,7 +121,9 @@ def _required_packages(requirements):
 
 def _is_transient_network_failure(output: str) -> bool:
     """Returns whether command output indicates a transient network error."""
-    return any(error in output for error in _TRANSIENT_NETWORK_ERRORS)
+    return any(error in output for error in _TRANSIENT_NETWORK_ERRORS) or any(
+        pattern.search(output) for pattern in _TRANSIENT_NETWORK_PATTERNS
+    )
 
 
 def _pip_network_env() -> dict[str, str]:
