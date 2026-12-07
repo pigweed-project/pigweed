@@ -19,16 +19,18 @@
 
 namespace bt::hci {
 
-// The request can be in three possible states:
+// The request can be in five possible states:
 enum class RequestState : uint8_t {
-  // The connection request is still pending
+  // The connection request is still pending.
   kPending,
-  // The connection request was intentionally cancelled
+  // The connection request was intentionally canceled.
   kCanceled,
-  // The connection request timed out whilst waiting for a response
+  // The connection request timed out whilst waiting for a response.
   kTimedOut,
-  // The connection request has succeeded
+  // The connection request has succeeded.
   kSuccess,
+  // The connection request failed with an error from the controller.
+  kFailed,
 };
 
 // This class represents a pending request by the BrEdr connector to initiate an

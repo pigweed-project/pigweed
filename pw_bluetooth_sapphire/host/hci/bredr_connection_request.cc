@@ -86,10 +86,10 @@ void BrEdrConnectionRequest::CreateConnection(
     Result<> status = event.ToResult();
     if (status.is_error()) {
       on_command_fail_cb(status, peer_id);
-    } else {
+    } else if (self->state_ == RequestState::kPending) {
       // The request was started but has not completed; initiate the command
       // timeout period. NOTE: The request will complete when the controller
-      // asynchronously notifies us of with a BrEdr Connection Complete event.
+      // asynchronously notifies us with a BR/EDR Connection Complete event.
       self->timeout_task_.PostAfter(timeout);
     }
   };
@@ -117,21 +117,22 @@ Result<> BrEdrConnectionRequest::CompleteRequest(Result<> status) {
          bt_str(peer_id_));
   timeout_task_.Cancel();
 
-  if (status.is_error()) {
-    if (state_ == RequestState::kTimedOut) {
-      return ToResult(HostError::kTimedOut);
-    }
-    if (status ==
-        ToResult(pw::bluetooth::emboss::StatusCode::UNKNOWN_CONNECTION_ID)) {
-      // The "Unknown Connection Identifier" error code is returned if this
-      // event was sent due to a successful cancellation via the
-      // HCI_Create_Connection_Cancel command
-      // See Core Spec v5.0 Vol 2, Part E, Section 7.1.7
-      state_ = RequestState::kCanceled;
-      return ToResult(HostError::kCanceled);
-    }
+  if (state_ == RequestState::kCanceled) {
+    return ToResult(HostError::kCanceled);
   }
-  state_ = RequestState::kSuccess;
+  if (state_ == RequestState::kTimedOut) {
+    return ToResult(HostError::kTimedOut);
+  }
+  if (status ==
+      ToResult(pw::bluetooth::emboss::StatusCode::UNKNOWN_CONNECTION_ID)) {
+    // The "Unknown Connection Identifier" error code is returned if this
+    // event was sent due to a successful cancellation via the
+    // HCI_Create_Connection_Cancel command.
+    // See Core Spec v6.2, Vol 4, Part E, Section 7.1.7.
+    state_ = RequestState::kCanceled;
+    return ToResult(HostError::kCanceled);
+  }
+  state_ = status.is_ok() ? RequestState::kSuccess : RequestState::kFailed;
   return status;
 }
 
@@ -147,10 +148,10 @@ void BrEdrConnectionRequest::Timeout() {
 }
 
 bool BrEdrConnectionRequest::Cancel() {
-  if (state_ == RequestState::kSuccess) {
+  if (state_ == RequestState::kSuccess || state_ == RequestState::kFailed) {
     bt_log(DEBUG,
            "hci-bredr",
-           "connection has already succeeded (peer: %s)",
+           "connection request has already completed (peer: %s)",
            bt_str(peer_id_));
     return false;
   }
@@ -161,8 +162,6 @@ bool BrEdrConnectionRequest::Cancel() {
            bt_str(peer_id_));
     return false;
   }
-  // TODO(fxbug.dev/42143836) - We should correctly handle cancels due to a
-  // disconnect call during a pending connection creation attempt
   bt_log(INFO,
          "hci-bredr",
          "canceling connection request (peer: %s)",
@@ -172,6 +171,10 @@ bool BrEdrConnectionRequest::Cancel() {
   return true;
 }
 
-BrEdrConnectionRequest::~BrEdrConnectionRequest() { Cancel(); }
+BrEdrConnectionRequest::~BrEdrConnectionRequest() {
+  if (state_ == RequestState::kPending) {
+    Cancel();
+  }
+}
 
 }  // namespace bt::hci

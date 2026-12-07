@@ -108,6 +108,7 @@ pw_test("hci_test") {
     "advertising_handle_map_test.cc",
     "advertising_packet_filter_test.cc",
     "android_batch_low_energy_scanner_test.cc",
+    "bredr_connection_request_test.cc",
     "connection_test.cc",
     "discovery_filter_test.cc",
     "extended_low_energy_advertiser_test.cc",
