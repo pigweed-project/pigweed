@@ -17,7 +17,6 @@
 #include <memory>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
-#include "pw_bluetooth_sapphire/internal/host/common/slab_buffer.h"
 
 namespace bt {
 

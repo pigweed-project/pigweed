@@ -35,9 +35,7 @@ class TxEngine {
   class TxChannel {
    public:
     virtual ~TxChannel() = default;
-    // Callback that a TxEngine uses to deliver a PDU to lower layers. The
-    // callee may assume that the ByteBufferPtr owns an instance of a
-    // DynamicByteBuffer or SlabBuffer.
+    // Callback that a TxEngine uses to deliver a PDU to lower layers.
     virtual void SendFrame(ByteBufferPtr pdu) = 0;
     // Callback that a TxEngine uses to retrieve the next SDU queued in the
     // channel. If the queue is empty, this callback should return

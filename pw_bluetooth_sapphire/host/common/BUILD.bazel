@@ -67,7 +67,6 @@ cc_library(
         "public/pw_bluetooth_sapphire/internal/host/common/random.h",
         "public/pw_bluetooth_sapphire/internal/host/common/retire_log.h",
         "public/pw_bluetooth_sapphire/internal/host/common/slab_allocator.h",
-        "public/pw_bluetooth_sapphire/internal/host/common/slab_buffer.h",
         "public/pw_bluetooth_sapphire/internal/host/common/smart_task.h",
         "public/pw_bluetooth_sapphire/internal/host/common/supplement_data.h",
         "public/pw_bluetooth_sapphire/internal/host/common/to_string.h",
