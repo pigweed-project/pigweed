@@ -285,6 +285,10 @@ common --noincompatible_disallow_empty_glob
 # is flipped to True when the Fuchsia platform is being built.
 common --@rules_fuchsia//fuchsia/flags:fuchsia_targets_enabled=false
 common:fuchsia --platforms=//targets/fuchsia:fuchsia_host
+# TODO: https://pwbug.dev/572017117 - @fuchsia_sdk//clang:libcxx_resources
+# references runtime libraries in @fuchsia_clang without exports_files(),
+# which fails Bazel 10's --incompatible_no_implicit_file_export.
+common:fuchsia --noincompatible_no_implicit_file_export
 
 # Configs for RP2xxx platforms.
 build:rp2040 --platforms=@pigweed//targets/rp2040
