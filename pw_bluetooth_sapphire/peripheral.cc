@@ -37,11 +37,14 @@ pw::expected<bt::AdvertisingData, AdvertiseError> AdvertisingDataFrom(
     const pw::bluetooth::low_energy::AdvertisingData& data_in) {
   bt::AdvertisingData data_out;
 
-  if (!data_out.SetLocalName(std::string(data_in.name))) {
+  if (!data_in.name.empty() &&
+      !data_out.SetLocalName(std::string(data_in.name))) {
     return pw::unexpected(AdvertiseError::kAdvertisingDataTooLong);
   }
 
-  data_out.SetAppearance(static_cast<uint16_t>(data_in.appearance));
+  if (data_in.appearance != pw::bluetooth::Appearance::kUnknown) {
+    data_out.SetAppearance(static_cast<uint16_t>(data_in.appearance));
+  }
 
   for (const bluetooth::Uuid& service_uuid : data_in.service_uuids) {
     if (!data_out.AddServiceUuid(UuidFrom(service_uuid))) {
@@ -134,7 +137,8 @@ async2::OptionalValueFuture<Peripheral::AdvertiseResult> Peripheral::Advertise(
   }
   bt::AdvertisingData data = std::move(data_result.value());
   bt::AdvertisingData scan_response;
-  bool include_tx_power_level = parameters.data.include_tx_power_level;
+  bool include_adv_tx_power_level = parameters.data.include_tx_power_level;
+  bool include_scan_rsp_tx_power_level = false;
 
   // TODO: https://pwbug.dev/377301546 - Use parameters.interval_range & update
   // internal API to accept a range instead of AdvertisingInterval.
@@ -169,6 +173,8 @@ async2::OptionalValueFuture<Peripheral::AdvertiseResult> Peripheral::Advertise(
             pw::unexpected(scan_response_result.error()));
       }
       scan_response = std::move(scan_response_result.value());
+      include_scan_rsp_tx_power_level =
+          legacy->scan_response->include_tx_power_level;
     }
 
     if (legacy->connection_options.has_value()) {
@@ -195,6 +201,8 @@ async2::OptionalValueFuture<Peripheral::AdvertiseResult> Peripheral::Advertise(
             pw::unexpected(scan_response_result.error()));
       }
       scan_response = std::move(scan_response_result.value());
+      include_scan_rsp_tx_power_level =
+          scan_response_param->include_tx_power_level;
     } else if (const ConnectionOptions* connection_options =
                    std::get_if<ConnectionOptions>(&extended->configuration)) {
       connectable.emplace();
@@ -231,7 +239,8 @@ async2::OptionalValueFuture<Peripheral::AdvertiseResult> Peripheral::Advertise(
                         interval,
                         extended_pdu,
                         anonymous,
-                        include_tx_power_level,
+                        include_adv_tx_power_level,
+                        include_scan_rsp_tx_power_level,
                         connection_options = std::move(connectable),
                         address_type,
                         cb = std::move(callback)](pw::async::Context&,
@@ -245,7 +254,8 @@ async2::OptionalValueFuture<Peripheral::AdvertiseResult> Peripheral::Advertise(
                                         interval,
                                         extended_pdu,
                                         anonymous,
-                                        include_tx_power_level,
+                                        include_adv_tx_power_level,
+                                        include_scan_rsp_tx_power_level,
                                         std::move(connection_options),
                                         address_type,
                                         std::move(cb));

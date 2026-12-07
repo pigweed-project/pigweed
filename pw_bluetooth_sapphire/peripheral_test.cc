@@ -112,16 +112,45 @@ TEST_F(PeripheralTest,
   auto& advertisement =
       adapter().fake_le()->registered_advertisements().begin()->second;
   EXPECT_EQ(advertisement.data.local_name()->name, parameters.data.name);
-  EXPECT_EQ(advertisement.data.appearance(),
-            static_cast<uint16_t>(pw::bluetooth::Appearance::kUnknown));
+  EXPECT_EQ(advertisement.data.appearance(), std::nullopt);
   EXPECT_FALSE(advertisement.extended_pdu);
-  EXPECT_FALSE(advertisement.include_tx_power_level);
+  EXPECT_FALSE(advertisement.include_adv_tx_power_level);
+  EXPECT_FALSE(advertisement.include_scan_rsp_tx_power_level);
   EXPECT_FALSE(advertisement.connectable);
   EXPECT_FALSE(advertisement.anonymous);
 
   advertised_peripheral.reset();
   dispatcher().RunUntilIdle();
   ASSERT_EQ(adapter().fake_le()->registered_advertisements().size(), 0u);
+}
+
+TEST_F(PeripheralTest, StartAdvertisingWithEmptyDataOmitsNameAndAppearance) {
+  Peripheral2::AdvertisingParameters parameters;
+
+  AdvertisedPeripheral2::Ptr advertised_peripheral =
+      AdvertiseExpectSuccess(parameters);
+
+  ASSERT_EQ(adapter().fake_le()->registered_advertisements().size(), 1u);
+  auto& advertisement =
+      adapter().fake_le()->registered_advertisements().begin()->second;
+  EXPECT_EQ(advertisement.data.local_name(), std::nullopt);
+  EXPECT_EQ(advertisement.data.appearance(), std::nullopt);
+  EXPECT_EQ(advertisement.data.CalculateBlockSize(/*include_flags=*/false), 0u);
+}
+
+TEST_F(PeripheralTest, StartAdvertisingWithAppearance) {
+  Peripheral2::AdvertisingParameters parameters;
+  parameters.data.appearance = pw::bluetooth::Appearance::kPhone;
+
+  AdvertisedPeripheral2::Ptr advertised_peripheral =
+      AdvertiseExpectSuccess(parameters);
+
+  ASSERT_EQ(adapter().fake_le()->registered_advertisements().size(), 1u);
+  auto& advertisement =
+      adapter().fake_le()->registered_advertisements().begin()->second;
+  EXPECT_EQ(advertisement.data.local_name(), std::nullopt);
+  EXPECT_EQ(advertisement.data.appearance(),
+            static_cast<uint16_t>(pw::bluetooth::Appearance::kPhone));
 }
 
 TEST_F(PeripheralTest, StartAdvertisingWithTooLongName) {
@@ -266,6 +295,62 @@ TEST_F(PeripheralTest, StartAdvertisingWithLegacyProcedureWithScanResponse) {
   auto& advertisement =
       adapter().fake_le()->registered_advertisements().begin()->second;
   EXPECT_EQ(advertisement.scan_response.local_name()->name, "robot");
+  EXPECT_FALSE(advertisement.include_adv_tx_power_level);
+  EXPECT_FALSE(advertisement.include_scan_rsp_tx_power_level);
+}
+
+TEST_F(PeripheralTest, StartAdvertisingWithAdvTxPowerLevelOnly) {
+  Peripheral2::AdvertisingParameters parameters;
+  parameters.data.include_tx_power_level = true;
+  pw::bluetooth::low_energy::AdvertisingData scan_rsp;
+  scan_rsp.name = "robot";
+  parameters.procedure = Peripheral2::LegacyAdvertising{
+      .scan_response = std::move(scan_rsp), .connection_options = std::nullopt};
+
+  AdvertisedPeripheral2::Ptr advertised_peripheral =
+      AdvertiseExpectSuccess(parameters);
+
+  ASSERT_EQ(adapter().fake_le()->registered_advertisements().size(), 1u);
+  auto& advertisement =
+      adapter().fake_le()->registered_advertisements().begin()->second;
+  EXPECT_TRUE(advertisement.include_adv_tx_power_level);
+  EXPECT_FALSE(advertisement.include_scan_rsp_tx_power_level);
+}
+
+TEST_F(PeripheralTest, StartAdvertisingWithLegacyScanResponseTxPowerLevelOnly) {
+  pw::bluetooth::low_energy::AdvertisingData scan_rsp;
+  scan_rsp.include_tx_power_level = true;
+  Peripheral2::AdvertisingParameters parameters;
+  parameters.procedure = Peripheral2::LegacyAdvertising{
+      .scan_response = std::move(scan_rsp), .connection_options = std::nullopt};
+
+  AdvertisedPeripheral2::Ptr advertised_peripheral =
+      AdvertiseExpectSuccess(parameters);
+
+  ASSERT_EQ(adapter().fake_le()->registered_advertisements().size(), 1u);
+  auto& advertisement =
+      adapter().fake_le()->registered_advertisements().begin()->second;
+  EXPECT_FALSE(advertisement.include_adv_tx_power_level);
+  EXPECT_TRUE(advertisement.include_scan_rsp_tx_power_level);
+}
+
+TEST_F(PeripheralTest,
+       StartAdvertisingWithLegacyAdvAndScanResponseTxPowerLevel) {
+  pw::bluetooth::low_energy::AdvertisingData scan_rsp;
+  scan_rsp.include_tx_power_level = true;
+  Peripheral2::AdvertisingParameters parameters;
+  parameters.data.include_tx_power_level = true;
+  parameters.procedure = Peripheral2::LegacyAdvertising{
+      .scan_response = std::move(scan_rsp), .connection_options = std::nullopt};
+
+  AdvertisedPeripheral2::Ptr advertised_peripheral =
+      AdvertiseExpectSuccess(parameters);
+
+  ASSERT_EQ(adapter().fake_le()->registered_advertisements().size(), 1u);
+  auto& advertisement =
+      adapter().fake_le()->registered_advertisements().begin()->second;
+  EXPECT_TRUE(advertisement.include_adv_tx_power_level);
+  EXPECT_TRUE(advertisement.include_scan_rsp_tx_power_level);
 }
 
 TEST_F(PeripheralTest,
@@ -348,6 +433,57 @@ TEST_F(PeripheralTest, StartAdvertisingWithExtendedProcedureWithScanResponse) {
       adapter().fake_le()->registered_advertisements().begin()->second;
   EXPECT_EQ(advertisement.scan_response.local_name()->name, "robot");
   EXPECT_FALSE(advertisement.anonymous);
+  EXPECT_FALSE(advertisement.include_adv_tx_power_level);
+  EXPECT_FALSE(advertisement.include_scan_rsp_tx_power_level);
+}
+
+TEST_F(PeripheralTest,
+       StartAdvertisingWithExtendedScanResponseTxPowerLevelOnly) {
+  Peripheral2::ScanResponse scan_rsp;
+  scan_rsp.include_tx_power_level = true;
+  Peripheral2::AdvertisingParameters parameters;
+  parameters.procedure = Peripheral2::ExtendedAdvertising{
+      .configuration = scan_rsp,
+      .tx_power = std::nullopt,
+      .primary_phy = pw::bluetooth::low_energy::Phy::k1Megabit,
+      .secondary_phy = pw::bluetooth::low_energy::Phy::k1Megabit};
+
+  AdvertisedPeripheral2::Ptr advertised_peripheral =
+      AdvertiseExpectSuccess(parameters);
+
+  ASSERT_EQ(adapter().fake_le()->registered_advertisements().size(), 1u);
+  auto& advertisement =
+      adapter().fake_le()->registered_advertisements().begin()->second;
+  EXPECT_EQ(advertisement.data.CalculateBlockSize(/*include_flags=*/false), 0u);
+  EXPECT_EQ(
+      advertisement.scan_response.CalculateBlockSize(/*include_flags=*/false),
+      0u);
+  EXPECT_TRUE(advertisement.extended_pdu);
+  EXPECT_FALSE(advertisement.include_adv_tx_power_level);
+  EXPECT_TRUE(advertisement.include_scan_rsp_tx_power_level);
+}
+
+TEST_F(PeripheralTest,
+       StartAdvertisingWithExtendedAdvAndScanResponseTxPowerLevel) {
+  Peripheral2::ScanResponse scan_rsp;
+  scan_rsp.include_tx_power_level = true;
+  Peripheral2::AdvertisingParameters parameters;
+  parameters.data.include_tx_power_level = true;
+  parameters.procedure = Peripheral2::ExtendedAdvertising{
+      .configuration = scan_rsp,
+      .tx_power = std::nullopt,
+      .primary_phy = pw::bluetooth::low_energy::Phy::k1Megabit,
+      .secondary_phy = pw::bluetooth::low_energy::Phy::k1Megabit};
+
+  AdvertisedPeripheral2::Ptr advertised_peripheral =
+      AdvertiseExpectSuccess(parameters);
+
+  ASSERT_EQ(adapter().fake_le()->registered_advertisements().size(), 1u);
+  auto& advertisement =
+      adapter().fake_le()->registered_advertisements().begin()->second;
+  EXPECT_TRUE(advertisement.extended_pdu);
+  EXPECT_TRUE(advertisement.include_adv_tx_power_level);
+  EXPECT_TRUE(advertisement.include_scan_rsp_tx_power_level);
 }
 
 TEST_F(PeripheralTest,

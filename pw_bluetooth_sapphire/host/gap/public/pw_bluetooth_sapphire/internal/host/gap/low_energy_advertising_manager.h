@@ -98,6 +98,11 @@ class LowEnergyAdvertisingManager final {
   // Returns false if the parameters represent an invalid advertisement:
   //  * if |anonymous| is true but |callback| is set
   //
+  // If |include_adv_tx_power_level| is true, the controller's TX power level
+  // is included in the advertising data. If |include_scan_rsp_tx_power_level|
+  // is true, the controller's TX power level is included in the scan response
+  // data.
+  //
   // |status_callback| may be called synchronously within this function.
   // |status_callback| provides one of:
   //  - an |advertisement_id|, which can be used to stop advertising
@@ -120,7 +125,8 @@ class LowEnergyAdvertisingManager final {
                         AdvertisingInterval interval,
                         bool extended_pdu,
                         bool anonymous,
-                        bool include_tx_power_level,
+                        bool include_adv_tx_power_level,
+                        bool include_scan_rsp_tx_power_level,
                         std::optional<DeviceAddress::Type> address_type,
                         AdvertisingStatusCallback status_callback);
 

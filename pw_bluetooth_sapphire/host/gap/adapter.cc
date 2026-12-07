@@ -159,7 +159,8 @@ class AdapterImpl final : public Adapter {
         AdvertisingInterval interval,
         bool extended_pdu,
         bool anonymous,
-        bool include_tx_power_level,
+        bool include_adv_tx_power_level,
+        bool include_scan_rsp_tx_power_level,
         std::optional<ConnectableAdvertisingParameters> connectable,
         std::optional<DeviceAddress::Type> address_type,
         AdvertisingStatusCallback status_callback) override {
@@ -195,7 +196,8 @@ class AdapterImpl final : public Adapter {
           interval,
           extended_pdu,
           anonymous,
-          include_tx_power_level,
+          include_adv_tx_power_level,
+          include_scan_rsp_tx_power_level,
           address_type,
           std::move(status_callback));
       adapter_->metrics_.le.start_advertising_events.Add();

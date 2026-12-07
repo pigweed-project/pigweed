@@ -259,7 +259,8 @@ void LowEnergyAdvertisingManager::StartAdvertising(
     AdvertisingInterval interval,
     bool extended_pdu,
     bool anonymous,
-    bool include_tx_power_level,
+    bool include_adv_tx_power_level,
+    bool include_scan_rsp_tx_power_level,
     std::optional<DeviceAddress::Type> address_type,
     AdvertisingStatusCallback status_callback) {
   // Can't be anonymous and connectable
@@ -300,8 +301,8 @@ void LowEnergyAdvertisingManager::StartAdvertising(
       AdvFlag::kLEGeneralDiscoverableMode,
       extended_pdu,
       anonymous,
-      include_tx_power_level,
-      /*init_include_scan_rsp_tx_power_level=*/false,
+      include_adv_tx_power_level,
+      include_scan_rsp_tx_power_level,
       tx_power);
 
   auto self = weak_self_.GetWeakPtr();

@@ -58,6 +58,8 @@ struct AdvertisementStatus {
   uint32_t interval_max;
   int8_t tx_power;
   bool extended_pdu;
+  bool include_adv_tx_power_level;
+  bool include_scan_rsp_tx_power_level;
   hci::LowEnergyAdvertiser::ConnectionCallback connect_cb;
 };
 
@@ -119,6 +121,9 @@ class FakeLowEnergyAdvertiser final : public hci::LowEnergyAdvertiser {
     new_status.tx_power = options.max_tx_power;
     new_status.anonymous = options.anonymous;
     new_status.extended_pdu = options.extended_pdu;
+    new_status.include_adv_tx_power_level = options.include_adv_tx_power_level;
+    new_status.include_scan_rsp_tx_power_level =
+        options.include_scan_rsp_tx_power_level;
     AdvertisementId adv_id(next_id_++);
     ads_->emplace(adv_id, std::move(new_status));
     result_callback(fit::ok(adv_id));
@@ -339,7 +344,8 @@ class LowEnergyAdvertisingManagerTest : public TestingBase {
                                   interval,
                                   /*extended_pdu=*/false,
                                   /*anonymous=*/false,
-                                  /*include_tx_power_level=*/false,
+                                  /*include_adv_tx_power_level=*/false,
+                                  /*include_scan_rsp_tx_power_level=*/false,
                                   /*address_type=*/std::nullopt,
                                   GetSuccessCallback());
       RunUntilIdle();
@@ -415,7 +421,8 @@ class LowEnergyAdvertisingManagerTest : public TestingBase {
                                   interval,
                                   /*extended_pdu=*/false,
                                   /*anonymous=*/false,
-                                  /*include_tx_power_level=*/false,
+                                  /*include_adv_tx_power_level=*/false,
+                                  /*include_scan_rsp_tx_power_level=*/false,
                                   /*address_type=*/std::nullopt,
                                   GetSuccessCallback());
       RunUntilIdle();
@@ -498,7 +505,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, Success) {
                               kTestInterval,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
 
@@ -519,7 +527,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, DataSize) {
                               kTestInterval,
                               /*extended_pdu=*/true,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
 
@@ -534,7 +543,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, DataSize) {
                               kTestInterval,
                               /*extended_pdu=*/true,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetErrorCallback());
 
@@ -556,7 +566,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, RegisterUnregister) {
                               kTestInterval,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
 
@@ -583,7 +594,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, AdvertiserError) {
                               kTestInterval,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetErrorCallback());
   RunUntilIdle();
@@ -608,7 +620,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, ConnectCallback) {
                               kTestInterval,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
 
@@ -643,7 +656,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, ConnectAdvertiseError) {
                               kTestInterval,
                               /*extended_pdu=*/false,
                               /*anonymous=*/true,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetErrorCallback());
 
@@ -658,7 +672,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, SendsCorrectData) {
                               kTestInterval,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
 
@@ -689,7 +704,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, ConnectableAdvertisingIntervals) {
                               AdvertisingInterval::FAST1,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
   RunUntilIdle();
@@ -705,7 +721,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, ConnectableAdvertisingIntervals) {
                               AdvertisingInterval::FAST2,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
   RunUntilIdle();
@@ -721,7 +738,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, ConnectableAdvertisingIntervals) {
                               AdvertisingInterval::SLOW,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
   RunUntilIdle();
@@ -745,7 +763,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, NonConnectableAdvertisingIntervals) {
                               AdvertisingInterval::FAST1,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
   RunUntilIdle();
@@ -761,7 +780,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, NonConnectableAdvertisingIntervals) {
                               AdvertisingInterval::FAST2,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
   RunUntilIdle();
@@ -777,7 +797,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, NonConnectableAdvertisingIntervals) {
                               AdvertisingInterval::SLOW,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
   RunUntilIdle();
@@ -795,7 +816,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, AdvertisePublicAddress) {
                               AdvertisingInterval::FAST1,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               DeviceAddress::Type::kLEPublic,
                               GetSuccessCallback());
   RunUntilIdle();
@@ -814,7 +836,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, AdvertiseRandomAddress) {
                               AdvertisingInterval::FAST1,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               GetSuccessCallback());
   RunUntilIdle();
@@ -835,7 +858,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, DestroyingInstanceStopsAdvertisement) {
                                 AdvertisingInterval::FAST1,
                                 /*extended_pdu=*/false,
                                 /*anonymous=*/false,
-                                /*include_tx_power_level=*/false,
+                                /*include_adv_tx_power_level=*/false,
+                                /*include_scan_rsp_tx_power_level=*/false,
                                 /*address_type=*/std::nullopt,
                                 [&](AdvertisementInstance i, auto status) {
                                   ASSERT_EQ(fit::ok(), status);
@@ -859,7 +883,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, MovingIntoInstanceStopsAdvertisement) {
                               AdvertisingInterval::FAST1,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               [&](AdvertisementInstance i, auto status) {
                                 ASSERT_EQ(fit::ok(), status);
@@ -884,7 +909,8 @@ TEST_F(LowEnergyAdvertisingManagerTest,
                               AdvertisingInterval::FAST1,
                               /*extended_pdu=*/false,
                               /*anonymous=*/false,
-                              /*include_tx_power_level=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
                               /*address_type=*/std::nullopt,
                               [&](AdvertisementInstance i, auto status) {
                                 ASSERT_EQ(fit::ok(), status);
@@ -1007,6 +1033,32 @@ TEST_F(LowEnergyAdvertisingManagerTest, SetAdvertisingTxPower) {
       AdvertisingInterval::FAST1,
       /*connectable=*/true,
       /*expected_default_power=*/hci_spec::kLEAdvertisingTxPowerMax);
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, ForwardsIncludeTxPowerFlags) {
+  for (bool include_adv : {false, true}) {
+    for (bool include_scan_rsp : {false, true}) {
+      adv_mgr()->StartAdvertising(AdvertisingData(),
+                                  AdvertisingData(),
+                                  /*connect_callback=*/nullptr,
+                                  kTestInterval,
+                                  /*extended_pdu=*/false,
+                                  /*anonymous=*/false,
+                                  include_adv,
+                                  include_scan_rsp,
+                                  /*address_type=*/std::nullopt,
+                                  GetSuccessCallback());
+      RunUntilIdle();
+
+      ASSERT_TRUE(last_status());
+      ASSERT_EQ(fit::ok(), *last_status());
+      ASSERT_TRUE(current_adv());
+      EXPECT_EQ(include_adv, current_adv()->include_adv_tx_power_level);
+      EXPECT_EQ(include_scan_rsp,
+                current_adv()->include_scan_rsp_tx_power_level);
+      DestroyAdvertisementInstance();
+    }
+  }
 }
 
 }  // namespace

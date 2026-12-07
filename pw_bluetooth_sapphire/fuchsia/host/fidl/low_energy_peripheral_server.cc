@@ -492,7 +492,7 @@ void LowEnergyPeripheralServer::StartAdvertisingInternal(
     bt::gap::Adapter::LowEnergy::AdvertisingStatusCallback status_cb,
     std::optional<AdvertisementInstanceId> advertisement_instance) {
   bt::AdvertisingData adv_data;
-  bool include_tx_power_level = false;
+  bool include_adv_tx_power_level = false;
   if (parameters.has_data()) {
     auto maybe_adv_data =
         fidl_helpers::AdvertisingDataFromFidl(parameters.data());
@@ -508,11 +508,12 @@ void LowEnergyPeripheralServer::StartAdvertisingInternal(
       bt_log(TRACE,
              LOG_TAG,
              "Including TX Power level in advertising data at HCI layer");
-      include_tx_power_level = true;
+      include_adv_tx_power_level = true;
     }
   }
 
   bt::AdvertisingData scan_rsp;
+  bool include_scan_rsp_tx_power_level = false;
   if (parameters.has_scan_response()) {
     auto maybe_scan_rsp =
         fidl_helpers::AdvertisingDataFromFidl(parameters.scan_response());
@@ -522,6 +523,13 @@ void LowEnergyPeripheralServer::StartAdvertisingInternal(
       return;
     }
     scan_rsp = std::move(*maybe_scan_rsp);
+    if (parameters.scan_response().has_include_tx_power_level() &&
+        parameters.scan_response().include_tx_power_level()) {
+      bt_log(TRACE,
+             LOG_TAG,
+             "Including TX Power level in scan response at HCI layer");
+      include_scan_rsp_tx_power_level = true;
+    }
   }
 
   fble::AdvertisingModeHint mode_hint = fble::AdvertisingModeHint::SLOW;
@@ -606,7 +614,8 @@ void LowEnergyPeripheralServer::StartAdvertisingInternal(
                                     interval,
                                     extended_pdu,
                                     /*anonymous=*/false,
-                                    include_tx_power_level,
+                                    include_adv_tx_power_level,
+                                    include_scan_rsp_tx_power_level,
                                     std::move(connectable_params),
                                     address_type,
                                     std::move(status_cb));

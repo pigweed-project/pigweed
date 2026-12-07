@@ -925,11 +925,51 @@ TEST_F(LowEnergyPeripheralServerTestFakeAdapter,
       std::move(params), token.NewRequest(), [&](auto) {});
   RunLoopUntilIdle();
   ASSERT_EQ(adapter()->fake_le()->registered_advertisements().size(), 1u);
-  EXPECT_TRUE(adapter()
-                  ->fake_le()
-                  ->registered_advertisements()
-                  .begin()
-                  ->second.include_tx_power_level);
+  const auto& adv =
+      adapter()->fake_le()->registered_advertisements().begin()->second;
+  EXPECT_TRUE(adv.include_adv_tx_power_level);
+  EXPECT_FALSE(adv.include_scan_rsp_tx_power_level);
+}
+
+TEST_F(LowEnergyPeripheralServerTestFakeAdapter,
+       StartAdvertisingWithScanResponseIncludeTxPowerSetToTrue) {
+  fble::AdvertisingParameters params;
+  fble::AdvertisingData scan_rsp;
+  scan_rsp.set_include_tx_power_level(true);
+  params.set_scan_response(std::move(scan_rsp));
+
+  FidlAdvHandle token;
+
+  server()->StartAdvertising(
+      std::move(params), token.NewRequest(), [&](auto) {});
+  RunLoopUntilIdle();
+  ASSERT_EQ(adapter()->fake_le()->registered_advertisements().size(), 1u);
+  const auto& adv =
+      adapter()->fake_le()->registered_advertisements().begin()->second;
+  EXPECT_FALSE(adv.include_adv_tx_power_level);
+  EXPECT_TRUE(adv.include_scan_rsp_tx_power_level);
+}
+
+TEST_F(LowEnergyPeripheralServerTestFakeAdapter,
+       StartAdvertisingWithBothIncludeTxPowerSetToTrue) {
+  fble::AdvertisingParameters params;
+  fble::AdvertisingData adv_data;
+  adv_data.set_include_tx_power_level(true);
+  params.set_data(std::move(adv_data));
+  fble::AdvertisingData scan_rsp;
+  scan_rsp.set_include_tx_power_level(true);
+  params.set_scan_response(std::move(scan_rsp));
+
+  FidlAdvHandle token;
+
+  server()->StartAdvertising(
+      std::move(params), token.NewRequest(), [&](auto) {});
+  RunLoopUntilIdle();
+  ASSERT_EQ(adapter()->fake_le()->registered_advertisements().size(), 1u);
+  const auto& adv =
+      adapter()->fake_le()->registered_advertisements().begin()->second;
+  EXPECT_TRUE(adv.include_adv_tx_power_level);
+  EXPECT_TRUE(adv.include_scan_rsp_tx_power_level);
 }
 
 TEST_F(LowEnergyPeripheralServerTest, StartAdvertisingDataTooLong) {
@@ -1002,11 +1042,65 @@ TEST_F(LowEnergyPeripheralServerTestFakeAdapter,
                       [&](auto cb_result) { result = std::move(cb_result); });
   RunLoopUntilIdle();
   ASSERT_EQ(adapter()->fake_le()->registered_advertisements().size(), 1u);
-  EXPECT_TRUE(adapter()
-                  ->fake_le()
-                  ->registered_advertisements()
-                  .begin()
-                  ->second.include_tx_power_level);
+  const auto& adv =
+      adapter()->fake_le()->registered_advertisements().begin()->second;
+  EXPECT_TRUE(adv.include_adv_tx_power_level);
+  EXPECT_FALSE(adv.include_scan_rsp_tx_power_level);
+
+  adv_peripheral_server.Unbind();
+  RunLoopUntilIdle();
+}
+
+TEST_F(LowEnergyPeripheralServerTestFakeAdapter,
+       AdvertiseWithScanResponseIncludeTxPowerSetToTrue) {
+  fble::AdvertisingParameters params;
+  fble::AdvertisingData scan_rsp;
+  scan_rsp.set_include_tx_power_level(true);
+  params.set_scan_response(std::move(scan_rsp));
+
+  fble::AdvertisedPeripheralHandle adv_peripheral_handle;
+  FakeAdvertisedPeripheral adv_peripheral_server(
+      adv_peripheral_handle.NewRequest());
+
+  std::optional<fpromise::result<void, fble::PeripheralError>> result;
+  server()->Advertise(std::move(params),
+                      std::move(adv_peripheral_handle),
+                      [&](auto cb_result) { result = std::move(cb_result); });
+  RunLoopUntilIdle();
+  ASSERT_EQ(adapter()->fake_le()->registered_advertisements().size(), 1u);
+  const auto& adv =
+      adapter()->fake_le()->registered_advertisements().begin()->second;
+  EXPECT_FALSE(adv.include_adv_tx_power_level);
+  EXPECT_TRUE(adv.include_scan_rsp_tx_power_level);
+
+  adv_peripheral_server.Unbind();
+  RunLoopUntilIdle();
+}
+
+TEST_F(LowEnergyPeripheralServerTestFakeAdapter,
+       AdvertiseWithBothIncludeTxPowerSetToTrue) {
+  fble::AdvertisingParameters params;
+  fble::AdvertisingData adv_data;
+  adv_data.set_include_tx_power_level(true);
+  params.set_data(std::move(adv_data));
+  fble::AdvertisingData scan_rsp;
+  scan_rsp.set_include_tx_power_level(true);
+  params.set_scan_response(std::move(scan_rsp));
+
+  fble::AdvertisedPeripheralHandle adv_peripheral_handle;
+  FakeAdvertisedPeripheral adv_peripheral_server(
+      adv_peripheral_handle.NewRequest());
+
+  std::optional<fpromise::result<void, fble::PeripheralError>> result;
+  server()->Advertise(std::move(params),
+                      std::move(adv_peripheral_handle),
+                      [&](auto cb_result) { result = std::move(cb_result); });
+  RunLoopUntilIdle();
+  ASSERT_EQ(adapter()->fake_le()->registered_advertisements().size(), 1u);
+  const auto& adv =
+      adapter()->fake_le()->registered_advertisements().begin()->second;
+  EXPECT_TRUE(adv.include_adv_tx_power_level);
+  EXPECT_TRUE(adv.include_scan_rsp_tx_power_level);
 
   adv_peripheral_server.Unbind();
   RunLoopUntilIdle();

@@ -254,6 +254,11 @@ class Adapter {
     // Returns false if the parameters represent an invalid advertisement:
     //  * if |anonymous| is true but |callback| is set
     //
+    // If |include_adv_tx_power_level| is true, the controller's TX power level
+    // is included in the advertising data. If |include_scan_rsp_tx_power_level|
+    // is true, the controller's TX power level is included in the scan response
+    // data.
+    //
     // |address_type| is used to determine whether to perform LE advertising
     // using a public or random address, depending on whether privacy has been
     // enabled or not and the value of |address_type| if given.
@@ -283,7 +288,8 @@ class Adapter {
         AdvertisingInterval interval,
         bool extended_pdu,
         bool anonymous,
-        bool include_tx_power_level,
+        bool include_adv_tx_power_level,
+        bool include_scan_rsp_tx_power_level,
         std::optional<ConnectableAdvertisingParameters> connectable,
         std::optional<DeviceAddress::Type> address_type,
         AdvertisingStatusCallback status_callback) = 0;

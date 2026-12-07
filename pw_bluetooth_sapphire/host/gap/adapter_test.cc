@@ -638,7 +638,8 @@ TEST_F(AdapterTest, ShutDownWithActiveProcedures) {
       AdvertisingInterval::FAST1,
       /*extended_pdu=*/false,
       /*anonymous=*/false,
-      /*include_tx_power_level=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
       /*connectable=*/std::nullopt,
       /*address_type=*/std::nullopt,
       [&](AdvertisementInstance instance, hci::Result<> status) {
@@ -1529,7 +1530,8 @@ TEST_F(AdapterTest, LocalAddressForLegacyAdvertising) {
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     adv_cb);
@@ -1557,7 +1559,8 @@ TEST_F(AdapterTest, LocalAddressForLegacyAdvertising) {
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     adv_cb);
@@ -1582,7 +1585,8 @@ TEST_F(AdapterTest, LocalAddressForLegacyAdvertising) {
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     adv_cb);
@@ -1603,7 +1607,8 @@ TEST_F(AdapterTest, LocalAddressForLegacyAdvertising) {
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     adv_cb);
@@ -1904,7 +1909,8 @@ TEST_F(AdapterTest, IsDiscoverableLowEnergy) {
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     [&](AdvertisementInstance i, auto status) {
@@ -1954,7 +1960,8 @@ TEST_F(AdapterTest, IsDiscoverableLowEnergyPrivacyEnabled) {
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     [&](AdvertisementInstance i, auto status) {
@@ -2129,7 +2136,8 @@ TEST_F(AdapterTest,
       AdvertisingInterval::FAST1,
       /*extended_pdu=*/false,
       /*anonymous=*/false,
-      /*include_tx_power_level=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
       bt::gap::Adapter::LowEnergy::ConnectableAdvertisingParameters{
           .connection_cb = std::move(connect_cb),
           .bondable_mode = sm::BondableMode::NonBondable},
@@ -2175,7 +2183,8 @@ TEST_F(AdapterTest, CreateAdvertiserExtendedAdvertisingSupported) {
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     [&](AdvertisementInstance, auto status) {
@@ -2201,7 +2210,8 @@ TEST_F(AdapterTest,
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     [&](AdvertisementInstance, auto status) {
@@ -2228,7 +2238,8 @@ TEST_F(AdapterTest,
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     [&](AdvertisementInstance, auto status) {
@@ -2250,7 +2261,8 @@ TEST_F(AdapterTest, CreateAdvertiserLegacyAdvertisingSupported) {
                                     AdvertisingInterval::FAST1,
                                     /*extended_pdu=*/false,
                                     /*anonymous=*/false,
-                                    /*include_tx_power_level=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false,
                                     /*connectable=*/std::nullopt,
                                     /*address_type=*/std::nullopt,
                                     [&](AdvertisementInstance, auto status) {
@@ -2259,6 +2271,160 @@ TEST_F(AdapterTest, CreateAdvertiserLegacyAdvertisingSupported) {
   RunUntilIdle();
   EXPECT_EQ(bt::testing::FakeController::ExtendedOperationType::kLegacy,
             test_device()->advertising_procedure());
+}
+
+TEST_F(AdapterTest, StartAdvertisingWithIndependentTxPower) {
+  FakeController::Settings settings;
+  settings.ApplyLegacyLEConfig();
+  test_device()->set_settings(settings);
+  InitializeAdapter([](bool) {});
+
+  AdvertisingData adv_data;
+  ASSERT_TRUE(adv_data.SetLocalName("adv"));
+  AdvertisingData scan_rsp;
+  ASSERT_TRUE(scan_rsp.SetLocalName("rsp"));
+
+  AdvertisementInstance instance;
+  adapter()->le()->StartAdvertising(
+      std::move(adv_data),
+      std::move(scan_rsp),
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/true,
+      /*connectable=*/std::nullopt,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance inst, auto status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(inst);
+      });
+  RunUntilIdle();
+
+  const auto& state = test_device()->legacy_advertising_state();
+  EXPECT_TRUE(state.enabled);
+
+  auto actual_ad = AdvertisingData::FromBytes(state.advertised_view());
+  ASSERT_EQ(fit::ok(), actual_ad);
+  EXPECT_FALSE(actual_ad.value().tx_power().has_value());
+
+  auto actual_scan_rsp = AdvertisingData::FromBytes(state.scan_rsp_view());
+  ASSERT_EQ(fit::ok(), actual_scan_rsp);
+  // FakeController returns 9 dBm for LE Read Advertising Channel Tx Power.
+  EXPECT_EQ(9, actual_scan_rsp.value().tx_power());
+}
+
+TEST_F(AdapterTest, StartAdvertisingWithAdvTxPowerOnly) {
+  FakeController::Settings settings;
+  settings.ApplyLegacyLEConfig();
+  test_device()->set_settings(settings);
+  InitializeAdapter([](bool) {});
+
+  AdvertisingData adv_data;
+  ASSERT_TRUE(adv_data.SetLocalName("adv"));
+  AdvertisingData scan_rsp;
+  ASSERT_TRUE(scan_rsp.SetLocalName("rsp"));
+
+  AdvertisementInstance instance;
+  adapter()->le()->StartAdvertising(
+      std::move(adv_data),
+      std::move(scan_rsp),
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/true,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*connectable=*/std::nullopt,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance inst, auto status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(inst);
+      });
+  RunUntilIdle();
+
+  const auto& state = test_device()->legacy_advertising_state();
+  EXPECT_TRUE(state.enabled);
+
+  auto actual_ad = AdvertisingData::FromBytes(state.advertised_view());
+  ASSERT_EQ(fit::ok(), actual_ad);
+  // FakeController returns 9 dBm for LE Read Advertising Channel Tx Power.
+  EXPECT_EQ(9, actual_ad.value().tx_power());
+
+  auto actual_scan_rsp = AdvertisingData::FromBytes(state.scan_rsp_view());
+  ASSERT_EQ(fit::ok(), actual_scan_rsp);
+  EXPECT_FALSE(actual_scan_rsp.value().tx_power().has_value());
+}
+
+TEST_F(AdapterTest, StartExtendedAdvertisingWithScanRspTxPower) {
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  test_device()->set_settings(settings);
+  InitializeAdapter([](bool) {});
+
+  AdvertisingData scan_rsp;
+  ASSERT_TRUE(scan_rsp.SetLocalName("rsp"));
+
+  AdvertisementInstance instance;
+  adapter()->le()->StartAdvertising(
+      AdvertisingData(),
+      std::move(scan_rsp),
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/true,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/true,
+      /*connectable=*/std::nullopt,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance inst, auto status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(inst);
+      });
+  RunUntilIdle();
+
+  EXPECT_EQ(bt::testing::FakeController::ExtendedOperationType::kExtended,
+            test_device()->advertising_procedure());
+  const auto& state = test_device()->extended_advertising_state(
+      hci_spec::kMinAdvertisingHandle);
+  EXPECT_TRUE(state.enabled);
+  EXPECT_FALSE(state.properties.include_tx_power);
+  EXPECT_TRUE(state.properties.scannable);
+  EXPECT_EQ(0u, state.data_length);
+
+  auto actual_scan_rsp = AdvertisingData::FromBytes(state.scan_rsp_view());
+  ASSERT_EQ(fit::ok(), actual_scan_rsp);
+  // FakeController reports kLEAdvertisingTxPowerMax as selected_tx_power in
+  // LE Set Extended Advertising Parameters.
+  EXPECT_EQ(hci_spec::kLEAdvertisingTxPowerMax,
+            actual_scan_rsp.value().tx_power());
+}
+
+TEST_F(AdapterTest, ExtendedConnectableWithScanRspTxPowerNotSupported) {
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  test_device()->set_settings(settings);
+  InitializeAdapter([](bool) {});
+
+  std::optional<hci::Result<>> adv_status;
+  adapter()->le()->StartAdvertising(
+      AdvertisingData(),
+      AdvertisingData(),
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/true,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/true,
+      Adapter::LowEnergy::ConnectableAdvertisingParameters{
+          .connection_cb = [](auto, auto) {},
+          .bondable_mode = sm::BondableMode::NonBondable},
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance, hci::Result<> status) {
+        adv_status = status;
+      });
+  RunUntilIdle();
+
+  ASSERT_TRUE(adv_status.has_value());
+  ASSERT_TRUE(adv_status->is_error());
+  EXPECT_TRUE(adv_status->error_value().is(HostError::kNotSupported));
 }
 
 TEST_F(AdapterTest, CreateScannerVendorBatchScanningSupported) {
