@@ -219,15 +219,18 @@ class SecureSimplePairingState final {
   }
 
   // Set a handler for user-interactive authentication challenges. If not set or
-  // set to nullptr, all pairing requests will be rejected, but this does not
-  // cause a fatal error and should not result in link disconnection.
+  // set to nullptr, all pairing requests will be rejected. Changing or clearing
+  // the delegate while awaiting a user confirmation or passkey response rejects
+  // the in-flight pairing challenge (which may result in link disconnection
+  // once pairing fails). Changing or clearing the delegate after IO
+  // capabilities have been reported rejects any upcoming user event for that
+  // pairing and suppresses CompletePairing on any replacement delegate.
+  // Re-setting the same live delegate is a no-op.
   //
   // If the delegate indicates passkey display capabilities, then it will always
   // be asked to confirm pairing, even when Core Spec v5.0, Vol 3, Part C,
   // Section 5.2.2.6 indicates "automatic confirmation."
-  void SetPairingDelegate(PairingDelegate::WeakPtr pairing_delegate) {
-    pairing_delegate_ = std::move(pairing_delegate);
-  }
+  void SetPairingDelegate(PairingDelegate::WeakPtr pairing_delegate);
 
   // Starts pairing against the peer, if pairing is not already in progress.
   // If not, this device becomes the pairing initiator. If pairing is in
@@ -441,6 +444,19 @@ class SecureSimplePairingState final {
     Peer::PairingToken pairing_token;
 
     SmartTask retry_enable_encryption_task;
+
+    // Pending HCI reply callbacks while awaiting a PairingDelegate response.
+    UserConfirmationCallback pending_confirmation_cb;
+    UserPasskeyCallback pending_passkey_cb;
+
+    // True if pairing was rejected due to a delegate change after IO
+    // capabilities were reported or while awaiting a PairingDelegate response.
+    bool rejected = false;
+
+    // True if SetPairingDelegate cleared or replaced the delegate after IO
+    // capabilities were reported, so CompletePairing is not invoked on a
+    // replacement delegate.
+    bool delegate_changed = false;
 
    private:
     Pairing(bool automatic,

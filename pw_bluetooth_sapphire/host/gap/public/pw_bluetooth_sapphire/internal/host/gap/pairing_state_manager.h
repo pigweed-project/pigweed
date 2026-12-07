@@ -89,8 +89,13 @@ class PairingStateManager final {
   PairingStateManager& operator=(PairingStateManager&&) = default;
 
   // Set a handler for user-interactive authentication challenges. If not set or
-  // set to nullptr, all pairing requests will be rejected, but this does not
-  // cause a fatal error and should not result in link disconnection.
+  // set to nullptr, all pairing requests will be rejected. Changing or clearing
+  // the delegate while awaiting a user confirmation or passkey response rejects
+  // the in-flight pairing challenge (which may result in link disconnection
+  // once pairing fails). Changing or clearing the delegate after IO
+  // capabilities have been reported rejects any upcoming user event for that
+  // pairing and suppresses CompletePairing on any replacement delegate.
+  // Re-setting the same live delegate is a no-op.
   //
   // If the delegate indicates passkey display capabilities, then it will always
   // be asked to confirm pairing, even when Core Spec v5.0, Vol 3, Part C,

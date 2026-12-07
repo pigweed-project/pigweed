@@ -5518,5 +5518,1033 @@ TEST_F(PairingStateTest, OnLinkKeyRequestRecallsValidSub16ByteLinkKey) {
   EXPECT_EQ(kTestLinkKey, *connection()->ltk());
   EXPECT_FALSE(connection()->use_secure_connections());
 }
+
+TEST_F(PairingStateTest,
+       PairingDelegateRemovedBeforeUserConfirmationRequestRejectsInteractive) {
+  std::optional<FakePairingDelegate> pairing_delegate(
+      sm::IOCapability::kDisplayYesNo);
+  std::optional<bool> confirm_result;
+  int confirm_cb_calls = 0;
+  std::optional<hci::Result<>> status_result;
+  std::unique_ptr<SecureSimplePairingState> pairing_state;
+
+  pairing_state = std::make_unique<SecureSimplePairingState>(
+      peer()->GetWeakPtr(),
+      pairing_delegate->GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      [&](hci_spec::ConnectionHandle, hci::Result<> status) {
+        // The HCI negative reply callback must run before SignalStatus
+        // disconnects and destroys SecureSimplePairingState.
+        EXPECT_EQ(1, confirm_cb_calls);
+        status_result = status;
+        pairing_state.reset();
+      },
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state->OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state->OnIoCapabilityRequest());
+  ASSERT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  // Destroy the delegate before User Confirmation Request arrives.
+  pairing_delegate.reset();
+
+  pairing_state->OnUserConfirmationRequest(kTestPasskey, [&](bool confirm) {
+    confirm_cb_calls++;
+    confirm_result = confirm;
+  });
+
+  EXPECT_EQ(1, confirm_cb_calls);
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_FALSE(*confirm_result);
+  ASSERT_TRUE(status_result.has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_result);
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+  EXPECT_EQ(nullptr, pairing_state);
+}
+
+TEST_F(PairingStateTest,
+       PairingDelegateRemovedBeforeUserConfirmationRequestRejectsAutomatic) {
+  NoOpPairingDelegate pairing_delegate(sm::IOCapability::kNoInputNoOutput);
+  TestStatusHandler status_handler;
+  TestStatusHandler initiator_status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state.InitiatePairing(kNoSecurityRequirements,
+                                initiator_status_handler.MakeStatusCallback());
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  EXPECT_EQ(IoCapability::NO_INPUT_NO_OUTPUT,
+            pairing_state.OnIoCapabilityRequest());
+  pairing_state.OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  ASSERT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  pairing_state.SetPairingDelegate(PairingDelegate::WeakPtr());
+
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(
+      kTestPasskey, [&](bool confirm) { confirm_result = confirm; });
+
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_FALSE(*confirm_result);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler.status());
+  EXPECT_EQ(1, initiator_status_handler.call_count());
+  ASSERT_TRUE(initiator_status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *initiator_status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       PairingDelegateRemovedBeforeUserPasskeyRequestRejects) {
+  std::optional<FakePairingDelegate> pairing_delegate(
+      sm::IOCapability::kKeyboardOnly);
+  std::optional<std::optional<uint32_t>> passkey_result;
+  int passkey_cb_calls = 0;
+  std::optional<hci::Result<>> status_result;
+  std::unique_ptr<SecureSimplePairingState> pairing_state;
+
+  pairing_state = std::make_unique<SecureSimplePairingState>(
+      peer()->GetWeakPtr(),
+      pairing_delegate->GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      [&](hci_spec::ConnectionHandle, hci::Result<> status) {
+        EXPECT_EQ(1, passkey_cb_calls);
+        status_result = status;
+        pairing_state.reset();
+      },
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state->OnIoCapabilityResponse(IoCapability::DISPLAY_ONLY);
+  EXPECT_EQ(IoCapability::KEYBOARD_ONLY,
+            pairing_state->OnIoCapabilityRequest());
+  ASSERT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  pairing_delegate.reset();
+
+  pairing_state->OnUserPasskeyRequest([&](std::optional<uint32_t> passkey) {
+    passkey_cb_calls++;
+    passkey_result = passkey;
+  });
+
+  EXPECT_EQ(1, passkey_cb_calls);
+  ASSERT_TRUE(passkey_result.has_value());
+  EXPECT_EQ(std::nullopt, *passkey_result);
+  ASSERT_TRUE(status_result.has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_result);
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+  EXPECT_EQ(nullptr, pairing_state);
+}
+
+TEST_F(PairingStateTest,
+       PairingDelegateRemovedBeforeUserPasskeyNotificationFails) {
+  std::optional<FakePairingDelegate> pairing_delegate(
+      sm::IOCapability::kDisplayOnly);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate->GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::KEYBOARD_ONLY);
+  EXPECT_EQ(IoCapability::DISPLAY_ONLY, pairing_state.OnIoCapabilityRequest());
+  ASSERT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  pairing_delegate.reset();
+
+  pairing_state.OnUserPasskeyNotification(kTestPasskey);
+
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       PairingDelegateDestroyedWhileAwaitingUserConfirmationFailsOnComplete) {
+  std::optional<FakePairingDelegate> pairing_delegate(
+      sm::IOCapability::kDisplayYesNo);
+  pairing_delegate->SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto) {});
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate->GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state.OnIoCapabilityRequest());
+
+  int confirm_cb_calls = 0;
+  pairing_state.OnUserConfirmationRequest(kTestPasskey,
+                                          [&](bool) { confirm_cb_calls++; });
+  pairing_delegate.reset();
+  EXPECT_EQ(0, confirm_cb_calls);
+  EXPECT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::LMP_OR_LL_RESPONSE_TIMEOUT);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(
+      ToResult(pw::bluetooth::emboss::StatusCode::LMP_OR_LL_RESPONSE_TIMEOUT),
+      *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       SetPairingDelegateNullWhileAwaitingUserConfirmationRejects) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  PairingDelegate::ConfirmCallback delegate_confirm_cb;
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [&](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        delegate_confirm_cb = std::move(cb);
+      });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state.OnIoCapabilityRequest());
+
+  int confirm_cb_calls = 0;
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(kTestPasskey, [&](bool confirm) {
+    confirm_cb_calls++;
+    confirm_result = confirm;
+  });
+  ASSERT_TRUE(delegate_confirm_cb);
+  EXPECT_EQ(0, confirm_cb_calls);
+
+  // Clearing the delegate rejects the pending confirmation without signaling
+  // status synchronously (which would invalidate BrEdrConnectionManager's
+  // connection map iterator).
+  pairing_state.SetPairingDelegate(PairingDelegate::WeakPtr());
+  EXPECT_EQ(1, confirm_cb_calls);
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_FALSE(*confirm_result);
+  EXPECT_EQ(0, status_handler.call_count());
+  EXPECT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  // A late response from the removed delegate is ignored.
+  delegate_confirm_cb(true);
+  EXPECT_EQ(1, confirm_cb_calls);
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       SimplePairingCompleteSuccessAfterConfirmationRejectedFails) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  PairingDelegate::ConfirmCallback delegate_confirm_cb;
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [&](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        delegate_confirm_cb = std::move(cb);
+      });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state.OnIoCapabilityRequest());
+
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(
+      kTestPasskey, [&](bool confirm) { confirm_result = confirm; });
+  ASSERT_TRUE(delegate_confirm_cb);
+
+  pairing_state.SetPairingDelegate(PairingDelegate::WeakPtr());
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_FALSE(*confirm_result);
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       SetPairingDelegateNullWhileAwaitingUserPasskeyRejects) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kKeyboardOnly);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  PairingDelegate::PasskeyResponseCallback delegate_passkey_cb;
+  pairing_delegate.SetRequestPasskeyCallback(
+      [&](PeerId, auto cb) { delegate_passkey_cb = std::move(cb); });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_ONLY);
+  EXPECT_EQ(IoCapability::KEYBOARD_ONLY, pairing_state.OnIoCapabilityRequest());
+
+  int passkey_cb_calls = 0;
+  std::optional<std::optional<uint32_t>> passkey_result;
+  pairing_state.OnUserPasskeyRequest([&](std::optional<uint32_t> passkey) {
+    passkey_cb_calls++;
+    passkey_result = passkey;
+  });
+  ASSERT_TRUE(delegate_passkey_cb);
+  EXPECT_EQ(0, passkey_cb_calls);
+
+  pairing_state.SetPairingDelegate(PairingDelegate::WeakPtr());
+  EXPECT_EQ(1, passkey_cb_calls);
+  ASSERT_TRUE(passkey_result.has_value());
+  EXPECT_EQ(std::nullopt, *passkey_result);
+  EXPECT_EQ(0, status_handler.call_count());
+  EXPECT_TRUE(peer()->MutBrEdr().is_pairing());
+
+  // A late response from the removed delegate is ignored.
+  delegate_passkey_cb(kTestPasskey);
+  EXPECT_EQ(1, passkey_cb_calls);
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       SimplePairingCompleteSuccessAfterPasskeyRejectedFails) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kKeyboardOnly);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  PairingDelegate::PasskeyResponseCallback delegate_passkey_cb;
+  pairing_delegate.SetRequestPasskeyCallback(
+      [&](PeerId, auto cb) { delegate_passkey_cb = std::move(cb); });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_ONLY);
+  EXPECT_EQ(IoCapability::KEYBOARD_ONLY, pairing_state.OnIoCapabilityRequest());
+
+  std::optional<std::optional<uint32_t>> passkey_result;
+  pairing_state.OnUserPasskeyRequest(
+      [&](std::optional<uint32_t> passkey) { passkey_result = passkey; });
+  ASSERT_TRUE(delegate_passkey_cb);
+
+  pairing_state.SetPairingDelegate(PairingDelegate::WeakPtr());
+  ASSERT_TRUE(passkey_result.has_value());
+  EXPECT_EQ(std::nullopt, *passkey_result);
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       PairingDelegateRemovedAfterUserConfirmationCompletesPairing) {
+  std::optional<FakePairingDelegate> pairing_delegate(
+      sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate->GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_delegate->SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(true);
+      });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state.OnIoCapabilityRequest());
+
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(
+      kTestPasskey, [&](bool confirm) { confirm_result = confirm; });
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_TRUE(*confirm_result);
+
+  // Removing or destroying the delegate after confirmation must not crash
+  // OnSimplePairingComplete(SUCCESS) and pairing should finish normally.
+  pairing_delegate.reset();
+  pairing_state.SetPairingDelegate(PairingDelegate::WeakPtr());
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_EQ(0, status_handler.call_count());
+
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
+      kTestLinkKeyValue, kTestAuthenticatedLinkKeyType192));
+  EXPECT_EQ(1, connection()->start_encryption_count());
+
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kTestReadEncryptionKeySizeCmd, &kTestKeySizeComplete);
+  test_device()->SendCommandChannelPacket(testing::EncryptionChangeEventPacket(
+      pw::bluetooth::emboss::StatusCode::SUCCESS,
+      kTestHandle,
+      hci_spec::EncryptionStatus::kOn));
+  RunUntilIdle();
+
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       ReplacePairingDelegateWhileAwaitingUserConfirmationRejects) {
+  // FakePairingDelegate fails the test if CompletePairing is called without
+  // registering a callback, verifying neither delegate receives it.
+  FakePairingDelegate delegate_1(sm::IOCapability::kDisplayYesNo);
+  FakePairingDelegate delegate_2(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      delegate_1.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  PairingDelegate::ConfirmCallback delegate_confirm_cb;
+  delegate_1.SetDisplayPasskeyCallback(
+      [&](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        delegate_confirm_cb = std::move(cb);
+      });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state.OnIoCapabilityRequest());
+
+  int confirm_cb_calls = 0;
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(kTestPasskey, [&](bool confirm) {
+    confirm_cb_calls++;
+    confirm_result = confirm;
+  });
+  ASSERT_TRUE(delegate_confirm_cb);
+  EXPECT_EQ(0, confirm_cb_calls);
+
+  // Replacing the delegate with another live delegate rejects the pending
+  // challenge on the previous delegate.
+  pairing_state.SetPairingDelegate(delegate_2.GetWeakPtr());
+  EXPECT_EQ(1, confirm_cb_calls);
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_FALSE(*confirm_result);
+  EXPECT_EQ(0, status_handler.call_count());
+
+  // A late response from the replaced delegate is ignored.
+  delegate_confirm_cb(true);
+  EXPECT_EQ(1, confirm_cb_calls);
+
+  // The replacement delegate must not receive CompletePairing for a challenge
+  // it never handled.
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       ReplacePairingDelegateWhileAwaitingUserPasskeyRejects) {
+  // FakePairingDelegate fails the test if CompletePairing is called without
+  // registering a callback, verifying neither delegate receives it.
+  FakePairingDelegate delegate_1(sm::IOCapability::kKeyboardOnly);
+  FakePairingDelegate delegate_2(sm::IOCapability::kKeyboardOnly);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      delegate_1.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  PairingDelegate::PasskeyResponseCallback delegate_passkey_cb;
+  delegate_1.SetRequestPasskeyCallback(
+      [&](PeerId, auto cb) { delegate_passkey_cb = std::move(cb); });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_ONLY);
+  EXPECT_EQ(IoCapability::KEYBOARD_ONLY, pairing_state.OnIoCapabilityRequest());
+
+  int passkey_cb_calls = 0;
+  std::optional<std::optional<uint32_t>> passkey_result;
+  pairing_state.OnUserPasskeyRequest([&](std::optional<uint32_t> passkey) {
+    passkey_cb_calls++;
+    passkey_result = passkey;
+  });
+  ASSERT_TRUE(delegate_passkey_cb);
+  EXPECT_EQ(0, passkey_cb_calls);
+
+  pairing_state.SetPairingDelegate(delegate_2.GetWeakPtr());
+  EXPECT_EQ(1, passkey_cb_calls);
+  ASSERT_TRUE(passkey_result.has_value());
+  EXPECT_EQ(std::nullopt, *passkey_result);
+  EXPECT_EQ(0, status_handler.call_count());
+
+  // A late response from the replaced delegate is ignored.
+  delegate_passkey_cb(kTestPasskey);
+  EXPECT_EQ(1, passkey_cb_calls);
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(
+    PairingStateTest,
+    ReplacePairingDelegateAfterIoCapRequestBeforeUserConfirmationRequestRejects) {
+  // FakePairingDelegate fails the test if any method is invoked without a
+  // registered callback, verifying neither delegate receives challenges or
+  // CompletePairing.
+  FakePairingDelegate delegate_1(sm::IOCapability::kDisplayYesNo);
+  FakePairingDelegate delegate_2(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+  TestStatusHandler initiator_status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      delegate_1.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state.InitiatePairing(kNoSecurityRequirements,
+                                initiator_status_handler.MakeStatusCallback());
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state.OnIoCapabilityRequest());
+
+  pairing_state.SetPairingDelegate(delegate_2.GetWeakPtr());
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(
+      kTestPasskey, [&](bool confirm) { confirm_result = confirm; });
+
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_FALSE(*confirm_result);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler.status());
+  EXPECT_EQ(1, initiator_status_handler.call_count());
+  ASSERT_TRUE(initiator_status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *initiator_status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(
+    PairingStateTest,
+    ReplacePairingDelegateBeforeUserConfirmationRequestRejectsAutomaticOutgoing) {
+  FakePairingDelegate delegate_1(sm::IOCapability::kNoInputNoOutput);
+  FakePairingDelegate delegate_2(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+  TestStatusHandler initiator_status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      delegate_1.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state.InitiatePairing(kNoSecurityRequirements,
+                                initiator_status_handler.MakeStatusCallback());
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  EXPECT_EQ(IoCapability::NO_INPUT_NO_OUTPUT,
+            pairing_state.OnIoCapabilityRequest());
+  pairing_state.OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+
+  pairing_state.SetPairingDelegate(delegate_2.GetWeakPtr());
+
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(
+      kTestPasskey, [&](bool confirm) { confirm_result = confirm; });
+
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_FALSE(*confirm_result);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler.status());
+  EXPECT_EQ(1, initiator_status_handler.call_count());
+  ASSERT_TRUE(initiator_status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *initiator_status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       ReplacePairingDelegateAfterIoCapRequestBeforeUserPasskeyRequestRejects) {
+  FakePairingDelegate delegate_1(sm::IOCapability::kKeyboardOnly);
+  FakePairingDelegate delegate_2(sm::IOCapability::kKeyboardOnly);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      delegate_1.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_ONLY);
+  EXPECT_EQ(IoCapability::KEYBOARD_ONLY, pairing_state.OnIoCapabilityRequest());
+
+  pairing_state.SetPairingDelegate(delegate_2.GetWeakPtr());
+
+  std::optional<std::optional<uint32_t>> passkey_result;
+  pairing_state.OnUserPasskeyRequest(
+      [&](std::optional<uint32_t> passkey) { passkey_result = passkey; });
+
+  ASSERT_TRUE(passkey_result.has_value());
+  EXPECT_EQ(std::nullopt, *passkey_result);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(
+    PairingStateTest,
+    ReplacePairingDelegateAfterIoCapRequestBeforeUserPasskeyNotificationFails) {
+  FakePairingDelegate delegate_1(sm::IOCapability::kDisplayOnly);
+  FakePairingDelegate delegate_2(sm::IOCapability::kDisplayOnly);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      delegate_1.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::KEYBOARD_ONLY);
+  EXPECT_EQ(IoCapability::DISPLAY_ONLY, pairing_state.OnIoCapabilityRequest());
+
+  pairing_state.SetPairingDelegate(delegate_2.GetWeakPtr());
+  pairing_state.OnUserPasskeyNotification(kTestPasskey);
+
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(
+    PairingStateTest,
+    ReplacePairingDelegateInWaitPairingCompleteSuccessDoesNotNotifyNewDelegate) {
+  FakePairingDelegate delegate_1(sm::IOCapability::kDisplayYesNo);
+  FakePairingDelegate delegate_2(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      delegate_1.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  delegate_1.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(true);
+      });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state.OnIoCapabilityRequest());
+
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(
+      kTestPasskey, [&](bool confirm) { confirm_result = confirm; });
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_TRUE(*confirm_result);
+
+  pairing_state.SetPairingDelegate(delegate_2.GetWeakPtr());
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_EQ(0, status_handler.call_count());
+
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
+      kTestLinkKeyValue, kTestAuthenticatedLinkKeyType192));
+  EXPECT_EQ(1, connection()->start_encryption_count());
+
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kTestReadEncryptionKeySizeCmd, &kTestKeySizeComplete);
+  test_device()->SendCommandChannelPacket(testing::EncryptionChangeEventPacket(
+      pw::bluetooth::emboss::StatusCode::SUCCESS,
+      kTestHandle,
+      hci_spec::EncryptionStatus::kOn));
+  RunUntilIdle();
+
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(
+    PairingStateTest,
+    ReplacePairingDelegateInWaitPairingCompleteFailureDoesNotNotifyNewDelegate) {
+  FakePairingDelegate delegate_1(sm::IOCapability::kDisplayYesNo);
+  FakePairingDelegate delegate_2(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      delegate_1.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  delegate_1.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(true);
+      });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state.OnIoCapabilityRequest());
+
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(
+      kTestPasskey, [&](bool confirm) { confirm_result = confirm; });
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_TRUE(*confirm_result);
+
+  pairing_state.SetPairingDelegate(delegate_2.GetWeakPtr());
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest, ResettingSameLivePairingDelegateMidPairingSucceeds) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  int display_calls = 0;
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [&](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        display_calls++;
+        cb(true);
+      });
+  int complete_calls = 0;
+  std::optional<sm::Result<>> complete_status;
+  pairing_delegate.SetCompletePairingCallback([&](PeerId, sm::Result<> status) {
+    complete_calls++;
+    complete_status = status;
+  });
+
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state.OnIoCapabilityRequest());
+
+  // Re-setting the exact same live delegate should be a no-op.
+  pairing_state.SetPairingDelegate(pairing_delegate.GetWeakPtr());
+
+  std::optional<bool> confirm_result;
+  pairing_state.OnUserConfirmationRequest(
+      kTestPasskey, [&](bool confirm) { confirm_result = confirm; });
+  EXPECT_EQ(1, display_calls);
+  ASSERT_TRUE(confirm_result.has_value());
+  EXPECT_TRUE(*confirm_result);
+
+  pairing_state.SetPairingDelegate(pairing_delegate.GetWeakPtr());
+
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_EQ(1, complete_calls);
+  ASSERT_TRUE(complete_status.has_value());
+  EXPECT_EQ(fit::ok(), *complete_status);
+
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
+      kTestLinkKeyValue, kTestAuthenticatedLinkKeyType192));
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kTestReadEncryptionKeySizeCmd, &kTestKeySizeComplete);
+  test_device()->SendCommandChannelPacket(testing::EncryptionChangeEventPacket(
+      pw::bluetooth::emboss::StatusCode::SUCCESS,
+      kTestHandle,
+      hci_spec::EncryptionStatus::kOn));
+  RunUntilIdle();
+
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(PairingStateTest,
+       SimplePairingCompleteErrorAllowsCompletePairingToDestroyPairingState) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  std::unique_ptr<SecureSimplePairingState> pairing_state;
+
+  int status_cb_calls = 0;
+  std::optional<hci::Result<>> status_result;
+  int complete_calls = 0;
+  std::optional<sm::Result<>> complete_status;
+
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(true);
+      });
+  pairing_delegate.SetCompletePairingCallback([&](PeerId, sm::Result<> status) {
+    // SignalStatus must run before CompletePairing.
+    EXPECT_EQ(1, status_cb_calls);
+    complete_calls++;
+    complete_status = status;
+    pairing_state.reset();
+  });
+
+  pairing_state = std::make_unique<SecureSimplePairingState>(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      [&](hci_spec::ConnectionHandle, hci::Result<> status) {
+        EXPECT_EQ(0, complete_calls);
+        status_cb_calls++;
+        status_result = status;
+      },
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state->OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state->OnIoCapabilityRequest());
+  pairing_state->OnUserConfirmationRequest(kTestPasskey,
+                                           NoOpUserConfirmationCallback);
+
+  pairing_state->OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+
+  EXPECT_EQ(1, status_cb_calls);
+  ASSERT_TRUE(status_result.has_value());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_result);
+  EXPECT_EQ(1, complete_calls);
+  ASSERT_TRUE(complete_status.has_value());
+  EXPECT_EQ(ToResult(HostError::kFailed), *complete_status);
+  EXPECT_EQ(nullptr, pairing_state);
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
+
+TEST_F(
+    PairingStateTest,
+    SimplePairingCompleteErrorNotifiesDelegateAfterStatusCallbackDestroysState) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  std::unique_ptr<SecureSimplePairingState> pairing_state;
+
+  int status_cb_calls = 0;
+  std::optional<hci::Result<>> status_result;
+  int complete_calls = 0;
+  std::optional<sm::Result<>> complete_status;
+
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(true);
+      });
+  pairing_delegate.SetCompletePairingCallback([&](PeerId, sm::Result<> status) {
+    EXPECT_EQ(1, status_cb_calls);
+    complete_calls++;
+    complete_status = status;
+  });
+
+  pairing_state = std::make_unique<SecureSimplePairingState>(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      [&](hci_spec::ConnectionHandle, hci::Result<> status) {
+        EXPECT_EQ(0, complete_calls);
+        status_cb_calls++;
+        status_result = status;
+        pairing_state.reset();
+      },
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state->OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state->OnIoCapabilityRequest());
+  pairing_state->OnUserConfirmationRequest(kTestPasskey,
+                                           NoOpUserConfirmationCallback);
+
+  pairing_state->OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+
+  EXPECT_EQ(1, status_cb_calls);
+  ASSERT_TRUE(status_result.has_value());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_result);
+  EXPECT_EQ(1, complete_calls);
+  ASSERT_TRUE(complete_status.has_value());
+  EXPECT_EQ(ToResult(HostError::kFailed), *complete_status);
+  EXPECT_EQ(nullptr, pairing_state);
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+}
 }  // namespace
 }  // namespace bt::gap

@@ -17,6 +17,8 @@
 #include <inttypes.h>
 #include <pw_assert/check.h>
 
+#include <utility>
+
 #include "pw_bluetooth_sapphire/internal/host/common/log.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/bredr_connection_manager.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/constants.h"
@@ -88,6 +90,93 @@ SecureSimplePairingState::SecureSimplePairingState(
 SecureSimplePairingState::~SecureSimplePairingState() {
   if (cleanup_cb_) {
     cleanup_cb_(this);
+  }
+}
+
+void SecureSimplePairingState::SetPairingDelegate(
+    PairingDelegate::WeakPtr pairing_delegate) {
+  const bool same_live_delegate =
+      pairing_delegate_.is_alive() && pairing_delegate.is_alive() &&
+      &pairing_delegate_.get() == &pairing_delegate.get();
+  pairing_delegate_ = std::move(pairing_delegate);
+
+  if (!is_pairing() || same_live_delegate) {
+    return;
+  }
+
+  const hci_spec::ConnectionHandle conn_handle =
+      link_.is_alive() ? handle() : hci_spec::ConnectionHandle{0};
+
+  // Send the negative reply and wait for the controller's Simple Pairing
+  // Complete error event rather than calling SignalStatus() synchronously
+  // (which would disconnect the link while BrEdrConnectionManager iterates
+  // over connections_).
+  if (auto confirm_cb =
+          std::exchange(current_pairing_->pending_confirmation_cb, nullptr)) {
+    bt_log(WARN,
+           "gap-bredr",
+           "Pairing delegate changed while awaiting user confirmation on link "
+           "%#.4x (peer: %s); rejecting",
+           conn_handle,
+           bt_str(peer_id()));
+    current_pairing_->rejected = true;
+    current_pairing_->delegate_changed = true;
+    confirm_cb(false);
+    return;
+  }
+
+  if (auto passkey_cb =
+          std::exchange(current_pairing_->pending_passkey_cb, nullptr)) {
+    bt_log(WARN,
+           "gap-bredr",
+           "Pairing delegate changed while awaiting user passkey on link %#.4x "
+           "(peer: %s); rejecting",
+           conn_handle,
+           bt_str(peer_id()));
+    current_pairing_->rejected = true;
+    current_pairing_->delegate_changed = true;
+    passkey_cb(std::nullopt);
+    return;
+  }
+
+  switch (state()) {
+    case State::kInitiatorWaitIoCapResponse:
+    case State::kWaitUserConfirmationRequest:
+    case State::kWaitUserPasskeyRequest:
+    case State::kWaitUserPasskeyNotification:
+      bt_log(WARN,
+             "gap-bredr",
+             "Pairing delegate changed in state \"%s\" on link %#.4x "
+             "(peer: %s); will reject upcoming user event",
+             ToString(state()),
+             conn_handle,
+             bt_str(peer_id()));
+      current_pairing_->rejected = true;
+      current_pairing_->delegate_changed = true;
+      break;
+    case State::kWaitPairingComplete:
+      bt_log(WARN,
+             "gap-bredr",
+             "Pairing delegate changed in state \"%s\" on link %#.4x "
+             "(peer: %s); suppressing CompletePairing",
+             ToString(state()),
+             conn_handle,
+             bt_str(peer_id()));
+      current_pairing_->delegate_changed = true;
+      break;
+    case State::kIdle:
+    case State::kInitiatorWaitLEPairingComplete:
+    case State::kInitiatorWaitLinkKeyRequest:
+    case State::kInitiatorWaitIoCapRequest:
+    case State::kResponderWaitIoCapRequest:
+    case State::kResponderRejectingIoCapRequest:
+    case State::kWaitRejectedPairingComplete:
+    case State::kWaitLinkKey:
+    case State::kInitiatorWaitAuthComplete:
+    case State::kWaitEncryption:
+    case State::kWaitCrossTransportKeyDerivation:
+    case State::kFailed:
+      break;
   }
 }
 
@@ -336,8 +425,22 @@ void SecureSimplePairingState::OnUserConfirmationRequest(
   }
   PW_CHECK(is_pairing());
 
-  // TODO(fxbug.dev/42113087): Reject pairing if pairing delegate went away.
-  PW_CHECK(pairing_delegate().is_alive());
+  if (current_pairing_->rejected || !pairing_delegate().is_alive()) {
+    bt_log(WARN,
+           "gap-bredr",
+           "%s for User Confirmation Request on link %#.4x (peer: %s); "
+           "rejecting",
+           current_pairing_->rejected ? "Pairing delegate changed"
+                                      : "No pairing delegate set",
+           handle(),
+           bt_str(peer_id()));
+    state_ = State::kFailed;
+    // Invoke |cb| before SignalStatus() so the negative reply is queued before
+    // SignalStatus() triggers HCI_Disconnect.
+    cb(false);
+    SignalStatus(ToResult(HostError::kNotReady), __func__);
+    return;
+  }
   state_ = State::kWaitPairingComplete;
 
   if (current_pairing_->action == PairingAction::kAutomatic) {
@@ -359,11 +462,15 @@ void SecureSimplePairingState::OnUserConfirmationRequest(
     cb(outgoing_connection_);
     return;
   }
-  auto confirm_cb = [callback = std::move(cb),
-                     pairing = current_pairing_->GetWeakPtr(),
+  current_pairing_->pending_confirmation_cb = std::move(cb);
+  auto confirm_cb = [pairing = current_pairing_->GetWeakPtr(),
                      peer_id = peer_id(),
                      handle = handle()](bool confirm) mutable {
     if (!pairing.is_alive()) {
+      return;
+    }
+    auto callback = std::exchange(pairing->pending_confirmation_cb, nullptr);
+    if (!callback) {
       return;
     }
     bt_log(DEBUG,
@@ -402,8 +509,21 @@ void SecureSimplePairingState::OnUserPasskeyRequest(UserPasskeyCallback cb) {
   }
   PW_CHECK(is_pairing());
 
-  // TODO(fxbug.dev/42113087): Reject pairing if pairing delegate went away.
-  PW_CHECK(pairing_delegate().is_alive());
+  if (current_pairing_->rejected || !pairing_delegate().is_alive()) {
+    bt_log(WARN,
+           "gap-bredr",
+           "%s for User Passkey Request on link %#.4x (peer: %s); rejecting",
+           current_pairing_->rejected ? "Pairing delegate changed"
+                                      : "No pairing delegate set",
+           handle(),
+           bt_str(peer_id()));
+    state_ = State::kFailed;
+    // Invoke |cb| before SignalStatus() so the negative reply is queued before
+    // SignalStatus() triggers HCI_Disconnect.
+    cb(std::nullopt);
+    SignalStatus(ToResult(HostError::kNotReady), __func__);
+    return;
+  }
   state_ = State::kWaitPairingComplete;
 
   PW_CHECK(current_pairing_->action == PairingAction::kRequestPasskey,
@@ -411,24 +531,29 @@ void SecureSimplePairingState::OnUserPasskeyRequest(UserPasskeyCallback cb) {
            handle(),
            bt_str(peer_id()),
            static_cast<int>(current_pairing_->action));
+  current_pairing_->pending_passkey_cb = std::move(cb);
   auto pairing = current_pairing_->GetWeakPtr();
-  auto passkey_cb =
-      [this, callback = std::move(cb), pairing](int64_t passkey) mutable {
-        if (!pairing.is_alive()) {
-          return;
-        }
-        bt_log(DEBUG,
-               "gap-bredr",
-               "%#.4x (id: %s): Replying %" PRId64 " to User Passkey Request",
-               handle(),
-               bt_str(peer_id()),
-               passkey);
-        if (passkey >= 0) {
-          callback(static_cast<uint32_t>(passkey));
-        } else {
-          callback(std::nullopt);
-        }
-      };
+  auto passkey_cb = [pairing, peer_id = peer_id(), handle = handle()](
+                        int64_t passkey) mutable {
+    if (!pairing.is_alive()) {
+      return;
+    }
+    auto callback = std::exchange(pairing->pending_passkey_cb, nullptr);
+    if (!callback) {
+      return;
+    }
+    bt_log(DEBUG,
+           "gap-bredr",
+           "%#.4x (id: %s): Replying %" PRId64 " to User Passkey Request",
+           handle,
+           bt_str(peer_id),
+           passkey);
+    if (passkey >= 0) {
+      callback(static_cast<uint32_t>(passkey));
+    } else {
+      callback(std::nullopt);
+    }
+  };
   pairing_delegate()->RequestPasskey(peer_id(), std::move(passkey_cb));
 }
 
@@ -440,8 +565,19 @@ void SecureSimplePairingState::OnUserPasskeyNotification(
   }
   PW_CHECK(is_pairing());
 
-  // TODO(fxbug.dev/42113087): Reject pairing if pairing delegate went away.
-  PW_CHECK(pairing_delegate().is_alive());
+  if (current_pairing_->rejected || !pairing_delegate().is_alive()) {
+    bt_log(WARN,
+           "gap-bredr",
+           "%s for User Passkey Notification on link %#.4x (peer: %s); "
+           "failing pairing",
+           current_pairing_->rejected ? "Pairing delegate changed"
+                                      : "No pairing delegate set",
+           handle(),
+           bt_str(peer_id()));
+    state_ = State::kFailed;
+    SignalStatus(ToResult(HostError::kNotReady), __func__);
+    return;
+  }
   state_ = State::kWaitPairingComplete;
 
   auto pairing = current_pairing_->GetWeakPtr();
@@ -495,14 +631,16 @@ void SecureSimplePairingState::OnSimplePairingComplete(
                                   "Pairing failed on link %#.4x (id: %s)",
                                   handle(),
                                   bt_str(peer_id()))) {
-    // TODO(fxbug.dev/42113087): Checking pairing_delegate() for reset like this
-    // isn't thread safe.
-    if (pairing_delegate().is_alive()) {
-      pairing_delegate()->CompletePairing(peer_id(),
-                                          ToResult(HostError::kFailed));
-    }
+    const bool notify_delegate = !current_pairing_->rejected &&
+                                 !current_pairing_->delegate_changed &&
+                                 pairing_delegate().is_alive();
+    PairingDelegate::WeakPtr delegate = pairing_delegate();
+    const PeerId id = peer_id();
     state_ = State::kFailed;
     SignalStatus(result, __func__);
+    if (notify_delegate && delegate.is_alive()) {
+      delegate->CompletePairing(id, ToResult(HostError::kFailed));
+    }
     return;
   }
   // Handle successful Authentication Complete events that are not expected.
@@ -512,8 +650,24 @@ void SecureSimplePairingState::OnSimplePairingComplete(
   }
   PW_CHECK(is_pairing());
 
-  pairing_delegate()->CompletePairing(peer_id(), fit::ok());
+  if (current_pairing_->rejected) {
+    bt_log(WARN,
+           "gap-bredr",
+           "Simple Pairing Complete succeeded after pairing was rejected on "
+           "link %#.4x (id: %s)",
+           handle(),
+           bt_str(peer_id()));
+    state_ = State::kFailed;
+    SignalStatus(ToResult(HostError::kNotReady), __func__);
+    return;
+  }
+
+  current_pairing_->pending_confirmation_cb = nullptr;
+  current_pairing_->pending_passkey_cb = nullptr;
   state_ = State::kWaitLinkKey;
+  if (!current_pairing_->delegate_changed && pairing_delegate().is_alive()) {
+    pairing_delegate()->CompletePairing(peer_id(), fit::ok());
+  }
 }
 
 std::optional<hci_spec::LinkKey> SecureSimplePairingState::OnLinkKeyRequest() {

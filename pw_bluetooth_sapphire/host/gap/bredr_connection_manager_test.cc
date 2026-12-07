@@ -670,6 +670,17 @@ class BrEdrConnectionManagerTest : public TestingBase,
 
   int transaction_count() const { return transaction_count_; }
 
+  void SetCommandObserver(bt::testing::MockController::TransactionCallback cb) {
+    test_device()->ClearTransactionCallback();
+    test_device()->SetTransactionCallback(
+        [this, observer = std::move(cb)](const ByteBuffer& rx) {
+          transaction_count_++;
+          if (observer) {
+            observer(rx);
+          }
+        });
+  }
+
   // Expect an incoming connection that is accepted.
   void QueueSuccessfulAccept(
       DeviceAddress addr = kTestDevAddr,
@@ -2811,6 +2822,286 @@ TEST_F(BrEdrConnectionManagerTest,
   QueueDisconnection(kConnectionHandle);
 
   RunUntilIdle();
+}
+
+TEST_F(
+    BrEdrConnectionManagerTest,
+    PairingDelegateRemovedBeforeUserConfirmationRequestRejectsAndDisconnects) {
+  QueueSuccessfulIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        MakeIoCapabilityRequestReply(
+                            IoCapability::DISPLAY_YES_NO,
+                            AuthenticationRequirements::MITM_GENERAL_BONDING),
+                        &kIoCapabilityRequestReplyRsp);
+
+  test_device()->SendCommandChannelPacket(MakeIoCapabilityResponse(
+      IoCapability::DISPLAY_ONLY, AuthenticationRequirements::GENERAL_BONDING));
+  test_device()->SendCommandChannelPacket(kIoCapabilityRequest);
+  RunUntilIdle();
+
+  connmgr()->SetPairingDelegate(PairingDelegate::WeakPtr());
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kUserConfirmationRequestNegativeReply,
+                        &kUserConfirmationRequestNegativeReplyRsp);
+  QueueDisconnection(kConnectionHandle);
+  test_device()->SendCommandChannelPacket(
+      MakeUserConfirmationRequest(kPasskey));
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_TRUE(IsNotConnected(peer));
+}
+
+TEST_F(
+    BrEdrConnectionManagerTest,
+    PairingDelegateClearedWhileAwaitingUserConfirmationRejectsAndDisconnects) {
+  QueueSuccessfulIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        MakeIoCapabilityRequestReply(
+                            IoCapability::DISPLAY_YES_NO,
+                            AuthenticationRequirements::MITM_GENERAL_BONDING),
+                        &kIoCapabilityRequestReplyRsp);
+
+  test_device()->SendCommandChannelPacket(MakeIoCapabilityResponse(
+      IoCapability::DISPLAY_ONLY, AuthenticationRequirements::GENERAL_BONDING));
+  test_device()->SendCommandChannelPacket(kIoCapabilityRequest);
+
+  PairingDelegate::ConfirmCallback confirm_cb;
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [&confirm_cb](PeerId, uint32_t passkey, auto method, auto cb) {
+        EXPECT_EQ(kPasskey, passkey);
+        EXPECT_EQ(PairingDelegate::DisplayMethod::kComparison, method);
+        confirm_cb = std::move(cb);
+      });
+
+  test_device()->SendCommandChannelPacket(
+      MakeUserConfirmationRequest(kPasskey));
+  RunUntilIdle();
+  ASSERT_TRUE(confirm_cb);
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kUserConfirmationRequestNegativeReply,
+                        &kUserConfirmationRequestNegativeReplyRsp);
+  connmgr()->SetPairingDelegate(PairingDelegate::WeakPtr());
+  RunUntilIdle();
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+
+  QueueDisconnection(kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kSimplePairingCompleteError);
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_TRUE(IsNotConnected(peer));
+}
+
+TEST_F(
+    BrEdrConnectionManagerTest,
+    PairingDelegateClearedWhileTwoConnectionsAwaitUserConfirmationRejectsBoth) {
+  QueueSuccessfulIncomingConn(kTestDevAddr, kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  QueueSuccessfulIncomingConn(kTestDevAddr2, kConnectionHandle2);
+  test_device()->SendCommandChannelPacket(
+      testing::ConnectionRequestPacket(kTestDevAddr2));
+  RunUntilIdle();
+
+  Peer* const peer1 = peer_cache()->FindByAddress(kTestDevAddr);
+  Peer* const peer2 = peer_cache()->FindByAddress(kTestDevAddr2);
+  ASSERT_TRUE(peer1);
+  ASSERT_TRUE(peer2);
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+
+  PairingDelegate::ConfirmCallback confirm_cb1;
+  PairingDelegate::ConfirmCallback confirm_cb2;
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [&](PeerId id, uint32_t passkey, auto method, auto cb) {
+        EXPECT_EQ(kPasskey, passkey);
+        EXPECT_EQ(PairingDelegate::DisplayMethod::kComparison, method);
+        if (id == peer1->identifier()) {
+          confirm_cb1 = std::move(cb);
+        } else if (id == peer2->identifier()) {
+          confirm_cb2 = std::move(cb);
+        } else {
+          ADD_FAILURE() << "Unexpected peer id: " << bt_str(id);
+        }
+      });
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        MakeIoCapabilityRequestReply(
+                            IoCapability::DISPLAY_YES_NO,
+                            AuthenticationRequirements::MITM_GENERAL_BONDING),
+                        &kIoCapabilityRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(MakeIoCapabilityResponse(
+      IoCapability::DISPLAY_ONLY, AuthenticationRequirements::GENERAL_BONDING));
+  test_device()->SendCommandChannelPacket(kIoCapabilityRequest);
+  test_device()->SendCommandChannelPacket(
+      MakeUserConfirmationRequest(kPasskey));
+  RunUntilIdle();
+  ASSERT_TRUE(confirm_cb1);
+
+  const auto kIoCapReplyRsp2 =
+      testing::IoCapabilityRequestReplyResponse(kTestDevAddr2);
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        testing::IoCapabilityRequestReplyPacket(
+                            kTestDevAddr2,
+                            IoCapability::DISPLAY_YES_NO,
+                            AuthenticationRequirements::MITM_GENERAL_BONDING),
+                        &kIoCapReplyRsp2);
+  test_device()->SendCommandChannelPacket(testing::IoCapabilityResponsePacket(
+      kTestDevAddr2,
+      IoCapability::DISPLAY_ONLY,
+      AuthenticationRequirements::GENERAL_BONDING));
+  test_device()->SendCommandChannelPacket(
+      testing::IoCapabilityRequestPacket(kTestDevAddr2));
+  test_device()->SendCommandChannelPacket(
+      testing::UserConfirmationRequestPacket(kTestDevAddr2, kPasskey));
+  RunUntilIdle();
+  ASSERT_TRUE(confirm_cb2);
+
+  // connections_ is an unordered_map, so match negative replies by opcode and
+  // verify both peers' exact packets regardless of iteration order.
+  const auto kPeer2NegativeReply =
+      testing::UserConfirmationRequestNegativeReplyPacket(kTestDevAddr2);
+  int peer1_neg_replies = 0;
+  int peer2_neg_replies = 0;
+  SetCommandObserver([&](const ByteBuffer& rx) {
+    if (ContainersEqual(kUserConfirmationRequestNegativeReply, rx)) {
+      peer1_neg_replies++;
+    } else if (ContainersEqual(kPeer2NegativeReply, rx)) {
+      peer2_neg_replies++;
+    }
+  });
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        hci_spec::kUserConfirmationRequestNegativeReply,
+                        &kUserConfirmationRequestNegativeReplyRsp);
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        hci_spec::kUserConfirmationRequestNegativeReply,
+                        &kUserConfirmationRequestNegativeReplyRsp);
+  connmgr()->SetPairingDelegate(PairingDelegate::WeakPtr());
+  RunUntilIdle();
+  SetCommandObserver(nullptr);
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_EQ(1, peer1_neg_replies);
+  EXPECT_EQ(1, peer2_neg_replies);
+
+  QueueDisconnection(kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kSimplePairingCompleteError);
+  RunUntilIdle();
+
+  QueueDisconnection(kConnectionHandle2);
+  test_device()->SendCommandChannelPacket(testing::SimplePairingCompletePacket(
+      kTestDevAddr2,
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE));
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_TRUE(IsNotConnected(peer1));
+  EXPECT_TRUE(IsNotConnected(peer2));
+}
+
+TEST_F(BrEdrConnectionManagerTest,
+       PairingDelegateRemovedBeforeUserPasskeyRequestRejectsAndDisconnects) {
+  QueueSuccessfulIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kKeyboardOnly);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        MakeIoCapabilityRequestReply(
+                            IoCapability::KEYBOARD_ONLY,
+                            AuthenticationRequirements::MITM_GENERAL_BONDING),
+                        &kIoCapabilityRequestReplyRsp);
+
+  test_device()->SendCommandChannelPacket(MakeIoCapabilityResponse(
+      IoCapability::DISPLAY_ONLY, AuthenticationRequirements::GENERAL_BONDING));
+  test_device()->SendCommandChannelPacket(kIoCapabilityRequest);
+  RunUntilIdle();
+
+  connmgr()->SetPairingDelegate(PairingDelegate::WeakPtr());
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kUserPasskeyRequestNegativeReply,
+                        &kUserPasskeyRequestNegativeReplyRsp);
+  QueueDisconnection(kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kUserPasskeyRequest);
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_TRUE(IsNotConnected(peer));
+}
+
+TEST_F(BrEdrConnectionManagerTest,
+       PairingDelegateClearedWhileAwaitingUserPasskeyRejectsAndDisconnects) {
+  QueueSuccessfulIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kKeyboardOnly);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        MakeIoCapabilityRequestReply(
+                            IoCapability::KEYBOARD_ONLY,
+                            AuthenticationRequirements::MITM_GENERAL_BONDING),
+                        &kIoCapabilityRequestReplyRsp);
+
+  test_device()->SendCommandChannelPacket(MakeIoCapabilityResponse(
+      IoCapability::DISPLAY_ONLY, AuthenticationRequirements::GENERAL_BONDING));
+  test_device()->SendCommandChannelPacket(kIoCapabilityRequest);
+
+  PairingDelegate::PasskeyResponseCallback response_cb;
+  pairing_delegate.SetRequestPasskeyCallback(
+      [&response_cb](PeerId, auto cb) { response_cb = std::move(cb); });
+
+  test_device()->SendCommandChannelPacket(kUserPasskeyRequest);
+  RunUntilIdle();
+  ASSERT_TRUE(response_cb);
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kUserPasskeyRequestNegativeReply,
+                        &kUserPasskeyRequestNegativeReplyRsp);
+  connmgr()->SetPairingDelegate(PairingDelegate::WeakPtr());
+  RunUntilIdle();
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+
+  QueueDisconnection(kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kSimplePairingCompleteError);
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_TRUE(IsNotConnected(peer));
 }
 
 // Test: replies negative to Link Key Requests for unknown and unbonded peers
