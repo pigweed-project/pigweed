@@ -556,6 +556,55 @@ TEST(OptionalTuple, ValueOr_ByType_RvalueRefMoved) {
   EXPECT_EQ(tuple.value<1>().value, MoveOnly::kMoved);
 }
 
+struct ConstAndRefMember {
+  ConstAndRefMember(int c, int& r, int* d)
+      : constant(c), ref(r), destroyed(d) {}
+  ConstAndRefMember(const ConstAndRefMember&) = delete;
+  ConstAndRefMember& operator=(const ConstAndRefMember&) = delete;
+  ~ConstAndRefMember() { ++(*destroyed); }
+
+  const int constant;
+  int& ref;
+  int* destroyed;
+};
+
+TEST(OptionalTuple, ResetAndEmplaceConstAndRefMembers) {
+  int first = 10;
+  int second = 20;
+  int third = 30;
+  int destroyed = 0;
+
+  {
+    pw::OptionalTuple<ConstAndRefMember, int> tuple;
+    const auto& const_tuple = tuple;
+
+    tuple.emplace<0>(1, first, &destroyed);
+    EXPECT_TRUE(tuple.has_value<0>());
+    EXPECT_EQ(tuple.value<0>().constant, 1);
+    EXPECT_EQ(&tuple.value<0>().ref, &first);
+    EXPECT_EQ(const_tuple.value<0>().constant, 1);
+    EXPECT_EQ(&const_tuple.value<0>().ref, &first);
+    EXPECT_EQ(destroyed, 0);
+
+    // Replace active element in place (destroys old and reconstructs).
+    tuple.emplace<0>(2, second, &destroyed);
+    EXPECT_EQ(destroyed, 1);
+    EXPECT_EQ(tuple.value<0>().constant, 2);
+    EXPECT_EQ(&tuple.value<0>().ref, &second);
+    EXPECT_EQ(const_tuple.value<0>().ref, 20);
+
+    tuple.reset<0>();
+    EXPECT_FALSE(tuple.has_value<0>());
+    EXPECT_EQ(destroyed, 2);
+
+    tuple.emplace<ConstAndRefMember>(3, third, &destroyed);
+    EXPECT_EQ(tuple.value<ConstAndRefMember>().constant, 3);
+    EXPECT_EQ(&tuple.value<ConstAndRefMember>().ref, &third);
+    EXPECT_EQ(const_tuple.value<ConstAndRefMember>().ref, 30);
+  }
+  EXPECT_EQ(destroyed, 3);
+}
+
 #if PW_CXX_STANDARD_IS_SUPPORTED(20)
 PW_CONSTEXPR_TEST(OptionalTuple, ConstexprOperations, {
   pw::OptionalTuple<int, bool, std::string_view> tuple(

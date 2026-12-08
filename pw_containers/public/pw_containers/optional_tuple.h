@@ -14,7 +14,6 @@
 #pragma once
 
 #include <cstddef>
-#include <memory>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -100,14 +99,14 @@ class OptionalTupleStorageImpl<std::index_sequence<kIndices...>, Types...>
   constexpr ElementType<kIndex>& RawValue() noexcept {
     static_assert(kIndex < sizeof...(Types));
     using Leaf = OptionalTupleLeaf<kIndex, ElementType<kIndex>>;
-    return static_cast<Leaf&>(*this).element.value;
+    return static_cast<Leaf&>(*this).element.get();
   }
 
   template <size_t kIndex>
   constexpr const ElementType<kIndex>& RawValue() const noexcept {
     static_assert(kIndex < sizeof...(Types));
     using Leaf = OptionalTupleLeaf<kIndex, ElementType<kIndex>>;
-    return static_cast<const Leaf&>(*this).element.value;
+    return static_cast<const Leaf&>(*this).element.get();
   }
 
   template <size_t kIndex, typename... Args>
@@ -126,7 +125,8 @@ class OptionalTupleStorageImpl<std::index_sequence<kIndices...>, Types...>
     if (active_.template test<kIndex>()) {
       active_.template reset<kIndex>();
       if constexpr (!std::is_trivially_destructible_v<ElementType<kIndex>>) {
-        std::destroy_at(std::addressof(RawValue<kIndex>()));
+        using Leaf = OptionalTupleLeaf<kIndex, ElementType<kIndex>>;
+        static_cast<Leaf&>(*this).element.Destroy();
       }
     }
   }
