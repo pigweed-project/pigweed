@@ -612,7 +612,7 @@ type AuthResolvers struct {
 	LookPath             func(file string) (string, error)
 	CommandRunner        func(ctx context.Context, name string, args ...string) ([]byte, error)
 	GossoCookieJarRunner func(ctx context.Context, name string, args ...string) ([]byte, error)
-	CorpUplinkAddr       string
+	CorpUplinkProxy      func(*http.Request) (*url.URL, error)
 	GerritToken          func(ctx context.Context) (string, string, error)
 	LUCIToken            func(ctx context.Context) (string, string, error)
 	AndroidBuildToken    func(ctx context.Context) (string, error)
@@ -635,7 +635,7 @@ func currentAuthResolvers() AuthResolvers {
 		LookPath:             LookPathFn,
 		CommandRunner:        OAuthTokenCommandRunner,
 		GossoCookieJarRunner: gossoCookieJarRunner,
-		CorpUplinkAddr:       corpUplinkAddr,
+		CorpUplinkProxy:      corpUplinkProxy,
 		GerritToken:          GerritTokenResolver,
 		LUCIToken:            LUCITokenResolver,
 		AndroidBuildToken:    AndroidBuildTokenResolver,
@@ -655,8 +655,8 @@ func SetAuthResolvers(r AuthResolvers) {
 	if r.GossoCookieJarRunner != nil {
 		gossoCookieJarRunner = r.GossoCookieJarRunner
 	}
-	if r.CorpUplinkAddr != "" {
-		corpUplinkAddr = r.CorpUplinkAddr
+	if r.CorpUplinkProxy != nil {
+		corpUplinkProxy = r.CorpUplinkProxy
 		corpUplinkHTTPTransport.CloseIdleConnections()
 	}
 	if r.GerritToken != nil {
@@ -680,15 +680,6 @@ var hermeticAuthEnvVars = []string{
 	"GHISH_AUTH_MODE",
 	// TODO: b/586589869 - Remove legacy GH_ISH_* auth env vars after rollout.
 	"GH_ISH_AUTH_MODE",
-	// Removed variable; cleared so a stale export doesn't fail every test.
-	"GH_ISH_AUTH_METHOD",
-	"GERRIT_TOKEN",
-	"GHISH_LUCI_TOKEN",
-	"LUCI_TOKEN",
-	"GHISH_ANDROID_BUILD_TOKEN",
-	"GHISH_ISSUE_TOKEN",
-	"BUGANIZER_TOKEN",
-	"GHISH_QUOTA_PROJECT",
 	"GOOGLE_CLOUD_QUOTA_PROJECT",
 	"LUCI_AUTH_CREDENTIAL_HELPER",
 	"LUCI_CONTEXT",
@@ -696,7 +687,6 @@ var hermeticAuthEnvVars = []string{
 	"GHISH_CACHE_DIR",
 	"GHISH_ACCOUNT_CACHE",
 	"GHISH_HOST_CACHE",
-	"GHISH_CORP_SSO",
 	"GHISH_SSO_SESSION_CACHE",
 	"XDG_RUNTIME_DIR",
 	"XDG_CONFIG_HOME",
@@ -759,9 +749,7 @@ func WithTestCaches(t testing.TB, cfg TestCacheConfig) {
 var productionAuthResolvers = currentAuthResolvers()
 
 // failClosedAuthResolvers returns the production resolvers with credential
-// tool lookup and token subprocesses made to fail. The production token
-// resolvers fail closed because tool lookup fails, while still honoring
-// explicit token environment variables.
+// tool lookup, token subprocesses, and the Corp Uplink proxy made to fail.
 func failClosedAuthResolvers() AuthResolvers {
 	r := productionAuthResolvers
 	r.LookPath = func(file string) (string, error) {
@@ -773,7 +761,9 @@ func failClosedAuthResolvers() AuthResolvers {
 	r.GossoCookieJarRunner = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("hermetic test: unexpected gosso command %s", name)
 	}
-	r.CorpUplinkAddr = "disabled"
+	r.CorpUplinkProxy = func(*http.Request) (*url.URL, error) {
+		return nil, fmt.Errorf("hermetic test: unexpected corp uplink proxy connection")
+	}
 	return r
 }
 
@@ -869,7 +859,7 @@ func NewMockGerritServer(t *testing.T) *MockGerritServer {
 
 	origClient := NewGerritClient
 	NewGerritClient = func(ctx context.Context, cmd *cobra.Command) (*GerritClient, error) {
-		return NewGerritClientWithHTTP(s.URL, s.Server.Client(), mockGerritAuth), nil
+		return newTestGerritClient(s.URL, s.Server.Client(), "test-gerrit-token", false), nil
 	}
 	t.Cleanup(func() { NewGerritClient = origClient })
 
@@ -895,19 +885,36 @@ func NewMockGerritServer(t *testing.T) *MockGerritServer {
 	return s
 }
 
-// mockGerritAuth authenticates mock-server clients with a static token (sent
-// only to the loopback server) so commands that fetch the self account when
-// authenticated behave as they do for a logged-in user.
-var mockGerritAuth = GerritAuth{StaticToken: "test-gerrit-token"}
+// newTestTokenStrategy returns a gerritBearerStrategy backed by
+// NewDynamicBearerStrategy that yields token for baseURL's host without
+// invoking subprocesses or GerritTokenResolver.
+func newTestTokenStrategy(baseURL, token string, allowAnonymousFallback bool) *gerritBearerStrategy {
+	_, host := normalizeGerritBaseURL(baseURL)
+	return &gerritBearerStrategy{
+		bearer: NewDynamicBearerStrategy(
+			"token (test)",
+			func(u *url.URL) bool { return host != "" && urlHostIn(u, host) },
+			func(context.Context, *url.URL) (string, error) { return token, nil },
+			func(string) {},
+		),
+		allowAnonymousFallback: allowAnonymousFallback,
+	}
+}
+
+// newTestGerritClient builds a GerritClient authenticated with token for baseURL.
+func newTestGerritClient(baseURL string, hc *http.Client, token string, allowAnonymousFallback bool) *GerritClient {
+	return NewGerritClientWithStrategy(baseURL, hc, newTestTokenStrategy(baseURL, token, allowAnonymousFallback))
+}
 
 // Client returns a GerritClient pointed to this mock server.
 func (s *MockGerritServer) Client() *GerritClient {
-	return NewGerritClientWithHTTP(s.URL, s.Server.Client(), mockGerritAuth)
+	return newTestGerritClient(s.URL, s.Server.Client(), "test-gerrit-token", false)
 }
 
 // UseResolvedAuth wires NewGerritClient through newGerritClientForURL against
 // this mock server so tests exercise production credential resolution (such as
-// --auth-mode=none or unauthenticated community mode) rather than mockGerritAuth.
+// --auth-mode=none or unauthenticated community mode) rather than the mock
+// client's test token.
 func (s *MockGerritServer) UseResolvedAuth() *MockGerritServer {
 	s.t.Helper()
 	SetMockGerritClient(s.t, func(ctx context.Context, cmd *cobra.Command) (*GerritClient, error) {

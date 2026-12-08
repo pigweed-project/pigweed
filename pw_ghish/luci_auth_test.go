@@ -79,44 +79,6 @@ func allServiceTokens(ctx context.Context) map[string]string {
 	return got
 }
 
-func TestServiceTokens_EnvOverrides(t *testing.T) {
-	for _, tc := range []struct{ env, service, wantSrc string }{
-		{"GERRIT_TOKEN", "gerrit", "GERRIT_TOKEN"},
-		{"GHISH_LUCI_TOKEN", "luci", "GHISH_LUCI_TOKEN"},
-		{"LUCI_TOKEN", "luci", "LUCI_TOKEN"},
-		{"GHISH_ANDROID_BUILD_TOKEN", "android-build", ""},
-		{"GHISH_ISSUE_TOKEN", "issue-tracker", "GHISH_ISSUE_TOKEN"},
-		{"BUGANIZER_TOKEN", "issue-tracker", "BUGANIZER_TOKEN"},
-	} {
-		t.Run(tc.env, func(t *testing.T) {
-			var runnerCalls atomic.Int32
-			WithHermeticAuth(t, AuthResolvers{
-				LookPath: luciAuthFoundLookPath,
-				CommandRunner: func(context.Context, string, ...string) ([]byte, error) {
-					runnerCalls.Add(1)
-					return luciAuthJSON("shared", time.Now().Add(time.Hour)), nil
-				},
-			})
-			withLUCIAuthTokenResolvers(t)
-			t.Setenv(tc.env, "env-token")
-			ctx := t.Context()
-
-			tok, src, err := serviceResolvers()[tc.service](ctx)
-			if err != nil || tok != "env-token" || src != tc.wantSrc || runnerCalls.Load() != 0 {
-				t.Errorf("%s = (%q, %q, %v), runs=%d; want (\"env-token\", %q, nil), runs=0", tc.service, tok, src, err, runnerCalls.Load(), tc.wantSrc)
-			}
-			for svc, got := range allServiceTokens(ctx) {
-				if svc != tc.service && got != "shared" {
-					t.Errorf("%s token = %q, want shared", svc, got)
-				}
-			}
-			if n := runnerCalls.Load(); n != 1 {
-				t.Errorf("luci-auth runs for other services = %d, want 1", n)
-			}
-		})
-	}
-}
-
 func TestLUCIAuthToken_NeverRunsGcloud(t *testing.T) {
 	var runnerCalls atomic.Int32
 	WithHermeticAuth(t, AuthResolvers{

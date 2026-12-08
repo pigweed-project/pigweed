@@ -144,9 +144,7 @@ func CheckAuthStatus(ctx context.Context, cmd *cobra.Command) (*AuthStatusReport
 			// Populate the unauthenticated cause for community-mode reporting.
 			var unauthCause error
 			if gerritMethod == AuthMethodNone {
-				if res, err := resolveGerritAuth(cfgCtx, gerritHost, mode); err == nil {
-					unauthCause = res.cause
-				}
+				unauthCause = resolveGerritAuth(cfgCtx, gerritHost, mode).cause
 			}
 			if accErr == nil && acc != nil && (acc.AccountID != 0 || acc.Email != "" || acc.Username != "" || acc.Name != "") {
 				gerritStatus.Authenticated = true
@@ -228,7 +226,7 @@ func CheckAuthStatus(ctx context.Context, cmd *cobra.Command) (*AuthStatusReport
 	if mode == AuthModeNone {
 		buganizerStatus.Method = "none"
 		buganizerStatus.Message = "Authentication disabled (--auth-mode=none)"
-	} else if mode == AuthModeCommunity && !issueTrackerTokenEnvSet() {
+	} else if mode == AuthModeCommunity {
 		webURL := issueTrackerCommunityWebURL(profile)
 		buganizerStatus.Authenticated = false
 		buganizerStatus.Method = "none"

@@ -603,7 +603,7 @@ message trailer templates, and ``OWNERS`` component discovery. All keys under
      - ``ghish.issue.quotaProject``
      - Optional Google Cloud project sent via ``X-Goog-User-Project`` on
        Issue Tracker requests. Not needed with luci-auth credentials.
-       Overridden by ``GHISH_QUOTA_PROJECT`` / ``GOOGLE_CLOUD_QUOTA_PROJECT``.
+       Overridden by ``GOOGLE_CLOUD_QUOTA_PROJECT``.
    * - ``trailer_format`` *(alias* ``require_trailer`` *)*
      - ``string`` *(or* ``bool`` *for* ``require_trailer`` *)*
      - ``"Bug: b/{id}"``
@@ -1069,10 +1069,7 @@ public builders required) and ``community`` (public builders + ``luci-auth``
 or anonymous reads) authentication modes.
 
 For full details on authentication modes, credential lookup order, and
-environment variables (``GHISH_AUTH_MODE``, ``GERRIT_TOKEN``,
-``GHISH_LUCI_TOKEN``, ``LUCI_TOKEN``, ``GHISH_ISSUE_TOKEN``,
-``BUGANIZER_TOKEN``, ``GHISH_ANDROID_BUILD_TOKEN``), see
-:ref:`module-pw_ghish-auth`.
+``GHISH_AUTH_MODE``, see :ref:`module-pw_ghish-auth`.
 
 -----------------------------------
 LUCI CI and Buildbucket Integration

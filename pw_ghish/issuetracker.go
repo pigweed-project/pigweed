@@ -224,10 +224,8 @@ func NewIssueTrackerClient(endpoint string, httpClient *http.Client) *IssueTrack
 // ConfiguredIssueTrackerQuotaProject returns a locally configured GCP project ID for
 // X-Goog-User-Project without making network requests or mutating git config.
 func ConfiguredIssueTrackerQuotaProject(ctx context.Context) string {
-	for _, envVar := range []string{"GHISH_QUOTA_PROJECT", "GOOGLE_CLOUD_QUOTA_PROJECT"} {
-		if v := strings.TrimSpace(os.Getenv(envVar)); v != "" {
-			return v
-		}
+	if v := strings.TrimSpace(os.Getenv("GOOGLE_CLOUD_QUOTA_PROJECT")); v != "" {
+		return v
 	}
 
 	if ctx == nil {

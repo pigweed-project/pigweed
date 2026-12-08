@@ -28,8 +28,8 @@ Failings, and Review Checklist below.
 `pw_ghish` is a high-privilege developer and AI-agent CLI that bridges local Git
 repositories with four sensitive Google and open-source backends:
 
-1. **Gerrit Code Review** (`*.googlesource.com` via `luci-auth` OAuth2 tokens or
-   `GERRIT_TOKEN`)
+1. **Gerrit Code Review** (`*.googlesource.com` via Corp SSO or `luci-auth`
+   OAuth2 tokens)
 2. **LUCI Buildbucket & LogDog** (`*.appspot.com`, `*.luci.app`)
 3. **Google Issue Tracker / Buganizer** (`issuetracker.googleapis.com` and 1P
    internal `issuetracker.corp.googleapis.com` via `sso_client`)

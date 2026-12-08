@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,8 +138,10 @@ func newCorpSSOTestRig(t *testing.T, opts corpSSORigOpts) *corpSSOTestRig {
 	}
 
 	WithHermeticAuth(t, AuthResolvers{
-		CorpUplinkAddr: proxyAddr,
-		LookPath:       gossoLookPath,
+		CorpUplinkProxy: func(*http.Request) (*url.URL, error) {
+			return &url.URL{Scheme: "http", Host: proxyAddr}, nil
+		},
+		LookPath: gossoLookPath,
 		GerritToken: func(context.Context) (string, string, error) {
 			rig.luciCalls.Add(1)
 			if opts.luciErr != nil {
@@ -434,15 +437,6 @@ func TestAdaptiveGerritStrategy_RoutingAndFallback(t *testing.T) {
 		}
 	})
 
-	t.Run("GERRIT_TOKEN bypasses Corp SSO even when corp_only is cached", func(t *testing.T) {
-		rig := newCorpSSOTestRig(t, corpSSORigOpts{})
-		defaultHostCache.MarkCorpOnly(rig.canonHost)
-		t.Setenv("GERRIT_TOKEN", "explicit-tok")
-		if _, err := rig.newClient(t).GetSelfAccount(rig.ctx); err != nil || rig.directCalls.Load() != 1 || rig.proxyHits.Load() != 0 {
-			t.Errorf("err=%v directCalls=%d proxyHits=%d, want nil, 1, and 0", err, rig.directCalls.Load(), rig.proxyHits.Load())
-		}
-	})
-
 	t.Run("community mode bypasses Corp SSO even when corp_only is cached", func(t *testing.T) {
 		rig := newCorpSSOTestRig(t, corpSSORigOpts{})
 		setTestAuthMode(t, AuthModeCommunity)
@@ -454,7 +448,6 @@ func TestAdaptiveGerritStrategy_RoutingAndFallback(t *testing.T) {
 }
 
 func TestAdaptiveGerritStrategy_ColdIPRestrictionPivotAndWarmCache(t *testing.T) {
-	t.Setenv(corpSSOEnvVar, "0") // Force OAuth2 first to exercise the cold IP-restriction pivot.
 	var proxyBodies []string
 	rig := newCorpSSOTestRig(t, corpSSORigOpts{
 		directRound: func(req *http.Request) (*http.Response, error) {
@@ -468,6 +461,7 @@ func TestAdaptiveGerritStrategy_ColdIPRestrictionPivotAndWarmCache(t *testing.T)
 			_, _ = io.WriteString(w, ")]}'\n{\"_number\":12345}")
 		},
 	})
+	corpSSOFallbacks.PutIfAbsent(rig.canonHost, "prior fallback") // Force OAuth2 first to exercise the cold IP-restriction pivot.
 
 	client1 := rig.newClient(t)
 	if _, err := client1.SetReview(rig.ctx, "12345", "current", &ReviewInput{Message: "cold-pivot"}); err != nil {
@@ -489,7 +483,7 @@ func TestAdaptiveGerritStrategy_ColdIPRestrictionPivotAndWarmCache(t *testing.T)
 		t.Errorf("hosts.json[%s] = %+v, want corp_only=true", rig.canonHost, entries[rig.canonHost])
 	}
 
-	// Warm reload from hosts.json ignores GHISH_CORP_SSO=0, makes 0 direct calls, and needs no luci-auth.
+	// Warm reload from hosts.json ignores prior fallback, makes 0 direct calls, and needs no luci-auth.
 	defaultHostCache.ResetMemory()
 	rig.directCalls.Store(0)
 	rig.luciCalls.Store(0)
@@ -587,8 +581,7 @@ func TestSetPositiveCodeReview_VoteGating(t *testing.T) {
 		}
 	})
 
-	t.Run("GHISH_CORP_SSO=0 on cold corp-only host pivots probe to Corp SSO and allows enforced vote", func(t *testing.T) {
-		t.Setenv(corpSSOEnvVar, "0")
+	t.Run("prior fallback on cold corp-only host pivots probe to Corp SSO and allows enforced vote", func(t *testing.T) {
 		var proxyPosts atomic.Int32
 		rig := newCorpSSOTestRig(t, corpSSORigOpts{
 			proxyHandler: func(w http.ResponseWriter, r *http.Request) {
@@ -602,6 +595,7 @@ func TestSetPositiveCodeReview_VoteGating(t *testing.T) {
 				return statusResponse(req, http.StatusForbidden, "PERMISSION_DENIED_BY_IP_RESTRICTIONS"), nil
 			},
 		})
+		corpSSOFallbacks.PutIfAbsent(rig.canonHost, "prior fallback")
 		if err := rig.newChangeContext(t, "77").SetReview(&ReviewInput{Message: "LGTM", Labels: map[string]int{"Code-Review": 2}}); err != nil {
 			t.Fatalf("SetReview on cold corp-only host: %v", err)
 		}

@@ -332,23 +332,6 @@ func TestLive_ProfileValidation(t *testing.T) {
 	}
 }
 
-// TODO: b/586589869 - Remove TestLive_AuthMethodValidation when checkRemovedAuthMethodEnv is deleted.
-// TestLive_AuthMethodValidation verifies that setting the removed
-// GH_ISH_AUTH_METHOD variable exits with ExitCodeAuth.
-func TestLive_AuthMethodValidation(t *testing.T) {
-	t.Setenv("GH_ISH_AUTH_METHOD", "bogus_auth")
-	output, err := executeLiveCommand("pr", "view", "472267")
-	if err == nil {
-		t.Fatalf("Expected error for removed GH_ISH_AUTH_METHOD, got success: %s", output)
-	}
-	if ExitCodeFor(err) != ExitCodeAuth {
-		t.Errorf("ExitCodeFor(err) = %d, want %d (err: %v)", ExitCodeFor(err), ExitCodeAuth, err)
-	}
-	if !strings.Contains(err.Error(), "GH_ISH_AUTH_METHOD has been removed") {
-		t.Errorf("Expected 'GH_ISH_AUTH_METHOD has been removed' in error, got: %v", err)
-	}
-}
-
 // TestLive_CommentResolvedValidation verifies that --resolved without --path fails fast.
 func TestLive_CommentResolvedValidation(t *testing.T) {
 	output, err := executeLiveCommand("pr", "comment", "472267", "-m", "Fixed issue", "--resolved")

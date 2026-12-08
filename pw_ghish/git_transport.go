@@ -30,7 +30,7 @@ import (
 //	initial git push / fetch (GIT_TERMINAL_PROMPT=0)
 //	  |-- succeeds or non-auth failure ----------> return directly
 //	  +-- transport auth failure on Gerrit remote:
-//	        1. preferredCorpGitSchemes() (googler mode without GERRIT_TOKEN):
+//	        1. preferredCorpGitSchemes() (googler mode):
 //	             - rpc://<tenant>/<project>   (LOAS Linux; 7-day gcert LOAS2)
 //	             - sso://<tenant>/<project>   (Corp SSO helper; 20-hour ticket)
 //	        2. https://<tenant>.googlesource.com/ + OAuth2 Bearer
@@ -85,16 +85,11 @@ func runGitWithAuthFallback(
 				"Check your git credentials for %s.\n\nUnderlying error: %w",
 			verb, httpsBase, httpsBase, origErr)
 	}
-	explicitTok, tokErr := gerritTokenFromEnv()
-	if tokErr != nil {
-		return outBuf, errBuf, tokErr
-	}
-
 	failedScheme, _ := classifyGitTransportAuthError(initialStderr, info.scheme)
-	allowCorpGit := mode == AuthModeGoogler && explicitTok == ""
+	allowCorpGit := mode == AuthModeGoogler
 	if hasCorpOnlyIPRestrictionText(initialStderr) {
 		if !allowCorpGit {
-			return outBuf, errBuf, gitIPRestrictedAuthError(info.canonHost, verb, mode, origErr)
+			return outBuf, errBuf, gitIPRestrictedAuthError(info.canonHost, verb, origErr)
 		}
 		defaultHostCache.MarkCorpOnly(info.canonHost)
 	}
@@ -124,10 +119,7 @@ func runGitWithAuthFallback(
 	if authCtx.Value(configKey) != cfg {
 		authCtx = context.WithValue(authCtx, configKey, cfg)
 	}
-	res, authErr := resolveGerritAuth(authCtx, httpsBase, mode)
-	if authErr != nil {
-		return outBuf, errBuf, authErr
-	}
+	res := resolveGerritAuth(authCtx, httpsBase, mode)
 	if res.unauthed || res.token == "" {
 		if res.cause != nil {
 			origErr = fmt.Errorf("%w (Gerrit OAuth2 token probe: %v)", origErr, res.cause)
@@ -153,7 +145,7 @@ func runGitWithAuthFallback(
 	}
 	if hasCorpOnlyIPRestrictionText(httpsStderr) {
 		if !allowCorpGit {
-			return httpsOut, httpsBuf, gitIPRestrictedAuthError(info.canonHost, verb, mode, httpsErr)
+			return httpsOut, httpsBuf, gitIPRestrictedAuthError(info.canonHost, verb, httpsErr)
 		}
 		defaultHostCache.MarkCorpOnly(info.canonHost)
 		return httpsOut, httpsBuf, gitTransportAuthError(info.canonHost, verb, failedScheme, mode, allowCorpGit, httpsErr)
@@ -386,13 +378,10 @@ func isGitHTTPSAuthError(lower string) bool {
 		strings.Contains(lower, "the requested url returned error: 403")
 }
 
-func gitIPRestrictedAuthError(canonHost, verb string, mode AuthMode, cause error) error {
+func gitIPRestrictedAuthError(canonHost, verb string, cause error) error {
 	steps := []string{
 		"Corporate network and SSO access are required to access " + canonHost + ".",
 		"Switch to Googler mode on a managed corp machine:\n     export GHISH_AUTH_MODE=googler",
-	}
-	if mode == AuthModeGoogler {
-		steps = []string{"unset GERRIT_TOKEN", "gcert"}
 	}
 	return formatGitTransportAuthError(
 		fmt.Sprintf("git %s for %s failed authentication due to corporate IP/SSO restrictions.", verb, canonHost),
@@ -414,7 +403,6 @@ func gitTransportAuthError(canonHost, verb, failedScheme string, mode AuthMode, 
 	} else {
 		steps = append(steps, luciAuthLoginCommand(mode))
 	}
-	steps = append(steps, `export GERRIT_TOKEN="<token>"`)
 	return formatGitTransportAuthError(
 		fmt.Sprintf("git %s for %s (%s://) failed authentication, and no fallback Gerrit credentials succeeded.",
 			verb, canonHost, cmp.Or(failedScheme, "https")),

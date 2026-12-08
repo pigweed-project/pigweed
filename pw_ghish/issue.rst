@@ -417,27 +417,22 @@ For the flag compatibility policy across all subcommands, see
 --------------
 Authentication
 --------------
-``./gh issue`` resolves credentials in the following order:
+``./gh issue`` uses shared ``luci-auth`` credentials in ``googler`` mode (see
+:ref:`module-pw_ghish-auth`).
 
-1. ``GHISH_ISSUE_TOKEN`` or ``BUGANIZER_TOKEN`` environment variable (if
-   explicitly set).
-2. Shared ``luci-auth`` credentials in ``googler`` mode (see
-   :ref:`module-pw_ghish-auth`).
-
-In ``community`` mode, set ``GHISH_ISSUE_TOKEN`` or ``BUGANIZER_TOKEN`` (or set
-``GHISH_AUTH_MODE=googler`` if you are a Googler). Run ``gcert`` on Corp
-Linux, or ``./gh auth status`` elsewhere to see the login command when needed.
+If you are a Googler on a machine detected as ``community``, set
+``GHISH_AUTH_MODE=googler``. Run ``gcert`` on Corp Linux, or ``./gh auth status``
+elsewhere to see the login command when needed.
 
 API quota project configuration
 ===============================
-Buganizer requests made with ``ghish``'s luci-auth credentials do not need a
-Google Cloud quota project. If you supply your own token
-(``GHISH_ISSUE_TOKEN`` or ``BUGANIZER_TOKEN``) and Issue Tracker rejects it
-with ``SERVICE_DISABLED`` or ``USER_PROJECT_DENIED``, or your team wants its
-own rate-limit bucket, set a quota project explicitly. It is sent as
-``X-Goog-User-Project`` and resolved from ``GHISH_QUOTA_PROJECT``,
-``GOOGLE_CLOUD_QUOTA_PROJECT``, ``git config ghish.issue.quotaProject``, or
-``issue.quota_project`` in ``.ghish.toml``, in that order:
+Buganizer requests made with ``ghish``'s ``luci-auth`` credentials do not need a
+Google Cloud quota project. If Issue Tracker rejects requests with
+``SERVICE_DISABLED`` or ``USER_PROJECT_DENIED``, or your team wants its own
+rate-limit bucket, set a quota project explicitly. It is sent as
+``X-Goog-User-Project`` and resolved from ``GOOGLE_CLOUD_QUOTA_PROJECT``,
+``git config ghish.issue.quotaProject``, or ``issue.quota_project`` in
+``.ghish.toml``, in that order:
 
 .. code-block:: console
 

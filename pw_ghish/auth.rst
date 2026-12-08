@@ -89,10 +89,10 @@ Authentication modes
        credentials are missing or expired, commands exit with code ``4`` and
        print remediation instructions.
    * - ``community``
-     - Authenticates Gerrit via ``GERRIT_TOKEN`` or (on ``*.googlesource.com``)
-       ``luci-auth``, and uses ``luci-auth`` for LUCI when logged in. Permits
-       unauthenticated read queries against public Gerrit changes and public
-       LUCI Buildbucket buckets (such as ``pigweed/try``).
+     - Authenticates Gerrit on ``*.googlesource.com`` via ``luci-auth``, and
+       uses ``luci-auth`` for LUCI when logged in. Permits unauthenticated read
+       queries against public Gerrit changes and public LUCI Buildbucket buckets
+       (such as ``pigweed/try``).
    * - ``none``
      - Uses unauthenticated HTTP requests for all services.
 
@@ -137,19 +137,14 @@ Gerrit Code Review & Git Push
 =============================
 ``pw_ghish`` resolves Gerrit REST credentials in the following order:
 
-1. ``GERRIT_TOKEN`` environment variable (OAuth2 Bearer token). A value
-   containing ``:`` (a ``username:password`` pair for HTTP Basic auth) is
-   rejected with exit code ``4``; HTTP Basic auth (used by most non-Google
-   Gerrit servers) isn't supported yet.
-2. **Corp SSO** on Google-hosted Gerrit (``*.googlesource.com``) in ``googler``
+1. **Corp SSO** on Google-hosted Gerrit (``*.googlesource.com``) in ``googler``
    mode (run ``gcert`` to authenticate; see `Why Corp SSO is preferred`_). Open
-   Gerrit hosts fall back to ``luci-auth`` (step 3) with a warning when Corp SSO
-   is unavailable or unauthorized on reads (set ``GHISH_CORP_SSO=0`` to prefer
-   OAuth2 on open hosts); corp-only Gerrit hosts require Corp SSO.
-3. Shared ``luci-auth`` credentials on Google-hosted Gerrit
-   (``*.googlesource.com``; see `One login for every service`_). For other
-   Gerrit hosts, set ``GERRIT_TOKEN``.
-4. Anonymous HTTPS (permitted in ``community`` and ``none`` modes for public
+   Gerrit hosts fall back to ``luci-auth`` (step 2) with a warning when Corp SSO
+   is unavailable or unauthorized on reads; corp-only Gerrit hosts require Corp
+   SSO.
+2. Shared ``luci-auth`` credentials on Google-hosted Gerrit
+   (``*.googlesource.com``; see `One login for every service`_).
+3. Anonymous HTTPS (permitted in ``community`` and ``none`` modes for public
    reads; rejected in ``googler`` mode with exit code ``4``).
 
 Why Corp SSO is preferred
@@ -165,15 +160,6 @@ not. In ``googler`` mode, ``./gh pr review`` refuses positive ``Code-Review``
 votes over OAuth2 on changes with an applicable ``Review-Enforcement`` submit
 requirement, exiting with code ``4`` instead of casting a vote Gerrit would
 ignore (see :ref:`module-pw_ghish-pr`).
-
-.. TODO: b/586589869 - Remove note when checkRemovedAuthMethodEnv is deleted.
-
-.. note::
-
-   ``GH_ISH_AUTH_METHOD`` has been removed. If it is set, commands (except
-   ``./gh hook``) exit with code ``4`` and print replacement credential steps.
-   To disable authentication, use ``--auth-mode=none`` or
-   ``GHISH_AUTH_MODE=none``.
 
 Community contributor onboarding
 --------------------------------
@@ -201,7 +187,7 @@ Corp:
 4. **Push over HTTPS without cookies**: ``./gh pr create`` and ``./gh pr push``
    first push with your own git credentials. If a push to
    ``https://<tenant>.googlesource.com/`` is rejected for authentication, they
-   retry once with the ``luci-auth`` (or ``GERRIT_TOKEN``) token in an
+   retry once with the ``luci-auth`` token in an
    ``Authorization: Bearer`` header, so ``~/.gitcookies`` is not required. No
    token is sent when ``--auth-mode=none``.
 
@@ -224,11 +210,8 @@ the ``https://`` fallback and prescribes ``gcert``.
 
 LUCI Buildbucket & LogDog
 =========================
-LUCI Buildbucket and LogDog requests look up credentials in the following
-order:
-
-1. ``GHISH_LUCI_TOKEN`` or ``LUCI_TOKEN`` environment variable.
-2. Shared ``luci-auth`` credentials (see `One login for every service`_).
+LUCI Buildbucket and LogDog requests use shared ``luci-auth`` credentials (see
+`One login for every service`_).
 
 In ``googler`` mode, LUCI authentication is required so queries include both
 public and internal CQ builders. Run ``gcert`` on Corp Linux, or
@@ -236,12 +219,8 @@ public and internal CQ builders. Run ``gcert`` on Corp Linux, or
 
 Google Issue Tracker (Buganizer)
 ================================
-``./gh issue`` looks up credentials in the following order:
-
-1. ``GHISH_ISSUE_TOKEN`` or ``BUGANIZER_TOKEN`` environment variable.
-2. Shared ``luci-auth`` credentials in ``googler`` mode (see
-   `One login for every service`_). In ``community`` mode, set
-   ``GHISH_ISSUE_TOKEN`` or ``BUGANIZER_TOKEN``.
+``./gh issue`` uses shared ``luci-auth`` credentials in ``googler`` mode (see
+`One login for every service`_).
 
 ``./gh issue`` requires Google Corp credentials; community contributors can
 view and file issues on the web at ``https://issues.pigweed.dev``.

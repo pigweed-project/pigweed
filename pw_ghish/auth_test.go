@@ -53,31 +53,36 @@ func TestGerritClient_PerRequestAuth(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		baseURL  string
+		token    string
 		auth     GerritAuth
 		wantAuth string
 	}{
 		{
-			name:     "static token to HTTPS base host",
-			baseURL:  "https://example.com",
-			auth:     GerritAuth{StaticToken: "sample-token-12345"},
+			name:     "dynamic token to HTTPS Google host",
+			baseURL:  "https://pigweed-review.googlesource.com/a",
+			token:    "sample-token-12345",
+			auth:     GerritAuth{Dynamic: true},
 			wantAuth: "Bearer sample-token-12345",
 		},
 		{
-			name:     "static token is trimmed",
+			name:     "token is trimmed",
 			baseURL:  "https://pigweed-review.googlesource.com/a",
-			auth:     GerritAuth{StaticToken: "  pinned-token \n"},
+			token:    "  pinned-token \n",
+			auth:     GerritAuth{Dynamic: true},
 			wantAuth: "Bearer pinned-token",
 		},
 		{
 			name:     "loopback HTTP attaches token",
 			baseURL:  "http://127.0.0.1:1234",
-			auth:     GerritAuth{StaticToken: "pinned-token"},
+			token:    "pinned-token",
+			auth:     GerritAuth{Dynamic: true},
 			wantAuth: "Bearer pinned-token",
 		},
 		{
 			name:     "plaintext HTTP omits token",
 			baseURL:  "http://pigweed-review.googlesource.com/a",
-			auth:     GerritAuth{StaticToken: "pinned-token"},
+			token:    "pinned-token",
+			auth:     GerritAuth{Dynamic: true},
 			wantAuth: "",
 		},
 		{
@@ -87,6 +92,11 @@ func TestGerritClient_PerRequestAuth(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			WithHermeticAuth(t, AuthResolvers{
+				GerritToken: func(context.Context) (string, string, error) {
+					return tc.token, "luci-auth", nil
+				},
+			})
 			var lastReq *http.Request
 			tr := &mockTransport{
 				roundTrip: func(req *http.Request) (*http.Response, error) {
@@ -121,7 +131,7 @@ func TestGerritClient_PerRequestAuth(t *testing.T) {
 		}))
 		defer originSrv.Close()
 
-		redirectClient := NewGerritClientWithHTTP(originSrv.URL+"/a", originSrv.Client(), GerritAuth{StaticToken: "pinned-token"})
+		redirectClient := newTestGerritClient(originSrv.URL+"/a", originSrv.Client(), "pinned-token", false)
 		if _, err := redirectClient.doRaw(t.Context(), "GET", "changes/1", nil, nil, maxHTTPBodyBytes); err != nil {
 			t.Fatalf("redirectClient.doRaw failed: %v", err)
 		}
@@ -275,12 +285,6 @@ func TestGerritClient_DynamicReMint(t *testing.T) {
 			mintFn:     func(m int) string { return fmt.Sprintf("still-bad-%d", m) },
 			wantStatus: http.StatusUnauthorized, wantMints: 2, wantReqs: 2,
 		},
-		{
-			name:       "static token is never re-minted",
-			auth:       GerritAuth{StaticToken: "static-token"},
-			mintFn:     func(int) string { return "fresh-token" },
-			wantStatus: http.StatusUnauthorized, wantMints: 0, wantReqs: 1,
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var mints int
@@ -424,11 +428,11 @@ func TestGerritClient_DynamicReMint(t *testing.T) {
 
 // TestResolveGerritAuth_LoopbackNotMintedInProduction checks that, without
 // the test-only hook, a loopback Gerrit host is treated as non-Google: no
-// luci-auth token is minted for it, while a static GERRIT_TOKEN still is.
+// luci-auth token is minted for it.
 func TestResolveGerritAuth_LoopbackNotMintedInProduction(t *testing.T) {
-	prev := allowLoopbackGerritAuthForTests
-	allowLoopbackGerritAuthForTests = false
-	t.Cleanup(func() { allowLoopbackGerritAuthForTests = prev })
+	prev := isGerritAutoAuthHost
+	isGerritAutoAuthHost = isGoogleGerritHost
+	t.Cleanup(func() { isGerritAutoAuthHost = prev })
 
 	var mints int
 	WithHermeticAuth(t, AuthResolvers{
@@ -440,13 +444,13 @@ func TestResolveGerritAuth_LoopbackNotMintedInProduction(t *testing.T) {
 	setAuthModeFlag(t, "googler")
 	for _, host := range []string{"http://127.0.0.1:8080", "http://localhost:9", "http://[::1]:1"} {
 		for _, mode := range []AuthMode{AuthModeGoogler, AuthModeCommunity} {
-			res, err := resolveGerritAuth(t.Context(), host, mode)
-			if err != nil || !res.unauthed || !errors.Is(res.cause, errNonGoogleGerritHost) {
-				t.Errorf("resolveGerritAuth(%q, %s) = %+v, %v; want unauthed non-Google", host, mode, res, err)
+			res := resolveGerritAuth(t.Context(), host, mode)
+			if !res.unauthed || !errors.Is(res.cause, errNonGoogleGerritHost) {
+				t.Errorf("resolveGerritAuth(%q, %s) = %+v; want unauthed non-Google", host, mode, res)
 			}
 		}
 		u, _ := url.Parse(host + "/a/changes/1")
-		if gerritTrustedURL(hostnameOf(host), false)(u) {
+		if gerritTrustedURL(hostnameOf(host))(u) {
 			t.Errorf("Dynamic Gerrit strategy for %q trusts %s, want false", host, u)
 		}
 
@@ -457,12 +461,6 @@ func TestResolveGerritAuth_LoopbackNotMintedInProduction(t *testing.T) {
 	}
 	if mints != 0 {
 		t.Errorf("resolver calls = %d, want 0", mints)
-	}
-
-	t.Setenv("GERRIT_TOKEN", "static")
-	res, err := resolveGerritAuth(t.Context(), "http://127.0.0.1:8080", AuthModeGoogler)
-	if err != nil || res.token != "static" || res.dynamic {
-		t.Errorf("static GERRIT_TOKEN to loopback = %+v, %v; want static token", res, err)
 	}
 }
 
@@ -480,7 +478,6 @@ var gerritPolicyHosts = map[string]string{
 type gerritPolicyCase struct {
 	name        string
 	mode        string
-	envToken    string
 	host        string // key of gerritPolicyHosts
 	resolverErr bool
 	want        GerritAuth
@@ -490,22 +487,14 @@ type gerritPolicyCase struct {
 }
 
 var gerritPolicyCases = []gerritPolicyCase{
-	{name: "googler/token/google", mode: "googler", envToken: "  tok  ", host: "google", want: GerritAuth{StaticToken: "tok"}, wantDesc: "token (GERRIT_TOKEN)"},
-	{name: "googler/token/non-google", mode: "googler", envToken: "tok", host: "non-google", want: GerritAuth{StaticToken: "tok"}, wantDesc: "token (GERRIT_TOKEN)"},
 	{name: "googler/luci/google", mode: "googler", host: "google", want: GerritAuth{Dynamic: true, modeReason: "--auth-mode=googler"}, wantDesc: "token (luci-auth)", wantMints: 1},
 	{name: "googler/luci-fails/google", mode: "googler", host: "google", resolverErr: true, wantDesc: "none", wantMints: 1, wantErr: "authentication required in googler mode"},
 	{name: "googler/no-token/non-google", mode: "googler", host: "non-google", wantDesc: "none", wantErr: "not a Google-hosted Gerrit"},
-	{name: "community/token/google", mode: "community", envToken: "tok", host: "google", want: GerritAuth{StaticToken: "tok", AllowAnonymousFallback: true}, wantDesc: "token (GERRIT_TOKEN)"},
-	{name: "community/token/non-google", mode: "community", envToken: "tok", host: "non-google", want: GerritAuth{StaticToken: "tok", AllowAnonymousFallback: true}, wantDesc: "token (GERRIT_TOKEN)"},
 	{name: "community/luci/google", mode: "community", host: "google", want: GerritAuth{Dynamic: true, AllowAnonymousFallback: true, modeReason: "--auth-mode=community"}, wantDesc: "token (luci-auth)", wantMints: 1},
 	{name: "community/luci-fails/google", mode: "community", host: "google", resolverErr: true, want: GerritAuth{AllowAnonymousFallback: true}, wantDesc: "none", wantMints: 1},
 	{name: "community/no-token/non-google", mode: "community", host: "non-google", want: GerritAuth{AllowAnonymousFallback: true}, wantDesc: "none"},
-	{name: "none/token/google", mode: "none", envToken: "tok", host: "google", want: GerritAuth{AllowAnonymousFallback: true}, wantDesc: "disabled (--auth-mode=none)"},
-	{name: "none/token/non-google", mode: "none", envToken: "tok", host: "non-google", want: GerritAuth{AllowAnonymousFallback: true}, wantDesc: "disabled (--auth-mode=none)"},
 	{name: "none/no-token/google", mode: "none", host: "google", want: GerritAuth{AllowAnonymousFallback: true}, wantDesc: "disabled (--auth-mode=none)"},
 	{name: "none/no-token/non-google", mode: "none", host: "non-google", want: GerritAuth{AllowAnonymousFallback: true}, wantDesc: "disabled (--auth-mode=none)"},
-	{name: "googler/basic-auth/google", mode: "googler", envToken: "user:pass", host: "google", wantDesc: "token (GERRIT_TOKEN)", wantErr: "username:password"},
-	{name: "community/basic-auth/google", mode: "community", envToken: "user:pass", host: "google", wantDesc: "token (GERRIT_TOKEN)", wantErr: "username:password"},
 	{name: "googler/no-token/spoof", mode: "googler", host: "spoof", wantDesc: "none", wantErr: "not a Google-hosted Gerrit"},
 	{name: "community/no-token/spoof", mode: "community", host: "spoof", want: GerritAuth{AllowAnonymousFallback: true}, wantDesc: "none"},
 	{name: "community/no-token/sso-url", mode: "community", host: "sso-url", want: GerritAuth{AllowAnonymousFallback: true}, wantDesc: "none"},
@@ -547,7 +536,6 @@ func setupGerritPolicyCase(t *testing.T, tc gerritPolicyCase) *int {
 		},
 	})
 	setAuthModeFlag(t, tc.mode)
-	t.Setenv("GERRIT_TOKEN", tc.envToken)
 	return mints
 }
 
@@ -560,7 +548,7 @@ func TestResolveGerritClientAuth_Policy(t *testing.T) {
 			if *mints != tc.wantMints {
 				t.Errorf("resolver calls = %d, want %d", *mints, tc.wantMints)
 			}
-			res, _ := resolveGerritAuth(t.Context(), hostURL, AuthMode(tc.mode))
+			res := resolveGerritAuth(t.Context(), hostURL, AuthMode(tc.mode))
 			wantMethod := AuthMethodNone
 			if strings.HasPrefix(tc.wantDesc, "token ") {
 				wantMethod = AuthMethodToken
@@ -579,8 +567,8 @@ func TestResolveGerritClientAuth_Policy(t *testing.T) {
 					if !strings.Contains(firstLine(err.Error()), "luci-auth not found (searched PATH, /x/luci-auth)") {
 						t.Errorf("first line of error = %q, want the resolver cause", firstLine(err.Error()))
 					}
-					if !strings.Contains(err.Error(), "luci-auth login -scopes") || !strings.Contains(err.Error(), "GERRIT_TOKEN") || !strings.Contains(err.Error(), "gh auth status") {
-						t.Errorf("err = %v, want luci-auth login, GERRIT_TOKEN, and gh auth status remediation", err)
+					if !strings.Contains(err.Error(), "luci-auth login -scopes") || !strings.Contains(err.Error(), "gh auth status") {
+						t.Errorf("err = %v, want luci-auth login and gh auth status remediation", err)
 					}
 					if strings.Contains(err.Error(), "gcert") {
 						t.Errorf("err = %v, did not expect gcert without sso-cred-helper", err)
@@ -604,7 +592,7 @@ func TestResolveGerritClientAuth_Policy(t *testing.T) {
 			if gs == nil {
 				t.Fatalf("resolveGerritStrategy = %T, missing *gerritBearerStrategy", strategy)
 			}
-			wantCreds := tc.want.StaticToken != "" || tc.want.Dynamic
+			wantCreds := tc.want.Dynamic
 			if gs.HasCredentials() != wantCreds || (gs.bearer.invalidate != nil) != tc.want.Dynamic || gs.allowAnonymousFallback != tc.want.AllowAnonymousFallback {
 				t.Fatalf("strategy = (creds=%v, dynamic=%v, anon=%v), want (%+v)", gs.HasCredentials(), gs.bearer.invalidate != nil, gs.allowAnonymousFallback, tc.want)
 			}
@@ -633,9 +621,7 @@ func TestResolveGerritClientAuth_Policy(t *testing.T) {
 				}
 
 				wantAuth := ""
-				if tc.want.StaticToken != "" {
-					wantAuth = "Bearer " + tc.want.StaticToken
-				} else if tc.want.Dynamic {
+				if tc.want.Dynamic {
 					wantAuth = "Bearer minted"
 				}
 				wantA := tc.host == "google" && wantAuth != ""
@@ -1197,58 +1183,6 @@ func TestOAuthTokenCommand_AutoConfiguresSSOCredHelper(t *testing.T) {
 	})
 }
 
-// TODO: b/586589869 - Remove TestResolveAuthMode_RemovedAuthMethodEnv when checkRemovedAuthMethodEnv is deleted.
-func TestResolveAuthMode_RemovedAuthMethodEnv(t *testing.T) {
-	WithHermeticAuth(t, AuthResolvers{})
-	// An explicit --auth-mode flag does not bypass the GH_ISH_AUTH_METHOD check.
-	setAuthModeFlag(t, "community")
-
-	wantNoneErr := fmt.Sprintf(
-		"GH_ISH_AUTH_METHOD=none is set, but GH_ISH_AUTH_METHOD has been removed.\n\n"+
-			"ghish now picks Gerrit credentials automatically: GERRIT_TOKEN when set, otherwise Corp SSO (googler mode) or luci-auth (for *.googlesource.com).\n"+
-			"To disable authentication, use --auth-mode=none or GHISH_AUTH_MODE=none.\n\n"+
-			"Remediation:\n"+
-			"  1. Unset it: unset GH_ISH_AUTH_METHOD\n"+
-			"  2. Run '%s' (for *.googlesource.com)\n"+
-			"  3. Set an OAuth2 token: export GERRIT_TOKEN=\"<token>\"\n"+
-			"  4. Check auth status: gh auth status",
-		luciAuthLoginCommand(AuthModeCommunity))
-
-	for _, raw := range []string{"gob-curl", "cookie", "token", "basic", "auto", "none", "  none  "} {
-		t.Run(raw, func(t *testing.T) {
-			t.Setenv("GH_ISH_AUTH_METHOD", raw)
-			_, _, err := ResolveAuthMode(t.Context(), nil)
-			if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "GH_ISH_AUTH_METHOD="+strings.TrimSpace(raw)) || !strings.Contains(err.Error(), "unset GH_ISH_AUTH_METHOD") {
-				t.Fatalf("ResolveAuthMode(GH_ISH_AUTH_METHOD=%q) = %v, want ExitCodeAuth mentioning GH_ISH_AUTH_METHOD", raw, err)
-			}
-			if raw == "none" && err.Error() != wantNoneErr {
-				t.Errorf("ResolveAuthMode(GH_ISH_AUTH_METHOD=%q) error =\n%s\nwant:\n%s", raw, err.Error(), wantNoneErr)
-			}
-		})
-	}
-
-	for _, blank := range []string{"", "   "} {
-		t.Run(fmt.Sprintf("unset/%q", blank), func(t *testing.T) {
-			t.Setenv("GH_ISH_AUTH_METHOD", blank)
-			mode, _, err := ResolveAuthMode(t.Context(), nil)
-			if err != nil || mode != AuthModeCommunity {
-				t.Errorf("ResolveAuthMode(GH_ISH_AUTH_METHOD=%q) = (%q, %v), want (community, nil)", blank, mode, err)
-			}
-		})
-	}
-
-	t.Run("primed cache still checks GH_ISH_AUTH_METHOD", func(t *testing.T) {
-		cfg := &Config{Git: &MockGitRunner{}}
-		if _, _, err := ResolveAuthMode(t.Context(), cfg); err != nil {
-			t.Fatalf("initial ResolveAuthMode error = %v", err)
-		}
-		t.Setenv("GH_ISH_AUTH_METHOD", "none")
-		if _, _, err := ResolveAuthMode(t.Context(), cfg); ExitCodeFor(err) != ExitCodeAuth {
-			t.Errorf("ResolveAuthMode with primed cache = %v (exit %d), want ExitCodeAuth", err, ExitCodeFor(err))
-		}
-	})
-}
-
 func TestGerritGooglerAuthError(t *testing.T) {
 	t.Run("Google host without sso-cred-helper", func(t *testing.T) {
 		WithHermeticAuth(t, AuthResolvers{})
@@ -1262,7 +1196,6 @@ func TestGerritGooglerAuthError(t *testing.T) {
 			"pigweed-review.googlesource.com",
 			"luci-auth not found (searched PATH, /x/luci-auth)",
 			luciAuthLoginCommand(AuthModeGoogler),
-			"GERRIT_TOKEN",
 			"gh auth status",
 		} {
 			if !strings.Contains(err.Error(), want) {
@@ -1283,11 +1216,11 @@ func TestGerritGooglerAuthError(t *testing.T) {
 		}
 	})
 
-	t.Run("non-Google host offers only GERRIT_TOKEN", func(t *testing.T) {
+	t.Run("non-Google host advises community mode without gcert or luci-auth", func(t *testing.T) {
 		WithHermeticAuth(t, AuthResolvers{LookPath: onPath(ssoCredHelperPath, ssoCredHelperPath)})
 		err := gerritGooglerAuthError("git config ghish.authmode=googler", "https://gerrit.example.org", errNonGoogleGerritHost)
-		if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "GERRIT_TOKEN") {
-			t.Errorf("gerritGooglerAuthError(non-Google) = %v, want ExitCodeAuth with GERRIT_TOKEN", err)
+		if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "--auth-mode=community") {
+			t.Errorf("gerritGooglerAuthError(non-Google) = %v, want ExitCodeAuth advising --auth-mode=community", err)
 		}
 		if strings.Contains(err.Error(), "gcert") || strings.Contains(err.Error(), "luci-auth login") {
 			t.Errorf("did not expect gcert or luci-auth login for non-Google host, got: %v", err)
@@ -1499,9 +1432,12 @@ func TestBearerTokenStrategy_ConcurrentRequests(t *testing.T) {
 }
 
 func TestBearerTokenStrategy_ClearsPreExistingAuthHeader(t *testing.T) {
-	trustedOnly := NewStaticBearerStrategy("token", "trusted-tok", func(u *url.URL) bool {
-		return urlHostIn(u, "trusted.example")
-	})
+	trustedOnly := NewDynamicBearerStrategy(
+		"token",
+		func(u *url.URL) bool { return urlHostIn(u, "trusted.example") },
+		func(context.Context, *url.URL) (string, error) { return "trusted-tok", nil },
+		func(string) {},
+	)
 	for _, tc := range []struct {
 		name     string
 		strategy *BearerTokenStrategy

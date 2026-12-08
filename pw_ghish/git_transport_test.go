@@ -212,7 +212,6 @@ func TestRunGitWithAuthFallback(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		authMode         AuthMode
-		gerritToken      string
 		laptop           bool
 		hasRPC, hasSSO   bool
 		hasSSOCred       bool
@@ -235,14 +234,12 @@ func TestRunGitWithAuthFallback(t *testing.T) {
 		{name: "LOAS rpc->sso fetch", hasRPC: true, hasSSO: true, remote: "origin", remoteURL: "rpc://pigweed/pigweed/pigweed", isFetch: true, stderrs: []string{rpcExp, ""}, wantSchemes: []string{"initial", "sso"}, wantNote: "Note: rpc:// credentials expired; fetched via sso://pigweed/ using Corp SSO."},
 		{name: "LOAS https->rpc->sso->https", hasRPC: true, hasSSO: true, remote: "origin", remoteURL: "https://pigweed.googlesource.com/pigweed/pigweed", stderrs: []string{httpsPrm, rpcExp, ssoExp, ""}, wantSchemes: []string{"initial", "rpc", "sso", "https-bearer"}},
 		{name: "laptop skips rpc", laptop: true, hasRPC: true, hasSSO: true, remote: "origin", remoteURL: "https://pigweed.googlesource.com/pigweed/pigweed", stderrs: []string{httpsPrm, ssoExp, ""}, wantSchemes: []string{"initial", "sso", "https-bearer"}},
-		{name: "warm corp-only skips https", hasRPC: true, hasSSO: true, preseedCorp: "example-internal-review.googlesource.com", remote: "origin", remoteURL: "sso://example-internal/team/repo", stderrs: []string{ssoExp, rpcExp}, wantSchemes: []string{"initial", "rpc"}, wantErr: "gcert", wantForbiddenErr: []string{"GERRIT_TOKEN", "luci-auth login"}, wantExitCode: ExitCodeAuth},
+		{name: "warm corp-only skips https", hasRPC: true, hasSSO: true, preseedCorp: "example-internal-review.googlesource.com", remote: "origin", remoteURL: "sso://example-internal/team/repo", stderrs: []string{ssoExp, rpcExp}, wantSchemes: []string{"initial", "rpc"}, wantErr: "gcert", wantForbiddenErr: []string{"luci-auth login"}, wantExitCode: ExitCodeAuth},
 		{name: "cold IP restriction marks corp-only and uses rpc", hasRPC: true, hasSSO: true, remote: "origin", remoteURL: "https://example-internal.googlesource.com/team/repo", stderrs: []string{ipDenied, ""}, wantSchemes: []string{"initial", "rpc"}, wantCorpAfter: "example-internal-review.googlesource.com", wantNote: "rpc://example-internal/ using LOAS2"},
-		{name: "cold IP restriction on https fallback marks corp-only", laptop: true, hasRPC: true, hasSSO: true, remote: "origin", remoteURL: "sso://example-internal/team/repo", stderrs: []string{ssoExp, ipDenied}, wantSchemes: []string{"initial", "https-bearer"}, wantCorpAfter: "example-internal-review.googlesource.com", wantErr: "gcert", wantForbiddenErr: []string{"GERRIT_TOKEN", "luci-auth login"}, wantExitCode: ExitCodeAuth},
+		{name: "cold IP restriction on https fallback marks corp-only", laptop: true, hasRPC: true, hasSSO: true, remote: "origin", remoteURL: "sso://example-internal/team/repo", stderrs: []string{ssoExp, ipDenied}, wantSchemes: []string{"initial", "https-bearer"}, wantCorpAfter: "example-internal-review.googlesource.com", wantErr: "gcert", wantForbiddenErr: []string{"luci-auth login"}, wantExitCode: ExitCodeAuth},
 		{name: "direct URL remote", hasRPC: true, remote: "sso://pigweed/pigweed/pigweed", stderrs: []string{ssoExp, ""}, wantSchemes: []string{"initial", "rpc"}, wantNote: "rpc://pigweed/"},
 		{name: "auth-mode none", authMode: AuthModeNone, hasRPC: true, hasSSO: true, preseedCorp: "example-internal-review.googlesource.com", remote: "origin", remoteURL: "https://example-internal.googlesource.com/team/repo", stderrs: []string{httpsPrm}, wantSchemes: []string{"initial"}, wantErr: "auth mode none", wantForbiddenErr: []string{"gcert"}, wantExitCode: ExitCodeAuth},
 		{name: "community IP restriction", authMode: AuthModeCommunity, hasRPC: true, hasSSO: true, remote: "origin", remoteURL: "https://example-internal.googlesource.com/team/repo", stderrs: []string{httpsPrm, ipDenied}, wantSchemes: []string{"initial", "https-bearer"}, wantErr: "restrictions", wantForbiddenErr: []string{"gcert", "which was also rejected"}, wantExitCode: ExitCodeAuth},
-		{name: "explicit GERRIT_TOKEN bypasses corp-only", authMode: AuthModeGoogler, gerritToken: "bot-tok", hasRPC: true, hasSSO: true, preseedCorp: "example-internal-review.googlesource.com", remote: "origin", remoteURL: "sso://example-internal/team/repo", stderrs: []string{ssoExp, ""}, wantSchemes: []string{"initial", "https-bearer"}, wantNote: "token (GERRIT_TOKEN)"},
-		{name: "explicit GERRIT_TOKEN IP restriction advises unset", authMode: AuthModeGoogler, gerritToken: "bot-tok", hasRPC: true, hasSSO: true, remote: "origin", remoteURL: "https://example-internal.googlesource.com/team/repo", stderrs: []string{ipDenied}, wantSchemes: []string{"initial"}, wantErr: "unset GERRIT_TOKEN", wantExitCode: ExitCodeAuth},
 		{name: "LOAS exhaustion prescribes gcert", hasRPC: true, hasSSO: true, hasSSOCred: true, tokenErr: true, remote: "origin", remoteURL: "sso://pigweed/pigweed/pigweed", stderrs: []string{ssoExp, rpcExp}, wantSchemes: []string{"initial", "rpc"}, wantErr: "gcert", wantForbiddenErr: []string{"luci-auth login"}, wantExitCode: ExitCodeAuth},
 		{name: "laptop exhaustion prescribes luci-auth", laptop: true, hasSSO: true, tokenErr: true, remote: "origin", remoteURL: "sso://pigweed/pigweed/pigweed", stderrs: []string{ssoExp}, wantSchemes: []string{"initial"}, wantErr: "luci-auth login", wantExitCode: ExitCodeAuth},
 	} {
@@ -270,9 +267,6 @@ func TestRunGitWithAuthFallback(t *testing.T) {
 			}
 			if tc.preseedCorp != "" {
 				defaultHostCache.MarkCorpOnly(tc.preseedCorp)
-			}
-			if tc.gerritToken != "" {
-				t.Setenv("GERRIT_TOKEN", tc.gerritToken)
 			}
 
 			verb := "push"

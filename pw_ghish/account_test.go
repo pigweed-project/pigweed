@@ -391,7 +391,7 @@ func TestGetSelfAccountCached(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := NewGerritClientWithHTTP(srv.URL, srv.Client(), mockGerritAuth)
+	client := newTestGerritClient(srv.URL, srv.Client(), "test-gerrit-token", false)
 
 	// 0. PeekSelfAccountCache returns nil on cold cache miss without making RPCs.
 	if got := PeekSelfAccountCache("pigweed-review.googlesource.com"); got != nil {

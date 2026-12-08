@@ -23,7 +23,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 )
@@ -43,7 +42,6 @@ const (
 	maxIPRestrictionBodyBytes = 4096
 
 	hostCacheEnvVar       = "GHISH_HOST_CACHE"
-	corpSSOEnvVar         = "GHISH_CORP_SSO"
 	ssoSessionCacheEnvVar = "GHISH_SSO_SESSION_CACHE"
 )
 
@@ -175,10 +173,7 @@ func (c *GerritClient) setPositiveCodeReview(
 		return nil, err
 	}
 	if method, desc := c.DescribeAuth(); method != AuthMethodCorpSSO && change.isReviewEnforced() {
-		reason := "this client authenticates with " + desc
-		if tok, _ := gerritTokenFromEnv(); tok == "" {
-			reason = cmp.Or(corpSSOUnavailableReason(host), reason)
-		}
+		reason := cmp.Or(corpSSOUnavailableReason(host), "this client authenticates with "+desc)
 		return nil, untrustedCodeReviewVoteError(host, input.Labels["Code-Review"], reason)
 	}
 	return c.SetReview(ctx, changeID, revision, input)
@@ -186,14 +181,7 @@ func (c *GerritClient) setPositiveCodeReview(
 
 func untrustedCodeReviewVoteError(host string, score int, reason string) error {
 	cleanHost := CleanGerritHost(host)
-	var steps []string
-	if tok, _ := gerritTokenFromEnv(); tok != "" {
-		steps = append(steps, "unset GERRIT_TOKEN")
-	}
-	if strings.TrimSpace(os.Getenv(corpSSOEnvVar)) == "0" {
-		steps = append(steps, "unset "+corpSSOEnvVar)
-	}
-	steps = append(steps, "gcert")
+	steps := []string{"gcert"}
 	if findGossoBinary() == "" {
 		steps = append(steps, "Install gosso (Linux: 'sudo apt install gosso'; macOS: 'sudo mule install gosso')")
 	}
@@ -382,9 +370,6 @@ func corpSSOUnavailableReason(host string) string {
 	if key == "" || defaultHostCache.IsCorpOnly(key) {
 		return ""
 	}
-	if strings.TrimSpace(os.Getenv(corpSSOEnvVar)) == "0" {
-		return corpSSOEnvVar + "=0 is set"
-	}
 	if fb, ok := corpSSOFallbacks.Get(key); ok {
 		return string(fb)
 	}
@@ -449,16 +434,15 @@ func isCorpSSORequest(req *http.Request) bool {
 const defaultCorpUplinkAddr = "127.0.0.1:999"
 
 var (
-	// corpUplinkAddr is the host:port of the local BeyondCorp Uplink HTTP proxy
-	// (overridden in hermetic tests via AuthResolvers.CorpUplinkAddr).
-	corpUplinkAddr          = defaultCorpUplinkAddr
+	// corpUplinkProxy resolves the proxy URL for the local BeyondCorp Uplink
+	// HTTP proxy (overridden in tests via AuthResolvers.CorpUplinkProxy).
+	corpUplinkProxy = func(*http.Request) (*url.URL, error) {
+		return &url.URL{Scheme: "http", Host: defaultCorpUplinkAddr}, nil
+	}
 	corpUplinkHTTPTransport = func() *http.Transport {
 		t := http.DefaultTransport.(*http.Transport).Clone()
-		t.Proxy = func(*http.Request) (*url.URL, error) {
-			if corpUplinkAddr == "disabled" {
-				return nil, errors.New("hermetic test: unexpected corp uplink proxy connection")
-			}
-			return &url.URL{Scheme: "http", Host: corpUplinkAddr}, nil
+		t.Proxy = func(req *http.Request) (*url.URL, error) {
+			return corpUplinkProxy(req)
 		}
 		return t
 	}()
@@ -471,7 +455,7 @@ func roundTripCorpSSO(req *http.Request) (*http.Response, error) {
 		if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Op == "proxyconnect" {
 			return nil, corpSSOError(
 				CanonicalGerritHost(req.URL.Hostname()),
-				fmt.Sprintf("cannot connect to local BeyondCorp Uplink proxy (%s)", corpUplinkAddr),
+				fmt.Sprintf("cannot connect to local BeyondCorp Uplink proxy (%s)", defaultCorpUplinkAddr),
 				err,
 				"Run from a managed corp machine (Cloudtop, Corp Linux, or gMac) where BeyondCorp Uplink ("+defaultCorpUplinkAddr+") is running.",
 			)

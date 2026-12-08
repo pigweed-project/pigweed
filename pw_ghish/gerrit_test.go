@@ -207,8 +207,7 @@ func TestGerritClient_PreservesEscapedSlashesOnAnonymousPrefixStrip(t *testing.T
 		}
 
 		var stderrBuf bytes.Buffer
-		client := NewGerritClientWithHTTP("https://pigweed-review.googlesource.com/a", &http.Client{Transport: mockBase},
-			GerritAuth{StaticToken: "expired-tok", AllowAnonymousFallback: true})
+		client := newTestGerritClient("https://pigweed-review.googlesource.com/a", &http.Client{Transport: mockBase}, "expired-tok", true)
 		client.stderr = &stderrBuf
 
 		ch, err := client.GetChange(ctx, "pigweed/pigweed~123")
@@ -226,9 +225,9 @@ func TestGerritClient_PreservesEscapedSlashesOnAnonymousPrefixStrip(t *testing.T
 
 	t.Run("AllowAnonymousFallback false does not retry on 401", func(t *testing.T) {
 		var reqs []*http.Request
-		client := NewGerritClientWithHTTP("https://pigweed-review.googlesource.com/a",
+		client := newTestGerritClient("https://pigweed-review.googlesource.com/a",
 			&http.Client{Transport: gerritStatusTransport(http.StatusUnauthorized, "Unauthorized", &reqs)},
-			GerritAuth{StaticToken: "tok"})
+			"tok", false)
 
 		_, err := client.doRaw(ctx, "GET", "changes/123", nil, nil, maxHTTPBodyBytes)
 		if !IsGerritHTTPStatus(err, http.StatusUnauthorized) {
@@ -250,8 +249,7 @@ func TestGerritClient_PreservesEscapedSlashesOnAnonymousPrefixStrip(t *testing.T
 				return gerritStatusTransport(http.StatusOK, ")]}'\n{\"_number\":123}", nil).roundTrip(req)
 			},
 		}
-		client := NewGerritClientWithHTTP("https://pigweed-review.googlesource.com/a", &http.Client{Transport: mockBase},
-			GerritAuth{StaticToken: "tok", AllowAnonymousFallback: true})
+		client := newTestGerritClient("https://pigweed-review.googlesource.com/a", &http.Client{Transport: mockBase}, "tok", true)
 		client.stderr = io.Discard
 		if ch, err := client.GetChange(ctx, "123"); err != nil || ch.Number != 123 || len(reqs) != 2 {
 			t.Errorf("GetChange on 400 fallback = (%+v, %v, %d reqs), want (123, nil, 2 reqs)", ch, err, len(reqs))
@@ -282,9 +280,9 @@ func TestGerritClient_PreservesEscapedSlashesOnAnonymousPrefixStrip(t *testing.T
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				var reqs []*http.Request
-				client := NewGerritClientWithHTTP(tc.baseURL,
+				client := newTestGerritClient(tc.baseURL,
 					&http.Client{Transport: gerritStatusTransport(http.StatusUnauthorized, "Unauthorized", &reqs)},
-					GerritAuth{StaticToken: "tok", AllowAnonymousFallback: true})
+					"tok", true)
 				if err := tc.call(client); !IsGerritHTTPStatus(err, http.StatusUnauthorized) || len(reqs) != 1 {
 					t.Errorf("%s: err=%v, reqs=%d; want 401 with 1 request", tc.name, err, len(reqs))
 				}
@@ -388,8 +386,8 @@ func gerritStatusTransport(status int, body string, reqs *[]*http.Request) *mock
 
 func TestGerritAPIError_TruncatesBody(t *testing.T) {
 	body := strings.Repeat("x", 10<<10)
-	client := NewGerritClientWithHTTP("https://pigweed-review.googlesource.com/a",
-		&http.Client{Transport: gerritStatusTransport(http.StatusInternalServerError, body, nil)}, GerritAuth{StaticToken: "tok"})
+	client := newTestGerritClient("https://pigweed-review.googlesource.com/a",
+		&http.Client{Transport: gerritStatusTransport(http.StatusInternalServerError, body, nil)}, "tok", false)
 	_, err := client.GetChange(t.Context(), "1")
 	if !IsGerritHTTPStatus(err, http.StatusInternalServerError) {
 		t.Fatalf("err = %v, want HTTP 500", err)
@@ -405,9 +403,9 @@ func TestGerritAPIError_TruncatesBody(t *testing.T) {
 
 func TestGerritAPIError_ReportsSentURL(t *testing.T) {
 	var reqs []*http.Request
-	client := NewGerritClientWithHTTP("https://pigweed-review.googlesource.com/a",
+	client := newTestGerritClient("https://pigweed-review.googlesource.com/a",
 		&http.Client{Transport: gerritStatusTransport(http.StatusUnauthorized, "denied", &reqs)},
-		GerritAuth{StaticToken: "tok", AllowAnonymousFallback: true})
+		"tok", true)
 	client.stderr = io.Discard
 	_, err := client.GetChange(t.Context(), "1")
 	apiErr, ok := errors.AsType[*GerritAPIError](err)
@@ -453,7 +451,7 @@ func TestGerritClient_DefaultHTTPClient(t *testing.T) {
 	}
 
 	hc := &http.Client{}
-	client = NewGerritClientWithHTTP("https://example.com", hc, GerritAuth{StaticToken: "tok"})
+	client = newTestGerritClient("https://example.com", hc, "tok", false)
 	if client.hc == hc || client.hc.CheckRedirect == nil {
 		t.Error("caller client without CheckRedirect was not copied with it set")
 	}
@@ -536,7 +534,7 @@ func TestGerritClient_Endpoints(t *testing.T) {
 			return gerritStatusTransport(http.StatusOK, ")]}'\n"+nextResp, nil).roundTrip(req)
 		},
 	}
-	client := NewGerritClientWithHTTP("https://pigweed-review.googlesource.com/a", &http.Client{Transport: tr}, GerritAuth{StaticToken: "tok"})
+	client := newTestGerritClient("https://pigweed-review.googlesource.com/a", &http.Client{Transport: tr}, "tok", false)
 
 	for _, tc := range []struct {
 		name       string

@@ -381,9 +381,6 @@ func (e *gerritResponseTooLargeError) Error() string {
 // GerritAuth selects how a GerritClient authenticates. The zero value sends
 // unauthenticated requests.
 type GerritAuth struct {
-	// StaticToken is an explicit token (GERRIT_TOKEN). It is only sent to the
-	// client's host.
-	StaticToken string
 	// Dynamic mints a luci-auth token per request through
 	// GerritTokenResolver, and re-mints once if Gerrit rejects it.
 	Dynamic bool

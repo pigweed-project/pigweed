@@ -745,7 +745,6 @@ func TestIssueTrackerClient_QuotaProjectErrorRemediation(t *testing.T) {
 }
 
 func TestConfiguredIssueTrackerQuotaProject_ProjectConfigAndGitConfig(t *testing.T) {
-	t.Setenv("GHISH_QUOTA_PROJECT", "")
 	t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "")
 
 	if got := ConfiguredIssueTrackerQuotaProject(nil); got != "" {
@@ -755,7 +754,7 @@ func TestConfiguredIssueTrackerQuotaProject_ProjectConfigAndGitConfig(t *testing
 		t.Errorf("ConfiguredIssueTrackerQuotaProject(context.Background()) = %q, want empty", got)
 	}
 
-	t.Run("uses ProjectConfig Issue.QuotaProject and yields to env vars", func(t *testing.T) {
+	t.Run("uses ProjectConfig Issue.QuotaProject and yields to GOOGLE_CLOUD_QUOTA_PROJECT", func(t *testing.T) {
 		pcfg := DefaultProjectConfig()
 		pcfg.Issue.QuotaProject = "acme-quota-project"
 		cfg := &Config{
@@ -770,11 +769,6 @@ func TestConfiguredIssueTrackerQuotaProject_ProjectConfigAndGitConfig(t *testing
 		t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "gcp-env-project")
 		if got := ConfiguredIssueTrackerQuotaProject(ctx); got != "gcp-env-project" {
 			t.Errorf("ConfiguredIssueTrackerQuotaProject() with GOOGLE_CLOUD_QUOTA_PROJECT = %q, want %q", got, "gcp-env-project")
-		}
-
-		t.Setenv("GHISH_QUOTA_PROJECT", "env-override-project")
-		if got := ConfiguredIssueTrackerQuotaProject(ctx); got != "env-override-project" {
-			t.Errorf("ConfiguredIssueTrackerQuotaProject() with env = %q, want %q", got, "env-override-project")
 		}
 	})
 
@@ -819,39 +813,23 @@ func TestConfiguredIssueTrackerQuotaProject_ProjectConfigAndGitConfig(t *testing
 	})
 }
 
-func TestNewIssueTrackerClientForCommand_CommunityHonorsTokenEnv(t *testing.T) {
+func TestNewIssueTrackerClientForCommand_CommunityPointsToWebTracker(t *testing.T) {
 	prevMode, prevProfile := AuthModeFlag, ProfileFlag
 	AuthModeFlag, ProfileFlag = string(AuthModeCommunity), "pigweed"
 	t.Cleanup(func() { AuthModeFlag, ProfileFlag = prevMode, prevProfile })
 
-	for _, envVar := range []string{"GHISH_ISSUE_TOKEN", "BUGANIZER_TOKEN"} {
-		t.Run(envVar, func(t *testing.T) {
-			WithHermeticAuth(t, AuthResolvers{IssueTrackerToken: ResolveIssueTrackerTokenWithSource})
-			t.Setenv(envVar, "env-token")
-			client, err := NewIssueTrackerClientForCommand(t.Context(), nil)
-			if err != nil {
-				t.Fatalf("NewIssueTrackerClientForCommand: %v", err)
-			}
-			if tok, err := client.TokenProvider(t.Context()); err != nil || tok != "env-token" {
-				t.Errorf("TokenProvider() = (%q, %v), want (\"env-token\", nil)", tok, err)
-			}
-		})
+	WithHermeticAuth(t, AuthResolvers{IssueTrackerToken: ResolveIssueTrackerTokenWithSource})
+	client, err := NewIssueTrackerClientForCommand(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("NewIssueTrackerClientForCommand: %v", err)
 	}
-
-	t.Run("no token env", func(t *testing.T) {
-		WithHermeticAuth(t, AuthResolvers{IssueTrackerToken: ResolveIssueTrackerTokenWithSource})
-		client, err := NewIssueTrackerClientForCommand(t.Context(), nil)
-		if err != nil {
-			t.Fatalf("NewIssueTrackerClientForCommand: %v", err)
+	_, err = client.TokenProvider(t.Context())
+	if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "https://issues.pigweed.dev") {
+		t.Errorf("TokenProvider() error = %v, want ExitCodeAuth pointing at the web tracker", err)
+	}
+	for _, tool := range []string{"sso_client", "gosso", "mule", "gcert", "luci-auth", "gcloud"} {
+		if strings.Contains(err.Error(), tool) {
+			t.Errorf("community error leaked internal tool %q:\n%v", tool, err)
 		}
-		_, err = client.TokenProvider(t.Context())
-		if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "https://issues.pigweed.dev") {
-			t.Errorf("TokenProvider() error = %v, want ExitCodeAuth pointing at the web tracker", err)
-		}
-		for _, tool := range []string{"sso_client", "gosso", "mule", "gcert", "luci-auth", "gcloud"} {
-			if strings.Contains(err.Error(), tool) {
-				t.Errorf("community error leaked internal tool %q:\n%v", tool, err)
-			}
-		}
-	})
+	}
 }

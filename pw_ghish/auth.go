@@ -47,8 +47,8 @@ import (
 //   pw_ghish talks to four HTTP backends (Gerrit, LUCI Buildbucket/LogDog,
 //   Android Busytown, and Google Issue Tracker) across diverse environments
 //   (Corp Linux desktops/Cloudtops with 7-day LOAS2, Corp laptops/macOS with
-//   20-hour SSO tickets, and external community machines with luci-auth or
-//   GERRIT_TOKEN). Moreover, Google-hosted Gerrit instances enforce device
+//   20-hour SSO tickets, and external community machines with luci-auth).
+//   Moreover, Google-hosted Gerrit instances enforce device
 //   trust (Review-Enforcement) or Corp IP restrictions that require cookie-
 //   backed Corp SSO over BeyondCorp Uplink (:999) rather than OAuth2 Bearer
 //   tokens. Centralizing HTTP auth behind HTTPAuthStrategy and
@@ -72,8 +72,8 @@ import (
 //   ResolveAuthMode (auto | googler | community | none)
 //          |
 //          +---> resolveGerritStrategy ---> AdaptiveGerritStrategy
-//          |     (Corp SSO | GERRIT_TOKEN     |-- CorpSSOStrategy (Uplink :999; gosso)
-//          |      | luci-auth)                +-- gerritBearerStrategy (OAuth2 fallback)
+//          |     (Corp SSO | luci-auth)       |-- CorpSSOStrategy (Uplink :999; gosso)
+//          |                                  +-- gerritBearerStrategy (OAuth2 fallback)
 //          |                                             |
 //          +---> NewDynamicBearerStrategy ---------------+-> HTTPAuthStrategy
 //                (LUCI, Busytown, Issue Tracker)               |
@@ -129,9 +129,6 @@ var authModeCache = NewCache[authModeCacheKey, cachedAuthMode]()
 func ResolveAuthMode(ctx context.Context, cfg *Config) (AuthMode, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
-	}
-	if err := checkRemovedAuthMethodEnv(); err != nil {
-		return "", "", err
 	}
 	if cfg == nil {
 		cfg, _ = ctx.Value(configKey).(*Config)
@@ -221,26 +218,6 @@ func ResolveAuthMode(ctx context.Context, cfg *Config) (AuthMode, string, error)
 	}
 
 	return cacheAndReturn(AuthModeCommunity, "auto-detected (community environment)")
-}
-
-// TODO: b/586589869 - Remove checkRemovedAuthMethodEnv after rollout.
-// checkRemovedAuthMethodEnv fails if the removed GH_ISH_AUTH_METHOD variable is
-// still set to a non-empty value (empty or whitespace-only values are treated
-// as unset), so a stale `none` can't silently turn into authenticated requests.
-func checkRemovedAuthMethodEnv() error {
-	const envVar = "GH_ISH_AUTH_METHOD"
-	v := strings.TrimSpace(os.Getenv(envVar))
-	if v == "" {
-		return nil
-	}
-	steps := append([]string{"Unset it: unset " + envVar}, gerritCredentialSteps("", AuthModeAuto)...)
-	steps = append(steps, "Check auth status: gh auth status")
-	return NewExitCodeError(ExitCodeAuth,
-		"%s=%s is set, but %s has been removed.\n\n"+
-			"ghish now picks Gerrit credentials automatically: GERRIT_TOKEN when set, otherwise Corp SSO (googler mode) or luci-auth (for *.googlesource.com).\n"+
-			"To disable authentication, use --auth-mode=none or GHISH_AUTH_MODE=none.\n\n"+
-			"Remediation:\n%s",
-		envVar, v, envVar, formatGerritRemediationSteps(steps...))
 }
 
 // AuthMethod describes a credential mechanism used to authenticate HTTP requests.
@@ -505,9 +482,8 @@ func ExecuteWithAuthStrategy(
 }
 
 // BearerTokenStrategy implements HTTPAuthStrategy for OAuth2 Bearer tokens.
-// Construct via NewStaticBearerStrategy (explicit non-refreshable tokens such
-// as GERRIT_TOKEN), NewDynamicBearerStrategy (refreshable tokens minted via
-// luci-auth), or NewUnauthenticatedBearerStrategy. Instances are immutable once
+// Construct via NewDynamicBearerStrategy (refreshable tokens minted via
+// luci-auth) or NewUnauthenticatedBearerStrategy. Instances are immutable once
 // constructed and safe for concurrent use across goroutines.
 type BearerTokenStrategy struct {
 	description string
@@ -520,24 +496,6 @@ type BearerTokenStrategy struct {
 // credentials, reporting desc (or "none") from Describe.
 func NewUnauthenticatedBearerStrategy(desc string) *BearerTokenStrategy {
 	return &BearerTokenStrategy{description: cmp.Or(desc, "none")}
-}
-
-// NewStaticBearerStrategy constructs a BearerTokenStrategy for an explicit,
-// non-refreshable Bearer token (such as an environment variable override). If
-// token is empty after trimming whitespace, it returns an unauthenticated
-// strategy.
-func NewStaticBearerStrategy(desc, token string, trusted func(*url.URL) bool) *BearerTokenStrategy {
-	tok := strings.TrimSpace(token)
-	if tok == "" {
-		return NewUnauthenticatedBearerStrategy(desc)
-	}
-	return &BearerTokenStrategy{
-		description: cmp.Or(desc, "token"),
-		trusted:     trusted,
-		token: func(context.Context, *url.URL) (string, error) {
-			return tok, nil
-		},
-	}
 }
 
 // NewDynamicBearerStrategy constructs a BearerTokenStrategy for dynamically
@@ -568,7 +526,7 @@ func (s *BearerTokenStrategy) Describe() (AuthMethod, string) {
 	return AuthMethodToken, cmp.Or(s.description, "token")
 }
 
-// HasCredentials reports whether a static or dynamic token source is configured.
+// HasCredentials reports whether a token source is configured.
 func (s *BearerTokenStrategy) HasCredentials() bool {
 	return s.token != nil
 }
@@ -752,8 +710,7 @@ func newLUCIHTTPAuthError(ctx context.Context, target string, statusCode int, bo
 		"%s returned HTTP %d: %s\n\n"+
 			"To authenticate with LUCI:\n"+
 			"%s\n"+
-			"  2. Or set an OAuth token: export GHISH_LUCI_TOKEN=\"<token>\"\n"+
-			"  3. Check auth status: gh auth status",
+			"  2. Check auth status: gh auth status",
 		target, statusCode, strings.TrimSpace(string(body)),
 		luciAuthTokenRemediationStep1(luciAuthLoginCommandForScope(ctx, "")))
 }
@@ -800,14 +757,8 @@ func isCorpIssueTrackerURL(u *url.URL) bool {
 }
 
 // ResolveIssueTrackerTokenWithSource resolves an OAuth2 access token for
-// Google Issue Tracker from GHISH_ISSUE_TOKEN, BUGANIZER_TOKEN, or the shared
-// luci-auth token, and returns its source.
+// Google Issue Tracker from the shared luci-auth token, and returns its source.
 func ResolveIssueTrackerTokenWithSource(ctx context.Context) (string, string, error) {
-	for _, envVar := range []string{"GHISH_ISSUE_TOKEN", "BUGANIZER_TOKEN"} {
-		if tok := strings.TrimSpace(os.Getenv(envVar)); tok != "" {
-			return tok, envVar, nil
-		}
-	}
 	tok, err := luciAuthTokenWithScope(ctx, ScopeBuganizer)
 	if err == nil {
 		return tok, "luci-auth", nil
@@ -817,12 +768,10 @@ func ResolveIssueTrackerTokenWithSource(ctx context.Context) (string, string, er
 	}
 	return "", "", NewExitCodeError(ExitCodeAuth,
 		"failed to authenticate with Google Issue Tracker: no OAuth2 token found.\n\n"+
-			"Cause: Neither GHISH_ISSUE_TOKEN/BUGANIZER_TOKEN is set nor did luci-auth return a token: %v\n\n"+
+			"Cause: luci-auth did not return a token: %v\n\n"+
 			"Remediation:\n"+
 			"%s\n"+
-			"  2. Or provide a token explicitly:\n"+
-			"     export GHISH_ISSUE_TOKEN=\"<token>\"\n"+
-			"  3. Check authentication status:\n"+
+			"  2. Check authentication status:\n"+
 			"     gh auth status",
 		err, luciAuthTokenRemediationStep1(luciAuthLoginCommandForScope(ctx, ScopeBuganizer)))
 }
@@ -830,13 +779,6 @@ func ResolveIssueTrackerTokenWithSource(ctx context.Context) (string, string, er
 // IssueTrackerTokenResolver resolves an Issue Tracker OAuth2 token and its source.
 // It can be overridden in tests.
 var IssueTrackerTokenResolver = ResolveIssueTrackerTokenWithSource
-
-// issueTrackerTokenEnvSet reports whether GHISH_ISSUE_TOKEN or BUGANIZER_TOKEN
-// supplies an explicit Issue Tracker token.
-func issueTrackerTokenEnvSet() bool {
-	return strings.TrimSpace(os.Getenv("GHISH_ISSUE_TOKEN")) != "" ||
-		strings.TrimSpace(os.Getenv("BUGANIZER_TOKEN")) != ""
-}
 
 func issueTrackerCommunityWebURL(profile ProjectProfile) string {
 	return strings.TrimSuffix(profile.IssueWebURL(0), "/issues/0")
@@ -862,8 +804,8 @@ func resolveIssueTrackerCommandAuth(ctx context.Context, cfg *Config, profile Pr
 			modeReason)
 	}
 	// Community mode has no luci-auth token with the buganizer scope, so point
-	// non-Googlers at the web tracker unless they supplied an explicit token.
-	if mode == AuthModeCommunity && !issueTrackerTokenEnvSet() {
+	// non-Googlers at the web tracker.
+	if mode == AuthModeCommunity {
 		authErr := NewExitCodeError(ExitCodeAuth,
 			"Google Issue Tracker CLI commands (gh issue) require Google Corp access (%s).\n\n"+
 				"Remediation:\n"+
@@ -944,21 +886,19 @@ func newIssueTrackerHTTPAuthError(ctx context.Context, endpoint, method, path, q
 				"or you lack the serviceusage.services.use permission on it.\n\n"+
 				"Remediation:\n"+
 				"  1. Enable %s on project %q.\n"+
-				"  2. Or remove the override (GHISH_QUOTA_PROJECT / GOOGLE_CLOUD_QUOTA_PROJECT,\n"+
+				"  2. Or remove the override (GOOGLE_CLOUD_QUOTA_PROJECT,\n"+
 				"     issue.quota_project in .ghish.toml, or git config ghish.issue.quotaProject);\n"+
 				"     ghish's luci-auth credentials do not need a quota project.\n\n"+
 				"Server Details: %s", statusCode, method, path, quotaProject, svcName, svcName, quotaProject, rawErr)
 		}
 		return fmt.Errorf("Google Issue Tracker quota project error (HTTP %d) for %s %s.\n\n"+
-			"Cause: The OAuth client that minted this token is not enabled for %s.\n"+
-			"ghish's luci-auth token does not need a quota project; this usually means\n"+
-			"GHISH_ISSUE_TOKEN/BUGANIZER_TOKEN came from another tool.\n\n"+
+			"Cause: The OAuth client that minted this token is not enabled for %s.\n\n"+
 			"Remediation:\n"+
-			"  1. Unset GHISH_ISSUE_TOKEN/BUGANIZER_TOKEN and re-authenticate with luci-auth:\n"+
+			"  1. Re-authenticate with luci-auth:\n"+
 			"     %s\n"+
 			"  2. Or set a quota project that has %s enabled:\n"+
 			"     git config --global ghish.issue.quotaProject \"<your-gcp-project-id>\"\n"+
-			"     # or: export GHISH_QUOTA_PROJECT=\"<your-gcp-project-id>\"\n\n"+
+			"     # or: export GOOGLE_CLOUD_QUOTA_PROJECT=\"<your-gcp-project-id>\"\n\n"+
 			"Server Details: %s", statusCode, method, path, svcName, luciAuthLoginCommandForScope(ctx, ScopeBuganizer), svcName, rawErr)
 	}
 	return fmt.Errorf("Google Issue Tracker authentication failed (HTTP %d) for %s %s.\n\n"+
@@ -1068,7 +1008,6 @@ type resolvedGerritAuth struct {
 	method   AuthMethod
 	desc     string
 	token    string
-	dynamic  bool
 	unauthed bool
 	cause    error // why no credential was found when unauthed
 }
@@ -1077,25 +1016,16 @@ type resolvedGerritAuth struct {
 // skipped because the Gerrit host is not Google-hosted.
 var errNonGoogleGerritHost = errors.New("luci-auth tokens are only sent to *.googlesource.com")
 
-// allowLoopbackGerritAuthForTests lets loopback Gerrit hosts (httptest
-// servers) receive auto-minted luci-auth tokens. Only the unit-test TestMain
-// sets it; in production a loopback host is treated like any other
-// non-Google host, so a local process cannot harvest the luci-auth token.
-var allowLoopbackGerritAuthForTests = false
-
 // isGerritAutoAuthHost reports whether hostname h may receive an auto-minted
-// luci-auth token: a Google-hosted Gerrit, or loopback under the test hook.
-func isGerritAutoAuthHost(h string) bool {
-	return isGoogleGerritHost(h) || (allowLoopbackGerritAuthForTests && isLoopbackHost(h))
-}
+// luci-auth token. It defaults to Google-hosted Gerrit (*.googlesource.com);
+// unit tests override it to also allow loopback httptest servers.
+var isGerritAutoAuthHost = isGoogleGerritHost
 
 // resolveGerritAuth picks the Gerrit credential for gerritHost (a hostname or
-// URL) in mode: none when authentication is disabled, else GERRIT_TOKEN, else
-// a luci-auth token. Auto-minted luci-auth tokens are only used for
-// Google-hosted Gerrit (isGerritAutoAuthHost); an explicit token goes to any
-// configured host. When no credential is found, the result is unauthed and
-// cause says why.
-func resolveGerritAuth(ctx context.Context, gerritHost string, mode AuthMode) (resolvedGerritAuth, error) {
+// URL) in mode: none when authentication is disabled, else a luci-auth token
+// for Google-hosted Gerrit (isGerritAutoAuthHost). When no credential is found,
+// the result is unauthed and cause says why.
+func resolveGerritAuth(ctx context.Context, gerritHost string, mode AuthMode) resolvedGerritAuth {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -1104,21 +1034,7 @@ func resolveGerritAuth(ctx context.Context, gerritHost string, mode AuthMode) (r
 			method:   AuthMethodNone,
 			desc:     "disabled (--auth-mode=none)",
 			unauthed: true,
-		}, nil
-	}
-	tok, err := gerritTokenFromEnv()
-	if err != nil {
-		return resolvedGerritAuth{
-			method: AuthMethodToken,
-			desc:   "token (GERRIT_TOKEN)",
-		}, err
-	}
-	if tok != "" {
-		return resolvedGerritAuth{
-			method: AuthMethodToken,
-			desc:   "token (GERRIT_TOKEN)",
-			token:  tok,
-		}, nil
+		}
 	}
 	if !isGerritAutoAuthHost(hostnameOf(gerritHost)) {
 		return resolvedGerritAuth{
@@ -1126,16 +1042,15 @@ func resolveGerritAuth(ctx context.Context, gerritHost string, mode AuthMode) (r
 			desc:     "none",
 			unauthed: true,
 			cause:    errNonGoogleGerritHost,
-		}, nil
+		}
 	}
 	tok, src, err := GerritTokenResolver(ctx)
 	if err == nil && tok != "" {
 		return resolvedGerritAuth{
-			method:  AuthMethodToken,
-			desc:    fmt.Sprintf("token (%s)", cmp.Or(src, "luci-auth")),
-			token:   tok,
-			dynamic: true,
-		}, nil
+			method: AuthMethodToken,
+			desc:   fmt.Sprintf("token (%s)", cmp.Or(src, "luci-auth")),
+			token:  tok,
+		}
 	}
 	if err == nil {
 		err = errors.New("luci-auth returned no Gerrit token")
@@ -1145,7 +1060,7 @@ func resolveGerritAuth(ctx context.Context, gerritHost string, mode AuthMode) (r
 		desc:     "none",
 		unauthed: true,
 		cause:    err,
-	}, nil
+	}
 }
 
 // gerritCredentialSteps returns the host- and OS-aware credential setup steps
@@ -1158,20 +1073,20 @@ func gerritCredentialSteps(gerritHost string, mode AuthMode) []string {
 		}
 		return []string{"Run 'gcert' to refresh corp SSO credentials"}
 	}
-	var steps []string
-	if raw == "" || isGerritAutoAuthHost(hostnameOf(raw)) {
-		if mode == AuthModeGoogler && findGossoBinary() != "" {
-			steps = append(steps, "Run 'gcert' to refresh corp SSO credentials")
-		} else if hasUsableSSOCredHelper() {
-			steps = append(steps, "Run 'gcert' (with sso-cred-helper)")
-		}
-		login := fmt.Sprintf("Run '%s'", luciAuthLoginCommand(mode))
-		if raw == "" {
-			login += " (for *.googlesource.com)"
-		}
-		steps = append(steps, login)
+	if raw != "" && !isGerritAutoAuthHost(hostnameOf(raw)) {
+		return []string{"Only Google-hosted Gerrit (*.googlesource.com) authentication is supported; use --auth-mode=community for anonymous reads"}
 	}
-	steps = append(steps, `Set an OAuth2 token: export GERRIT_TOKEN="<token>"`)
+	var steps []string
+	if mode == AuthModeGoogler && findGossoBinary() != "" {
+		steps = append(steps, "Run 'gcert' to refresh corp SSO credentials")
+	} else if hasUsableSSOCredHelper() {
+		steps = append(steps, "Run 'gcert' (with sso-cred-helper)")
+	}
+	login := fmt.Sprintf("Run '%s'", luciAuthLoginCommand(mode))
+	if raw == "" {
+		login += " (for *.googlesource.com)"
+	}
+	steps = append(steps, login)
 	return steps
 }
 
@@ -1198,7 +1113,6 @@ func gerritGooglerAuthError(modeReason, gerritHost string, cause error) error {
 	cleanHost := cmp.Or(CleanGerritHost(gerritHost), "<host>")
 	if errors.Is(cause, errNonGoogleGerritHost) {
 		steps := append(gerritCredentialSteps(gerritHost, AuthModeGoogler),
-			"Use --auth-mode=community for anonymous reads",
 			"Check auth status: gh auth status",
 		)
 		return NewExitCodeError(ExitCodeAuth,
@@ -1293,23 +1207,15 @@ func (g *gerritBearerStrategy) HandleResponse(ctx context.Context, req *http.Req
 	return false, nil
 }
 
-func gerritTrustedURL(host string, hasStaticToken bool) func(*url.URL) bool {
+func gerritTrustedURL(host string) func(*url.URL) bool {
 	return func(u *url.URL) bool {
-		if host == "" || !urlHostIn(u, host) {
-			return false
-		}
-		return hasStaticToken || isGerritAutoAuthHost(host)
+		return host != "" && urlHostIn(u, host) && isGerritAutoAuthHost(host)
 	}
 }
 
 func newGerritBearerStrategy(host string, auth GerritAuth, desc, initialToken string) *gerritBearerStrategy {
-	staticTok := strings.TrimSpace(auth.StaticToken)
-	trusted := gerritTrustedURL(host, staticTok != "")
 	var bearer *BearerTokenStrategy
-	switch {
-	case staticTok != "":
-		bearer = NewStaticBearerStrategy(cmp.Or(desc, "token (GERRIT_TOKEN)"), staticTok, trusted)
-	case auth.Dynamic:
+	if auth.Dynamic {
 		// resolveGerritStrategy already called GerritTokenResolver once while
 		// constructing the client; consume that initial token on the first
 		// request so single-request commands do not invoke the resolver twice.
@@ -1319,7 +1225,7 @@ func newGerritBearerStrategy(host string, auth GerritAuth, desc, initialToken st
 		}
 		bearer = NewDynamicBearerStrategy(
 			cmp.Or(desc, "token (luci-auth)"),
-			trusted,
+			gerritTrustedURL(host),
 			func(ctx context.Context, reqURL *url.URL) (string, error) {
 				if cerr := ctx.Err(); cerr != nil {
 					return "", cerr
@@ -1347,7 +1253,7 @@ func newGerritBearerStrategy(host string, auth GerritAuth, desc, initialToken st
 			},
 			invalidateLUCIAuthToken,
 		)
-	default:
+	} else {
 		bearer = NewUnauthenticatedBearerStrategy(cmp.Or(desc, "none"))
 	}
 	return &gerritBearerStrategy{
@@ -1365,14 +1271,13 @@ func newAdaptiveGerritStrategy(host string, direct *gerritBearerStrategy) *Adapt
 
 // resolveGerritStrategy resolves the HTTPAuthStrategy for a Gerrit client
 // targeting gerritURL under the active AuthMode:
-//   - --auth-mode=none: unauthenticated; GERRIT_TOKEN is ignored.
-//   - GERRIT_TOKEN set: a static token for the configured host.
+//   - --auth-mode=none: unauthenticated.
 //   - Google-hosted Gerrit in googler mode: AdaptiveGerritStrategy preferring
 //     Corp SSO with lazy luci-auth OAuth2 fallback on open hosts (never
 //     falling back on corp-only hosts), or resolving luci-auth up front when
-//     Corp SSO is disabled/unavailable.
-//   - Otherwise (community mode, or loopback under allowLoopbackGerritAuthForTests):
-//     a luci-auth gerritBearerStrategy.
+//     Corp SSO is unavailable.
+//   - Otherwise: a luci-auth gerritBearerStrategy (when isGerritAutoAuthHost
+//     matches) or an unauthenticated strategy.
 func resolveGerritStrategy(ctx context.Context, gerritURL string) (HTTPAuthStrategy, error) {
 	mode, modeReason, err := ResolveAuthMode(ctx, nil)
 	if err != nil {
@@ -1380,47 +1285,31 @@ func resolveGerritStrategy(ctx context.Context, gerritURL string) (HTTPAuthStrat
 	}
 	_, host := normalizeGerritBaseURL(gerritURL)
 	if mode == AuthModeGoogler && isGoogleGerritHost(host) {
-		tok, tokErr := gerritTokenFromEnv()
-		if tokErr != nil {
-			return nil, tokErr
-		}
-		if tok == "" {
-			// Skip eager luci-auth when Corp SSO is active so Corp SSO requests never
-			// spawn luci-auth unless an open-host fallback actually occurs; otherwise
-			// resolve luci-auth up front while keeping AdaptiveGerritStrategy for cold
-			// IP-restriction pivots.
-			var initialToken, desc string
-			if !corpSSOWouldBeActive(host) {
-				res, err := resolveGerritAuth(ctx, gerritURL, mode)
-				if err != nil {
-					return nil, err
-				}
-				if res.unauthed {
-					return nil, gerritGooglerAuthError(modeReason, gerritURL, res.cause)
-				}
-				initialToken, desc = res.token, res.desc
+		// Skip eager luci-auth when Corp SSO is active so Corp SSO requests never
+		// spawn luci-auth unless an open-host fallback actually occurs; otherwise
+		// resolve luci-auth up front while keeping AdaptiveGerritStrategy for cold
+		// IP-restriction pivots.
+		var initialToken, desc string
+		if !corpSSOWouldBeActive(host) {
+			res := resolveGerritAuth(ctx, gerritURL, mode)
+			if res.unauthed {
+				return nil, gerritGooglerAuthError(modeReason, gerritURL, res.cause)
 			}
-			direct := newGerritBearerStrategy(host, GerritAuth{Dynamic: true, modeReason: modeReason}, desc, initialToken)
-			return newAdaptiveGerritStrategy(host, direct), nil
+			initialToken, desc = res.token, res.desc
 		}
+		direct := newGerritBearerStrategy(host, GerritAuth{Dynamic: true, modeReason: modeReason}, desc, initialToken)
+		return newAdaptiveGerritStrategy(host, direct), nil
 	}
-	res, err := resolveGerritAuth(ctx, gerritURL, mode)
-	if err != nil {
-		return nil, err
-	}
+	res := resolveGerritAuth(ctx, gerritURL, mode)
 	if res.unauthed && mode == AuthModeGoogler {
 		return nil, gerritGooglerAuthError(modeReason, gerritURL, res.cause)
 	}
 	auth := GerritAuth{AllowAnonymousFallback: mode != AuthModeGoogler}
 	var initialToken string
-	switch {
-	case res.unauthed:
-	case res.dynamic:
+	if !res.unauthed {
 		auth.Dynamic = true
 		auth.modeReason = modeReason
 		initialToken = res.token
-	default:
-		auth.StaticToken = res.token
 	}
 	return newGerritBearerStrategy(host, auth, res.desc, initialToken), nil
 }
@@ -1791,34 +1680,10 @@ func ResetAuthTokenCaches() {
 	resetAllCaches()
 }
 
-// gerritTokenFromEnv returns the trimmed GERRIT_TOKEN. A value containing ':'
-// is a username:password pair for HTTP Basic auth, which only non-Google
-// Gerrit servers use and ghish does not support yet; sending it as a Bearer
-// token would fail with a confusing 401, so it is rejected up front.
-func gerritTokenFromEnv() (string, error) {
-	tok := strings.TrimSpace(os.Getenv("GERRIT_TOKEN"))
-	if strings.Contains(tok, ":") {
-		return "", NewExitCodeError(ExitCodeAuth,
-			"GERRIT_TOKEN looks like a username:password pair, but HTTP Basic auth "+
-				"(used by non-Google Gerrit servers) is not supported yet.\n\n"+
-				"Set GERRIT_TOKEN to an OAuth2 access token for a *.googlesource.com "+
-				"Gerrit host, or unset it to use luci-auth:\n"+
-				"  unset GERRIT_TOKEN")
-	}
-	return tok, nil
-}
-
-// DefaultGerritToken resolves a Gerrit OAuth2 access token from GERRIT_TOKEN
-// or the shared luci-auth token (see luciAuthToken).
+// DefaultGerritToken resolves a Gerrit OAuth2 access token from the shared
+// luci-auth token (see luciAuthToken).
 func DefaultGerritToken(ctx context.Context) (string, string, error) {
-	tok, err := gerritTokenFromEnv()
-	if err != nil {
-		return "", "", err
-	}
-	if tok != "" {
-		return tok, "GERRIT_TOKEN", nil
-	}
-	tok, err = luciAuthToken(ctx)
+	tok, err := luciAuthToken(ctx)
 	if err != nil {
 		return "", "", err
 	}
@@ -1830,12 +1695,8 @@ func DefaultGerritToken(ctx context.Context) (string, string, error) {
 var GerritTokenResolver = DefaultGerritToken
 
 // DefaultAndroidBuildToken resolves an OAuth2 access token for Android Build
-// Internal v3 and ci.android.com from GHISH_ANDROID_BUILD_TOKEN or the shared
-// luci-auth token.
+// Internal v3 and ci.android.com from the shared luci-auth token.
 func DefaultAndroidBuildToken(ctx context.Context) (string, error) {
-	if tok := strings.TrimSpace(os.Getenv("GHISH_ANDROID_BUILD_TOKEN")); tok != "" {
-		return tok, nil
-	}
 	return luciAuthTokenWithScope(ctx, ScopeAndroidBuildInternal)
 }
 
@@ -1856,14 +1717,8 @@ func luciAuthTokenRemediationStep1(loginCmd string) string {
 }
 
 // DefaultLUCIToken resolves an OAuth2 access token for LUCI Buildbucket and
-// LogDog from GHISH_LUCI_TOKEN, LUCI_TOKEN, or the shared luci-auth token.
+// LogDog from the shared luci-auth token.
 func DefaultLUCIToken(ctx context.Context) (string, string, error) {
-	if tok := strings.TrimSpace(os.Getenv("GHISH_LUCI_TOKEN")); tok != "" {
-		return tok, "GHISH_LUCI_TOKEN", nil
-	}
-	if tok := strings.TrimSpace(os.Getenv("LUCI_TOKEN")); tok != "" {
-		return tok, "LUCI_TOKEN", nil
-	}
 	tok, err := luciAuthToken(ctx)
 	if err == nil {
 		return tok, "luci-auth", nil
@@ -1875,9 +1730,7 @@ func DefaultLUCIToken(ctx context.Context) (string, string, error) {
 		"failed to obtain LUCI OAuth2 token: %w.\n\n"+
 			"Remediation:\n"+
 			"%s\n"+
-			"  2. Or provide a token explicitly:\n"+
-			"     export GHISH_LUCI_TOKEN=\"<token>\"\n"+
-			"  3. Check authentication status:\n"+
+			"  2. Check authentication status:\n"+
 			"     gh auth status",
 		err, luciAuthTokenRemediationStep1(luciAuthLoginCommandForScope(ctx, "")))
 }

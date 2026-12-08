@@ -114,13 +114,15 @@ func TestGerritURL_MissingOriginRemoteErrorWithGuidance(t *testing.T) {
 }
 
 func TestNewGerritClient_MemoizesAuthMode(t *testing.T) {
-	ResetAuthTokenCaches()
-	t.Cleanup(ResetAuthTokenCaches)
+	WithHermeticAuth(t, AuthResolvers{
+		GerritToken: func(context.Context) (string, string, error) {
+			return "test-token", "luci-auth", nil
+		},
+	})
 	oldModeFlag := AuthModeFlag
 	AuthModeFlag = ""
 	t.Cleanup(func() { AuthModeFlag = oldModeFlag })
 	t.Setenv("GHISH_AUTH_MODE", "")
-	t.Setenv("GERRIT_TOKEN", "test-token")
 
 	mockGit := NewMockGit(t).OnCommand("config --get-regexp ^ghish\\.", "ghish.authmode googler\n")
 	cmd := &cobra.Command{}
@@ -814,54 +816,4 @@ func TestBuildWorkingDirectory(t *testing.T) {
 	if err := chdirToBuildWorkingDirectory(); err == nil || !strings.Contains(err.Error(), "BUILD_WORKING_DIRECTORY") {
 		t.Errorf("expected BUILD_WORKING_DIRECTORY error, got: %v", err)
 	}
-}
-
-// TODO: b/586589869 - Remove TestPersistentPreRunE_RemovedAuthMethodEnv when checkRemovedAuthMethodEnv is deleted.
-func TestPersistentPreRunE_RemovedAuthMethodEnv(t *testing.T) {
-	t.Setenv("GH_ISH_AUTH_METHOD", "cookie")
-
-	t.Run("pr push exits 4 before running git", func(t *testing.T) {
-		mockGit := &MockGitRunner{}
-		SetupMockConfig(t, mockGit)
-
-		_, err := executeCommand(RootCmd, "pr", "push")
-		if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "GH_ISH_AUTH_METHOD=cookie") {
-			t.Fatalf("pr push err = %v (exit %d), want ExitCodeAuth mentioning GH_ISH_AUTH_METHOD=cookie", err, ExitCodeFor(err))
-		}
-		if len(mockGit.Calls) != 0 {
-			t.Errorf("expected pr push to fail before running git, got git calls: %v", mockGit.Calls)
-		}
-	})
-
-	t.Run("pr view exits 4 before hitting Gerrit", func(t *testing.T) {
-		server := NewMockGerritServer(t).OnDefaultChange(12345)
-		mockGit := &MockGitRunner{}
-		SetupMockConfig(t, mockGit)
-
-		_, err := executeCommand(RootCmd, "pr", "view", "12345")
-		if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "GH_ISH_AUTH_METHOD=cookie") {
-			t.Fatalf("pr view err = %v (exit %d), want ExitCodeAuth mentioning GH_ISH_AUTH_METHOD=cookie", err, ExitCodeFor(err))
-		}
-		if reqs := server.Requests(); len(reqs) != 0 {
-			t.Errorf("expected pr view to fail before hitting Gerrit, got %d requests", len(reqs))
-		}
-		if len(mockGit.Calls) != 0 {
-			t.Errorf("expected pr view to fail before running git, got git calls: %v", mockGit.Calls)
-		}
-	})
-
-	t.Run("hook subcommands are exempted", func(t *testing.T) {
-		tmpHome := t.TempDir()
-		origHome := HookUserHomeDir
-		HookUserHomeDir = func() (string, error) { return tmpHome, nil }
-		t.Cleanup(func() { HookUserHomeDir = origHome })
-
-		mockGit := &MockGitRunner{}
-		SetupMockConfig(t, mockGit)
-
-		out, err := executeCommand(RootCmd, "hook", "status")
-		if err != nil {
-			t.Fatalf("hook status failed with GH_ISH_AUTH_METHOD set: %v\nOutput:\n%s", err, out)
-		}
-	})
 }

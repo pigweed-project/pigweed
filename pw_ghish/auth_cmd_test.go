@@ -47,7 +47,7 @@ func TestAuthStatus_AllHealthyGoogler(t *testing.T) {
 			return "it-tok", "luci-auth token", nil
 		},
 	})
-	t.Setenv("GHISH_QUOTA_PROJECT", "pigweed-infra")
+	t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "pigweed-infra")
 
 	output, err := executeCommand(RootCmd, "auth", "status", "--auth-mode", "googler")
 	if err != nil {
@@ -257,7 +257,6 @@ func TestAuthStatus_CommunityModeUnauthenticatedGerrit(t *testing.T) {
 	})
 
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("GERRIT_TOKEN", "")
 
 	WithHermeticAuth(t, AuthResolvers{
 		LUCIToken: func(ctx context.Context) (string, string, error) {
@@ -334,8 +333,8 @@ func TestAuthStatus_GerritUnauthenticatedMatrix(t *testing.T) {
 	googlerLoginStep := fmt.Sprintf("Run '%s'", luciAuthLoginCommand(AuthModeGoogler))
 	communityLoginStep := fmt.Sprintf("Run '%s'", luciAuthLoginCommand(AuthModeCommunity))
 	const (
-		gcertStep = "Run 'gcert' (with sso-cred-helper)"
-		tokenStep = `Set an OAuth2 token: export GERRIT_TOKEN="<token>"`
+		gcertStep     = "Run 'gcert' (with sso-cred-helper)"
+		nonGoogleStep = "Only Google-hosted Gerrit (*.googlesource.com) authentication is supported; use --auth-mode=community for anonymous reads"
 	)
 
 	for _, tc := range []struct {
@@ -351,7 +350,7 @@ func TestAuthStatus_GerritUnauthenticatedMatrix(t *testing.T) {
 			mode:            "googler",
 			host:            googleHost,
 			wantMessage:     fmt.Sprintf("Gerrit authentication required in googler mode (--auth-mode=googler): no Gerrit credentials found for %s (%s).", googleHost, luciCause),
-			wantRemediation: googlerLoginStep + "; " + tokenStep,
+			wantRemediation: googlerLoginStep,
 		},
 		{
 			name:             "googler/google with sso-cred-helper",
@@ -359,30 +358,30 @@ func TestAuthStatus_GerritUnauthenticatedMatrix(t *testing.T) {
 			host:             googleHost,
 			hasSSOCredHelper: true,
 			wantMessage:      fmt.Sprintf("Gerrit authentication required in googler mode (--auth-mode=googler): no Gerrit credentials found for %s (%s).", googleHost, luciCause),
-			wantRemediation:  gcertStep + "; " + googlerLoginStep + "; " + tokenStep,
+			wantRemediation:  gcertStep + "; " + googlerLoginStep,
 		},
 		{
 			name:            "community/google includes cause in message",
 			mode:            "community",
 			host:            googleHost,
 			wantMessage:     fmt.Sprintf("No Gerrit credentials configured for %s (%s; public changes readable, login required to push or review)", googleHost, luciCause),
-			wantRemediation: communityLoginStep + "; " + tokenStep,
+			wantRemediation: communityLoginStep,
 		},
 		{
-			name:             "googler/non-google offers only GERRIT_TOKEN",
+			name:             "googler/non-google advises community mode",
 			mode:             "googler",
 			host:             nonGoogleHost,
 			hasSSOCredHelper: true,
 			wantMessage:      fmt.Sprintf("Gerrit host %s is not a Google-hosted Gerrit (*.googlesource.com); ghish only sends luci-auth tokens to Google hosts.", nonGoogleHost),
-			wantRemediation:  tokenStep,
+			wantRemediation:  nonGoogleStep,
 		},
 		{
-			name:             "community/non-google includes cause and offers only GERRIT_TOKEN",
+			name:             "community/non-google includes cause and advises community mode",
 			mode:             "community",
 			host:             nonGoogleHost,
 			hasSSOCredHelper: true,
 			wantMessage:      fmt.Sprintf("No Gerrit credentials configured for %s (%s; public changes readable, login required to push or review)", nonGoogleHost, errNonGoogleGerritHost),
-			wantRemediation:  tokenStep,
+			wantRemediation:  nonGoogleStep,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -523,20 +522,6 @@ func TestAuthStatus_CorpSSO(t *testing.T) {
 		textOut, textErr := executeCommand(RootCmd, "auth", "status", "--host", rig.canonHost, "--auth-mode", "googler")
 		if textErr != nil || !strings.Contains(textOut, "Warning: Corp SSO is not in use") || !strings.Contains(textOut, "- Method: token (luci-auth)") {
 			t.Errorf("text auth status err=%v, output:\n%s", textErr, textOut)
-		}
-	})
-
-	t.Run("corpSSOStatusWarning reports GERRIT_TOKEN and GHISH_CORP_SSO=0 reasons", func(t *testing.T) {
-		WithHermeticAuth(t, AuthResolvers{LookPath: gossoLookPath})
-		const host = "pigweed-review.googlesource.com"
-		t.Setenv("GERRIT_TOKEN", "explicit-env-tok")
-		if got := corpSSOStatusWarning(host, AuthModeGoogler, AuthMethodToken, "token (GERRIT_TOKEN)"); !strings.Contains(got, "GERRIT_TOKEN") {
-			t.Errorf("GERRIT_TOKEN warning = %q", got)
-		}
-		t.Setenv("GERRIT_TOKEN", "")
-		t.Setenv(corpSSOEnvVar, "0")
-		if got := corpSSOStatusWarning(host, AuthModeGoogler, AuthMethodToken, "token (luci-auth)"); !strings.Contains(got, corpSSOEnvVar+"=0") {
-			t.Errorf("GHISH_CORP_SSO=0 warning = %q", got)
 		}
 	})
 

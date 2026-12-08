@@ -56,7 +56,9 @@ func TestMain(m *testing.M) {
 	// httptest Gerrit servers are loopback; let them receive the (mocked)
 	// luci-auth token. TestResolveGerritAuth_LoopbackNotMintedInProduction
 	// covers the production default.
-	allowLoopbackGerritAuthForTests = true
+	isGerritAutoAuthHost = func(h string) bool {
+		return isGoogleGerritHost(h) || isLoopbackHost(h)
+	}
 	runtimeGOOS = "linux"
 	lsbReleasePath = "/nonexistent/hermetic-lsb-release"
 	setCacheEnv(hermeticCacheEnv())
@@ -128,24 +130,6 @@ func TestHermeticDefaults_FailClosed(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", tmp700)
 	if got := currentCacheEnv().RuntimeDir(); got != "" {
 		t.Errorf("hermetic default currentCacheEnv().RuntimeDir() = %q, want empty", got)
-	}
-
-	t.Setenv("GERRIT_TOKEN", "x")
-	t.Setenv("LUCI_TOKEN", "l")
-	t.Setenv("GHISH_ANDROID_BUILD_TOKEN", "a")
-	t.Setenv("BUGANIZER_TOKEN", "b")
-	ResetAuthTokenCaches()
-	if tok, src, err := DefaultGerritToken(ctx); err != nil || tok != "x" || src != "GERRIT_TOKEN" {
-		t.Errorf("DefaultGerritToken() = (%q, %q, %v), want (\"x\", \"GERRIT_TOKEN\", nil)", tok, src, err)
-	}
-	if tok, src, err := LUCITokenResolver(ctx); err != nil || tok != "l" || src != "LUCI_TOKEN" {
-		t.Errorf("LUCITokenResolver() = (%q, %q, %v), want (\"l\", \"LUCI_TOKEN\", nil)", tok, src, err)
-	}
-	if tok, err := AndroidBuildTokenResolver(ctx); err != nil || tok != "a" {
-		t.Errorf("AndroidBuildTokenResolver() = (%q, %v), want (\"a\", nil)", tok, err)
-	}
-	if tok, src, err := IssueTrackerTokenResolver(ctx); err != nil || tok != "b" || src != "BUGANIZER_TOKEN" {
-		t.Errorf("IssueTrackerTokenResolver() = (%q, %q, %v), want (\"b\", \"BUGANIZER_TOKEN\", nil)", tok, src, err)
 	}
 
 	guard, _ := http.DefaultTransport.(*loopbackOnlyTransport)

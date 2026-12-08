@@ -217,7 +217,6 @@ func isolatePerfGitEnv(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", globalCfg)
 	t.Setenv("GIT_DEFAULT_REF_FORMAT", "files")
-	t.Setenv("GHISH_QUOTA_PROJECT", "")
 	t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "")
 }
 

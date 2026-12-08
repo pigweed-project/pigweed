@@ -556,7 +556,7 @@ func TestFormatGerritError(t *testing.T) {
 			action:       "submitting review for",
 			changeID:     "12345",
 			wantExitCode: ExitCodeAuth,
-			wantContains: []string{"authentication required", "luci-auth login -scopes", "GERRIT_TOKEN", "gh auth status"},
+			wantContains: []string{"authentication required", "luci-auth login -scopes", "gh auth status"},
 			wantAbsent:   []string{"new-password", "gcert", "(for *.googlesource.com)"},
 		},
 		{
@@ -566,7 +566,7 @@ func TestFormatGerritError(t *testing.T) {
 			action:           "submitting review for",
 			changeID:         "12345",
 			wantExitCode:     ExitCodeAuth,
-			wantContains:     []string{"authentication required", "Run 'gcert' (with sso-cred-helper)", "luci-auth login -scopes", "GERRIT_TOKEN", "gh auth status"},
+			wantContains:     []string{"authentication required", "Run 'gcert' (with sso-cred-helper)", "luci-auth login -scopes", "gh auth status"},
 			wantAbsent:       []string{"new-password", "(for *.googlesource.com)"},
 		},
 		{
@@ -575,18 +575,18 @@ func TestFormatGerritError(t *testing.T) {
 			action:       "submitting review for",
 			changeID:     "12345",
 			wantExitCode: ExitCodeAuth,
-			wantContains: []string{"authentication required", "luci-auth login -scopes", "GERRIT_TOKEN", "gh auth status"},
+			wantContains: []string{"authentication required", "luci-auth login -scopes", "gh auth status"},
 			wantAbsent:   []string{"new-password", "gcert"},
 		},
 		{
-			name:             "HTTP 401 Unauthorized on non-Google host offers only GERRIT_TOKEN",
+			name:             "HTTP 401 Unauthorized on non-Google host advises community mode",
 			host:             "https://gerrit.example.org",
 			hasSSOCredHelper: true,
 			err:              &GerritAPIError{StatusCode: http.StatusUnauthorized, Body: "Unauthorized"},
 			action:           "submitting review for",
 			changeID:         "12345",
 			wantExitCode:     ExitCodeAuth,
-			wantContains:     []string{"authentication required", "To authenticate with gerrit.example.org:", "GERRIT_TOKEN", "gh auth status"},
+			wantContains:     []string{"authentication required", "To authenticate with gerrit.example.org:", "--auth-mode=community", "gh auth status"},
 			wantAbsent:       []string{"new-password", "gcert", "luci-auth"},
 		},
 		{
@@ -661,7 +661,7 @@ func TestFormatGerritError(t *testing.T) {
 			changeID:     "12345",
 			wantExitCode: ExitCodeFailure,
 			wantContains: []string{"error getting change 12345: 401 Unauthorized"},
-			wantAbsent:   []string{"authentication required", "GERRIT_TOKEN"},
+			wantAbsent:   []string{"authentication required"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1141,7 +1141,7 @@ func TestResolveChangeContext_PreservesTargetHost(t *testing.T) {
 			SetMockGerritClient(t, func(ctx context.Context, cmd *cobra.Command) (*GerritClient, error) {
 				clientCtxCfg, _ = ctx.Value(configKey).(*Config)
 				clientCmdCfg = GetConfig(cmd)
-				return NewGerritClientWithHTTP("https://fuchsia-review.googlesource.com", nil, mockGerritAuth), nil
+				return newTestGerritClient("https://fuchsia-review.googlesource.com", nil, "test-gerrit-token", false), nil
 			})
 
 			cmd := &cobra.Command{}
@@ -1208,7 +1208,7 @@ func TestResolveChangeContext_ExplicitHostFlagPrecedence(t *testing.T) {
 	SetMockGerritClient(t, func(ctx context.Context, cmd *cobra.Command) (*GerritClient, error) {
 		clientCtxCfg, _ = ctx.Value(configKey).(*Config)
 		clientCmdCfg = GetConfig(cmd)
-		return NewGerritClientWithHTTP("https://chromium-review.googlesource.com", nil, mockGerritAuth), nil
+		return newTestGerritClient("https://chromium-review.googlesource.com", nil, "test-gerrit-token", false), nil
 	})
 
 	callerCfg := &Config{
