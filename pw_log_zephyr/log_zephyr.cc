@@ -14,6 +14,8 @@
 
 #include "pw_log_zephyr/log_zephyr.h"
 
+#include <stdarg.h>
+#include <stdint.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_core.h>
@@ -25,9 +27,6 @@
 #elif !IS_ENABLED(CONFIG_LOG) && IS_ENABLED(CONFIG_PRINTK)
 #include <zephyr/sys/printk.h>
 #endif
-
-#include <cstdarg>
-#include <cstdint>
 
 #include "pw_log/levels.h"
 #include "pw_log_zephyr/config.h"
