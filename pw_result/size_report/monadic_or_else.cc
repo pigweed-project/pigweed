@@ -15,6 +15,7 @@
 #include <cstdio>
 
 #include "pw_result/result.h"
+#include "pw_status/status.h"
 
 pw::Result<float> Divide(float a, float b) {
   if (b == 0) {

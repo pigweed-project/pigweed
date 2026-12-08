@@ -12,13 +12,16 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 
+#include <cstddef>
 #include <cstring>
+#include <iterator>
 
 #include "pw_bytes/array.h"
 #include "pw_log/log.h"
 #include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_span/span.h"
+#include "pw_status/status.h"
 
 namespace {
 

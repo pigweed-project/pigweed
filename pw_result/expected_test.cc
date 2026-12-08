@@ -14,6 +14,12 @@
 
 #include "pw_result/expected.h"
 
+#include <cstddef>
+#include <optional>
+#include <string_view>
+#include <type_traits>
+
+#include "pw_status/status.h"
 #include "pw_status/try.h"
 #include "pw_string/string.h"
 #include "pw_string/string_builder.h"

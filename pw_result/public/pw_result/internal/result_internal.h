@@ -21,6 +21,7 @@
 
 #include "lib/stdcompat/functional.h"
 #include "pw_assert/assert.h"
+#include "pw_assert/config.h"
 #include "pw_containers/internal/special_members.h"
 #include "pw_containers/internal/tag.h"
 #include "pw_polyfill/language_feature_macros.h"

@@ -61,6 +61,7 @@ pw_add_test(pw_result.result_test
     pw_assert.assert
     pw_compilation_testing._pigweed_only_negative_compilation
     pw_containers._test_helpers
+    pw_polyfill
     pw_result
     pw_status
     pw_unit_test.constexpr

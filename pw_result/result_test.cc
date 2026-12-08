@@ -22,7 +22,9 @@
 
 #include "pw_result/result.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -32,6 +34,8 @@
 #include "pw_assert/assert.h"
 #include "pw_compilation_testing/negative_compilation.h"
 #include "pw_containers/internal/test_helpers.h"
+#include "pw_polyfill/language_feature_macros.h"
+#include "pw_result/internal/result_internal.h"
 #include "pw_result_private/test_helpers.h"
 #include "pw_status/status.h"
 #include "pw_status/try.h"
@@ -2143,7 +2147,7 @@ static_assert(std::is_trivially_copyable_v<Result<void>>);
 // Empty base optimization check: linear inheritance must add zero padding
 // bytes.
 static_assert(sizeof(Result<uint8_t, TestStatus>) == 2);
-static_assert(PW_STATUS_CFG_MESSAGES != PW_STATUS_CFG_MESSAGES_NONE ||
+static_assert(sizeof(Status) != sizeof(int) ||
               sizeof(Result<int>) == 2 * sizeof(int));
 
 PW_CONSTEXPR_TEST(ResultOptionalAlign, TrivialCopyMoveConstexpr, {

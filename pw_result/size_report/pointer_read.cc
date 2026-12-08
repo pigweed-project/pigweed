@@ -12,7 +12,9 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 
+#include <cstddef>
 #include <cstring>
+#include <iterator>
 
 #include "pw_bytes/array.h"
 #include "pw_log/log.h"

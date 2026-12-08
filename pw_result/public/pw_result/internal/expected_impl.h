@@ -13,8 +13,11 @@
 // the License.
 #pragma once
 
+#include <cstddef>
 #include <cstdlib>
 #include <functional>
+#include <initializer_list>
+#include <memory>
 #include <optional>
 #include <type_traits>
 #include <utility>

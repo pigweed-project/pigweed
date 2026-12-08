@@ -36,6 +36,7 @@ pw_cc_size_binary(
     deps = [
         "//pw_log",
         "//pw_result",
+        "//pw_status",
     ],
 )
 
@@ -53,7 +54,9 @@ pw_cc_size_binary(
     srcs = ["result_noinline.cc"],
     deps = [
         "//pw_log",
+        "//pw_preprocessor",
         "//pw_result",
+        "//pw_status",
     ],
 )
 
@@ -63,6 +66,7 @@ pw_cc_size_binary(
     deps = [
         "//pw_bytes",
         "//pw_log",
+        "//pw_preprocessor",
         "//pw_result",
         "//pw_span",
     ],
@@ -74,8 +78,10 @@ pw_cc_size_binary(
     deps = [
         "//pw_bytes",
         "//pw_log",
+        "//pw_preprocessor",
         "//pw_result",
         "//pw_span",
+        "//pw_status",
     ],
 )
 
@@ -94,13 +100,19 @@ pw_cc_size_binary(
 pw_cc_size_binary(
     name = "ladder_or_else",
     srcs = ["ladder_or_else.cc"],
-    deps = ["//pw_result"],
+    deps = [
+        "//pw_result",
+        "//pw_status",
+    ],
 )
 
 pw_cc_size_binary(
     name = "monadic_or_else",
     srcs = ["monadic_or_else.cc"],
-    deps = ["//pw_result"],
+    deps = [
+        "//pw_result",
+        "//pw_status",
+    ],
 )
 
 pw_cc_size_binary(

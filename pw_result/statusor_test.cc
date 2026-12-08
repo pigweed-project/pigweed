@@ -19,6 +19,7 @@
 
 #include <any>
 #include <array>
+#include <cstddef>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -29,8 +30,10 @@
 #include <variant>
 #include <vector>
 
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_result_private/test_helpers.h"
+#include "pw_status/status.h"
 #include "pw_unit_test/framework.h"
 
 namespace {

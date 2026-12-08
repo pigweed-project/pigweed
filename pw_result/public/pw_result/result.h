@@ -39,6 +39,7 @@
 #include <compare>  // IWYU pragma: export
 #endif  // defined(__cpp_impl_three_way_comparison) && __has_include(<compare>)
 
+#include <cstddef>
 #include <functional>
 #include <initializer_list>
 #include <memory>

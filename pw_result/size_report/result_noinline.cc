@@ -15,6 +15,7 @@
 #include "pw_log/log.h"
 #include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
+#include "pw_status/status.h"
 
 PW_NO_INLINE pw::Result<float> Divide(float a, float b) {
   if (b == 0) {

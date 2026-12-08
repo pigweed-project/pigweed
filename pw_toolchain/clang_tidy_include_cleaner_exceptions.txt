@@ -86,7 +86,6 @@ pw_preprocessor/
 pw_protobuf/
 pw_protobuf_compiler/
 pw_random/
-pw_result/
 pw_ring_buffer/
 pw_router/
 pw_rpc/
