@@ -24,7 +24,7 @@
 namespace pw::multibuf::v2::internal {
 
 template <typename Out>
-static constexpr Out CheckedCast(size_t val) {
+static Out CheckedCast(size_t val) {
   size_t max = size_t(std::numeric_limits<Out>::max());
   PW_CHECK_UINT_LE(val, max);
   return static_cast<Out>(val);
