@@ -74,8 +74,8 @@ CommandChannel::EventCallbackResult Connection::OnDisconnectionComplete(
     fit::callback<void()>& on_disconnection_complete) {
   PW_CHECK(event.event_code() == hci_spec::kDisconnectionCompleteEventCode);
 
-  auto view =
-      event.view<pw::bluetooth::emboss::DisconnectionCompleteEventView>();
+  auto view = event.unchecked_view<
+      pw::bluetooth::emboss::DisconnectionCompleteEventView>();
   if (!view.Ok()) {
     bt_log(WARN, "hci", "malformed disconnection complete event");
     return CommandChannel::EventCallbackResult::kContinue;

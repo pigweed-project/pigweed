@@ -2101,6 +2101,34 @@ TEST_F(ConnectionTest, EnsureAllPacketTypesEnabledRetriesAfterError) {
   RunUntilIdle();
 }
 
+TEST_F(ConnectionTest, TruncatedDisconnectionCompleteEvent) {
+  auto conn = NewACLConnection(pw::bluetooth::emboss::ConnectionRole::CENTRAL,
+                               kTestHandle);
+
+  size_t cb_count = 0;
+  conn->set_peer_disconnect_callback(
+      [&](const Connection&, auto /*reason*/) { cb_count++; });
+
+  // Send a truncated Disconnection Complete event (empty parameter payload).
+  const StaticByteBuffer truncated_event(
+      hci_spec::kDisconnectionCompleteEventCode,
+      /*parameter_total_size=*/0);
+  test_device()->SendCommandChannelPacket(truncated_event);
+  RunUntilIdle();
+
+  EXPECT_EQ(0u, cb_count);
+  EXPECT_EQ(conn->state(), Connection::State::kConnected);
+
+  // Subsequent valid Disconnection Complete still disconnects cleanly.
+  DynamicByteBuffer disconnection_complete(
+      bt::testing::DisconnectionCompletePacket(kTestHandle));
+  test_device()->SendCommandChannelPacket(disconnection_complete);
+  RunUntilIdle();
+
+  EXPECT_EQ(1u, cb_count);
+  EXPECT_EQ(conn->state(), Connection::State::kDisconnected);
+}
+
 // Test connection handling cases for all types of links.
 INSTANTIATE_TEST_SUITE_P(ConnectionTest,
                          LinkTypeConnectionTest,

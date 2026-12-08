@@ -80,18 +80,52 @@ class LowEnergyConnectorTest : public TestingBase,
   EventPacket CreateConnectionCompleteSubevent(
       hci_spec::ConnectionHandle conn_handle,
       const DeviceAddress& peer_address) const {
+    if (GetParam()) {
+      auto packet = hci::EventPacket::New<
+          pw::bluetooth::emboss::LEEnhancedConnectionCompleteSubeventV1Writer>(
+          hci_spec::kLEMetaEventCode);
+      auto params = packet.view_t();
+
+      params.le_meta_event().subevent_code().Write(
+          hci_spec::kLEEnhancedConnectionCompleteSubeventCode);
+      params.status().Write(pw::bluetooth::emboss::StatusCode::SUCCESS);
+      params.connection_handle().Write(conn_handle);
+      params.role().Write(pw::bluetooth::emboss::ConnectionRole::PERIPHERAL);
+      params.peer_address_type().Write(
+          DeviceAddress::DeviceAddrToLeAddr(peer_address.type()).value());
+      params.peer_address().CopyFrom(peer_address.value().view());
+      params.connection_interval().Write(
+          hci_spec::defaults::kLEConnectionIntervalMin);
+      params.peripheral_latency().Write(0);
+      params.supervision_timeout().Write(10);
+      params.central_clock_accuracy().Write(
+          pw::bluetooth::emboss::LEClockAccuracy::PPM_20);
+
+      // there are also local_resolvable_private_address and
+      // peer_resolvable_private_address fields available within
+      // LEEnhancedConnectionCompleteSubeventV1. However, these fields are only
+      // valid when we use either the identity addresses in
+      // HCI_LE_Enhanced_Create_Connection for either the local device or peer
+      // device. Our tests mainly use public or random addresses, as if they
+      // have already resolved the addresses. We ignore setting these fields
+      // here to prevent confusion.
+
+      return packet;
+    }
+
     auto packet = hci::EventPacket::New<
-        pw::bluetooth::emboss::LEEnhancedConnectionCompleteSubeventV1Writer>(
+        pw::bluetooth::emboss::LEConnectionCompleteSubeventWriter>(
         hci_spec::kLEMetaEventCode);
     auto params = packet.view_t();
 
     params.le_meta_event().subevent_code().Write(
-        hci_spec::kLEEnhancedConnectionCompleteSubeventCode);
+        hci_spec::kLEConnectionCompleteSubeventCode);
     params.status().Write(pw::bluetooth::emboss::StatusCode::SUCCESS);
     params.connection_handle().Write(conn_handle);
     params.role().Write(pw::bluetooth::emboss::ConnectionRole::PERIPHERAL);
     params.peer_address_type().Write(
-        DeviceAddress::DeviceAddrToLeAddr(peer_address.type()).value());
+        DeviceAddress::DeviceAddrToLePeerAddrNoAnon(peer_address.type())
+            .value());
     params.peer_address().CopyFrom(peer_address.value().view());
     params.connection_interval().Write(
         hci_spec::defaults::kLEConnectionIntervalMin);
@@ -100,55 +134,94 @@ class LowEnergyConnectorTest : public TestingBase,
     params.central_clock_accuracy().Write(
         pw::bluetooth::emboss::LEClockAccuracy::PPM_20);
 
-    // there are also local_resolvable_private_address and
-    // peer_resolvable_private_address fields available within
-    // LEEnhancedConnectionCompleteSubeventV1. However, these fields are only
-    // valid when we use either the identity addresses in
-    // HCI_LE_Enhanced_Create_Connection for either the local device or peer
-    // device. Our tests mainly use public or random addresses, as if they
-    // have already resolved the addresses. We ignore setting these fields
-    // here to prevent confusion.
-
     return packet;
   }
 
   EventPacket CreateConnectionCompleteSubeventWithInvalidAddressType(
       hci_spec::ConnectionHandle conn_handle,
-      const DeviceAddress& peer_address,
-      bool use_extended_operations) const {
-    if (use_extended_operations) {
-      EventPacket packet =
-          CreateConnectionCompleteSubevent(conn_handle, peer_address);
+      const DeviceAddress& peer_address) const {
+    EventPacket packet =
+        CreateConnectionCompleteSubevent(conn_handle, peer_address);
+    if (GetParam()) {
       auto params =
           packet.view<pw::bluetooth::emboss::
                           LEEnhancedConnectionCompleteSubeventV1Writer>();
-
       params.peer_address_type().Write(
           static_cast<pw::bluetooth::emboss::LEAddressType>(0x04));  // Invalid!
-
-      return packet;
     } else {
-      auto packet = hci::EventPacket::New<
-          pw::bluetooth::emboss::LEConnectionCompleteSubeventWriter>(
-          hci_spec::kLEMetaEventCode);
-      auto params = packet.view_t();
-
-      params.le_meta_event().subevent_code().Write(
-          hci_spec::kLEConnectionCompleteSubeventCode);
-      params.status().Write(pw::bluetooth::emboss::StatusCode::SUCCESS);
-      params.connection_handle().Write(conn_handle);
-      params.role().Write(pw::bluetooth::emboss::ConnectionRole::PERIPHERAL);
-      params.peer_address().CopyFrom(peer_address.value().view());
+      auto params = packet.view<
+          pw::bluetooth::emboss::LEConnectionCompleteSubeventWriter>();
       params.peer_address_type().Write(
           static_cast<pw::bluetooth::emboss::LEPeerAddressTypeNoAnon>(
               0x04));  // Invalid!
-      params.connection_interval().Write(
-          hci_spec::defaults::kLEConnectionIntervalMin);
-      params.peripheral_latency().Write(0);
-      params.supervision_timeout().Write(10);
+    }
+    return packet;
+  }
 
+  StaticByteBuffer<3> CreateTruncatedConnectionCompleteSubevent() const {
+    const uint8_t subevent_code =
+        GetParam() ? hci_spec::kLEEnhancedConnectionCompleteSubeventCode
+                   : hci_spec::kLEConnectionCompleteSubeventCode;
+    return StaticByteBuffer<3>(hci_spec::kLEMetaEventCode,
+                               /*parameter_total_size=*/1,
+                               subevent_code);
+  }
+
+  EventPacket CreateConnectionCompleteErrorWithInvalidUnusedFields(
+      pw::bluetooth::emboss::StatusCode status) const {
+    if (GetParam()) {
+      auto packet = hci::EventPacket::New<
+          pw::bluetooth::emboss::LEEnhancedConnectionCompleteSubeventV1Writer>(
+          hci_spec::kLEMetaEventCode);
+      auto params = packet.view_t();
+      params.le_meta_event().subevent_code().Write(
+          hci_spec::kLEEnhancedConnectionCompleteSubeventCode);
+      params.status().Write(status);
+      params.peer_address_type().Write(
+          static_cast<pw::bluetooth::emboss::LEAddressType>(0xFF));
       return packet;
     }
+
+    auto packet = hci::EventPacket::New<
+        pw::bluetooth::emboss::LEConnectionCompleteSubeventWriter>(
+        hci_spec::kLEMetaEventCode);
+    auto params = packet.view_t();
+    params.le_meta_event().subevent_code().Write(
+        hci_spec::kLEConnectionCompleteSubeventCode);
+    params.status().Write(status);
+    params.peer_address_type().Write(
+        static_cast<pw::bluetooth::emboss::LEPeerAddressTypeNoAnon>(0xFF));
+    return packet;
+  }
+
+  struct PendingConnectionResult {
+    Result<> status = fit::ok();
+    std::unique_ptr<LowEnergyConnection> conn;
+    unsigned int callback_count = 0;
+  };
+
+  void StartPendingConnection(PendingConnectionResult& out) {
+    auto fake_peer = std::make_unique<FakePeer>(kTestAddress, dispatcher());
+    fake_peer->set_force_pending_connect(true);
+    test_device()->AddPeer(std::move(fake_peer));
+
+    bool ret = connector()->CreateConnection(
+        /*use_accept_list=*/false,
+        kTestAddress,
+        hci_spec::defaults::kLEScanInterval,
+        hci_spec::defaults::kLEScanWindow,
+        kTestParams,
+        [&out](Result<> cb_status,
+               std::unique_ptr<LowEnergyConnection> cb_conn) {
+          out.status = cb_status;
+          out.conn = std::move(cb_conn);
+          out.callback_count++;
+        },
+        kPwConnectTimeout);
+    ASSERT_TRUE(ret);
+    RunUntilIdle();
+    ASSERT_TRUE(connector()->request_pending());
+    ASSERT_TRUE(connector()->timeout_posted());
   }
 
   pw::async::HeapDispatcher& heap_dispatcher() { return heap_dispatcher_; }
@@ -365,9 +438,8 @@ TEST_P(LowEnergyConnectorTest, CreateConnectionEventInvalidAddressType) {
   RunUntilIdle();
   EXPECT_TRUE(connector()->request_pending());
 
-  bool use_extended_operations = GetParam();
   EventPacket packet = CreateConnectionCompleteSubeventWithInvalidAddressType(
-      0x0001, kTestAddress, use_extended_operations);
+      0x0001, kTestAddress);
 
   test_device()->SendCommandChannelPacket(packet.data());
   RunUntilIdle();
@@ -1109,6 +1181,156 @@ TEST_P(LowEnergyConnectorTest,
       pw::bluetooth::emboss::StatusCode::REMOTE_USER_TERMINATED_CONNECTION);
   conn2->Disconnect(
       pw::bluetooth::emboss::StatusCode::REMOTE_USER_TERMINATED_CONNECTION);
+}
+
+TEST_P(LowEnergyConnectorTest, TruncatedConnectionCompleteEvent) {
+  PendingConnectionResult result;
+  StartPendingConnection(result);
+
+  test_device()->SendCommandChannelPacket(
+      CreateTruncatedConnectionCompleteSubevent());
+  RunUntilIdle();
+
+  EXPECT_FALSE(connector()->request_pending());
+  EXPECT_FALSE(connector()->timeout_posted());
+  EXPECT_EQ(1u, result.callback_count);
+  EXPECT_EQ(ToResult(HostError::kPacketMalformed), result.status);
+  EXPECT_FALSE(result.conn);
+  EXPECT_TRUE(in_connections().empty());
+}
+
+TEST_P(LowEnergyConnectorTest, TruncatedConnectionCompleteEventWhenIdle) {
+  test_device()->SendCommandChannelPacket(
+      CreateTruncatedConnectionCompleteSubevent());
+  RunUntilIdle();
+
+  EXPECT_TRUE(in_connections().empty());
+}
+
+TEST_P(LowEnergyConnectorTest,
+       ConnectionCompleteSuccessWithOutOfBoundsInterval) {
+  PendingConnectionResult result;
+  StartPendingConnection(result);
+
+  EventPacket packet = CreateConnectionCompleteSubevent(1, kTestAddress);
+  // 0x0000 is below hci_spec::kLEConnectionIntervalMin (0x0006).
+  if (GetParam()) {
+    auto params = packet.view<
+        pw::bluetooth::emboss::LEEnhancedConnectionCompleteSubeventV1Writer>();
+    params.connection_interval().Write(0x0000);
+  } else {
+    auto params =
+        packet
+            .view<pw::bluetooth::emboss::LEConnectionCompleteSubeventWriter>();
+    params.connection_interval().Write(0x0000);
+  }
+  test_device()->SendCommandChannelPacket(packet.data());
+  RunUntilIdle();
+
+  EXPECT_FALSE(connector()->request_pending());
+  EXPECT_FALSE(connector()->timeout_posted());
+  EXPECT_EQ(1u, result.callback_count);
+  EXPECT_EQ(ToResult(HostError::kPacketMalformed), result.status);
+  EXPECT_FALSE(result.conn);
+  EXPECT_TRUE(in_connections().empty());
+}
+
+TEST_P(LowEnergyConnectorTest, ConnectionCompleteErrorWithInvalidUnusedFields) {
+  PendingConnectionResult result;
+  StartPendingConnection(result);
+
+  constexpr auto kErrorStatus =
+      pw::bluetooth::emboss::StatusCode::CONNECTION_FAILED_TO_BE_ESTABLISHED;
+  EventPacket error_event =
+      CreateConnectionCompleteErrorWithInvalidUnusedFields(kErrorStatus);
+  test_device()->SendCommandChannelPacket(error_event.data());
+  RunUntilIdle();
+
+  EXPECT_FALSE(connector()->request_pending());
+  EXPECT_FALSE(connector()->timeout_posted());
+  EXPECT_EQ(1u, result.callback_count);
+  EXPECT_EQ(ToResult(kErrorStatus), result.status);
+  EXPECT_FALSE(result.conn);
+  EXPECT_TRUE(in_connections().empty());
+}
+
+TEST_P(LowEnergyConnectorTest, TruncatedEventDuringEnsureLocalAddress) {
+  fake_address_delegate()->set_stalled(true);
+
+  PendingConnectionResult result;
+  bool ok = connector()->CreateConnection(
+      /*use_accept_list=*/false,
+      kTestAddress,
+      hci_spec::defaults::kLEScanInterval,
+      hci_spec::defaults::kLEScanWindow,
+      kTestParams,
+      [&result](Result<> cb_status,
+                std::unique_ptr<LowEnergyConnection> cb_conn) {
+        result.status = cb_status;
+        result.conn = std::move(cb_conn);
+        result.callback_count++;
+      },
+      kPwConnectTimeout);
+  ASSERT_TRUE(ok);
+  ASSERT_TRUE(fake_address_delegate()->stalled());
+
+  RunUntilIdle();
+  ASSERT_TRUE(connector()->request_pending());
+  ASSERT_EQ(0u, result.callback_count);
+  ASSERT_TRUE(connector()->AllowsRandomAddressChange());
+
+  test_device()->SendCommandChannelPacket(
+      CreateTruncatedConnectionCompleteSubevent());
+  RunUntilIdle();
+
+  EXPECT_TRUE(connector()->request_pending());
+  EXPECT_EQ(0u, result.callback_count);
+  EXPECT_TRUE(in_connections().empty());
+
+  connector()->Cancel();
+  EXPECT_EQ(1u, result.callback_count);
+  EXPECT_EQ(ToResult(HostError::kCanceled), result.status);
+}
+
+TEST_P(LowEnergyConnectorTest, ErrorEventDuringEnsureLocalAddress) {
+  fake_address_delegate()->set_stalled(true);
+
+  PendingConnectionResult result;
+  bool ok = connector()->CreateConnection(
+      /*use_accept_list=*/false,
+      kTestAddress,
+      hci_spec::defaults::kLEScanInterval,
+      hci_spec::defaults::kLEScanWindow,
+      kTestParams,
+      [&result](Result<> cb_status,
+                std::unique_ptr<LowEnergyConnection> cb_conn) {
+        result.status = cb_status;
+        result.conn = std::move(cb_conn);
+        result.callback_count++;
+      },
+      kPwConnectTimeout);
+  ASSERT_TRUE(ok);
+  ASSERT_TRUE(fake_address_delegate()->stalled());
+
+  RunUntilIdle();
+  ASSERT_TRUE(connector()->request_pending());
+  ASSERT_EQ(0u, result.callback_count);
+  ASSERT_TRUE(connector()->AllowsRandomAddressChange());
+
+  EventPacket error_event =
+      CreateConnectionCompleteErrorWithInvalidUnusedFields(
+          pw::bluetooth::emboss::StatusCode::
+              CONNECTION_FAILED_TO_BE_ESTABLISHED);
+  test_device()->SendCommandChannelPacket(error_event.data());
+  RunUntilIdle();
+
+  EXPECT_TRUE(connector()->request_pending());
+  EXPECT_EQ(0u, result.callback_count);
+  EXPECT_TRUE(in_connections().empty());
+
+  connector()->Cancel();
+  EXPECT_EQ(1u, result.callback_count);
+  EXPECT_EQ(ToResult(HostError::kCanceled), result.status);
 }
 
 }  // namespace

@@ -408,7 +408,44 @@ void LowEnergyConnector::CancelInternal(bool timed_out) {
 
 template <typename T>
 void LowEnergyConnector::OnConnectionCompleteEvent(const EventPacket& event) {
-  auto params = event.view<T>();
+  auto params = event.unchecked_view<T>();
+  // Fail any initiating request on malformed events (consistent with the
+  // invalid peer_address_type handling below).
+  if (!params.Ok()) {
+    bt_log(WARN, "hci-le", "malformed connection complete event");
+    if (pending_request_ && pending_request_->initiating) {
+      OnCreateConnectionComplete(ToResult(HostError::kPacketMalformed),
+                                 nullptr);
+    }
+    return;
+  }
+
+  // Per Core Spec v6.3, Vol 4, Part E, 4.5.1 (Table 4.1), other fields are
+  // invalid on error, so check status before reading peer_address_type/address.
+  // Attributing errors without matching peer_address assumes directed
+  // advertising (DIRECTED_ADVERTISING_TIMEOUT) is unsupported.
+  const StatusCode status = params.status().Read();
+  if (Result<> result = ToResult(status); result.is_error()) {
+    if (!pending_request_ || !pending_request_->initiating) {
+      bt_log(WARN,
+             "hci-le",
+             "unexpected connection complete event with error received: %s",
+             bt_str(result));
+      return;
+    }
+
+    // The "Unknown Connect Identifier" error code is returned if this event
+    // was sent due to a successful cancelation via the
+    // HCI_LE_Create_Connection_Cancel command (sent by Cancel()).
+    if (pending_request_->timed_out) {
+      result = ToResult(HostError::kTimedOut);
+    } else if (status == StatusCode::UNKNOWN_CONNECTION_ID) {
+      result = ToResult(HostError::kCanceled);
+    }
+
+    OnCreateConnectionComplete(result, nullptr);
+    return;
+  }
 
   std::optional<DeviceAddress::Type> address_type =
       DeviceAddress::LeAddrToDeviceAddr(params.peer_address_type().Read());
@@ -436,28 +473,6 @@ void LowEnergyConnector::OnConnectionCompleteEvent(const EventPacket& event) {
   const bool matches_pending_request =
       pending_request_ && pending_request_->initiating &&
       (pending_request_->peer_address == peer_address);
-
-  if (Result<> result = event.ToResult(); result.is_error()) {
-    if (!matches_pending_request) {
-      bt_log(WARN,
-             "hci-le",
-             "unexpected connection complete event with error received: %s",
-             bt_str(result));
-      return;
-    }
-
-    // The "Unknown Connect Identifier" error code is returned if this event
-    // was sent due to a successful cancelation via the
-    // HCI_LE_Create_Connection_Cancel command (sent by Cancel()).
-    if (pending_request_->timed_out) {
-      result = ToResult(HostError::kTimedOut);
-    } else if (params.status().Read() == StatusCode::UNKNOWN_CONNECTION_ID) {
-      result = ToResult(HostError::kCanceled);
-    }
-
-    OnCreateConnectionComplete(result, nullptr);
-    return;
-  }
 
   ConnectionRole role = params.role().Read();
   ConnectionHandle handle = params.connection_handle().Read();
