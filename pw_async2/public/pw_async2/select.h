@@ -14,7 +14,6 @@
 #pragma once
 
 #include <cstddef>
-#include <memory>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -166,18 +165,18 @@ struct SelectFutureMembers {
   SelectFutureMembers& operator=(SelectFutureMembers&&) = delete;
   ~SelectFutureMembers() = default;
 
-  constexpr Tuple& futures() { return storage.value; }
+  constexpr Tuple& futures() { return storage.get(); }
 
   void Complete() {
     state.MarkComplete();
     // Destroy (and thereby cancel) all sub-futures.
-    std::destroy_at(std::addressof(storage.value));
+    storage.Destroy();
   }
 
   PW_CONSTEXPR_CPP20 void Reset() {
     if (state.is_pendable()) {
       state = FutureState();
-      std::destroy_at(std::addressof(storage.value));
+      storage.Destroy();
     }
   }
 
@@ -185,9 +184,9 @@ struct SelectFutureMembers {
   // sub-futures. The sub-futures in `this` must not be alive.
   PW_CONSTEXPR_CPP20 void MoveFrom(SelectFutureMembers& other) {
     if (other.state.is_pendable()) {
-      storage.Construct(std::move(other.storage.value));
+      storage.Construct(std::move(other.futures()));
       state = std::move(other.state);
-      std::destroy_at(std::addressof(other.storage.value));
+      other.storage.Destroy();
     } else {
       state = std::move(other.state);
     }

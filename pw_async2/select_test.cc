@@ -1329,6 +1329,222 @@ TEST(SelectFuture, NestedInPlaceFutureTaskOuterFactory) {
   EXPECT_EQ(counters.destroyed, 1);
 }
 
+class SelectConstMemberFuture {
+ public:
+  using value_type = int;
+
+  constexpr SelectConstMemberFuture() : value_(0) {}
+
+  SelectConstMemberFuture(pw::async2::test::MoveCounters& counters,
+                          int value,
+                          bool ready_immediately = true)
+      : counters_(&counters),
+        value_(value),
+        ready_(ready_immediately),
+        state_(FutureState::kPending) {
+    ++counters_->constructed;
+  }
+
+  SelectConstMemberFuture(const SelectConstMemberFuture&) = delete;
+  SelectConstMemberFuture& operator=(const SelectConstMemberFuture&) = delete;
+
+  SelectConstMemberFuture(SelectConstMemberFuture&& other) noexcept
+      : counters_(other.counters_),
+        value_(other.value_),
+        ready_(other.ready_),
+        state_(std::move(other.state_)) {
+    if (counters_ != nullptr) {
+      ++counters_->moved;
+    }
+    other.counters_ = nullptr;
+    other.ready_ = false;
+  }
+
+  SelectConstMemberFuture& operator=(SelectConstMemberFuture&& other) noexcept {
+    if (this != &other) {
+      Destroy();
+      counters_ = other.counters_;
+      ready_ = other.ready_;
+      state_ = std::move(other.state_);
+      if (counters_ != nullptr) {
+        ++counters_->moved;
+      }
+      other.counters_ = nullptr;
+      other.ready_ = false;
+    }
+    return *this;
+  }
+
+  ~SelectConstMemberFuture() { Destroy(); }
+
+  [[nodiscard]] constexpr bool is_pendable() const {
+    return state_.is_pendable();
+  }
+  [[nodiscard]] constexpr bool is_complete() const {
+    return state_.is_complete();
+  }
+
+  Poll<int> Pend(Context&) {
+    EXPECT_TRUE(is_pendable());
+    if (!ready_) {
+      return Pending();
+    }
+    state_.MarkComplete();
+    return Ready(value_);
+  }
+
+ private:
+  void Destroy() {
+    if (counters_ != nullptr) {
+      ++counters_->destroyed;
+      counters_ = nullptr;
+    }
+  }
+
+  pw::async2::test::MoveCounters* counters_ = nullptr;
+  const int value_;
+  bool ready_ = false;
+  FutureState state_;
+};
+
+static_assert(pw::async2::Future<SelectConstMemberFuture>);
+
+class SelectRefMemberFuture {
+ public:
+  using value_type = int;
+
+  SelectRefMemberFuture() : target_(DefaultTarget()) {}
+
+  SelectRefMemberFuture(pw::async2::test::MoveCounters& counters,
+                        int& target,
+                        bool ready_immediately = true)
+      : counters_(&counters),
+        target_(target),
+        ready_(ready_immediately),
+        state_(FutureState::kPending) {
+    ++counters_->constructed;
+  }
+
+  SelectRefMemberFuture(const SelectRefMemberFuture&) = delete;
+  SelectRefMemberFuture& operator=(const SelectRefMemberFuture&) = delete;
+
+  SelectRefMemberFuture(SelectRefMemberFuture&& other) noexcept
+      : counters_(other.counters_),
+        target_(other.target_),
+        ready_(other.ready_),
+        state_(std::move(other.state_)) {
+    if (counters_ != nullptr) {
+      ++counters_->moved;
+    }
+    other.counters_ = nullptr;
+    other.ready_ = false;
+  }
+
+  SelectRefMemberFuture& operator=(SelectRefMemberFuture&& other) noexcept {
+    if (this != &other) {
+      Destroy();
+      counters_ = other.counters_;
+      ready_ = other.ready_;
+      state_ = std::move(other.state_);
+      if (counters_ != nullptr) {
+        ++counters_->moved;
+      }
+      other.counters_ = nullptr;
+      other.ready_ = false;
+    }
+    return *this;
+  }
+
+  ~SelectRefMemberFuture() { Destroy(); }
+
+  [[nodiscard]] constexpr bool is_pendable() const {
+    return state_.is_pendable();
+  }
+  [[nodiscard]] constexpr bool is_complete() const {
+    return state_.is_complete();
+  }
+
+  Poll<int> Pend(Context&) {
+    EXPECT_TRUE(is_pendable());
+    if (!ready_) {
+      return Pending();
+    }
+    state_.MarkComplete();
+    target_ += 1;
+    return Ready(target_);
+  }
+
+ private:
+  static int& DefaultTarget() {
+    static int default_target = 0;
+    return default_target;
+  }
+
+  void Destroy() {
+    if (counters_ != nullptr) {
+      ++counters_->destroyed;
+      counters_ = nullptr;
+    }
+  }
+
+  pw::async2::test::MoveCounters* counters_ = nullptr;
+  int& target_;
+  bool ready_ = false;
+  FutureState state_;
+};
+
+static_assert(pw::async2::Future<SelectRefMemberFuture>);
+
+TEST(SelectFuture, ConstAndRefMemberFuturesMoveAssignAndInPlace) {
+  using ::pw::async2::test::MoveCounters;
+
+  DispatcherForTest dispatcher;
+  MoveCounters c_const;
+  MoveCounters c_ref;
+  int target1 = 10;
+  int target2 = 100;
+  {
+    auto selected = Select(
+        std::in_place,
+        [&] { return SelectConstMemberFuture(c_const, 42, true); },
+        [&] { return SelectRefMemberFuture(c_ref, target1, false); });
+    EXPECT_EQ(c_const.constructed, 1);
+    EXPECT_EQ(c_const.moved, 0);
+    EXPECT_EQ(c_ref.constructed, 1);
+    EXPECT_EQ(c_ref.moved, 0);
+
+    // Replace active sub-futures via move-assignment (exercises destroy +
+    // placement-new + std::launder over const/reference members).
+    selected = Select(
+        std::in_place,
+        [&] { return SelectConstMemberFuture(c_const, 77, false); },
+        [&] { return SelectRefMemberFuture(c_ref, target2, true); });
+    EXPECT_TRUE(selected.is_pendable());
+
+    auto result = dispatcher.RunInTaskUntilStalled(selected);
+    ASSERT_TRUE(result.IsReady());
+    EXPECT_FALSE(result->has_value<0>());
+    ASSERT_TRUE(result->has_value<1>());
+    EXPECT_EQ(result->value<1>(), 101);
+    EXPECT_EQ(target1, 10);
+    EXPECT_EQ(target2, 101);
+    EXPECT_TRUE(selected.is_complete());
+
+    // Re-arm after completion via move-assignment with a new const value.
+    selected = Select(
+        std::in_place,
+        [&] { return SelectConstMemberFuture(c_const, 99, true); },
+        [&] { return SelectRefMemberFuture(c_ref, target1, false); });
+    auto result2 = dispatcher.RunInTaskUntilStalled(selected);
+    ASSERT_TRUE(result2.IsReady());
+    ASSERT_TRUE(result2->has_value<0>());
+    EXPECT_EQ(result2->value<0>(), 99);
+    EXPECT_FALSE(result2->has_value<1>());
+  }
+  EXPECT_EQ(c_const.destroyed, c_const.constructed);
+  EXPECT_EQ(c_ref.destroyed, c_ref.constructed);
+}
+
 #if PW_NC_TEST(PwSelectRejectsTemporaries)
 PW_NC_EXPECT_CLANG("no matching function for call to 'PendSelect'");
 PW_NC_EXPECT_GCC("cannot bind non-const lvalue reference");
