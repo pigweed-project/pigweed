@@ -343,7 +343,8 @@ func (p *fuchsiaProfile) IssueTrackerAPIEndpoint() string {
 }
 
 func (p *fuchsiaProfile) DefaultComponentID() int64 {
-	return 1363195
+	// 1360843 corresponds to "Public Trackers > Fuchsia".
+	return 1360843
 }
 
 func (p *fuchsiaProfile) IssueWebURL(issueID int64) string {

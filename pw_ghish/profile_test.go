@@ -304,8 +304,8 @@ func TestFuchsiaProfile_Properties(t *testing.T) {
 		t.Errorf("BuildbucketProject() = %q, want \"fuchsia\"", p.BuildbucketProject())
 	}
 
-	if p.DefaultComponentID() != 1363195 {
-		t.Errorf("DefaultComponentID() = %d, want 1363195", p.DefaultComponentID())
+	if p.DefaultComponentID() != 1360843 {
+		t.Errorf("DefaultComponentID() = %d, want 1360843", p.DefaultComponentID())
 	}
 	if gotURL := p.IssueWebURL(98765); gotURL != "https://issues.fuchsia.dev/issues/98765" {
 		t.Errorf("IssueWebURL(98765) = %q, want https://issues.fuchsia.dev/issues/98765", gotURL)

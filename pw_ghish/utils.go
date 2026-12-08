@@ -295,6 +295,7 @@ var gerritShortlinkPrefixes = []gerritShortlink{
 	{"pwrev/i/", "pigweed-internal-review.googlesource.com"},
 	{"pwrev.dev/", "pigweed-review.googlesource.com"},
 	{"pwrev/", "pigweed-review.googlesource.com"},
+	{"tqr/", "turquoise-internal-review.googlesource.com"},
 	{"fxrev.dev/i/", "turquoise-internal-review.googlesource.com"},
 	{"fxrev/i/", "turquoise-internal-review.googlesource.com"},
 	{"fxr/i/", "turquoise-internal-review.googlesource.com"},
@@ -307,6 +308,19 @@ var gerritShortlinkPrefixes = []gerritShortlink{
 	{"crrev/c/", "chromium-review.googlesource.com"},
 	{"crrev.com/i/", "chrome-internal-review.googlesource.com"},
 	{"crrev/i/", "chrome-internal-review.googlesource.com"},
+}
+
+// defaultGerritShortlinks maps canonical Gerrit hosts to their preferred
+// built-in shortlink prefix for display.
+var defaultGerritShortlinks = map[string]string{
+	"pigweed-internal-review.googlesource.com":   "pwrev/i/",
+	"pigweed-review.googlesource.com":            "pwrev/",
+	"turquoise-internal-review.googlesource.com": "tqr/",
+	"fuchsia-review.googlesource.com":            "fxrev/",
+	"googleplex-android-review.googlesource.com": "ag/",
+	"android-review.googlesource.com":            "aosp/",
+	"chromium-review.googlesource.com":           "crrev/c/",
+	"chrome-internal-review.googlesource.com":    "crrev/i/",
 }
 
 func isShortlinkChangeID(s string) bool {

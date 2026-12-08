@@ -753,3 +753,17 @@ func TestLoadProjectConfig_RealGitRunnerUsesFilesystemTopLevel(t *testing.T) {
 		t.Errorf("Gerrit.DefaultBranch = %q, want dev", projCfg.Gerrit.DefaultBranch)
 	}
 }
+
+func TestDefaultProjectConfig_HideTagFiltersAndClear(t *testing.T) {
+	cfg := DefaultProjectConfig()
+	wantDefault := []string{"hide-in-gerrit:subbuild"}
+	if !reflect.DeepEqual(cfg.CI.HideTagFilters, wantDefault) {
+		t.Fatalf("DefaultProjectConfig().CI.HideTagFilters = %v, want %v", cfg.CI.HideTagFilters, wantDefault)
+	}
+	if err := ParseProjectConfigTOML("/repo/.ghish.toml", "[ci]\nhide_tag_filters = []\n", cfg); err != nil {
+		t.Fatalf("ParseProjectConfigTOML failed: %v", err)
+	}
+	if len(cfg.CI.HideTagFilters) != 0 {
+		t.Errorf("CI.HideTagFilters after clearing = %v, want empty", cfg.CI.HideTagFilters)
+	}
+}

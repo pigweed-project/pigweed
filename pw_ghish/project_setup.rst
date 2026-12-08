@@ -452,8 +452,8 @@ change target (``gh pr view``, ``gh pr checkout``, ``gh pr diff``,
 * **Built-in shortlinks**: Always available alongside custom entries:
   ``pwrev/``, ``pwrev.dev/``, ``pwrev/i/``, ``pwrev.dev/i/``, ``fxrev/``,
   ``fxrev.dev/``, ``fxr/``, ``fxrev/i/``, ``fxrev.dev/i/``, ``fxr/i/``,
-  ``ag/``, ``aosp/``, ``crrev/c/``, ``crrev.com/c/``, ``crrev/i/``, and
-  ``crrev.com/i/``.
+  ``tqr/``, ``ag/``, ``aosp/``, ``crrev/c/``, ``crrev.com/c/``, ``crrev/i/``,
+  and ``crrev.com/i/``.
 
 ``[ci]`` section
 ----------------
@@ -494,12 +494,13 @@ subbuild tag filtering, failure log extraction, and local presubmit hints.
        ``["pigweed/try"]``).
    * - ``hide_tag_filters``
      - ``[]string``
-     - ``[]``
+     - ``["hide-in-gerrit:subbuild"]``
      - Buildbucket ``"<key>:<value>"`` tags
      - ``ghish.ci.hideTagFilters`` *(CSV)*
-     - Omits builds matching any listed tag (e.g.
+     - Omits builds matching any listed tag (by default
        ``["hide-in-gerrit:subbuild"]``) from ``gh pr checks``, ``gh run list``,
-       ``gh run view``, and ``gh sense`` unless ``--all`` is passed.
+       ``gh run view``, and ``gh sense`` unless ``--all`` is passed. Set to
+       ``[]`` to disable default subbuild hiding.
    * - ``skip_retry_tag_filters``
      - ``[]string``
      - ``["skip-retry-in-gerrit:subbuild"]``

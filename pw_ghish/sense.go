@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/user"
@@ -362,7 +363,8 @@ func resolveSenseProjectMeta(ctx context.Context, cfg *Config, projCfg *ProjectC
 
 	clShortlink := ""
 	if projCfg != nil && len(projCfg.Gerrit.Shortlinks) > 0 {
-		for pfx, host := range projCfg.Gerrit.Shortlinks {
+		for _, pfx := range slices.Sorted(maps.Keys(projCfg.Gerrit.Shortlinks)) {
+			host := projCfg.Gerrit.Shortlinks[pfx]
 			if gHost == "" || CanonicalGerritHost(host) == gHost {
 				clShortlink = strings.TrimRight(strings.TrimSpace(pfx), "/") + "/"
 				break
@@ -370,12 +372,7 @@ func resolveSenseProjectMeta(ctx context.Context, cfg *Config, projCfg *ProjectC
 		}
 	}
 	if clShortlink == "" {
-		switch profileName {
-		case "pigweed":
-			clShortlink = "pwrev/"
-		case "fuchsia":
-			clShortlink = "fxrev/"
-		}
+		clShortlink = defaultGerritShortlinks[gHost]
 	}
 
 	projectLabel := ""

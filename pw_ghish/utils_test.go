@@ -302,6 +302,14 @@ func TestParseChangeTarget(t *testing.T) {
 			},
 		},
 		{
+			input: "go/tqr/12345/2",
+			want: ParsedChangeTarget{
+				Host:     "turquoise-internal-review.googlesource.com",
+				ChangeID: "12345",
+				Revision: "2",
+			},
+		},
+		{
 			input: "ag/99999/4",
 			want: ParsedChangeTarget{
 				Host:     "googleplex-android-review.googlesource.com",

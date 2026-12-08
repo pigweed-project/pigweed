@@ -328,7 +328,7 @@ func FormatHiddenByConfigNotice(hiddenCount int, filters []string) string {
 	if hiddenCount == 1 {
 		plural = ""
 	}
-	return fmt.Sprintf("(%d build%s hidden by .ghish.toml hide_tag_filters: %s)", hiddenCount, plural, strings.Join(filters, ", "))
+	return fmt.Sprintf("(%d build%s hidden by hide_tag_filters: %s; add --all to see them)", hiddenCount, plural, strings.Join(filters, ", "))
 }
 
 func effectiveLocalPresubmitHint(projCfg *ProjectConfig, _ ProjectProfile) string {

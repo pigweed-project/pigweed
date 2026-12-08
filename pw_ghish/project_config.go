@@ -109,6 +109,7 @@ func DefaultProjectConfig() *ProjectConfig {
 			SubmodulePolicy:    "allow",
 		},
 		CI: CIProjectConfig{
+			HideTagFilters:         []string{"hide-in-gerrit:subbuild"},
 			PreferredLogs:          []string{"failure summary", "failure_summary", "stdout", "stderr"},
 			IncludeSummaryMarkdown: cfgBoolPtr(true),
 		},
