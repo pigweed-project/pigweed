@@ -13,6 +13,8 @@
 // the License.
 #![no_std]
 
+use core::mem;
+
 const READABLE: usize = 1 << 0;
 const WRITEABLE: usize = 1 << 1;
 const EXECUTABLE: usize = 1 << 2;
@@ -89,11 +91,15 @@ impl MemoryRegion {
         Self { ty, start, end }
     }
 
+    /// Returns whether `self` permits access to `region`.
+    ///
+    /// Returns `false` for empty or inverted regions.
     #[must_use]
     pub fn has_access(&self, region: &Self) -> bool {
-        if !(self.start..self.end).contains(&region.start)
-            || !(self.start..self.end).contains(&(region.end - 1))
-        {
+        if region.start >= region.end {
+            return false;
+        }
+        if region.start < self.start || region.end > self.end {
             return false;
         }
 
@@ -141,23 +147,34 @@ pub trait MemoryConfig {
 
     /// Check for access to a specified object.
     ///
-    /// Returns true if the memory configuration has access (as specified by
-    /// `access_type` to the memory pointed to by `object`.
+    /// Returns `true` if the memory configuration has access (as specified by
+    /// `access_type`) to the byte range
+    /// `[object.addr(), object.addr() + mem::size_of::<T>())`.
+    ///
+    /// Returns `false` if `T` is zero-sized (`mem::size_of::<T>() == 0`) or if
+    /// computing the exclusive end address overflows `usize`.
     #[allow(dead_code)]
+    #[must_use]
     fn has_access<T: Sized>(&self, access_type: MemoryRegionType, object: *const T) -> bool {
-        self.range_has_access(
-            access_type,
-            object as usize,
-            object as usize + core::mem::size_of::<T>(),
-        )
+        let size = mem::size_of::<T>();
+        if size == 0 {
+            return false;
+        }
+        let start = object.addr();
+        let Some(end) = start.checked_add(size) else {
+            return false;
+        };
+        self.range_has_access(access_type, start, end)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use core::{mem, ptr};
+
     use unittest::test;
 
-    use super::{MemoryRegion, MemoryRegionType};
+    use crate::{MemoryConfig, MemoryRegion, MemoryRegionType};
 
     #[test]
     fn memory_type_is_readable_returns_correct_value() -> unittest::Result<()> {
@@ -428,6 +445,184 @@ mod tests {
                 0x3000_0000
             )
         ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn memory_region_disallows_empty_range() -> unittest::Result<()> {
+        let region = MemoryRegion::new(MemoryRegionType::ReadOnlyData, 0x1000_0000, 0x2000_0000);
+        unittest::assert_false!(region.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0x1000_0000,
+            0x1000_0000,
+        )));
+        unittest::assert_false!(region.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0x1500_0000,
+            0x1500_0000,
+        )));
+        unittest::assert_false!(region.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0x2000_0000,
+            0x2000_0000,
+        )));
+
+        // Region starting at 0 ensures `(0, 0)` reaches the end-bound check
+        // rather than short-circuiting on `region.start < self.start`.
+        let zero_based = MemoryRegion::new(MemoryRegionType::ReadOnlyData, 0, 0x2000_0000);
+        unittest::assert_false!(zero_based.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0,
+            0,
+        )));
+        unittest::assert_false!(zero_based.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0x1000_0000,
+            0x1000_0000,
+        )));
+
+        Ok(())
+    }
+
+    #[test]
+    fn memory_region_disallows_inverted_range() -> unittest::Result<()> {
+        let region = MemoryRegion::new(MemoryRegionType::ReadOnlyData, 0x1000_0000, 0x2000_0000);
+        unittest::assert_false!(region.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0x1500_0000,
+            0x1400_0000,
+        )));
+        unittest::assert_false!(region.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0x1500_0000,
+            0,
+        )));
+
+        let zero_based = MemoryRegion::new(MemoryRegionType::ReadOnlyData, 0, 0x2000_0000);
+        unittest::assert_false!(zero_based.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            1,
+            0,
+        )));
+
+        Ok(())
+    }
+
+    #[test]
+    fn memory_region_allows_zero_based_range() -> unittest::Result<()> {
+        let region = MemoryRegion::new(MemoryRegionType::ReadOnlyData, 0, 0x2000_0000);
+        unittest::assert_true!(region.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0,
+            1,
+        )));
+        unittest::assert_true!(region.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0,
+            0x2000_0000,
+        )));
+
+        Ok(())
+    }
+
+    #[test]
+    fn memory_region_allows_range_up_to_usize_max() -> unittest::Result<()> {
+        let region = MemoryRegion::new(MemoryRegionType::ReadOnlyData, 0x1000_0000, usize::MAX);
+        unittest::assert_true!(region.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0x1000_0000,
+            usize::MAX,
+        )));
+
+        let zero_based = MemoryRegion::new(MemoryRegionType::ReadOnlyData, 0, usize::MAX);
+        unittest::assert_true!(zero_based.has_access(&MemoryRegion::new(
+            MemoryRegionType::ReadOnlyData,
+            0,
+            usize::MAX,
+        )));
+
+        Ok(())
+    }
+
+    enum StubMemoryConfig {
+        AllowAll,
+        ExpectRange { start: usize, end: usize },
+    }
+
+    impl MemoryConfig for StubMemoryConfig {
+        const KERNEL_THREAD_MEMORY_CONFIG: Self = Self::AllowAll;
+
+        fn range_has_access(
+            &self,
+            _access_type: MemoryRegionType,
+            start_addr: usize,
+            end_addr: usize,
+        ) -> bool {
+            match *self {
+                Self::AllowAll => true,
+                Self::ExpectRange { start, end } => start_addr == start && end_addr == end,
+            }
+        }
+    }
+
+    #[test]
+    fn memory_config_has_access_rejects_overflow() -> unittest::Result<()> {
+        // `AllowAll` unconditionally permits any range passed to `range_has_access`,
+        // proving `has_access` short-circuits on overflow without delegating.
+        let allow_all = StubMemoryConfig::AllowAll;
+
+        let overflowing_ptr: *const u64 = ptr::without_provenance(usize::MAX - 2);
+        unittest::assert_false!(
+            allow_all.has_access(MemoryRegionType::ReadWriteData, overflowing_ptr)
+        );
+
+        let min_overflow_ptr: *const u64 =
+            ptr::without_provenance(usize::MAX - mem::size_of::<u64>() + 1);
+        unittest::assert_false!(
+            allow_all.has_access(MemoryRegionType::ReadWriteData, min_overflow_ptr)
+        );
+
+        let max_u8_ptr: *const u8 = ptr::without_provenance(usize::MAX);
+        unittest::assert_false!(allow_all.has_access(MemoryRegionType::ReadWriteData, max_u8_ptr));
+
+        // Exact upper boundary where `start + mem::size_of::<u64>() == usize::MAX`.
+        let max_valid_start = usize::MAX - mem::size_of::<u64>();
+        let exact_max_config = StubMemoryConfig::ExpectRange {
+            start: max_valid_start,
+            end: usize::MAX,
+        };
+        let exact_max_ptr: *const u64 = ptr::without_provenance(max_valid_start);
+        unittest::assert_true!(
+            exact_max_config.has_access(MemoryRegionType::ReadWriteData, exact_max_ptr)
+        );
+
+        let valid_config = StubMemoryConfig::ExpectRange {
+            start: 0x1000_0000,
+            end: 0x1000_0000 + mem::size_of::<u64>(),
+        };
+        let valid_ptr: *const u64 = ptr::without_provenance(0x1000_0000);
+        unittest::assert_true!(valid_config.has_access(MemoryRegionType::ReadWriteData, valid_ptr));
+
+        let zero_based_config = StubMemoryConfig::ExpectRange {
+            start: 0,
+            end: mem::size_of::<u64>(),
+        };
+        let zero_ptr: *const u64 = ptr::without_provenance(0);
+        unittest::assert_true!(
+            zero_based_config.has_access(MemoryRegionType::ReadWriteData, zero_ptr)
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn memory_config_has_access_disallows_zst() -> unittest::Result<()> {
+        let allow_all = StubMemoryConfig::AllowAll;
+        for addr in [0, 0x1500_0000, usize::MAX] {
+            let zst_ptr: *const () = ptr::without_provenance(addr);
+            unittest::assert_false!(allow_all.has_access(MemoryRegionType::ReadWriteData, zst_ptr));
+        }
 
         Ok(())
     }
