@@ -98,6 +98,12 @@ EXTRA_TARGETS = [
         "cpu": "riscv32",
         "triple": "riscv32imac-unknown-none-elf",
     },
+    {
+        "build_std": True,
+        "constraints": ["@platforms//os:emscripten"],
+        "cpu": "wasm32",
+        "triple": "wasm32-unknown-emscripten",
+    },
 ]
 
 CHANNELS = [
