@@ -25,10 +25,12 @@ int Measure() {
   volatile uint32_t mask = bloat::kDefaultMask;
   auto& pairs1 = GetPairs<MapPair<K1, V1>>();
   auto& pairs2 = GetPairs<MultiMapPair<K1, V1>>();
+  uint32_t mask1 = mask;
+  uint32_t mask2 = mask;
   return MeasureIntrusiveMap<K1, MapPair<K1, V1>>(
-             pairs1.begin(), pairs1.end(), mask) +
+             pairs1.begin(), pairs1.end(), mask1) +
          MeasureIntrusiveMultiMap<K1, MultiMapPair<K1, V1>>(
-             pairs2.begin(), pairs2.end(), mask);
+             pairs2.begin(), pairs2.end(), mask2);
 }
 
 }  // namespace pw::containers::size_report
