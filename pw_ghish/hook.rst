@@ -115,10 +115,10 @@ gh hook pre-push
 
    $ ./gh hook pre-push
 
-When opted in via ``./gh hook install --block-raw-push`` (which sets ``git
-config ghish.blockrawpush true``), blocks direct ``git push`` invocations at
-the Git layer unless invoked via ``./gh`` (``GHISH_ACTIVE=1``) or explicitly
-bypassed for manual recovery via ``GHISH_ALLOW_RAW_PUSH=1``.
+When opted in via ``./gh hook install --block-raw-push`` (which installs
+``.git/hooks/pre-push``), blocks direct ``git push`` invocations at the Git
+layer unless invoked via ``./gh`` (``GHISH_ACTIVE=1``) or explicitly bypassed
+for manual recovery via ``GHISH_ALLOW_RAW_PUSH=1``.
 
 .. _module-pw_ghish-hook-comparison:
 

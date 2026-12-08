@@ -319,33 +319,12 @@ func TestEnsureChangeIDInFile(t *testing.T) {
 }
 
 type hookFakeGitRunner struct {
-	gitDir       string
-	blockRawPush string
+	gitDir string
 }
 
 func (f *hookFakeGitRunner) Run(ctx context.Context, stdout, stderr io.Writer, args ...string) error {
 	if len(args) >= 2 && args[0] == "rev-parse" && args[1] == "--git-common-dir" {
 		_, _ = io.WriteString(stdout, f.gitDir+"\n")
-		return nil
-	}
-	if len(args) >= 2 && args[0] == "config" {
-		for _, a := range args {
-			if a == "true" {
-				f.blockRawPush = "true"
-				return nil
-			}
-			if a == "--unset" {
-				f.blockRawPush = ""
-				return nil
-			}
-			if a == "--get-regexp" {
-				if f.blockRawPush != "" {
-					_, _ = io.WriteString(stdout, "ghish.blockrawpush "+f.blockRawPush+"\n")
-				}
-				return nil
-			}
-		}
-		_, _ = io.WriteString(stdout, f.blockRawPush+"\n")
 		return nil
 	}
 	return nil
@@ -431,7 +410,7 @@ func TestHookInstallStatusUninstallAndPrePush(t *testing.T) {
 	errBuf.Reset()
 	RootCmd.SetArgs([]string{"hook", "pre-push"})
 	if err := RootCmd.Execute(); err == nil {
-		t.Fatalf("expected 'hook pre-push' to block when ghish.blockrawpush=true and GHISH_ACTIVE is unset")
+		t.Fatalf("expected 'hook pre-push' to block when GHISH_ACTIVE is unset")
 	}
 	if !strings.Contains(errBuf.String(), "./gh pr create") {
 		t.Errorf("expected pre-push stderr to suggest ./gh pr create, got:\n%s", errBuf.String())

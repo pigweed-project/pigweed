@@ -121,21 +121,14 @@ var hookCommitMsgCmd = &cobra.Command{
 var hookPrePushCmd = &cobra.Command{
 	Use:          "pre-push",
 	Annotations:  map[string]string{KindAnnotation: KindMeta},
-	Short:        "Enforce that git push is invoked via ./gh when ghish.blockrawpush is enabled",
+	Short:        "Enforce that git push is invoked via ./gh",
 	Args:         cobra.ArbitraryArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if Getenv("GHISH_ACTIVE") == "1" || Getenv("GHISH_ALLOW_RAW_PUSH") == "1" {
 			return nil
 		}
-		cfg := GetConfig(cmd)
-		if cfg == nil {
-			return fmt.Errorf("internal error: command config is uninitialized")
-		}
-		if !cfg.GetProjectConfig(cmd.Context()).BlockRawPush {
-			return nil
-		}
-		return fmt.Errorf("raw 'git push' is blocked because 'ghish.blockrawpush' is enabled.\n\n" +
+		return fmt.Errorf("raw 'git push' is blocked by the ghish pre-push hook.\n\n" +
 			"Why: Pushing directly with 'git push' bypasses branch memory, multi-commit stack guards,\n" +
 			"and Commit-Queue flag validation.\n\n" +
 			"Remedies:\n" +
@@ -175,11 +168,11 @@ func init() {
 	hookInstallCmd.Flags().StringVar(&hookInstallAgentFlag, "agent", "", "Install user-level agent PreToolUse hook (jetski, claude, cursor, all)")
 	hookInstallCmd.Flags().Lookup("agent").NoOptDefVal = "all"
 	hookInstallCmd.Flags().BoolVar(&hookInstallGitFlag, "git", false, "Install Git commit-msg hook in the current repository")
-	hookInstallCmd.Flags().BoolVar(&hookInstallBlockRawPushFlag, "block-raw-push", false, "Enable ghish.blockrawpush and install the Git pre-push guard")
+	hookInstallCmd.Flags().BoolVar(&hookInstallBlockRawPushFlag, "block-raw-push", false, "Install the Git pre-push guard")
 
 	hookUninstallCmd.Flags().StringVar(&hookUninstallAgentFlag, "agent", "", "Remove user-level agent PreToolUse hook (jetski, claude, cursor, all)")
 	hookUninstallCmd.Flags().Lookup("agent").NoOptDefVal = "all"
-	hookUninstallCmd.Flags().BoolVar(&hookUninstallGitFlag, "git", false, "Disable ghish.blockrawpush and remove the Git pre-push guard")
+	hookUninstallCmd.Flags().BoolVar(&hookUninstallGitFlag, "git", false, "Remove the Git pre-push guard")
 
 	HookCmd.AddCommand(hookPreToolUseCmd)
 	HookCmd.AddCommand(hookCommitMsgCmd)
@@ -1214,10 +1207,6 @@ func runHookInstall(cmd *cobra.Command, args []string) error {
 	}
 
 	if hookInstallGitFlag || hookInstallBlockRawPushFlag {
-		cfg := GetConfig(cmd)
-		if cfg == nil {
-			return fmt.Errorf("internal error: command config is uninitialized")
-		}
 		hooksDir, err := resolveGitHooksDir(cmd)
 		if err != nil {
 			return err
@@ -1236,16 +1225,12 @@ func runHookInstall(cmd *cobra.Command, args []string) error {
 		}
 
 		if hookInstallBlockRawPushFlag {
-			var stdout, stderr bytes.Buffer
-			if err := cfg.Git.Run(cmd.Context(), &stdout, &stderr, "config", "ghish.blockrawpush", "true"); err != nil {
-				return fmt.Errorf("failed to set git config ghish.blockrawpush: %w", err)
-			}
 			prePushPath := filepath.Join(hooksDir, "pre-push")
 			script := fmt.Sprintf("#!/bin/sh\nexec %q hook pre-push \"$@\"\n", slashBin)
 			if err := os.WriteFile(prePushPath, []byte(script), 0755); err != nil {
 				return fmt.Errorf("failed to write pre-push hook: %w", err)
 			}
-			_, _ = fmt.Fprintf(out, "Enabled ghish.blockrawpush and installed Git pre-push hook: %s\n", prePushPath)
+			_, _ = fmt.Fprintf(out, "Installed Git pre-push hook: %s\n", prePushPath)
 		}
 	}
 
@@ -1291,12 +1276,6 @@ func runHookUninstall(cmd *cobra.Command, args []string) error {
 	}
 
 	if hookUninstallGitFlag {
-		cfg := GetConfig(cmd)
-		if cfg == nil {
-			return fmt.Errorf("internal error: command config is uninitialized")
-		}
-		var stdout, stderr bytes.Buffer
-		_ = cfg.Git.Run(cmd.Context(), &stdout, &stderr, "config", "--unset", "ghish.blockrawpush")
 		hooksDir, err := resolveGitHooksDir(cmd)
 		if err != nil {
 			return err
@@ -1305,7 +1284,7 @@ func runHookUninstall(cmd *cobra.Command, args []string) error {
 		if err := os.Remove(prePushPath); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("failed to remove %s: %w", prePushPath, err)
 		}
-		_, _ = fmt.Fprintf(out, "Disabled ghish.blockrawpush and removed %s\n", prePushPath)
+		_, _ = fmt.Fprintf(out, "Removed Git pre-push hook: %s\n", prePushPath)
 	}
 
 	PrintReceipt(out, Receipt{
