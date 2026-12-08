@@ -14,7 +14,7 @@
 
 load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
 load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
-load("//pw_build:python.bzl", "pw_py_binary")
+load("//pw_build:python.bzl", "pw_py_binary", "pw_py_library", "pw_py_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -26,7 +26,20 @@ sphinx_docs_library(
     target_compatible_with = incompatible_with_mcu(),
 )
 
+pw_py_library(
+    name = "embossc_runner_lib",
+    srcs = ["embossc_runner.py"],
+    imports = ["."],
+)
+
 pw_py_binary(
     name = "embossc_runner",
     srcs = ["embossc_runner.py"],
+)
+
+pw_py_test(
+    name = "embossc_runner_test",
+    size = "small",
+    srcs = ["embossc_runner_test.py"],
+    deps = [":embossc_runner_lib"],
 )

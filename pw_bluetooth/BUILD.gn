@@ -223,10 +223,6 @@ if (dir_pw_third_party_emboss != "") {
   emboss_cc_library("emboss_att") {
     public_configs = [ ":emboss_include_path" ]
     source = "public/pw_bluetooth/att.emb"
-    imports = [
-      "public/pw_bluetooth/hci_data.emb",
-      "public/pw_bluetooth/l2cap_frames.emb",
-    ]
     import_dirs = [ "public" ]
     deps = [
       ":emboss_hci_data",
@@ -242,12 +238,6 @@ if (dir_pw_third_party_emboss != "") {
   emboss_cc_library("emboss_avdtp") {
     public_configs = [ ":emboss_include_path" ]
     source = "public/pw_bluetooth/avdtp.emb"
-    imports = [
-      "public/pw_bluetooth/a2dp_aac.emb",
-      "public/pw_bluetooth/a2dp_android_opus.emb",
-      "public/pw_bluetooth/a2dp_sbc.emb",
-      "public/pw_bluetooth/a2dp_vendor_codec.emb",
-    ]
     import_dirs = [ "public" ]
     deps = [
       ":emboss_a2dp_aac",
@@ -260,7 +250,6 @@ if (dir_pw_third_party_emboss != "") {
   emboss_cc_library("emboss_hci_android") {
     public_configs = [ ":emboss_include_path" ]
     source = "public/pw_bluetooth/hci_android.emb"
-    imports = [ "public/pw_bluetooth/hci_common.emb" ]
     import_dirs = [ "public" ]
     deps = [ ":emboss_hci_common" ]
   }
@@ -273,7 +262,6 @@ if (dir_pw_third_party_emboss != "") {
   emboss_cc_library("emboss_hci_commands") {
     public_configs = [ ":emboss_include_path" ]
     source = "public/pw_bluetooth/hci_commands.emb"
-    imports = [ "public/pw_bluetooth/hci_common.emb" ]
     import_dirs = [ "public" ]
     deps = [ ":emboss_hci_common" ]
   }
@@ -286,7 +274,6 @@ if (dir_pw_third_party_emboss != "") {
   emboss_cc_library("emboss_hci_events") {
     public_configs = [ ":emboss_include_path" ]
     source = "public/pw_bluetooth/hci_events.emb"
-    imports = [ "public/pw_bluetooth/hci_common.emb" ]
     import_dirs = [ "public" ]
     deps = [ ":emboss_hci_common" ]
   }
@@ -294,14 +281,12 @@ if (dir_pw_third_party_emboss != "") {
   emboss_cc_library("emboss_hci_h4") {
     public_configs = [ ":emboss_include_path" ]
     source = "public/pw_bluetooth/hci_h4.emb"
-    imports = [ "public/pw_bluetooth/hci_h4.emb" ]
     import_dirs = [ "public" ]
   }
 
   emboss_cc_library("emboss_hci_test") {
     public_configs = [ ":emboss_include_path" ]
     source = "public/pw_bluetooth/hci_test.emb"
-    imports = [ "public/pw_bluetooth/hci_common.emb" ]
     import_dirs = [ "public" ]
     deps = [ ":emboss_hci_common" ]
   }

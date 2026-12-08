@@ -121,6 +121,7 @@ pw_python_group("python") {
     "$dir_pw_emu/py:mock_emu",
     "$dir_pw_emu/py:mock_emu_frontend",
     "$dir_pw_preprocessor/py:generate_apply_macros",
+    "$pw_external_emboss:embossc_runner",
     "$pw_external_fuchsia:generate_fuchsia_patch",
     "$pw_external_nanopb:generate_nanopb_proto",
   ]

@@ -92,9 +92,9 @@ import("$pw_external_emboss/emboss.gni")
 #     in the order they should be searched. The directory that `source` is in is
 #     always searched first.
 #
-#   imports (optional)
-#     [list of paths] Paths to any imported .emb files, including those imported
-#     resursively.
+#   imports (optional, deprecated)
+#     [list of paths] Deprecated no-op. Imported .emb files are tracked
+#     automatically via a generated depfile.
 #
 #   deps (optional)
 #     [list of targets] Paths to other emboss_cc_library targets that are
@@ -104,6 +104,10 @@ template("emboss_cc_library") {
   assert(
       "$dir_pw_third_party_emboss" != "",
       "\$dir_pw_third_party_emboss must be set to the path of your Emboss installation")
+
+  # TODO: b/42071563 - Remove deprecated `imports` argument once downstream
+  # callers migrate.
+  not_needed(invoker, [ "imports" ])
 
   # This value is used for the source path given to `embossc` by helping us
   # generate predictable relative paths from the build dir to source files,
@@ -149,8 +153,13 @@ template("emboss_cc_library") {
 
   action("${target_name}_header") {
     script = "$pw_external_emboss/embossc_runner.py"
+    depfile = "$target_gen_dir/${target_name}.d"
 
     args = [
+      "--depfile",
+      rebase_path(depfile, root_build_dir),
+      "--depfile-output",
+      rebase_path(compiled_header_path, root_build_dir),
       rebase_path("$dir_pw_third_party_emboss/embossc", root_build_dir),
       "--generate",
       "cc",
@@ -235,11 +244,6 @@ template("emboss_cc_library") {
       ]
     }
 
-    # TODO(benlawson): Use a depfile for adding imports to inputs (https://github.com/google/emboss/issues/68).
-    if (defined(invoker.imports)) {
-      inputs = invoker.imports
-    }
-
     outputs = [ compiled_header_path ]
   }
 
@@ -262,7 +266,13 @@ template("emboss_cc_library") {
   # Since the emboss_cc_library template is used in non-Pigweed environments,
   # this target is not pw_source_set, which restricts visibility by default.
   source_set(target_name) {
-    forward_variables_from(invoker, "*")
+    forward_variables_from(invoker,
+                           "*",
+                           [
+                             "import_dirs",
+                             "imports",
+                             "source",
+                           ])
 
     sources = [ compiled_header_path ]
 
