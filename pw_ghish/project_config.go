@@ -532,9 +532,9 @@ func validateCIProviders(providers []string) error {
 	for _, p := range providers {
 		norm := strings.ToLower(strings.TrimSpace(p))
 		switch norm {
-		case "auto", "buildbucket", "luci", "busytown", "android-build", "android_build", "treehugger", "treetop", "gerrit":
+		case "auto", "buildbucket", "luci", "busytown", "android-build", "android_build", "treehugger", "treetop":
 		default:
-			return fmt.Errorf("must be one of \"auto\", \"buildbucket\", \"busytown\", or \"gerrit\", got %q", p)
+			return fmt.Errorf("must be one of \"auto\", \"buildbucket\", or \"busytown\", got %q", p)
 		}
 	}
 	return nil

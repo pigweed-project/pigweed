@@ -133,7 +133,7 @@ func asRealGitRunner(git GitRunner) (*RealGitRunner, bool) {
 	return nil, false
 }
 
-const prefetchedGitConfigRegexp = `^(ghish|remote|branch|user|init|extensions)\.`
+const prefetchedGitConfigRegexp = `^(ghish|remote|branch|user|init)\.`
 
 func isRepoLocalGitEnvKey(key string) bool {
 	switch key {
@@ -321,7 +321,7 @@ func hasPrefetchedSectionPrefix(key string) bool {
 		return false
 	}
 	switch strings.ToLower(key[:dot]) {
-	case "ghish", "remote", "branch", "user", "init", "extensions":
+	case "ghish", "remote", "branch", "user", "init":
 		return true
 	default:
 		return false
@@ -597,33 +597,6 @@ func (c *defaultGitClient) hasProjectConfigFile(cwd string) bool {
 	c.hasProjCfgVal = val
 	c.mu.Unlock()
 	return val
-}
-
-// applyGitConfigToProjectConfig applies the repository's `ghish.*` git config
-// overrides onto cfg, returning true when at least one `ghish.*` entry was
-// present. It reuses the client's shared NUL-delimited config prefetch when
-// running real git, and otherwise lists `ghish.*` keys itself.
-//
-// Best-effort contract: when the fallback listing fails (no ghish.* keys, or
-// no repository), it returns false, nil so callers can fall through to other
-// tiers; invalid override values still fail.
-func (c *defaultGitClient) applyGitConfigToProjectConfig(ctx context.Context, cfg *ProjectConfig) (bool, error) {
-	entries, seeded := c.ensurePrefetched(ctx)
-	if !seeded {
-		out, err := c.runOutput(ctx, "config", "--get-regexp", `^ghish\.`)
-		if err != nil {
-			slog.Debug("listing ghish.* git config failed", "err", err)
-			return false, nil
-		}
-		entries = parseGitConfigLines(out)
-	}
-	if !slices.ContainsFunc(entries, func(e gitConfigEntry) bool { return strings.HasPrefix(e.key, "ghish.") }) {
-		return false, nil
-	}
-	if err := applyGitConfigEntries(entries, cfg); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 func applyGitConfigFromRunner(ctx context.Context, git GitRunner, cfg *ProjectConfig) error {

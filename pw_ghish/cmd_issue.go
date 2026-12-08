@@ -171,23 +171,9 @@ func ResolveIssueComponent(ctx context.Context, cfg *Config, explicitFlag int64,
 
 	var pcfg *ProjectConfig
 	if cfg != nil {
-		if cfg.ProjectConfig != nil {
-			pcfg = cfg.ProjectConfig
-		} else if hasProjectConfigFileOnDisk(cfg.CWD) {
-			var err error
-			pcfg, err = cfg.LoadProjectConfig(ctx)
-			if err != nil {
-				return 0, err
-			}
-		} else if dg, ok := cfg.GitClient().(*defaultGitClient); ok {
-			cand := DefaultProjectConfig()
-			applied, err := dg.applyGitConfigToProjectConfig(ctx, cand)
-			if err != nil {
-				return 0, err
-			}
-			if applied {
-				pcfg = cand
-			}
+		var err error
+		if pcfg, err = cfg.LoadProjectConfig(ctx); err != nil {
+			return 0, err
 		}
 	}
 

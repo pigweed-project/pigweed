@@ -29,7 +29,7 @@ Subcommands accepting `[<id>]` support:
   Git branch.
 - **Change number**: `472267` or with patchset `472267/3`.
 - **Gerrit URL**: `https://pigweed-review.googlesource.com/c/pigweed/pigweed/+/472267` (or `/+/472267/3`); routes to the URL's Gerrit host from any repo.
-- **Shortlink**: `pwrev/472267`, `pwrev.dev/472267`, `pwrev.dev/i/472267`, `fxrev.dev/472267`, `fxr/472267`, `fxrev.dev/i/472267`, `ag/472267`, `aosp/472267`, `crrev.com/c/472267`, `crrev.com/i/472267` (`go/<shortlink>` forms included), plus `[gerrit.shortlinks]` in `.ghish.toml` or `git config ghish.gerrit.shortlink.<prefix>`.
+- **Shortlink**: `pwrev/472267`, `pwrev.dev/472267`, `pwrev.dev/i/472267`, `fxrev.dev/472267`, `fxr/472267`, `fxrev.dev/i/472267`, `ag/472267`, `aosp/472267`, `crrev.com/c/472267`, `crrev.com/i/472267` (`go/<shortlink>` forms included), plus `[gerrit.shortlinks]` in `.ghish.toml` or `git config ghish.gerrit.shortlinks.<prefix>`.
 - **Branch name**: `my-feature`, `cl/472267`, `change-472267` (via `Change-Id` or `branch.<name>.gerrit-change-id`).
 
 Commands:

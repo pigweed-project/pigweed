@@ -52,7 +52,7 @@ Every change to `pw_ghish` (and every review via `/review`, `.agents/agents/go_g
 
 ### 6. CONFIG SCHEMA POLICY (THE 3-LAYER RULE)
 * **Layer 1 — `.ghish.toml` (Checked-in Repository Policy)**: Shared project settings (`[gerrit]`, `[ci]`, `[issue]`, `[worktree]`, `[oncall]`). Strictly validated via `md.Undecoded()` in `ParseProjectConfigTOML`—unknown sections or keys fail immediately with `file:line`.
-* **Layer 2 — `git config ghish.<section>.<key>` (Local User Override)**: Every `.ghish.toml` setting MUST have a 1:1 local override in `applyGitConfigOverrides` in [`project_config.go`](project_config.go), plus a minimal set of user/machine-only Git config keys (`ghish.profile`, `ghish.authmode`, `ghish.blockrawpush`).
+* **Layer 2 — `git config ghish.<section>.<key>` (Local User Override)**: Every `.ghish.toml` setting MUST have a 1:1 local override in `applyGitConfigOverrides` in [`project_config.go`](project_config.go), plus a minimal set of user/machine-only Git config keys (`ghish.authmode`, `ghish.blockrawpush`).
 * **Layer 3 — `ProjectProfile` (`profile.go`)**: Built-in fallback defaults when no `.ghish.toml` is present.
 * **STRICTLY PROHIBITED**: NEVER add ad-hoc `git.ConfigGet(ctx, "ghish.<foo>")` calls inside individual command files (`cmd_issue.go`, `push.go`, etc.). All configuration keys MUST be declared on `ProjectConfig` in [`project_config.go`](project_config.go) and documented in [`project_setup.rst`](project_setup.rst) (enforced by `invariants_ast_test.go` and `doc_sync_test.go`).
 

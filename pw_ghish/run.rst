@@ -124,10 +124,7 @@ support **Android Busytown / TreeHugger** (``ci.android.com``) and Gerrit
   ``run rerun`` to the appropriate provider per build.
 * **Gerrit Submit Requirements and gates**: Unsatisfied or non-Buildbucket
   Gerrit gates are rendered in a ``Gerrit Gates / Submit Requirements:``
-  section and included in the JSON output and exit code evaluation. On
-  repositories that use only Gerrit labels (``ci.providers = ["gerrit"]``),
-  ``./gh pr checks`` evaluates Gerrit verification labels and submit
-  requirements directly.
+  section and included in the JSON output and exit code evaluation.
 
 Watching checks: ``--watch`` and ``--fail-fast``
 ================================================

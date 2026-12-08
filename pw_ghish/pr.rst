@@ -683,7 +683,7 @@ following target formats:
   or ``crrev.com/i/472267`` (including ``go/<shortlink>`` and
   ``goto.google.com/<shortlink>`` forms), plus any custom shortlink prefixes
   configured in ``.ghish.toml`` (``[gerrit.shortlinks]``) or ``git config
-  ghish.gerrit.shortlink.<prefix>``.
+  ghish.gerrit.shortlinks.<prefix>``.
 * **Branch name**: Local branch names (e.g. ``my-feature``, ``cl/472267``,
   ``change-472267``), resolved by inspecting the branch tip commit's
   ``Change-Id`` or ``branch.<name>.gerrit-change-id`` in Git config.

@@ -475,7 +475,7 @@ subbuild tag filtering, failure log extraction, and local presubmit hints.
      - ``["auto"]``
      - ``"auto"``, ``"buildbucket"`` (``"luci"``), ``"busytown"``
        (``"android-build"``, ``"android_build"``, ``"treehugger"``,
-       ``"treetop"``), ``"gerrit"``
+       ``"treetop"``)
      - ``ghish.ci.providers`` *(CSV)*
      - Selects CI backend(s) for ``gh pr checks``, ``gh run``, and ``gh sense``.
        See `CI provider modes`_ below.
@@ -549,8 +549,6 @@ CI provider modes
   ``CompositeCIProvider`` fan-out across both LUCI Buildbucket and Android
   Busytown, routing build detail queries and ``gh run rerun`` actions to the
   appropriate backend per build ID.
-* ``["gerrit"]``: Evaluates Gerrit submit requirements and verification labels
-  without querying external build backends.
 
 ``[issue]`` section (and ``[bugs]`` alias)
 ------------------------------------------
@@ -1010,7 +1008,6 @@ Automatic profile detection
 
 1. The Git remote URL (e.g. ``origin``) for the repository.
 2. The Gerrit review host hostname.
-3. The Git config setting ``ghish.profile``.
 
 Explicit profile override
 =========================
