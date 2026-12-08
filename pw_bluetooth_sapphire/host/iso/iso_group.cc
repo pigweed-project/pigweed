@@ -129,13 +129,13 @@ class IsoGroupImpl final : public IsoGroup {
     // Assign an invalid state a new state value.
     // Precondition: `!is_valid()`. Thus, one can only move into a state that is
     // invalid, ensuring states can only be updated via `TransitionTo`.
-    constexpr Fsm& operator=(Fsm&& other) {
+    Fsm& operator=(Fsm&& other) {
       PW_CHECK(
           !is_valid(), "Attempt to overwrite valid state (%s).", ToString());
       std::swap(current_, other.current_);
       return *this;
     }
-    constexpr Fsm& operator=(const Fsm& other) {
+    Fsm& operator=(const Fsm& other) {
       PW_CHECK(
           !is_valid(), "Attempt to overwrite valid state (%s).", ToString());
       current_ = other.current_;
@@ -144,7 +144,7 @@ class IsoGroupImpl final : public IsoGroup {
 
     // Get the current state value.
     // Precondition: `is_valid()`
-    [[nodiscard]] constexpr State current() const {
+    [[nodiscard]] State current() const {
       PW_CHECK(is_valid(), "Invalid state access.");
       return *current_;
     }
@@ -152,7 +152,7 @@ class IsoGroupImpl final : public IsoGroup {
     // Transition to a new state.
     // Returns `FAILED_PRECONDITION` if the transition is invalid, or the
     // previous state value if it is successful.
-    [[nodiscard]] constexpr pw::Result<State> TransitionTo(State update) {
+    [[nodiscard]] pw::Result<State> TransitionTo(State update) {
       if (!IsTransitionValid(update)) {
         return pw::Status::FailedPrecondition();
       }
@@ -163,7 +163,7 @@ class IsoGroupImpl final : public IsoGroup {
     }
 
     // Transition to a new state when the transition is expected to succeed.
-    constexpr void CheckedTransitionTo(State update) {
+    void CheckedTransitionTo(State update) {
       PW_CHECK_OK(TransitionTo(update),
                   "Invalid state transition (%s -> %s).",
                   ToString(),
@@ -171,7 +171,7 @@ class IsoGroupImpl final : public IsoGroup {
     }
 
     // Check if transitioning to a new state would be valid.
-    [[nodiscard]] constexpr bool IsTransitionValid(State update) const {
+    [[nodiscard]] bool IsTransitionValid(State update) const {
       constexpr auto kNotCreated = State::kNotCreated;
       constexpr auto kConfigurable = State::kConfigurable;
       constexpr auto kActive = State::kActive;
@@ -217,26 +217,26 @@ class IsoGroupImpl final : public IsoGroup {
       return current_.has_value();
     }
 
-    [[nodiscard]] constexpr bool CanSetParams() const {
+    [[nodiscard]] bool CanSetParams() const {
       return is_valid() &&
              current().IsOneOf(State::kNotCreated, State::kConfigurable);
     }
 
-    [[nodiscard]] constexpr bool CanInitiateRemove() const {
+    [[nodiscard]] bool CanInitiateRemove() const {
       return IsTransitionValid(State::kRemoving);
     }
 
-    [[nodiscard]] constexpr bool CanRemoveCig() const {
+    [[nodiscard]] bool CanRemoveCig() const {
       return is_valid() && current() == State::kRemoving;
     }
 
-    [[nodiscard]] constexpr bool CanCreateCis() const {
+    [[nodiscard]] bool CanCreateCis() const {
       return is_valid() &&
              current().IsOneOf(
                  State::kConfigurable, State::kActive, State::kInactive);
     }
 
-    [[nodiscard]] constexpr bool CanDisconnectCis() const {
+    [[nodiscard]] bool CanDisconnectCis() const {
       return is_valid() && current().IsOneOf(State::kActive);
     }
 
