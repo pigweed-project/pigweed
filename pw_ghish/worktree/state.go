@@ -128,7 +128,6 @@ type State struct {
 	PrimaryRepo     string              `json:"primary_repo"`
 	SlotCount       int                 `json:"slot_count"`
 	SlotPrefix      string              `json:"slot_prefix,omitempty"`
-	WarmupDriver    string              `json:"warmup_driver,omitempty"`
 	ShortlinkPrefix string              `json:"shortlink_prefix,omitempty"`
 	Projects        map[string]*Project `json:"projects"`
 	Slots           map[string]*Slot    `json:"slots"`

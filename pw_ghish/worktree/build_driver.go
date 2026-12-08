@@ -78,31 +78,25 @@ type GCReport struct {
 
 // BuildEnvDriver abstracts build-system-specific cache configuration and garbage collection.
 type BuildEnvDriver interface {
-	CheckAndConfigure(fix bool, validWorkspacePaths map[string]bool) ([]ChecklistItem, error)
-	GarbageCollect(dryRun bool, validWorkspacePaths map[string]bool) (GCReport, error)
+	CheckAndConfigure(fix bool, poolRoot string, validWorkspacePaths map[string]bool) ([]ChecklistItem, error)
+	GarbageCollect(dryRun bool, poolRoot string, validWorkspacePaths map[string]bool) (GCReport, error)
 }
 
 // NoopBuildDriver skips Bazel-specific ~/.bazelrc hooks and output_base GC
-// for repositories configured with warmup_driver = "none" or "gn".
-type NoopBuildDriver struct {
-	Mode string
-}
+// for repositories without a Bazel workspace marker.
+type NoopBuildDriver struct{}
 
-func (n NoopBuildDriver) CheckAndConfigure(fix bool, validWorkspacePaths map[string]bool) ([]ChecklistItem, error) {
-	mode := strings.TrimSpace(n.Mode)
-	if mode == "" {
-		mode = "none"
-	}
+func (n NoopBuildDriver) CheckAndConfigure(fix bool, poolRoot string, validWorkspacePaths map[string]bool) ([]ChecklistItem, error) {
 	return []ChecklistItem{
 		{
 			Category: "Build Cache Driver",
 			Status:   ChecklistOK,
-			Summary:  fmt.Sprintf("Skipped Bazel cache setup (warmup_driver=%s)", mode),
+			Summary:  "Skipped Bazel cache setup (no MODULE.bazel or WORKSPACE found)",
 		},
 	}, nil
 }
 
-func (n NoopBuildDriver) GarbageCollect(dryRun bool, validWorkspacePaths map[string]bool) (GCReport, error) {
+func (n NoopBuildDriver) GarbageCollect(dryRun bool, poolRoot string, validWorkspacePaths map[string]bool) (GCReport, error) {
 	return GCReport{DryRun: dryRun}, nil
 }
 
@@ -202,7 +196,7 @@ common --experimental_disk_cache_gc_idle_delay=5m
 `, b.repoCacheDir(), b.diskCacheDir())
 }
 
-func (b *BazelDriver) CheckAndConfigure(fix bool, validWorkspacePaths map[string]bool) ([]ChecklistItem, error) {
+func (b *BazelDriver) CheckAndConfigure(fix bool, poolRoot string, validWorkspacePaths map[string]bool) ([]ChecklistItem, error) {
 	var items []ChecklistItem
 
 	// 1. Check/create cache directories
@@ -336,7 +330,7 @@ func (b *BazelDriver) CheckAndConfigure(fix bool, validWorkspacePaths map[string
 	}
 
 	// 4. Scan for orphaned output bases
-	report, err := b.GarbageCollect(true, validWorkspacePaths)
+	report, err := b.GarbageCollect(true, poolRoot, validWorkspacePaths)
 	if err == nil {
 		if len(report.OrphansFound) == 0 {
 			items = append(items, ChecklistItem{
@@ -362,8 +356,8 @@ func (b *BazelDriver) CheckAndConfigure(fix bool, validWorkspacePaths map[string
 }
 
 // GarbageCollect scans BazelCacheRoot for directories containing a README file with `WORKSPACE: <path>`.
-// If <path> does not exist on disk or is not in validWorkspacePaths, it is identified as orphaned.
-func (b *BazelDriver) GarbageCollect(dryRun bool, validWorkspacePaths map[string]bool) (GCReport, error) {
+// If <path> does not exist on disk or is retired under poolRoot, it is identified as orphaned.
+func (b *BazelDriver) GarbageCollect(dryRun bool, poolRoot string, validWorkspacePaths map[string]bool) (GCReport, error) {
 	var report GCReport
 	report.DryRun = dryRun
 
@@ -375,7 +369,9 @@ func (b *BazelDriver) GarbageCollect(dryRun bool, validWorkspacePaths map[string
 		return report, fmt.Errorf("failed to read Bazel cache directory %s: %w", b.BazelCacheRoot, err)
 	}
 
-	poolRoot := filepath.Join(b.HomeDir, "wrk", "slots")
+	if poolRoot != "" {
+		poolRoot = filepath.Clean(poolRoot)
+	}
 
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -389,12 +385,12 @@ func (b *BazelDriver) GarbageCollect(dryRun bool, validWorkspacePaths map[string
 
 		// An output_base is only orphaned if:
 		// 1. Its workspace directory has been deleted from disk, OR
-		// 2. Its workspace directory is inside ~/wrk/slots/ and is no longer an active slot.
-		// Live directories outside ~/wrk/slots/ (e.g. ~/wrk/pigweed, ~/wrk/pw-wt) are NEVER touched.
+		// 2. Its workspace directory is inside poolRoot and is no longer an active slot.
+		// Live directories outside poolRoot (e.g. ~/wrk/pigweed, ~/wrk/pw-wt) are NEVER touched.
 		reason := ""
 		if _, statErr := os.Stat(wsPath); os.IsNotExist(statErr) {
 			reason = "workspace directory deleted from disk"
-		} else if len(validWorkspacePaths) > 0 && strings.HasPrefix(wsPath, poolRoot+string(filepath.Separator)) {
+		} else if poolRoot != "" && len(validWorkspacePaths) > 0 && strings.HasPrefix(wsPath, poolRoot+string(os.PathSeparator)) {
 			realWs, err := filepath.EvalSymlinks(wsPath)
 			if err != nil {
 				realWs = wsPath

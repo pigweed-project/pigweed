@@ -44,7 +44,7 @@ func TestBazelDriver_AbortsOnUnreadableBazelrcWithoutClobbering(t *testing.T) {
 		HomeDir:        tmpHome,
 		BazelCacheRoot: filepath.Join(tmpHome, ".cache", "bazel"),
 	}
-	_, err := driver.CheckAndConfigure(true, nil)
+	_, err := driver.CheckAndConfigure(true, "", nil)
 	if err == nil {
 		t.Errorf("expected CheckAndConfigure(fix=true) to return an error when .bazelrc read fails with EISDIR, got nil")
 	}
@@ -254,7 +254,7 @@ func TestBazelDriver_GarbageCollect_RemovesReadOnlyDirectories(t *testing.T) {
 		HomeDir:        tmpHome,
 		BazelCacheRoot: cacheRoot,
 	}
-	report, err := driver.GarbageCollect(false, map[string]bool{})
+	report, err := driver.GarbageCollect(false, "", map[string]bool{})
 	if err != nil {
 		t.Fatalf("GarbageCollect failed: %v", err)
 	}

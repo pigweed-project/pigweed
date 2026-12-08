@@ -563,8 +563,10 @@ func TestFreshProjectAtOriginMainIsCleanSyncedNotCLMerged(t *testing.T) {
 	}
 }
 
-func TestManager_CustomSlotPrefixWarmupDriverAndShortlink(t *testing.T) {
+func TestManager_CustomSlotPrefixBazelAutoDetectAndShortlink(t *testing.T) {
 	mgr, mockGit, mockGerrit, tmpDir := setupTestManager(t, 2)
+	fakeHome := t.TempDir()
+	mgr.BuildDriver = &BazelDriver{HomeDir: fakeHome, BazelCacheRoot: filepath.Join(fakeHome, "cache")}
 	primaryRepo := filepath.Join(tmpDir, "pigweed")
 	tomlContent := `
 [gerrit]
@@ -574,7 +576,6 @@ shortlinks = { "acmerev" = "https://acme-internal-review.googlesource.com/c/acme
 
 [worktree]
 slot_prefix = "acme-wt-"
-warmup_driver = "none"
 `
 	if err := os.WriteFile(filepath.Join(primaryRepo, ".ghish.toml"), []byte(tomlContent), 0644); err != nil {
 		t.Fatalf("failed to write .ghish.toml: %v", err)
@@ -586,12 +587,22 @@ warmup_driver = "none"
 	}
 	foundNoopBuild := false
 	for _, item := range items {
-		if item.Category == "Build Cache Driver" && strings.Contains(item.Summary, "warmup_driver=none") {
+		if item.Category == "Build Cache Driver" && strings.Contains(item.Summary, "no MODULE.bazel or WORKSPACE found") {
 			foundNoopBuild = true
 		}
 	}
 	if !foundNoopBuild {
-		t.Errorf("expected Build Cache Driver checklist item with warmup_driver=none, got: %+v", items)
+		t.Errorf("expected Build Cache Driver skip item for non-Bazel repo, got: %+v", items)
+	}
+
+	if err := os.WriteFile(filepath.Join(primaryRepo, "MODULE.bazel"), nil, 0644); err != nil {
+		t.Fatalf("failed to write MODULE.bazel: %v", err)
+	}
+	if items, err = mgr.Init(2, false); err != nil {
+		t.Fatalf("Init with MODULE.bazel failed: %v", err)
+	}
+	if !slices.ContainsFunc(items, func(it ChecklistItem) bool { return it.Category == "Bazel Config Snippet" }) {
+		t.Errorf("expected Bazel Config Snippet item when MODULE.bazel exists, got: %+v", items)
 	}
 
 	res, err := mgr.Use("spi-driver", "", "", LeaseModeWrite, "agent-1")
@@ -729,10 +740,10 @@ func TestManager_ResolveProjectFromSlotSymlinkAndSubdir(t *testing.T) {
 		t.Fatalf("Use('ghish') failed: %v", err)
 	}
 
-	// 1. Resolve from slot subdirectory via BUILD_WORKING_DIRECTORY (simulating ./gh wrapper in slot subdir)
+	// 1. Resolve from slot subdirectory via os.Getwd().
 	slotSubdir := filepath.Join(res.SlotPath, "pw_ghish", "worktree")
 	_ = os.MkdirAll(slotSubdir, 0755)
-	t.Setenv("BUILD_WORKING_DIRECTORY", slotSubdir)
+	t.Chdir(slotSubdir)
 	if err := mgr.Next(""); err != nil {
 		t.Fatalf("expected Next('') to resolve project 'ghish' from slot subdirectory %s, got: %v", slotSubdir, err)
 	}
@@ -745,11 +756,7 @@ func TestManager_ResolveProjectFromSlotSymlinkAndSubdir(t *testing.T) {
 	// 3. Running Next("") inside an unmanaged worktree fails with actionable remediation
 	unmanagedDir := filepath.Join(tmpDir, "pw-unmanaged")
 	_ = os.MkdirAll(unmanagedDir, 0755)
-	t.Setenv("BUILD_WORKING_DIRECTORY", unmanagedDir)
-	t.Setenv("PWD", unmanagedDir)
-	origWd, _ := os.Getwd()
-	_ = os.Chdir(unmanagedDir)
-	defer os.Chdir(origWd)
+	t.Chdir(unmanagedDir)
 
 	err = mgr.Next("")
 	if err == nil || !strings.Contains(err.Error(), "not an unmanaged worktree") {

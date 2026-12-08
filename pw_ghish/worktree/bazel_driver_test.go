@@ -40,7 +40,7 @@ func TestBazelDriver_CheckAndConfigureIdempotent(t *testing.T) {
 	validPaths := map[string]bool{"/valid/path": true}
 
 	// Run 1: fix=true
-	items1, err := driver.CheckAndConfigure(true, validPaths)
+	items1, err := driver.CheckAndConfigure(true, "", validPaths)
 	if err != nil {
 		t.Fatalf("CheckAndConfigure run 1 failed: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestBazelDriver_CheckAndConfigureIdempotent(t *testing.T) {
 	}
 
 	// Run 2: fix=true again -> must be 100% idempotent (still exactly 1 try-import line)
-	_, err = driver.CheckAndConfigure(true, validPaths)
+	_, err = driver.CheckAndConfigure(true, "", validPaths)
 	if err != nil {
 		t.Fatalf("CheckAndConfigure run 2 failed: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestBazelDriver_UpgradesLegacyTryImportInPlace(t *testing.T) {
 		t.Fatalf("WriteFile(.bazelrc): %v", err)
 	}
 
-	if _, err := driver.CheckAndConfigure(true, map[string]bool{}); err != nil {
+	if _, err := driver.CheckAndConfigure(true, "", map[string]bool{}); err != nil {
 		t.Fatalf("CheckAndConfigure(true): %v", err)
 	}
 
@@ -140,7 +140,7 @@ func TestBazelDriver_CheckWarnsOnLegacyImportAndUpgradesAcrossCustomXDG(t *testi
 	}
 
 	// 1. Read-only --check warns about legacy try-import (on Unix) and does not mutate disk.
-	checkItems, err := driver.CheckAndConfigure(false, nil)
+	checkItems, err := driver.CheckAndConfigure(false, "", nil)
 	if err != nil {
 		t.Fatalf("CheckAndConfigure(false): %v", err)
 	}
@@ -158,7 +158,7 @@ func TestBazelDriver_CheckWarnsOnLegacyImportAndUpgradesAcrossCustomXDG(t *testi
 	}
 
 	// 2. fix=true replaces ~/.config/pw_ghish try-import in-place without duplicating.
-	if _, err := driver.CheckAndConfigure(true, nil); err != nil {
+	if _, err := driver.CheckAndConfigure(true, "", nil); err != nil {
 		t.Fatalf("CheckAndConfigure(true): %v", err)
 	}
 	updatedRc, err := os.ReadFile(userRc)
@@ -181,8 +181,9 @@ func TestBazelDriver_GarbageCollectOrphanedOutputBases(t *testing.T) {
 		t.Fatalf("failed to create cache root: %v", err)
 	}
 
+	poolRoot := filepath.Join(tmpDir, "custom-pool")
 	// 1. Active slot directory in pool -> KEEP
-	activeSlotDir := filepath.Join(tmpDir, "wrk", "slots", "pw-01")
+	activeSlotDir := filepath.Join(poolRoot, "pw-01")
 	_ = os.MkdirAll(activeSlotDir, 0755)
 	obActive := filepath.Join(cacheRoot, "11111111111111111111111111111111")
 	_ = os.MkdirAll(obActive, 0755)
@@ -200,8 +201,8 @@ func TestBazelDriver_GarbageCollectOrphanedOutputBases(t *testing.T) {
 	_ = os.MkdirAll(obDeleted, 0755)
 	_ = os.WriteFile(filepath.Join(obDeleted, "README"), []byte("WORKSPACE: /tmp/does-not-exist-at-all-99999\n"), 0644)
 
-	// 4. Retired slot directory inside ~/wrk/slots/ -> ORPHAN (Remove)
-	retiredSlotDir := filepath.Join(tmpDir, "wrk", "slots", "pw-99")
+	// 4. Retired slot directory inside poolRoot -> ORPHAN (Remove)
+	retiredSlotDir := filepath.Join(poolRoot, "pw-99")
 	_ = os.MkdirAll(retiredSlotDir, 0755)
 	obRetiredSlot := filepath.Join(cacheRoot, "44444444444444444444444444444444")
 	_ = os.MkdirAll(obRetiredSlot, 0755)
@@ -216,7 +217,7 @@ func TestBazelDriver_GarbageCollectOrphanedOutputBases(t *testing.T) {
 	}
 
 	// Dry run first
-	reportDry, err := driver.GarbageCollect(true, validPaths)
+	reportDry, err := driver.GarbageCollect(true, poolRoot, validPaths)
 	if err != nil {
 		t.Fatalf("GarbageCollect dryRun failed: %v", err)
 	}
@@ -228,7 +229,7 @@ func TestBazelDriver_GarbageCollectOrphanedOutputBases(t *testing.T) {
 	}
 
 	// Real GC run
-	reportReal, err := driver.GarbageCollect(false, validPaths)
+	reportReal, err := driver.GarbageCollect(false, poolRoot, validPaths)
 	if err != nil {
 		t.Fatalf("GarbageCollect real failed: %v", err)
 	}

@@ -134,7 +134,7 @@ func defaultPaths() (poolRoot, projectsDir, primaryRepo string, err error) {
 	return poolRoot, projectsDir, primaryRepo, nil
 }
 
-// applyRepoProjectConfig populates SlotPrefix, WarmupDriver, and ShortlinkPrefix on State
+// applyRepoProjectConfig populates SlotPrefix and ShortlinkPrefix on State
 // from the primary repository's .ghish.toml / git config if not already set, and syncs
 // ProjectPrefix onto JetskiIDEDriver.
 func (m *Manager) applyRepoProjectConfig(st *State) {
@@ -144,9 +144,6 @@ func (m *Manager) applyRepoProjectConfig(st *State) {
 	if pcfg, err := pw_ghish.LoadProjectConfig(context.Background(), nil, st.PrimaryRepo); err == nil && pcfg != nil {
 		if st.SlotPrefix == "" && pcfg.Worktree.SlotPrefix != "" {
 			st.SlotPrefix = pcfg.Worktree.SlotPrefix
-		}
-		if st.WarmupDriver == "" && pcfg.Worktree.WarmupDriver != "" {
-			st.WarmupDriver = pcfg.Worktree.WarmupDriver
 		}
 		if st.ShortlinkPrefix == "" && len(pcfg.Gerrit.Shortlinks) > 0 {
 			st.ShortlinkPrefix = slices.Sorted(maps.Keys(pcfg.Gerrit.Shortlinks))[0]
@@ -158,15 +155,25 @@ func (m *Manager) applyRepoProjectConfig(st *State) {
 }
 
 func (m *Manager) effectiveBuildDriver(st *State) BuildEnvDriver {
-	if st != nil && (st.WarmupDriver == "none" || st.WarmupDriver == "gn") {
-		if m.BuildDriver == nil {
-			return NoopBuildDriver{Mode: st.WarmupDriver}
-		}
-		if _, isBazel := m.BuildDriver.(*BazelDriver); isBazel {
-			return NoopBuildDriver{Mode: st.WarmupDriver}
-		}
+	if m.BuildDriver == nil {
+		return nil
+	}
+	if _, isBazel := m.BuildDriver.(*BazelDriver); isBazel && !hasBazelWorkspace(st.PrimaryRepo) {
+		return NoopBuildDriver{}
 	}
 	return m.BuildDriver
+}
+
+func hasBazelWorkspace(repoDir string) bool {
+	if repoDir == "" {
+		return false
+	}
+	for _, marker := range []string{"MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel"} {
+		if _, err := os.Stat(filepath.Join(repoDir, marker)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // loadOrInitState loads State from Store or initializes default state in memory.
@@ -372,7 +379,7 @@ func (m *Manager) Init(slotCount int, checkOnly bool) ([]ChecklistItem, error) {
 
 		// 7. Build Environment & Bazel Cache Driver Check
 		if buildDriver := m.effectiveBuildDriver(st); buildDriver != nil {
-			buildItems, err := buildDriver.CheckAndConfigure(!checkOnly, validPaths)
+			buildItems, err := buildDriver.CheckAndConfigure(!checkOnly, st.PoolRoot, validPaths)
 			if err != nil {
 				return err
 			}
@@ -976,7 +983,7 @@ func (m *Manager) checkoutSlotBranchLocked(
 }
 
 // resolveProjectLocked resolves a project by explicit name, slot name (e.g. "pw-02"), branch name,
-// or (when nameOrEmpty is "") from the caller's working directory ($BUILD_WORKING_DIRECTORY, $PWD, or os.Getwd()).
+// or (when nameOrEmpty is "") from the caller's working directory (os.Getwd()).
 func (m *Manager) resolveProjectLocked(st *State, nameOrEmpty string) (*Project, error) {
 	nameOrEmpty = strings.TrimSpace(nameOrEmpty)
 	if nameOrEmpty != "" {
@@ -999,18 +1006,8 @@ func (m *Manager) resolveProjectLocked(st *State, nameOrEmpty string) (*Project,
 		)
 	}
 
-	var candidateDirs []string
-	if bwd := strings.TrimSpace(os.Getenv("BUILD_WORKING_DIRECTORY")); bwd != "" {
-		candidateDirs = append(candidateDirs, bwd)
-	}
-	if pwd := strings.TrimSpace(os.Getenv("PWD")); pwd != "" {
-		candidateDirs = append(candidateDirs, pwd)
-	}
-	if cwd, err := os.Getwd(); err == nil && cwd != "" {
-		candidateDirs = append(candidateDirs, cwd)
-	}
-
-	for _, dir := range candidateDirs {
+	dir, _ := os.Getwd()
+	if dir != "" {
 		for _, proj := range st.Projects {
 			symPath := filepath.Join(st.ProjectsDir, proj.Name)
 			if pathIsWithin(dir, symPath) {
@@ -1026,17 +1023,13 @@ func (m *Manager) resolveProjectLocked(st *State, nameOrEmpty string) (*Project,
 		}
 	}
 
-	displayDir := ""
-	if len(candidateDirs) > 0 {
-		displayDir = candidateDirs[0]
-	}
 	return nil, fmt.Errorf(
 		"could not infer active gh wt project from current directory %q\n"+
 			"Precondition: Running without a <project> argument requires being inside %s/<project> or %s/pw-XX (not an unmanaged worktree).\n"+
 			"Remediation:\n"+
 			"  1. Pass the project name explicitly, e.g., `./gh wt next <project>` or `./gh wt park <project>`\n"+
 			"  2. Or run `./gh wt list` to see mounted projects",
-		displayDir, st.ProjectsDir, st.PoolRoot,
+		dir, st.ProjectsDir, st.PoolRoot,
 	)
 }
 
@@ -1586,7 +1579,7 @@ func (m *Manager) GarbageCollect(dryRun bool) (GCReport, error) {
 		if buildDriver == nil {
 			return nil
 		}
-		rep, gcErr := buildDriver.GarbageCollect(dryRun, validPaths)
+		rep, gcErr := buildDriver.GarbageCollect(dryRun, st.PoolRoot, validPaths)
 		report = rep
 		return gcErr
 	})
