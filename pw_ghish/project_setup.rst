@@ -179,12 +179,10 @@ source (because there are no Pigweed Bazel build files next to it or
 ``bazelisk`` is not installed), it uses ``cipd ensure`` to fetch
 ``pigweed/ghish/${platform}`` into a per-user cache and runs it from there. The
 package is re-resolved at most once a day, and the cached binary is used if
-CIPD is unreachable. The following environment variables control this:
+CIPD is unreachable. The following environment variable controls this:
 
 * ``GHISH_CIPD_VERSION``: CIPD version to fetch (a ref such as ``latest``, or
   a tag such as ``git_revision:<sha>``). Defaults to ``latest``.
-* ``GHISH_CIPD_ROOT``: Cache directory. Defaults to
-  ``${XDG_CACHE_HOME:-~/.cache}/ghish/cipd``.
 
 ------------------------------------------------
 Sharing Agent Skills & Hooks in Downstream Repos

@@ -863,7 +863,6 @@ func TestFindLuciAuthBinary_IgnoresAmbientCwdAndGitRepo(t *testing.T) {
 	mainRepoRoot := filepath.Join(t.TempDir(), "pigweed-main")
 	t.Setenv("PW_ENVIRONMENT_ROOT", "")
 	t.Setenv("BUILD_WORKSPACE_DIRECTORY", "")
-	t.Setenv(scriptDirEnvVar, "")
 	if err := os.MkdirAll(repoDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -893,25 +892,6 @@ func TestFindLuciAuthBinary_IgnoresAmbientCwdAndGitRepo(t *testing.T) {
 	}
 	if len(mockGit.Calls) != 0 {
 		t.Errorf("expected findLuciAuthBinary not to run git rev-parse --git-common-dir, got: %v", mockGit.Calls)
-	}
-}
-
-func TestFindLuciAuthBinary_ScriptDirFallback(t *testing.T) {
-	otherRepoDir := filepath.Join(t.TempDir(), "other-repo")
-	pwScriptDir := filepath.Join(t.TempDir(), "pigweed-checkout")
-	expectedLuciAuth := filepath.Join(pwScriptDir, "environment", "cipd", "packages", "luci", "luci-auth")
-
-	t.Setenv("PW_ENVIRONMENT_ROOT", "")
-	t.Setenv("BUILD_WORKSPACE_DIRECTORY", otherRepoDir)
-	t.Setenv(scriptDirEnvVar, pwScriptDir)
-
-	WithHermeticAuth(t, AuthResolvers{
-		LookPath: onPath(expectedLuciAuth, expectedLuciAuth),
-	})
-
-	got := findLuciAuthBinary(t.Context())
-	if got != expectedLuciAuth {
-		t.Errorf("findLuciAuthBinary() = %q, want %q", got, expectedLuciAuth)
 	}
 }
 
@@ -1232,14 +1212,12 @@ func TestDefaultGerritToken_Errors(t *testing.T) {
 	const bin = "/x/luci-auth"
 	envRoot := filepath.Join(t.TempDir(), "pw-env")
 	wsDir := filepath.Join(t.TempDir(), "ws")
-	scriptDir := filepath.Join(t.TempDir(), "script")
 	t.Chdir(t.TempDir())
 
 	for _, tc := range []struct {
 		name      string
 		envRoot   string
 		wsDir     string
-		scriptDir string
 		resolvers AuthResolvers
 		want      string
 	}{
@@ -1248,17 +1226,14 @@ func TestDefaultGerritToken_Errors(t *testing.T) {
 			want: "luci-auth not found (searched PATH)",
 		},
 		{
-			name:      "not found with explicit env roots lists search path",
-			envRoot:   envRoot,
-			wsDir:     wsDir,
-			scriptDir: scriptDir,
+			name:    "not found with explicit env roots lists search path",
+			envRoot: envRoot,
+			wsDir:   wsDir,
 			want: "luci-auth not found (searched PATH, " +
 				filepath.Join(envRoot, "cipd", "packages", "luci", "luci-auth") + ", " +
 				filepath.Join(envRoot, "cipd", "packages", "pigweed", "bin", "luci-auth") + ", " +
 				filepath.Join(wsDir, "environment", "cipd", "packages", "luci", "luci-auth") + ", " +
-				filepath.Join(wsDir, ".environment", "cipd", "packages", "luci", "luci-auth") + ", " +
-				filepath.Join(scriptDir, "environment", "cipd", "packages", "luci", "luci-auth") + ", " +
-				filepath.Join(scriptDir, ".environment", "cipd", "packages", "luci", "luci-auth") + ")",
+				filepath.Join(wsDir, ".environment", "cipd", "packages", "luci", "luci-auth") + ")",
 		},
 		{
 			name: "not logged in",
@@ -1304,7 +1279,6 @@ func TestDefaultGerritToken_Errors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("PW_ENVIRONMENT_ROOT", tc.envRoot)
 			t.Setenv("BUILD_WORKSPACE_DIRECTORY", tc.wsDir)
-			t.Setenv(scriptDirEnvVar, tc.scriptDir)
 			WithHermeticAuth(t, tc.resolvers)
 			ctx := t.Context()
 			for i := range 2 {

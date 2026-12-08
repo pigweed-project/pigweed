@@ -692,11 +692,9 @@ var hermeticAuthEnvVars = []string{
 	"XDG_CONFIG_HOME",
 	"GHISH_INVOKED_AS",
 	"GHISH_ONCALL_FILE",
-	"_GHISH_SCRIPT_DIR",
 	// TODO: b/586589869 - Remove legacy env vars after rollout.
 	"GH_ISH_INVOKED_AS",
 	"GH_ISH_ONCALL_FILE",
-	"_PW_GH_SCRIPT_DIR",
 }
 
 func hermeticCacheEnv() cacheEnv {

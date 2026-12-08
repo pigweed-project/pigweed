@@ -26,7 +26,6 @@ func clearUIEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("GHISH_COLOR", "")
 	for _, k := range agentEnvVars {
 		t.Setenv(k, "")
 	}
@@ -79,6 +78,19 @@ func TestIsTTY(t *testing.T) {
 	}
 }
 
+func openCharDevice(t *testing.T) *os.File {
+	t.Helper()
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if !IsTTY(f) {
+		t.Skip("os.DevNull is not a char device")
+	}
+	return f
+}
+
 func TestColorEnabled(t *testing.T) {
 	var buf bytes.Buffer
 
@@ -87,34 +99,26 @@ func TestColorEnabled(t *testing.T) {
 		t.Error("expected ColorEnabled(&buf) == false for non-TTY buffer")
 	}
 
-	t.Setenv("GHISH_COLOR", "always")
-	if !ColorEnabled(&buf) {
-		t.Error("expected ColorEnabled(&buf) == true when GHISH_COLOR=always")
+	tty := openCharDevice(t)
+	if !ColorEnabled(tty) {
+		t.Error("expected ColorEnabled(tty) == true")
 	}
 
 	t.Setenv("NO_COLOR", "1")
-	if ColorEnabled(&buf) {
-		t.Error("expected ColorEnabled(&buf) == false when NO_COLOR=1")
+	if ColorEnabled(tty) {
+		t.Error("expected ColorEnabled(tty) == false when NO_COLOR=1")
 	}
 
 	clearUIEnv(t)
-	t.Setenv("GHISH_COLOR", "always")
 	t.Setenv("TERM", "dumb")
-	if ColorEnabled(&buf) {
-		t.Error("expected ColorEnabled(&buf) == false when TERM=dumb")
+	if ColorEnabled(tty) {
+		t.Error("expected ColorEnabled(tty) == false when TERM=dumb")
 	}
 
 	clearUIEnv(t)
-	t.Setenv("GHISH_COLOR", "never")
-	if ColorEnabled(&buf) {
-		t.Error("expected ColorEnabled(&buf) == false when GHISH_COLOR=never")
-	}
-
-	clearUIEnv(t)
-	t.Setenv("GHISH_COLOR", "always")
 	t.Setenv("GEMINI_CLI", "1")
-	if ColorEnabled(&buf) {
-		t.Error("expected ColorEnabled(&buf) == false when agent env var is set")
+	if ColorEnabled(tty) {
+		t.Error("expected ColorEnabled(tty) == false when agent env var is set")
 	}
 }
 
@@ -130,31 +134,31 @@ func TestStylingAndPadRightStyled(t *testing.T) {
 		t.Errorf("PadRightStyled without color = %q, want %q", got, "✓ ok    ")
 	}
 
-	// With color forced on:
-	t.Setenv("GHISH_COLOR", "always")
-	if got := StyleGreen(&buf, "ok"); got != "\x1b[32mok\x1b[0m" {
+	// With color:
+	tty := openCharDevice(t)
+	if got := StyleGreen(tty, "ok"); got != "\x1b[32mok\x1b[0m" {
 		t.Errorf("StyleGreen with color = %q", got)
 	}
-	if got := StyleRed(&buf, "err"); got != "\x1b[31merr\x1b[0m" {
+	if got := StyleRed(tty, "err"); got != "\x1b[31merr\x1b[0m" {
 		t.Errorf("StyleRed with color = %q", got)
 	}
-	if got := StyleYellow(&buf, "warn"); got != "\x1b[33mwarn\x1b[0m" {
+	if got := StyleYellow(tty, "warn"); got != "\x1b[33mwarn\x1b[0m" {
 		t.Errorf("StyleYellow with color = %q", got)
 	}
-	if got := StyleCyan(&buf, "info"); got != "\x1b[36minfo\x1b[0m" {
+	if got := StyleCyan(tty, "info"); got != "\x1b[36minfo\x1b[0m" {
 		t.Errorf("StyleCyan with color = %q", got)
 	}
-	if got := StyleBold(&buf, "bold"); got != "\x1b[1mbold\x1b[0m" {
+	if got := StyleBold(tty, "bold"); got != "\x1b[1mbold\x1b[0m" {
 		t.Errorf("StyleBold with color = %q", got)
 	}
-	if got := StyleDim(&buf, "dim"); got != "\x1b[2mdim\x1b[0m" {
+	if got := StyleDim(tty, "dim"); got != "\x1b[2mdim\x1b[0m" {
 		t.Errorf("StyleDim with color = %q", got)
 	}
 
 	// PadRightStyled pads based on visual rune count (4 runes in "✓ ok"),
 	// so width 8 appends 4 trailing spaces after the ANSI reset sequence.
 	wantPadded := "\x1b[32m✓ ok\x1b[0m    "
-	if got := PadRightStyled(&buf, "✓ ok", 8, StyleGreen); got != wantPadded {
+	if got := PadRightStyled(tty, "✓ ok", 8, StyleGreen); got != wantPadded {
 		t.Errorf("PadRightStyled with color = %q, want %q", got, wantPadded)
 	}
 }

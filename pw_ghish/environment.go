@@ -37,7 +37,6 @@ var legacyEnvFallbacks = map[string]string{
 	"GHISH_INVOKED_AS":     "GH_ISH_INVOKED_AS",
 	"GHISH_ONCALL_FILE":    "GH_ISH_ONCALL_FILE",
 	"GHISH_IDE_SYNC":       "GH_ISH_IDE_SYNC",
-	"_GHISH_SCRIPT_DIR":    "_PW_GH_SCRIPT_DIR",
 }
 
 // Getenv returns the value of key from the environment, falling back to any
@@ -189,7 +188,6 @@ func ResolveUserConfigDirWithFallback(baseConfigDir, fallbackLegacyBase string, 
 
 var agentEnvVars = []string{
 	"AI_AGENT",
-	"GERRIT_AI",
 	"ANTIGRAVITY_AGENT",
 	"GEMINI_CLI",
 	"CLAUDECODE",
@@ -223,18 +221,13 @@ func IsTTY(v any) bool {
 	return (fi.Mode() & os.ModeCharDevice) != 0
 }
 
-// ColorEnabled returns false if NO_COLOR is non-empty, TERM is "dumb",
-// GHISH_COLOR is "never", or IsAgentEnv() is true; returns true if GHISH_COLOR
-// is "always"; otherwise returns IsTTY(w).
+// ColorEnabled returns false if NO_COLOR is non-empty, TERM is "dumb", or
+// IsAgentEnv() is true; otherwise returns IsTTY(w).
 func ColorEnabled(w io.Writer) bool {
 	if os.Getenv("NO_COLOR") != "" ||
 		os.Getenv("TERM") == "dumb" ||
-		os.Getenv("GHISH_COLOR") == "never" ||
 		IsAgentEnv() {
 		return false
-	}
-	if os.Getenv("GHISH_COLOR") == "always" {
-		return true
 	}
 	return IsTTY(w)
 }

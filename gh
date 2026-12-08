@@ -115,10 +115,16 @@ elif ! command -v bazelisk >/dev/null 2>&1 && [ -d "$HOME/bin" ]; then
 fi
 if [ -d "${_PW_SCRIPT_DIR}/environment/cipd/packages/luci" ]; then
   export PATH="${_PW_SCRIPT_DIR}/environment/cipd/packages/luci:${PATH}"
+elif [ -d "${_PW_SCRIPT_DIR}/.environment/cipd/packages/luci" ]; then
+  export PATH="${_PW_SCRIPT_DIR}/.environment/cipd/packages/luci:${PATH}"
 elif [ -n "$_MAIN_REPO_DIR" ] && [ -d "${_MAIN_REPO_DIR}/environment/cipd/packages/luci" ]; then
   export PATH="${_MAIN_REPO_DIR}/environment/cipd/packages/luci:${PATH}"
+elif [ -n "$_MAIN_REPO_DIR" ] && [ -d "${_MAIN_REPO_DIR}/.environment/cipd/packages/luci" ]; then
+  export PATH="${_MAIN_REPO_DIR}/.environment/cipd/packages/luci:${PATH}"
 elif [ -n "$_CALLER_TOPLEVEL" ] && [ -d "${_CALLER_TOPLEVEL}/environment/cipd/packages/luci" ]; then
   export PATH="${_CALLER_TOPLEVEL}/environment/cipd/packages/luci:${PATH}"
+elif [ -n "$_CALLER_TOPLEVEL" ] && [ -d "${_CALLER_TOPLEVEL}/.environment/cipd/packages/luci" ]; then
+  export PATH="${_CALLER_TOPLEVEL}/.environment/cipd/packages/luci:${PATH}"
 elif [ -n "${PW_ENVIRONMENT_ROOT:-}" ] && [ -d "${PW_ENVIRONMENT_ROOT}/cipd/packages/luci" ]; then
   export PATH="${PW_ENVIRONMENT_ROOT}/cipd/packages/luci:${PATH}"
 fi
@@ -130,16 +136,10 @@ _GHISH_FORCE_BUILD="${GHISH_FORCE_BUILD:-${PW_GH_FORCE_BUILD:-}}"
 _GHISH_USE_CIPD="${GHISH_USE_CIPD:-${PW_GH_USE_CIPD:-}}"
 _GHISH_BIN="${GHISH_BIN:-${PW_GH_BIN:-}}"
 _GHISH_CIPD_VERSION="${GHISH_CIPD_VERSION:-${PW_GH_CIPD_VERSION:-}}"
-_GHISH_CIPD_ROOT="${GHISH_CIPD_ROOT:-${PW_GH_CIPD_ROOT:-}}"
-_GHISH_DEBUG="${GHISH_DEBUG:-${PW_GH_DEBUG:-}}"
 _GHISH_OUT_DIR_EFF="${_GHISH_OUT_DIR:-${_PW_GH_OUT_DIR:-}}"
 
 # Internal handoff to the binary, which passes its environment to every
-# subprocess, including git hooks run by `./gh pr create`. Neither _GHISH_ nor
-# _PW_ triggers Pigweed's PW_ environment parser check.
-export _GHISH_SCRIPT_DIR="${_PW_SCRIPT_DIR}"
-# TODO: b/586589869 - Stop exporting _PW_GH_SCRIPT_DIR once CIPD binaries roll.
-export _PW_GH_SCRIPT_DIR="${_PW_SCRIPT_DIR}"
+# subprocess, including git hooks run by `./gh pr create`.
 export GHISH_INVOKED_AS="${GHISH_INVOKED_AS:-${GH_ISH_INVOKED_AS:-./gh}}"
 # TODO: b/586589869 - Stop exporting GH_ISH_INVOKED_AS once CIPD binaries roll.
 export GH_ISH_INVOKED_AS="${GHISH_INVOKED_AS}"
@@ -231,7 +231,7 @@ _ghish_exec_cipd() {
     exit 1
   fi
   local want="pigweed/ghish/${platform} ${_GHISH_CIPD_VERSION:-latest}"
-  local root="${_GHISH_CIPD_ROOT:-${XDG_CACHE_HOME:-${HOME}/.cache}/ghish/cipd}/${platform}"
+  local root="${XDG_CACHE_HOME:-${HOME}/.cache}/ghish/cipd/${platform}"
   local bin="${root}/ghish"
   # TODO: b/586589869 - Remove legacy gh-ish CIPD binary fallback after rollout.
   local legacy_bin="${root}/gh-ish"
@@ -267,9 +267,6 @@ _ghish_exec_cipd() {
 
 if [ -z "$_CURRENT_HASH" ]; then
   _CURRENT_HASH=$(GIT_CONFIG_NOSYSTEM=1 GIT_OPTIONAL_LOCKS=0 git -C "$_PW_SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)
-fi
-if [ -z "$_CURRENT_HASH" ] && [ -n "$_GHISH_DEBUG" ]; then
-  echo "Warning: git rev-parse HEAD failed in $_PW_SCRIPT_DIR; caching disabled." >&2
 fi
 
 _STALE=1

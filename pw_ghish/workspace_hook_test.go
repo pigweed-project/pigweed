@@ -383,7 +383,7 @@ func setupFakeGhWrapperRepo(t *testing.T) (repoDir string, hashFile string, binD
 	lockHash := runGit("rev-parse", "HEAD:MODULE.bazel.lock")
 
 	cachedBin := filepath.Join(repoDir, "out", "gh", "ghish")
-	cachedScript := "#!/bin/sh\necho \"CACHED_GHISH invoked_as=${GHISH_INVOKED_AS:-} script_dir=${_GHISH_SCRIPT_DIR:-} args=$*\"\n"
+	cachedScript := "#!/bin/sh\necho \"CACHED_GHISH invoked_as=${GHISH_INVOKED_AS:-} args=$*\"\n"
 	if err := os.WriteFile(cachedBin, []byte(cachedScript), 0o755); err != nil {
 		t.Fatalf("WriteFile(%s): %v", cachedBin, err)
 	}
@@ -445,7 +445,7 @@ func TestGhWrapper_WarmFastPathAndRebuildDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("./gh --help on warm fast-path failed: %v\nOutput:\n%s", err, string(out))
 	}
-	if !strings.Contains(string(out), "CACHED_GHISH invoked_as=./gh script_dir="+repoDir+" args=--help") {
+	if !strings.Contains(string(out), "CACHED_GHISH invoked_as=./gh args=--help") {
 		t.Errorf("unexpected warm fast-path output: %s", string(out))
 	}
 	if calls := readGitCalls(); len(calls) > 2 {
@@ -466,7 +466,7 @@ func TestGhWrapper_WarmFastPathAndRebuildDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("./gh --version after modifying .md/.rst failed: %v\nOutput:\n%s", err, string(outDoc))
 	}
-	if !strings.Contains(string(outDoc), "CACHED_GHISH invoked_as=./gh script_dir="+repoDir+" args=--version") {
+	if !strings.Contains(string(outDoc), "CACHED_GHISH invoked_as=./gh args=--version") {
 		t.Errorf("expected cached binary when only .md/.rst changed, got: %s", string(outDoc))
 	}
 	if calls := readGitCalls(); len(calls) > 2 {

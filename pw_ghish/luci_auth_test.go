@@ -94,8 +94,7 @@ func TestLUCIAuthToken_NeverRunsGcloud(t *testing.T) {
 		},
 	})
 	withLUCIAuthTokenResolvers(t)
-	// TODO: b/586589869 - Stop clearing _PW_GH_SCRIPT_DIR after rollout.
-	for _, k := range []string{"PW_ENVIRONMENT_ROOT", "BUILD_WORKSPACE_DIRECTORY", "_GHISH_SCRIPT_DIR", "_PW_GH_SCRIPT_DIR"} {
+	for _, k := range []string{"PW_ENVIRONMENT_ROOT", "BUILD_WORKSPACE_DIRECTORY"} {
 		t.Setenv(k, "")
 	}
 	t.Chdir(t.TempDir())

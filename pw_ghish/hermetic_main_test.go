@@ -44,6 +44,12 @@ func TestMain(m *testing.M) {
 	for _, v := range hermeticAuthEnvVars {
 		os.Unsetenv(v)
 	}
+	hermeticConfigDir, err := os.MkdirTemp("", "ghish-hermetic-xdg-config-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "hermetic test: MkdirTemp: %v\n", err)
+		os.Exit(1)
+	}
+	os.Setenv("XDG_CONFIG_HOME", hermeticConfigDir)
 	// Clear coding-agent variables so that --agent's auto-detection behaves
 	// the same whether or not tests run under an agent.
 	for _, v := range agentEnvVars {
@@ -83,7 +89,9 @@ func TestMain(m *testing.M) {
 		inner:       http.DefaultTransport,
 		logRefusals: true,
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = os.RemoveAll(hermeticConfigDir)
+	os.Exit(code)
 }
 
 func TestHermeticDefaults_FailClosed(t *testing.T) {

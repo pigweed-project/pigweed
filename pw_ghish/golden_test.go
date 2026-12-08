@@ -70,8 +70,7 @@ var goldenStartDir, _ = os.Getwd()
 // an empty directory.
 func pinGoldenEnv(t *testing.T) {
 	t.Helper()
-	t.Setenv("GHISH_COLOR", "never")
-	t.Setenv("NO_COLOR", "")
+	t.Setenv("NO_COLOR", "1")
 	t.Setenv("TERM", "xterm")
 	for _, k := range agentEnvVars {
 		t.Setenv(k, "")

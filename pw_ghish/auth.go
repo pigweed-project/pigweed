@@ -1409,17 +1409,13 @@ var OAuthTokenCommandRunner = func(ctx context.Context, name string, args ...str
 	return newOAuthTokenCommand(ctx, name, args...).Output()
 }
 
-// scriptDirEnvVar names the directory of the `gh` wrapper script, which the
-// wrapper exports for the binary.
-const scriptDirEnvVar = "_GHISH_SCRIPT_DIR"
-
 // findLuciAuthBinary locates the 'luci-auth' executable.
 //
 // Why this fallback exists (User Workflow Note):
 // In a Bazelisk-only workflow or './gh' invocation without sourcing
 // 'activate.sh', CIPD tools may not be on system PATH. We fall back only to
-// explicit environment roots (PW_ENVIRONMENT_ROOT, BUILD_WORKSPACE_DIRECTORY,
-// and _GHISH_SCRIPT_DIR), never probing ambient cwd or Git repository paths.
+// explicit environment roots (PW_ENVIRONMENT_ROOT and
+// BUILD_WORKSPACE_DIRECTORY), never probing ambient cwd or Git repo paths.
 //
 // TODO: https://pwbug.dev/567289969 - Replace Pigweed CIPD directory probing
 // once tool discovery is driven by project profile configuration or
@@ -1446,12 +1442,6 @@ func findLuciAuthBinaryWithSearched(_ context.Context) (string, []string) {
 		candidates = append(candidates,
 			filepath.Join(wsDir, "environment", "cipd", "packages", "luci", "luci-auth"),
 			filepath.Join(wsDir, ".environment", "cipd", "packages", "luci", "luci-auth"),
-		)
-	}
-	if scriptDir := strings.TrimSpace(Getenv(scriptDirEnvVar)); scriptDir != "" {
-		candidates = append(candidates,
-			filepath.Join(scriptDir, "environment", "cipd", "packages", "luci", "luci-auth"),
-			filepath.Join(scriptDir, ".environment", "cipd", "packages", "luci", "luci-auth"),
 		)
 	}
 	for i, cand := range candidates {
