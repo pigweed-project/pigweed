@@ -78,11 +78,33 @@ TEST_F(SocketFactoryTest, SocketCreationFailsIfChannelAlreadyHasASocket) {
   ASSERT_TRUE(socket);
 
   EXPECT_FALSE(socket_factory.MakeSocketForChannel(channel()));
+  EXPECT_TRUE(fake_channel()->activated());
+  EXPECT_FALSE(fake_channel()->deactivated());
+}
+
+TEST_F(SocketFactoryTest,
+       SocketCreationFailsWithDistinctDuplicateIdDeactivatesNewChannel) {
+  FactoryT socket_factory;
+  zx::socket socket = socket_factory.MakeSocketForChannel(channel());
+  ASSERT_TRUE(socket);
+
+  auto duplicate_channel =
+      std::make_unique<l2cap::testing::FakeChannel>(kDynamicChannelIdMin,
+                                                    kRemoteChannelId + 1,
+                                                    kDefaultConnectionHandle,
+                                                    bt::LinkType::kACL);
+  EXPECT_FALSE(
+      socket_factory.MakeSocketForChannel(duplicate_channel->GetWeakPtr()));
+  EXPECT_TRUE(fake_channel()->activated());
+  EXPECT_FALSE(fake_channel()->deactivated());
+  EXPECT_FALSE(duplicate_channel->activated());
+  EXPECT_TRUE(duplicate_channel->deactivated());
 }
 
 TEST_F(SocketFactoryTest, SocketCreationFailsIfChannelActivationFails) {
   fake_channel()->set_activate_fails(true);
   EXPECT_FALSE(FactoryT().MakeSocketForChannel(channel()));
+  EXPECT_TRUE(fake_channel()->deactivated());
 }
 
 TEST_F(SocketFactoryTest, CanCreateSocketForNewChannelWithRecycledId) {

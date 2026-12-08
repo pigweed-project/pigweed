@@ -59,7 +59,9 @@ class Server final {
                      std::string name = kInspectNodeName);
 
   // Initialize a new SDP profile connection with |peer_id| on |channel|.
-  // Returns false if the channel cannot be activated.
+  // Returns false if |channel| cannot be activated or is already registered.
+  // When returning false, |channel| is deactivated unless it is already
+  // registered and active.
   bool AddConnection(l2cap::Channel::WeakPtr channel);
 
   // An identifier for a set of services that have been registered at the same

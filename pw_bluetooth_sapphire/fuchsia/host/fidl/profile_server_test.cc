@@ -241,6 +241,8 @@ class ProfileServerTest : public TestingBase {
 
   ProfileServer* server() const { return server_.get(); }
 
+  void DestroyServer() { server_.reset(); }
+
   fidlbredr::ProfilePtr& client() { return client_; }
 
   bt::gap::PeerCache* peer_cache() const { return adapter()->peer_cache(); }
@@ -1425,6 +1427,100 @@ TEST_F(ProfileServerTestConnectedPeer,
   RunLoopUntilIdle();
   EXPECT_EQ(connect_cb_count, 1);
   EXPECT_FALSE(fake_chan.value()->activated());
+  EXPECT_TRUE(fake_chan.value()->deactivated());
+}
+
+TEST_F(ProfileServerTestConnectedPeer,
+       ConnectFailsDueToSocketChannelActivationFailure) {
+  server()->set_use_sockets(true);
+
+  std::unique_ptr<bt::gap::FakePairingDelegate> pairing_delegate =
+      std::make_unique<bt::gap::FakePairingDelegate>(
+          bt::sm::IOCapability::kDisplayYesNo);
+  adapter()->SetPairingDelegate(pairing_delegate->GetWeakPtr());
+  pairing_delegate->SetConfirmPairingCallback(
+      [](bt::PeerId, auto confirm_cb) { confirm_cb(true); });
+  pairing_delegate->SetCompletePairingCallback(
+      [](bt::PeerId, bt::sm::Result<> status) {
+        EXPECT_EQ(fit::ok(), status);
+      });
+
+  bt::l2cap::ChannelParameters expected_params;
+  l2cap()->ExpectOutboundL2capChannel(
+      connection()->link().handle(), kPsm, 0x40, 0x41, expected_params);
+
+  std::optional<FakeChannel::WeakPtr> fake_chan;
+  l2cap()->set_channel_callback([&fake_chan](FakeChannel::WeakPtr chan) {
+    chan->set_activate_fails(true);
+    fake_chan = std::move(chan);
+  });
+
+  int connect_cb_count = 0;
+  auto connect_cb = [&](fidlbredr::Profile_Connect_Result result) {
+    ASSERT_TRUE(result.is_err());
+    EXPECT_EQ(fuchsia::bluetooth::ErrorCode::FAILED, result.err());
+    connect_cb_count++;
+  };
+
+  fuchsia::bluetooth::PeerId peer_id{peer()->identifier().value()};
+
+  fidlbredr::L2capParameters l2cap_params;
+  fidlbredr::ConnectParameters conn_params;
+  l2cap_params.set_psm(kPsm);
+  l2cap_params.set_parameters(fbt::ChannelParameters());
+  conn_params.set_l2cap(std::move(l2cap_params));
+
+  client()->Connect(peer_id, std::move(conn_params), std::move(connect_cb));
+  RunLoopUntilIdle();
+  EXPECT_EQ(connect_cb_count, 1);
+  ASSERT_TRUE(fake_chan.has_value());
+  ASSERT_TRUE(fake_chan.value().is_alive());
+  EXPECT_FALSE(fake_chan.value()->activated());
+  EXPECT_TRUE(fake_chan.value()->deactivated());
+}
+
+TEST_F(ProfileServerTestConnectedPeer,
+       ConnectDeactivatesChannelWhenServerDestroyed) {
+  std::unique_ptr<bt::gap::FakePairingDelegate> pairing_delegate =
+      std::make_unique<bt::gap::FakePairingDelegate>(
+          bt::sm::IOCapability::kDisplayYesNo);
+  adapter()->SetPairingDelegate(pairing_delegate->GetWeakPtr());
+  pairing_delegate->SetConfirmPairingCallback(
+      [](bt::PeerId, auto confirm_cb) { confirm_cb(true); });
+  pairing_delegate->SetCompletePairingCallback(
+      [](bt::PeerId, bt::sm::Result<> status) {
+        EXPECT_EQ(fit::ok(), status);
+      });
+
+  bt::l2cap::ChannelParameters expected_params;
+  l2cap()->ExpectOutboundL2capChannel(
+      connection()->link().handle(), kPsm, 0x40, 0x41, expected_params);
+
+  FakeChannel::WeakPtr fake_chan;
+  pw::async::HeapDispatcher heap_dispatcher(pw_dispatcher());
+  l2cap()->set_channel_callback([this, &fake_chan, &heap_dispatcher](
+                                    FakeChannel::WeakPtr chan) {
+    fake_chan = std::move(chan);
+    (void)heap_dispatcher.Post([this](pw::async::Context, pw::Status status) {
+      if (status.ok()) {
+        DestroyServer();
+      }
+    });
+  });
+
+  fuchsia::bluetooth::PeerId peer_id{peer()->identifier().value()};
+  fidlbredr::L2capParameters l2cap_params;
+  fidlbredr::ConnectParameters conn_params;
+  l2cap_params.set_psm(kPsm);
+  l2cap_params.set_parameters(fbt::ChannelParameters());
+  conn_params.set_l2cap(std::move(l2cap_params));
+
+  client()->Connect(peer_id, std::move(conn_params), [](auto) {});
+  RunLoopUntilIdle();
+
+  ASSERT_TRUE(fake_chan.is_alive());
+  EXPECT_FALSE(fake_chan->activated());
+  EXPECT_TRUE(fake_chan->deactivated());
 }
 
 // Verifies that a socket channel relay is correctly set up such that bytes
@@ -2032,6 +2128,8 @@ class ProfileServerTestFakeAdapter
 
   void TearDown() override { FakeAdapterTestFixture::TearDown(); }
 
+  void DestroyServer() { server_.reset(); }
+
   fidlbredr::ProfilePtr& client() { return client_; }
 
   pw::bluetooth_sapphire::testing::FakeLeaseProvider& lease_provider() {
@@ -2179,6 +2277,113 @@ TEST_P(ProfileServerTestFakeAdapterWithBoolParam,
   connection_receiver->Close();
   RunLoopUntilIdle();
   ASSERT_EQ(adapter()->fake_bredr()->registered_services().size(), 0u);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       OnChannelConnectedDeactivatesChannelWhenReceiverRemoved) {
+  fidlbredr::ProfileAdvertiseRequest adv_request;
+  fidlbredr::ConnectionReceiver2Handle receiver_handle;
+  FakeConnectionReceiver connection_receiver(receiver_handle.NewRequest(),
+                                             dispatcher());
+  adv_request.set_connection_receiver(std::move(receiver_handle));
+  std::vector<fidlbredr::ServiceDefinition> services;
+  services.emplace_back(MakeFIDLServiceDefinition());
+  adv_request.set_services(std::move(services));
+
+  size_t cb_count = 0;
+  client()->Advertise(std::move(adv_request),
+                      [&cb_count](fidlbredr::Profile_Advertise_Result result) {
+                        cb_count++;
+                        EXPECT_TRUE(result.is_response());
+                      });
+  RunLoopUntilIdle();
+  ASSERT_EQ(cb_count, 1u);
+  ASSERT_EQ(adapter()->fake_bredr()->registered_services().size(), 1u);
+
+  auto connect_cb = adapter()
+                        ->fake_bredr()
+                        ->registered_services()
+                        .begin()
+                        ->second.connect_callback.share();
+
+  connection_receiver.Close();
+  RunLoopUntilIdle();
+  ASSERT_EQ(adapter()->fake_bredr()->registered_services().size(), 0u);
+
+  FakeChannel fake_chan(0x40, 0x41, /*handle=*/1, bt::LinkType::kACL);
+  connect_cb(fake_chan.GetWeakPtr(), bt::sdp::DataElement());
+  EXPECT_FALSE(fake_chan.activated());
+  EXPECT_TRUE(fake_chan.deactivated());
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
+       OnChannelConnectedDeactivatesChannelWhenServerDestroyed) {
+  fidlbredr::ProfileAdvertiseRequest adv_request;
+  fidlbredr::ConnectionReceiver2Handle receiver_handle;
+  FakeConnectionReceiver connection_receiver(receiver_handle.NewRequest(),
+                                             dispatcher());
+  adv_request.set_connection_receiver(std::move(receiver_handle));
+  std::vector<fidlbredr::ServiceDefinition> services;
+  services.emplace_back(MakeFIDLServiceDefinition());
+  adv_request.set_services(std::move(services));
+
+  size_t cb_count = 0;
+  client()->Advertise(std::move(adv_request),
+                      [&cb_count](fidlbredr::Profile_Advertise_Result result) {
+                        cb_count++;
+                        EXPECT_TRUE(result.is_response());
+                      });
+  RunLoopUntilIdle();
+  ASSERT_EQ(cb_count, 1u);
+  ASSERT_EQ(adapter()->fake_bredr()->registered_services().size(), 1u);
+
+  auto connect_cb = adapter()
+                        ->fake_bredr()
+                        ->registered_services()
+                        .begin()
+                        ->second.connect_callback.share();
+
+  DestroyServer();
+  RunLoopUntilIdle();
+  ASSERT_EQ(adapter()->fake_bredr()->registered_services().size(), 0u);
+
+  FakeChannel fake_chan(0x40, 0x41, /*handle=*/1, bt::LinkType::kACL);
+  connect_cb(fake_chan.GetWeakPtr(), bt::sdp::DataElement());
+  EXPECT_FALSE(fake_chan.activated());
+  EXPECT_TRUE(fake_chan.deactivated());
+}
+
+TEST_F(ProfileServerTestFakeAdapter, OnChannelConnectedIgnoresDeadChannel) {
+  fidlbredr::ProfileAdvertiseRequest adv_request;
+  fidlbredr::ConnectionReceiver2Handle receiver_handle;
+  FakeConnectionReceiver connection_receiver(receiver_handle.NewRequest(),
+                                             dispatcher());
+  adv_request.set_connection_receiver(std::move(receiver_handle));
+  std::vector<fidlbredr::ServiceDefinition> services;
+  services.emplace_back(MakeFIDLServiceDefinition());
+  adv_request.set_services(std::move(services));
+
+  size_t cb_count = 0;
+  client()->Advertise(std::move(adv_request),
+                      [&cb_count](fidlbredr::Profile_Advertise_Result result) {
+                        cb_count++;
+                        EXPECT_TRUE(result.is_response());
+                      });
+  RunLoopUntilIdle();
+  ASSERT_EQ(cb_count, 1u);
+  ASSERT_EQ(adapter()->fake_bredr()->registered_services().size(), 1u);
+
+  auto connect_cb = adapter()
+                        ->fake_bredr()
+                        ->registered_services()
+                        .begin()
+                        ->second.connect_callback.share();
+
+  connect_cb(bt::l2cap::Channel::WeakPtr(), bt::sdp::DataElement());
+  RunLoopUntilIdle();
+  EXPECT_EQ(connection_receiver.connected_count(), 0u);
+  EXPECT_FALSE(connection_receiver.closed());
+  EXPECT_EQ(adapter()->fake_bredr()->registered_services().size(), 1u);
 }
 
 TEST_F(ProfileServerTestFakeAdapter, AdvertiseWithMissingFields) {

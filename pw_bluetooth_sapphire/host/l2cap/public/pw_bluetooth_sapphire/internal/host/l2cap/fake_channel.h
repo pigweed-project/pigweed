@@ -75,6 +75,9 @@ class FakeChannel : public Channel {
   // True if Deactivate has yet not been called after Activate.
   bool activated() const { return static_cast<bool>(rx_cb_); }
 
+  // True if Deactivate() has been called.
+  bool deactivated() const { return deactivated_; }
+
   // Assigns a link security level.
   void set_security(const sm::SecurityProperties& sec_props) {
     security_ = sec_props;
@@ -146,6 +149,7 @@ class FakeChannel : public Channel {
   LinkErrorCallback link_err_cb_;
 
   bool activate_fails_;
+  bool deactivated_ = false;
   bool link_error_;
 
   bool acl_priority_fails_;

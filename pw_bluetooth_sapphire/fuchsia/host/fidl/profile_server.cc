@@ -805,8 +805,15 @@ void ProfileServer::Advertise(
   auto registration_handle = adapter()->bredr()->RegisterService(
       std::move(registering),
       FidlToChannelParameters(request.parameters()),
-      [this, next](auto channel, const auto& protocol_list) {
-        OnChannelConnected(next, std::move(channel), std::move(protocol_list));
+      [self = weak_self_.GetWeakPtr(), next](auto channel,
+                                             const auto& protocol_list) {
+        if (!self.is_alive()) {
+          if (channel.is_alive()) {
+            channel->Deactivate();
+          }
+          return;
+        }
+        self->OnChannelConnected(next, std::move(channel), protocol_list);
       });
 
   if (!registration_handle) {
@@ -977,6 +984,7 @@ void ProfileServer::Connect(fuchsia::bluetooth::PeerId peer_id,
     }
 
     if (!self.is_alive()) {
+      chan->Deactivate();
       cb(fpromise::error(fuchsia::bluetooth::ErrorCode::FAILED));
       return;
     }
@@ -1110,9 +1118,15 @@ void ProfileServer::OnChannelConnected(
     uint64_t ad_id,
     bt::l2cap::Channel::WeakPtr channel,
     const bt::sdp::DataElement& protocol_list) {
+  if (!channel.is_alive()) {
+    bt_log(INFO, "fidl", "Channel is dead; ignoring connection.");
+    return;
+  }
+
   auto it = current_advertised_.find(ad_id);
   if (it == current_advertised_.end()) {
-    // The receiver has disappeared, do nothing.
+    // The receiver has disappeared, deactivate the channel.
+    channel->Deactivate();
     return;
   }
 
@@ -1536,6 +1550,9 @@ std::optional<fuchsia::bluetooth::bredr::Channel> ProfileServer::ChannelToFidl(
     bt_log(INFO, "fidl", "ChannelToFidl: Using Socket for channel");
     auto sock = l2cap_socket_factory_.MakeSocketForChannel(
         channel, std::move(closed_cb));
+    if (!sock) {
+      return std::nullopt;
+    }
     fidl_chan.set_socket(std::move(sock));
   } else {
     bt_log(INFO, "fidl", "ChannelToFidl: Using Connection (FIDL) for channel");

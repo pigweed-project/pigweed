@@ -441,6 +441,9 @@ BrEdrConnectionManager::SearchId BrEdrConnectionManager::AddServiceSearch(
         [self, peer_id = connection.peer_id(), search_id = new_id](
             auto channel) {
           if (!self.is_alive()) {
+            if (channel.is_alive()) {
+              channel->Deactivate();
+            }
             return;
           }
           if (!channel.is_alive()) {
@@ -1004,6 +1007,9 @@ void BrEdrConnectionManager::CompleteConnectionSetup(
         l2cap::ChannelParameters(),
         [self, peer_id](auto channel) {
           if (!self.is_alive()) {
+            if (channel.is_alive()) {
+              channel->Deactivate();
+            }
             return;
           }
           if (!channel.is_alive()) {

@@ -305,6 +305,10 @@ class FakeAdapter final : public Adapter {
       return registered_services_;
     }
 
+    std::map<RegistrationHandle, RegisteredService>& registered_services() {
+      return registered_services_;
+    }
+
     const std::map<RegistrationHandle, RegisteredSearch>& registered_searches()
         const {
       return registered_searches_;

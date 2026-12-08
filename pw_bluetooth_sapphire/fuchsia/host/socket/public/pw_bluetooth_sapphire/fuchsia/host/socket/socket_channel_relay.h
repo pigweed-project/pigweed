@@ -81,6 +81,8 @@ class SocketChannelRelay final {
   // of |this| directly.
   [[nodiscard]] bool Activate();
 
+  const typename ChannelT::WeakPtr& channel() const { return channel_; }
+
  private:
   enum class RelayState {
     kActivating,

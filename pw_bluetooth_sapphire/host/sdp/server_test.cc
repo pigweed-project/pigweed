@@ -2435,6 +2435,113 @@ TEST_F(ServerTest, ContinuationCacheLruEviction) {
   EXPECT_EQ(kErrorResponse, err_packet.header().pdu_id);
 }
 
+TEST_F(ServerTest, AddConnectionDuplicateChannelDoesNotDeactivateSameChannel) {
+  auto chan = std::make_unique<l2cap::testing::FakeChannel>(
+      0x40, 0x41, kTestHandle1, bt::LinkType::kACL);
+  EXPECT_TRUE(server()->AddConnection(chan->GetWeakPtr()));
+  EXPECT_TRUE(chan->activated());
+  EXPECT_FALSE(chan->deactivated());
+
+  EXPECT_FALSE(server()->AddConnection(chan->GetWeakPtr()));
+  EXPECT_TRUE(chan->activated());
+  EXPECT_FALSE(chan->deactivated());
+}
+
+TEST_F(ServerTest, AddConnectionDuplicateIdDeactivatesDistinctChannel) {
+  auto chan1 = std::make_unique<l2cap::testing::FakeChannel>(
+      0x40, 0x41, kTestHandle1, bt::LinkType::kACL);
+  auto chan2 = std::make_unique<l2cap::testing::FakeChannel>(
+      0x40, 0x42, kTestHandle1, bt::LinkType::kACL);
+  EXPECT_TRUE(server()->AddConnection(chan1->GetWeakPtr()));
+  EXPECT_FALSE(server()->AddConnection(chan2->GetWeakPtr()));
+
+  EXPECT_TRUE(chan1->activated());
+  EXPECT_FALSE(chan1->deactivated());
+  EXPECT_FALSE(chan2->activated());
+  EXPECT_TRUE(chan2->deactivated());
+}
+
+TEST_F(ServerTest, AddConnectionActivationFailureDeactivatesChannel) {
+  auto chan = std::make_unique<l2cap::testing::FakeChannel>(
+      0x40, 0x41, kTestHandle1, bt::LinkType::kACL);
+  chan->set_activate_fails(true);
+
+  EXPECT_FALSE(server()->AddConnection(chan->GetWeakPtr()));
+  EXPECT_FALSE(chan->activated());
+  EXPECT_TRUE(chan->deactivated());
+}
+
+TEST_F(ServerTest, InboundSdpChannelDeactivatedWhenServerDestroyed) {
+  class CapturingSdpL2cap final : public l2cap::ChannelManager {
+   public:
+    using l2cap::ChannelManager::RegisterService;
+
+    void AttachInspect(inspect::Node&, std::string) override {}
+    void AddACLConnection(hci_spec::ConnectionHandle,
+                          pw::bluetooth::emboss::ConnectionRole,
+                          l2cap::LinkErrorCallback,
+                          l2cap::SecurityUpgradeCallback,
+                          fit::callback<void(BrEdrFixedChannels)>) override {}
+    LEFixedChannels AddLEConnection(hci_spec::ConnectionHandle,
+                                    pw::bluetooth::emboss::ConnectionRole,
+                                    l2cap::LinkErrorCallback,
+                                    l2cap::LEConnectionParameterUpdateCallback,
+                                    l2cap::SecurityUpgradeCallback) override {
+      return {};
+    }
+    void RemoveConnection(hci_spec::ConnectionHandle) override {}
+    void AssignLinkSecurityProperties(hci_spec::ConnectionHandle,
+                                      sm::SecurityProperties) override {}
+    void RequestConnectionParameterUpdate(
+        hci_spec::ConnectionHandle,
+        hci_spec::LEPreferredConnectionParameters,
+        l2cap::ConnectionParameterUpdateRequestCallback) override {}
+    l2cap::Channel::WeakPtr OpenFixedChannel(hci_spec::ConnectionHandle,
+                                             l2cap::ChannelId) override {
+      return l2cap::Channel::WeakPtr();
+    }
+    void OpenL2capChannel(hci_spec::ConnectionHandle,
+                          l2cap::Psm,
+                          l2cap::ChannelParameters,
+                          l2cap::ChannelCallback) override {}
+    bool RegisterService(bt::LinkType,
+                         l2cap::Psm psm,
+                         l2cap::ChannelParameters,
+                         l2cap::ChannelCallback channel_callback,
+                         sm::SecurityLevel) override {
+      if (psm == l2cap::kSDP) {
+        sdp_callback_ = channel_callback.share();
+      }
+      return true;
+    }
+    void UnregisterService(bt::LinkType, l2cap::Psm) override {}
+    WeakSelf<l2cap::internal::LogicalLink>::WeakPtr LogicalLinkForTesting(
+        hci_spec::ConnectionHandle) override {
+      return WeakSelf<l2cap::internal::LogicalLink>::WeakPtr();
+    }
+    std::optional<std::unique_ptr<l2cap::AutosniffSuppressInterface>>
+    SuppressAutosniff(hci_spec::ConnectionHandle, const char*) override {
+      return std::nullopt;
+    }
+
+    l2cap::ChannelCallback& sdp_callback() { return sdp_callback_; }
+
+   private:
+    l2cap::ChannelCallback sdp_callback_;
+  };
+
+  CapturingSdpL2cap capturing_l2cap;
+  auto ephemeral_server = std::make_unique<Server>(&capturing_l2cap);
+  ASSERT_TRUE(capturing_l2cap.sdp_callback());
+  ephemeral_server.reset();
+
+  auto chan = std::make_unique<l2cap::testing::FakeChannel>(
+      0x40, 0x41, kTestHandle1, bt::LinkType::kACL);
+  capturing_l2cap.sdp_callback()(chan->GetWeakPtr());
+  EXPECT_FALSE(chan->activated());
+  EXPECT_TRUE(chan->deactivated());
+}
+
 #undef SDP_ERROR_RSP
 #undef UINT32_AS_LE_BYTES
 

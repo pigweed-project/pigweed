@@ -5378,6 +5378,74 @@ TEST_F(BrEdrConnectionManagerTest, AddServiceSearchAll) {
   QueueDisconnection(kConnectionHandle);
 }
 
+TEST_F(BrEdrConnectionManagerTest,
+       AddServiceSearchDeactivatesChannelWhenManagerDestroyed) {
+  QueueSuccessfulIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  l2cap::testing::FakeChannel::WeakPtr sdp_chan;
+  l2cap()->set_channel_callback(
+      [&sdp_chan](auto new_chan) { sdp_chan = std::move(new_chan); });
+
+  l2cap()->ExpectOutboundL2capChannel(
+      kConnectionHandle, l2cap::kSDP, 0x40, 0x41, kChannelParams);
+  connmgr()->AddServiceSearch(
+      sdp::profile::kAudioSink, {}, [](auto, const auto&) {});
+
+  ASSERT_TRUE(sdp_chan.is_alive());
+  EXPECT_FALSE(sdp_chan->activated());
+  EXPECT_FALSE(sdp_chan->deactivated());
+
+  QueueDisconnection(kConnectionHandle);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kReadScanEnable, &kReadScanEnableRspBoth);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kWriteScanEnableInq, &kWriteScanEnableRsp);
+  SetConnectionManager(nullptr);
+
+  RunUntilIdle();
+  ASSERT_TRUE(sdp_chan.is_alive());
+  EXPECT_FALSE(sdp_chan->activated());
+  EXPECT_TRUE(sdp_chan->deactivated());
+}
+
+TEST_F(BrEdrConnectionManagerTest,
+       InterrogationServiceSearchDeactivatesChannelWhenManagerDestroyed) {
+  connmgr()->AddServiceSearch(
+      sdp::profile::kAudioSink, {}, [](auto, const auto&) {});
+
+  l2cap::testing::FakeChannel::WeakPtr sdp_chan;
+  pw::async::HeapDispatcher heap_dispatcher(dispatcher());
+  l2cap()->set_channel_callback([this, &sdp_chan, &heap_dispatcher](
+                                    auto new_chan) {
+    if (new_chan->id() != 0x40) {
+      return;
+    }
+    sdp_chan = std::move(new_chan);
+    (void)heap_dispatcher.Post([this](pw::async::Context, pw::Status status) {
+      if (status.ok()) {
+        QueueDisconnection(kConnectionHandle);
+        EXPECT_CMD_PACKET_OUT(
+            test_device(), kReadScanEnable, &kReadScanEnableRspBoth);
+        EXPECT_CMD_PACKET_OUT(
+            test_device(), kWriteScanEnableInq, &kWriteScanEnableRsp);
+        SetConnectionManager(nullptr);
+      }
+    });
+  });
+
+  QueueSuccessfulIncomingConn();
+  l2cap()->ExpectOutboundL2capChannel(
+      kConnectionHandle, l2cap::kSDP, 0x40, 0x41, kChannelParams);
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+
+  RunUntilIdle();
+  ASSERT_TRUE(sdp_chan.is_alive());
+  EXPECT_FALSE(sdp_chan->activated());
+  EXPECT_TRUE(sdp_chan->deactivated());
+}
+
 // An error is received via the HCI Command cb_status event
 TEST_F(BrEdrConnectionManagerTest, ConnectSinglePeerErrorStatus) {
   auto* peer = peer_cache()->NewPeer(kTestDevAddr, /*connectable=*/true);

@@ -64,7 +64,8 @@ class SocketFactory final {
   // the same Channel.
   //
   // Returns the new socket on success, and an invalid socket otherwise
-  // (including if |channel| is nullptr).
+  // (including if |channel| is nullptr). On failure, |channel| is deactivated
+  // unless it is already bound to a live socket.
   zx::socket MakeSocketForChannel(
       typename ChannelT::WeakPtr channel,
       fit::callback<void()> closed_callback = nullptr);
@@ -97,11 +98,16 @@ zx::socket SocketFactory<ChannelT>::MakeSocketForChannel(
   }
 
   const auto unique_id = channel->unique_id();
-  if (channel_to_relay_.find(unique_id) != channel_to_relay_.end()) {
+  if (auto iter = channel_to_relay_.find(unique_id);
+      iter != channel_to_relay_.end()) {
     bt_log(ERROR,
            "l2cap",
            "channel %u is already bound to a socket",
            channel->id());
+    const auto& existing = iter->second->channel();
+    if (!existing.is_alive() || &existing.get() != &channel.get()) {
+      channel->Deactivate();
+    }
     return zx::socket();
   }
 
@@ -114,6 +120,7 @@ zx::socket SocketFactory<ChannelT>::MakeSocketForChannel(
            "Failed to create socket for channel %u: %s",
            channel->unique_id(),
            zx_status_get_string(status));
+    channel->Deactivate();
     return zx::socket();
   }
 

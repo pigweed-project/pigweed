@@ -18,9 +18,12 @@
 
 #include "pw_bluetooth_sapphire/fake_lease_provider.h"
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/adapter_test_fixture.h"
+#include "pw_bluetooth_sapphire/internal/host/hci-spec/link_key.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/l2cap_defs.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/types.h"
+#include "pw_bluetooth_sapphire/internal/host/sm/smp.h"
+#include "pw_bluetooth_sapphire/internal/host/sm/types.h"
 
 namespace bthost {
 namespace {
@@ -115,6 +118,8 @@ class LowEnergyConnectionServerTest
         });
     client_ = handle.Bind();
   }
+
+  void DestroyServer() { server_.reset(); }
 
  private:
   pw::bluetooth_sapphire::testing::FakeLeaseProvider lease_provider_;
@@ -528,6 +533,77 @@ TEST_F(LowEnergyConnectionServerAutoStartTest, OpenL2capFailFlushTimeout) {
   ASSERT_TRUE(error);
   EXPECT_EQ(*error, ZX_ERR_INVALID_ARGS);
   EXPECT_FALSE(channel_client);
+}
+
+TEST_F(LowEnergyConnectionServerAutoStartTest,
+       ConnectL2capDeactivatesChannelWhenServerDestroyed) {
+  // ConnectL2cap() defaults to kEncrypted; store an LE bond so security upgrade
+  // encrypts with the cached LTK via FakeController instead of stalling in SMP
+  // pairing on FakeL2cap.
+  const bt::sm::SecurityProperties kSecurity(bt::sm::SecurityLevel::kEncrypted,
+                                             bt::sm::kMaxEncryptionKeySize,
+                                             /*secure_connections=*/false);
+  const bt::sm::LTK kLtk(kSecurity, bt::hci_spec::LinkKey());
+  ASSERT_TRUE(adapter()->peer_cache()->StoreLowEnergyBond(
+      peer_id(), bt::sm::PairingData{.peer_ltk = kLtk}));
+
+  // Hold a second connection ref so DestroyServer() does not drop the link
+  // ref_count to zero and remove the fake L2CAP connection (destroying
+  // fake_chan) before the posted ConnectL2cap callback runs.
+  std::unique_ptr<bt::gap::LowEnergyConnectionHandle> extra_conn_ref;
+  adapter()->le()->Connect(
+      peer_id(),
+      [&extra_conn_ref](
+          bt::gap::LowEnergyConnectionManager::ConnectionResult result) {
+        ASSERT_TRUE(result.is_ok());
+        extra_conn_ref = std::move(result).value();
+      },
+      bt::gap::LowEnergyConnectionOptions());
+  ASSERT_TRUE(extra_conn_ref);
+
+  constexpr bt::l2cap::Psm kPsm = 15;
+  constexpr bt::l2cap::ChannelParameters kExpectedChannelParameters{
+      .mode = bt::l2cap::CreditBasedFlowControlMode::kLeCreditBasedFlowControl,
+      .max_rx_sdu_size = std::nullopt,
+      .flush_timeout = std::nullopt,
+  };
+
+  l2cap()->ExpectOutboundL2capChannel(
+      connection_handle(), kPsm, 0x40, 0x41, kExpectedChannelParameters);
+
+  bt::l2cap::testing::FakeChannel::WeakPtr fake_chan;
+  pw::async::HeapDispatcher heap_dispatcher(pw_dispatcher());
+  l2cap()->set_channel_callback(
+      [this, &fake_chan, &heap_dispatcher](
+          bt::l2cap::testing::FakeChannel::WeakPtr chan) {
+        fake_chan = std::move(chan);
+        (void)heap_dispatcher.Post(
+            [this](pw::async::Context, pw::Status status) {
+              if (status.ok()) {
+                DestroyServer();
+              }
+            });
+      });
+
+  std::optional<zx_status_t> error;
+  fbt::ChannelPtr channel_client;
+  channel_client.set_error_handler([&](auto status) { error = status; });
+  auto request = std::move(fble::ConnectionConnectL2capRequest()
+                               .set_parameters(fbt::ChannelParameters())
+                               .set_psm(kPsm)
+                               .set_channel(channel_client.NewRequest()));
+
+  client()->ConnectL2cap(std::move(request));
+  RunLoopUntilIdle();
+
+  ASSERT_TRUE(error);
+  EXPECT_EQ(*error, ZX_ERR_INTERNAL);
+  ASSERT_TRUE(fake_chan.is_alive());
+  EXPECT_FALSE(fake_chan->activated());
+  EXPECT_TRUE(fake_chan->deactivated());
+
+  extra_conn_ref.reset();
+  RunLoopUntilIdle();
 }
 
 }  // namespace

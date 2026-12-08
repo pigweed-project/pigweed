@@ -95,6 +95,7 @@ bool FakeChannel::Activate(RxCallback rx_callback,
 }
 
 void FakeChannel::Deactivate() {
+  deactivated_ = true;
   closed_cb_ = {};
   rx_cb_ = {};
 }

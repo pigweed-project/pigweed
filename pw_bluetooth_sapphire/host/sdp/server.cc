@@ -244,8 +244,13 @@ Server::Server(l2cap::ChannelManager* l2cap)
       l2cap::kSDP,
       sdp_chan_params,
       [self = weak_ptr_factory_.GetWeakPtr()](auto channel) {
-        if (self.is_alive())
-          self->AddConnection(channel);
+        if (!self.is_alive()) {
+          if (channel.is_alive()) {
+            channel->Deactivate();
+          }
+          return;
+        }
+        self->AddConnection(channel);
       });
 
   // SDP is used by SDP server.
@@ -276,6 +281,10 @@ bool Server::AddConnection(l2cap::Channel::WeakPtr channel) {
   auto iter = channels_.find(chan_id);
   if (iter != channels_.end()) {
     bt_log(WARN, "sdp", "l2cap channel to %#.4x already connected", handle);
+    if (!iter->second.is_active() ||
+        &iter->second.get().get() != &channel.get()) {
+      channel->Deactivate();
+    }
     return false;
   }
 
@@ -297,6 +306,9 @@ bool Server::AddConnection(l2cap::Channel::WeakPtr channel) {
       });
   if (!activated) {
     bt_log(WARN, "sdp", "failed to activate channel (handle %#.4x)", handle);
+    if (channel.is_alive()) {
+      channel->Deactivate();
+    }
     return false;
   }
   self->channels_.emplace(chan_id, std::move(channel));

@@ -342,6 +342,9 @@ void LowEnergyConnectionServer::ConnectL2cap(
           "fidl",
           "%s (cb): Connection server was destroyed before callback completed.",
           kFuncName);
+      if (channel.is_alive()) {
+        channel->Deactivate();
+      }
       request.Close(ZX_ERR_INTERNAL);
       return;
     }
