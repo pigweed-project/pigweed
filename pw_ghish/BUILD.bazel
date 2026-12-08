@@ -132,6 +132,14 @@ copy_file(
 )
 
 copy_file(
+    name = "cipd_license",
+    src = "//:LICENSE",
+    out = "cipd/LICENSE",
+    allow_symlink = False,
+    target_compatible_with = incompatible_with_mcu(),
+)
+
+copy_file(
     name = "cipd_yaml",
     src = "cipd.yaml",
     out = "cipd/cipd.yaml",
@@ -146,6 +154,7 @@ filegroup(
     srcs = [
         ":cipd_gh_ish",
         ":cipd_ghish",
+        ":cipd_license",
         ":cipd_yaml",
     ],
     target_compatible_with = incompatible_with_mcu(),

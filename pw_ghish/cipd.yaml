@@ -18,3 +18,4 @@ data:
   - file: ghish
   # TODO: b/586589869 - Remove legacy gh-ish binary copy after rollout.
   - file: gh-ish
+  - file: LICENSE
