@@ -983,5 +983,32 @@ TEST(EmbossTest, LERemoteConnectionParameterRequest) {
   EXPECT_TRUE(neg_reply_writer.Ok());
 }
 
+template <typename WriterT>
+void VerifyLEConnectionCompleteErrorAllowsUnusedFields() {
+  std::array<uint8_t, WriterT::SizeInBytes()> buffer{};
+  WriterT writer(buffer.data(), buffer.size());
+
+  // Non-SUCCESS error event with all-zero unused fields passes Ok().
+  writer.status().Write(
+      emboss::StatusCode::CONNECTION_FAILED_TO_BE_ESTABLISHED);
+  EXPECT_TRUE(writer.Ok());
+
+  // Non-SUCCESS error event with out-of-range unused fields passes Ok().
+  writer.connection_handle().Write(0xFFFF);
+  writer.connection_interval().Write(0xFFFF);
+  writer.peripheral_latency().Write(0xFFFF);
+  writer.supervision_timeout().Write(0xFFFF);
+  EXPECT_TRUE(writer.Ok());
+}
+
+TEST(EmbossTest, LEConnectionCompleteErrorAllowsUnusedFields) {
+  VerifyLEConnectionCompleteErrorAllowsUnusedFields<
+      emboss::LEConnectionCompleteSubeventWriter>();
+  VerifyLEConnectionCompleteErrorAllowsUnusedFields<
+      emboss::LEEnhancedConnectionCompleteSubeventV1Writer>();
+  VerifyLEConnectionCompleteErrorAllowsUnusedFields<
+      emboss::LEEnhancedConnectionCompleteSubeventV2Writer>();
+}
+
 }  // namespace
 }  // namespace pw::bluetooth

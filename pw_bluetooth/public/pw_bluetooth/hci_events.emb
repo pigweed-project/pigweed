@@ -1874,14 +1874,15 @@ struct LEMetaEvent:
 struct LEConnectionCompleteSubevent:
   -- 7.7.65.1 LE Connection Complete event
   -- HCI_LE_Connection_Complete
-
+  -- Per Core Spec Vol 4, Part E, Section 4.5.1 (Table 4.1), parameters other
+  -- than status are not meaningful when status != SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || (connection_handle <= 0x0EFF && 0x0006 <= connection_interval <= 0x0C80 && peripheral_latency <= 0x01F3 && 0x000A <= supervision_timeout <= 0x0C80)]
   0     [+LEMetaEvent.$size_in_bytes]  LEMetaEvent                  le_meta_event
 
   $next [+1]                           hci.StatusCode               status
 
   $next [+2]                           UInt                         connection_handle
     -- Only the lower 12-bits are meaningful.
-    [requires: 0x0000 <= this <= 0x0EFF]
 
   $next [+1]                           hci.ConnectionRole           role
 
@@ -1893,15 +1894,12 @@ struct LEConnectionCompleteSubevent:
   $next [+2]                           UInt                         connection_interval
     -- Time: N * 1.25 ms
     -- Range: 7.5 ms to 4 s
-    [requires: 0x0006 <= this <= 0x0C80]
 
   $next [+2]                           UInt                         peripheral_latency
-    [requires: 0x0000 <= this <= 0x01F3]
 
   $next [+2]                           UInt                         supervision_timeout
     -- Time: N * 10 ms
     -- Range: 100 ms to 32 s
-    [requires: 0x000A <= this <= 0x0C80]
 
   $next [+1]                           LEClockAccuracy              central_clock_accuracy
     -- Only valid for a peripheral. On a central, this parameter shall be set to 0x00.
@@ -2038,11 +2036,12 @@ struct LERemoteConnectionParameterRequestSubevent:
 struct LEEnhancedConnectionCompleteSubeventV1:
   -- 7.7.65.10 LE Enhanced Connection Complete event
   -- HCI_LE_Enhanced_Connection_Complete
+  -- Per Core Spec Vol 4, Part E, Section 4.5.1 (Table 4.1), parameters other
+  -- than status are not meaningful when status != SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || (connection_handle <= 0x0EFF && 0x0006 <= connection_interval <= 0x0C80 && peripheral_latency <= 0x01F3 && 0x000A <= supervision_timeout <= 0x0C80)]
   0     [+LEMetaEvent.$size_in_bytes]  LEMetaEvent         le_meta_event
   $next [+1]                           hci.StatusCode      status
   $next [+2]                           UInt                connection_handle
-    [requires: 0x0000 <= this <= 0x0EFF]
-
   $next [+1]                           hci.ConnectionRole  role
   $next [+1]                           hci.LEAddressType   peer_address_type
   $next [+hci.BdAddr.$size_in_bytes]   hci.BdAddr          peer_address
@@ -2051,15 +2050,11 @@ struct LEEnhancedConnectionCompleteSubeventV1:
   $next [+2]                           UInt                connection_interval
     -- Time: N * 1.25 ms
     -- Range: 7.5 ms to 4 s
-    [requires: 0x0006 <= this <= 0x0C80]
 
   $next [+2]                           UInt                peripheral_latency
-    [requires: 0x0000 <= this <= 0x01F3]
-
   $next [+2]                           UInt                supervision_timeout
     -- Time: N * 10 ms
     -- Range: 100 ms to 32 s
-    [requires: 0x000A <= this <= 0x0C80]
 
   $next [+1]                           LEClockAccuracy     central_clock_accuracy
     -- Only valid for a peripheral. On a central, this parameter shall be set to 0x00.
@@ -2068,11 +2063,12 @@ struct LEEnhancedConnectionCompleteSubeventV1:
 struct LEEnhancedConnectionCompleteSubeventV2:
   -- 7.7.65.10 LE Enhanced Connection Complete event
   -- HCI_LE_Enhanced_Connection_Complete
+  -- Per Core Spec Vol 4, Part E, Section 4.5.1 (Table 4.1), parameters other
+  -- than status are not meaningful when status != SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || (connection_handle <= 0x0EFF && 0x0006 <= connection_interval <= 0x0C80 && peripheral_latency <= 0x01F3 && 0x000A <= supervision_timeout <= 0x0C80)]
   0     [+LEMetaEvent.$size_in_bytes]  LEMetaEvent         le_meta_event
   $next [+1]                           hci.StatusCode      status
   $next [+2]                           UInt                connection_handle
-    [requires: 0x0000 <= this <= 0x0EFF]
-
   $next [+1]                           hci.ConnectionRole  role
   $next [+1]                           hci.LEAddressType   peer_address_type
   $next [+hci.BdAddr.$size_in_bytes]   hci.BdAddr          peer_address
@@ -2081,15 +2077,11 @@ struct LEEnhancedConnectionCompleteSubeventV2:
   $next [+2]                           UInt                connection_interval
     -- Time: N * 1.25 ms
     -- Range: 7.5 ms to 4 s
-    [requires: 0x0006 <= this <= 0x0C80]
 
   $next [+2]                           UInt                peripheral_latency
-    [requires: 0x0000 <= this <= 0x01F3]
-
   $next [+2]                           UInt                supervision_timeout
     -- Time: N * 10 ms
     -- Range: 100 ms to 32 s
-    [requires: 0x000A <= this <= 0x0C80]
 
   $next [+1]                           LEClockAccuracy     central_clock_accuracy
     -- Only valid for a peripheral. On a central, this parameter shall be set to 0x00.
