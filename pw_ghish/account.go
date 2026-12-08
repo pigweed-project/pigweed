@@ -167,22 +167,14 @@ func FormatChangeReviewersAndAssignees(change *ChangeInfo) (assignees []string, 
 	return assignees, reviewers
 }
 
-const (
-	selfAccountCacheTTL    = 24 * time.Hour
-	selfAccountCacheEnvVar = "GHISH_ACCOUNT_CACHE"
-)
+const selfAccountCacheTTL = 24 * time.Hour
 
 type cachedSelfAccount struct {
 	Account AccountInfo `json:"account"`
 }
 
 func (cachedSelfAccount) CachePolicy() CachePolicy {
-	return CachePolicy{
-		Tier:       CachePersistent,
-		Name:       "accounts",
-		MaxTTL:     selfAccountCacheTTL,
-		DisableEnv: selfAccountCacheEnvVar,
-	}
+	return CachePolicy{Tier: CachePersistent, Name: "accounts", MaxTTL: selfAccountCacheTTL}
 }
 
 var defaultAccountCache = NewCache[string, cachedSelfAccount]()

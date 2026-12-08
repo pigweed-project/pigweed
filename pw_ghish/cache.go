@@ -50,20 +50,16 @@ const (
 	// unavailable or disabled. Requires MaxTTL > 0.
 	CacheRuntime
 	// CachePersistent stores non-secret metadata in the user cache directory
-	// ($GHISH_CACHE_DIR or $XDG_CACHE_HOME/ghish / os.UserCacheDir),
+	// ($XDG_CACHE_HOME/ghish / os.UserCacheDir),
 	// degrading to in-memory when unavailable or disabled.
 	CachePersistent
 )
 
-// CachePolicy declares the storage tier, unique name, TTL ceiling, and optional
-// per-cache disable environment variable for a Cacheable value type.
+// CachePolicy declares the storage tier, unique name, and TTL ceiling.
 type CachePolicy struct {
 	Tier   CacheTier
 	Name   string        // Unique cache name; "<Name>.json" on disk for persistent tiers.
 	MaxTTL time.Duration // 0 means no time-based expiry.
-	// DisableEnv names an optional env var that disables disk persistence for
-	// disk-backed tiers when set to "0".
-	DisableEnv string
 }
 
 // Cacheable is implemented on a value receiver by every type stored in a Cache,
@@ -91,11 +87,7 @@ func validateCachePolicy(p CachePolicy) {
 		panic(fmt.Sprintf("cache %q: negative MaxTTL %v", p.Name, p.MaxTTL))
 	}
 	switch p.Tier {
-	case CacheInMemory:
-		if p.DisableEnv != "" {
-			panic(fmt.Sprintf("cache %q: CacheInMemory does not support DisableEnv (%q)", p.Name, p.DisableEnv))
-		}
-	case CachePersistent:
+	case CacheInMemory, CachePersistent:
 	case CacheRuntime:
 		if p.MaxTTL <= 0 {
 			panic(fmt.Sprintf("cache %q: CacheRuntime requires MaxTTL > 0", p.Name))
@@ -111,10 +103,6 @@ func registerCache(entry registeredCache) {
 	for _, existing := range cacheRegistry {
 		if existing.Policy.Name == entry.Policy.Name {
 			panic(fmt.Sprintf("duplicate cache registration for name %q", entry.Policy.Name))
-		}
-		if entry.Policy.DisableEnv != "" && existing.Policy.DisableEnv == entry.Policy.DisableEnv {
-			panic(fmt.Sprintf("duplicate cache DisableEnv %q (%s and %s)",
-				entry.Policy.DisableEnv, existing.Policy.Name, entry.Policy.Name))
 		}
 	}
 	cacheRegistry = append(cacheRegistry, entry)
@@ -181,6 +169,9 @@ func setCacheEnv(env cacheEnv) cacheEnv {
 // absolute regular directory with mode 0700, or "" when CacheRuntime entries
 // must stay in memory.
 func defaultRuntimeCacheDir() string {
+	if cacheDisabledByEnv() {
+		return ""
+	}
 	var envVar string
 	switch runtimeGOOS {
 	case "linux":
@@ -218,11 +209,8 @@ func defaultRuntimeCacheDir() string {
 }
 
 func productionPersistentCacheDir() string {
-	if strings.TrimSpace(os.Getenv("GHISH_CACHE")) == "0" {
+	if cacheDisabledByEnv() {
 		return ""
-	}
-	if dir := strings.TrimSpace(os.Getenv("GHISH_CACHE_DIR")); dir != "" {
-		return dir
 	}
 	if xdg := strings.TrimSpace(os.Getenv("XDG_CACHE_HOME")); xdg != "" {
 		return filepath.Join(xdg, "ghish")
@@ -303,12 +291,12 @@ func NewCache[K comparable, V Cacheable]() *Cache[K, V] {
 	return c
 }
 
-func (c *Cache[K, V]) disabledByEnv() bool {
-	return c.policy.DisableEnv != "" && strings.TrimSpace(os.Getenv(c.policy.DisableEnv)) == "0"
+func cacheDisabledByEnv() bool {
+	return strings.TrimSpace(os.Getenv("GHISH_CACHE")) == "0"
 }
 
 func (c *Cache[K, V]) resolveStore(env cacheEnv) cacheStore[K, V] {
-	if c.disabledByEnv() {
+	if cacheDisabledByEnv() {
 		return noopStore[K, V]{}
 	}
 	var dir string
@@ -619,8 +607,7 @@ func ensureConfinedDir(dir string) (*os.Root, error) {
 	// synthesizes 0777 (or 0555) on directories and Chmod only toggles the
 	// read-only attribute without modifying ACLs. Persistent caching still
 	// works on Windows via *os.Root, relying on inherited per-user ACLs under
-	// %LocalAppData% (os.UserCacheDir) rather than enforcing 0700 on custom
-	// GHISH_CACHE_DIR paths.
+	// %LocalAppData% (os.UserCacheDir) rather than enforcing 0700.
 	if runtime.GOOS != "windows" {
 		info, err := root.Stat(".")
 		if err == nil && info.Mode().Perm()&0o077 != 0 {

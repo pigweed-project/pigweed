@@ -40,9 +40,6 @@ import (
 const (
 	maxSSOSessionLifetime     = 4 * time.Hour // matches git-remote-sso's 4h SSO ticket cap
 	maxIPRestrictionBodyBytes = 4096
-
-	hostCacheEnvVar       = "GHISH_HOST_CACHE"
-	ssoSessionCacheEnvVar = "GHISH_SSO_SESSION_CACHE"
 )
 
 // AdaptiveGerritStrategy routes googler-mode requests for a Google-hosted
@@ -319,12 +316,7 @@ type hostClassification struct {
 }
 
 func (hostClassification) CachePolicy() CachePolicy {
-	return CachePolicy{
-		Tier:       CachePersistent,
-		Name:       "hosts",
-		MaxTTL:     7 * 24 * time.Hour,
-		DisableEnv: hostCacheEnvVar,
-	}
+	return CachePolicy{Tier: CachePersistent, Name: "hosts", MaxTTL: 7 * 24 * time.Hour}
 }
 
 type hostCache struct {
@@ -470,12 +462,7 @@ type ssoSession struct {
 }
 
 func (ssoSession) CachePolicy() CachePolicy {
-	return CachePolicy{
-		Tier:       CacheRuntime,
-		Name:       "sso_sessions",
-		MaxTTL:     maxSSOSessionLifetime,
-		DisableEnv: ssoSessionCacheEnvVar,
-	}
+	return CachePolicy{Tier: CacheRuntime, Name: "sso_sessions", MaxTTL: maxSSOSessionLifetime}
 }
 
 var ssoSessions = NewCache[string, ssoSession]()

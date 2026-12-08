@@ -684,10 +684,6 @@ var hermeticAuthEnvVars = []string{
 	"LUCI_AUTH_CREDENTIAL_HELPER",
 	"LUCI_CONTEXT",
 	"GHISH_CACHE",
-	"GHISH_CACHE_DIR",
-	"GHISH_ACCOUNT_CACHE",
-	"GHISH_HOST_CACHE",
-	"GHISH_SSO_SESSION_CACHE",
 	"XDG_RUNTIME_DIR",
 	"XDG_CONFIG_HOME",
 	"GHISH_INVOKED_AS",
@@ -727,12 +723,7 @@ func WithTestCaches(t testing.TB, cfg TestCacheConfig) {
 	}
 	if cfg.PersistentDir != "" {
 		dir := cfg.PersistentDir
-		env.PersistentDir = func() string {
-			if strings.TrimSpace(os.Getenv("GHISH_CACHE")) == "0" {
-				return ""
-			}
-			return dir
-		}
+		env.PersistentDir = func() string { return dir }
 	}
 	prev := setCacheEnv(env)
 	resetAllCaches()

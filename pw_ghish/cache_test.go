@@ -49,18 +49,13 @@ func TestProductionPersistentCacheDir(t *testing.T) {
 	}{
 		{
 			name: "GHISH_CACHE=0 disables cache",
-			env:  map[string]string{"GHISH_CACHE": "0", "GHISH_CACHE_DIR": "/override", "XDG_CACHE_HOME": "/xdg"},
+			env:  map[string]string{"GHISH_CACHE": "0", "XDG_CACHE_HOME": "/xdg"},
 			want: "",
 		},
 		{
 			name: "GHISH_CACHE trimmed 0 disables cache",
-			env:  map[string]string{"GHISH_CACHE": " 0 ", "GHISH_CACHE_DIR": "/override"},
+			env:  map[string]string{"GHISH_CACHE": " 0 ", "XDG_CACHE_HOME": "/xdg"},
 			want: "",
-		},
-		{
-			name: "GHISH_CACHE_DIR overrides XDG_CACHE_HOME",
-			env:  map[string]string{"GHISH_CACHE_DIR": " /override ", "XDG_CACHE_HOME": "/xdg"},
-			want: "/override",
 		},
 		{
 			name: "XDG_CACHE_HOME overrides HOME",
@@ -79,7 +74,7 @@ func TestProductionPersistentCacheDir(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, k := range []string{
-				"GHISH_CACHE", "GHISH_CACHE_DIR", "XDG_CACHE_HOME", "HOME",
+				"GHISH_CACHE", "XDG_CACHE_HOME", "HOME",
 				"LocalAppData", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
 			} {
 				t.Setenv(k, tc.env[k])
@@ -136,9 +131,11 @@ func TestDefaultRuntimeCacheDir(t *testing.T) {
 		{name: "linux ignores TMPDIR", goos: "linux", env: map[string]string{"TMPDIR": good}},
 		{name: "darwin TMPDIR 0700 with trailing slash", goos: "darwin", env: map[string]string{"TMPDIR": good + "/"}, wantDir: filepath.Join(good, "ghish")},
 		{name: "darwin TMPDIR not 0700", goos: "darwin", env: map[string]string{"TMPDIR": groupReadable}},
+		{name: "linux GHISH_CACHE=0", goos: "linux", env: map[string]string{"XDG_RUNTIME_DIR": good, "GHISH_CACHE": "0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withHostRoleForTest(t, tc.goos, "", false)
+			t.Setenv("GHISH_CACHE", "")
 			t.Setenv("XDG_RUNTIME_DIR", "")
 			t.Setenv("TMPDIR", "")
 			for k, v := range tc.env {
@@ -156,12 +153,7 @@ type testPersistentItem struct {
 }
 
 func (testPersistentItem) CachePolicy() CachePolicy {
-	return CachePolicy{
-		Tier:       CachePersistent,
-		Name:       "test_items",
-		MaxTTL:     time.Hour,
-		DisableEnv: "GHISH_TEST_ITEMS_CACHE",
-	}
+	return CachePolicy{Tier: CachePersistent, Name: "test_items", MaxTTL: time.Hour}
 }
 
 type testMemKey struct {
@@ -503,14 +495,20 @@ func TestCache_DegradationAndDisableEnv(t *testing.T) {
 		}
 	})
 
-	t.Run("DisableEnv degrades persistent cache to memory and non-string keys work in memory", func(t *testing.T) {
+	t.Run("GHISH_CACHE=0 degrades disk caches to memory and non-string keys work", func(t *testing.T) {
 		fx := newCacheFixture(t, "")
-		t.Setenv("GHISH_TEST_ITEMS_CACHE", "0")
+		WithTestCaches(t, TestCacheConfig{RuntimeDir: fx.dir})
+		t.Setenv("GHISH_CACHE", "0")
 
 		pc := fx.newCache()
 		pc.Put("k", testPersistentItem{Label: "mem-only"})
 		if got, ok := pc.Get("k"); !ok || got.Label != "mem-only" {
-			t.Errorf("persistent cache with DisableEnv=0 Get(k) = (%+v, %v), want mem-only", got, ok)
+			t.Errorf("persistent cache with GHISH_CACHE=0 Get(k) = (%+v, %v), want mem-only", got, ok)
+		}
+		rc := newDetachedCache[string, ssoSession]()
+		rc.Put("host", ssoSession{BasicAuth: "tok"})
+		if got, ok := rc.Get("host"); !ok || got.BasicAuth != "tok" {
+			t.Errorf("runtime cache with GHISH_CACHE=0 Get(host) = (%+v, %v), want tok", got, ok)
 		}
 		fx.assertDirNotCreated()
 
@@ -532,7 +530,6 @@ func TestCache_ValidationPanics(t *testing.T) {
 		{name: "empty policy Name", fn: func() { validateCachePolicy(CachePolicy{Tier: CacheInMemory}) }},
 		{name: "path traversal Name", fn: func() { validateCachePolicy(CachePolicy{Tier: CacheInMemory, Name: "../escape"}) }},
 		{name: "negative MaxTTL", fn: func() { validateCachePolicy(CachePolicy{Tier: CacheInMemory, Name: "neg", MaxTTL: -time.Second}) }},
-		{name: "CacheInMemory with DisableEnv", fn: func() { validateCachePolicy(CachePolicy{Tier: CacheInMemory, Name: "mem", DisableEnv: "GHISH_X"}) }},
 		{name: "CacheRuntime without MaxTTL", fn: func() { validateCachePolicy(CachePolicy{Tier: CacheRuntime, Name: "rt"}) }},
 		{name: "unknown Tier", fn: func() { validateCachePolicy(CachePolicy{Name: "bad_tier"}) }},
 	} {
@@ -600,32 +597,19 @@ func TestCachePolicies_SecurityInvariants(t *testing.T) {
 	}
 
 	seenNames := make(map[string]bool)
-	seenDisableEnvs := make(map[string]string)
 	for _, rc := range registered {
 		p := rc.Policy
 		if seenNames[p.Name] {
 			t.Errorf("duplicate cache Name %q", p.Name)
 		}
 		seenNames[p.Name] = true
-		if p.DisableEnv != "" {
-			if prev, dup := seenDisableEnvs[p.DisableEnv]; dup {
-				t.Errorf("duplicate DisableEnv %q on %q and %q", p.DisableEnv, prev, p.Name)
-			}
-			seenDisableEnvs[p.DisableEnv] = p.Name
-		}
 		switch p.Tier {
 		case CachePersistent:
-			if p.DisableEnv == "" {
-				t.Errorf("CachePersistent %q must declare a per-cache DisableEnv", p.Name)
-			}
 			clear(visited)
 			inspectPersistentType(rc.ValueType, p.Name)
 		case CacheRuntime:
 			if p.MaxTTL <= 0 || p.MaxTTL > 4*time.Hour {
 				t.Errorf("CacheRuntime %q MaxTTL = %v, want within (0, 4h]", p.Name, p.MaxTTL)
-			}
-			if p.DisableEnv == "" {
-				t.Errorf("CacheRuntime %q must declare a per-cache DisableEnv", p.Name)
 			}
 		case CacheInMemory:
 		default:

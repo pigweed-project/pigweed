@@ -15,7 +15,6 @@
 package pw_ghish
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -523,28 +522,13 @@ func TestSelfAccountCache_DomainInvariants(t *testing.T) {
 		}
 	})
 
-	t.Run("GHISH_CACHE=0 and GHISH_ACCOUNT_CACHE=0 disable disk persistence", func(t *testing.T) {
-		for _, envVar := range []string{"GHISH_CACHE", selfAccountCacheEnvVar} {
-			t.Run(envVar, func(t *testing.T) {
-				dir := filepath.Join(t.TempDir(), "seeded")
-				WithTestCaches(t, TestCacheConfig{PersistentDir: dir})
-				tryWriteSelfAccountCache("pigweed-review.googlesource.com", AccountInfo{AccountID: 42})
-				defaultAccountCache.ResetMemory()
-
-				t.Setenv(envVar, "0")
-				if got := PeekSelfAccountCache("pigweed-review.googlesource.com"); got != nil {
-					t.Errorf("PeekSelfAccountCache with %s=0 = %+v, want nil (disk ignored)", envVar, got)
-				}
-				notCreated := filepath.Join(t.TempDir(), "disabled")
-				WithTestCaches(t, TestCacheConfig{PersistentDir: notCreated})
-				tryWriteSelfAccountCache("pigweed-review.googlesource.com", AccountInfo{AccountID: 43})
-				if got := PeekSelfAccountCache("pigweed-review.googlesource.com"); got == nil || got.AccountID != 43 {
-					t.Errorf("in-process PeekSelfAccountCache with %s=0 = %+v, want AccountID=43", envVar, got)
-				}
-				if _, err := os.Stat(notCreated); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("expected %s=0 never to touch disk at %s, stat err = %v", envVar, notCreated, err)
-				}
-			})
+	t.Run("GHISH_CACHE=0 disables disk persistence", func(t *testing.T) {
+		WithTestCaches(t, TestCacheConfig{PersistentDir: filepath.Join(t.TempDir(), "seeded")})
+		tryWriteSelfAccountCache("pigweed-review.googlesource.com", AccountInfo{AccountID: 42})
+		defaultAccountCache.ResetMemory()
+		t.Setenv("GHISH_CACHE", "0")
+		if got := PeekSelfAccountCache("pigweed-review.googlesource.com"); got != nil {
+			t.Errorf("PeekSelfAccountCache with GHISH_CACHE=0 = %+v, want nil", got)
 		}
 	})
 }
