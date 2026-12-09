@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstring>
+#include <limits>
 #include <type_traits>
 
 #include "pw_buf/buf.h"
@@ -76,6 +77,12 @@ inline constexpr bool kIsCopyableMessage =
 
 template <typename T>
 using EnableIfCopyableMessage = std::enable_if_t<kIsCopyableMessage<T>>;
+
+/// Sentinel returned by `MaxEncodedSize()` and `ReservationSize()` when a
+/// pre-reservation sizing pass fails (for example, when a PWPB encode callback
+/// returns an error). No valid serialized packet payload can reach `SIZE_MAX`.
+inline constexpr size_t kInvalidReservationSize =
+    std::numeric_limits<size_t>::max();
 
 /// Returns an upper bound on the number of bytes `value` serializes to.
 ///

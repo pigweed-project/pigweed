@@ -16,7 +16,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "pw_buf/buf.h"
@@ -330,6 +332,23 @@ TEST(PwpbSerialize, ReservationSizeForCallbackMessageIsExact) {
             2u + kPayload.size());
 }
 
+// Verifies that PwpbSerializer returns the invalid-size sentinel instead of
+// falling back to kMaxSizeBytes when a sizing callback fails, even when static
+// kMaxSizeBytes exceeds payload_limit.
+TEST(PwpbSerialize, FailingCallbackReturnsInvalidReservationSize) {
+  using LargeCallbackSerializer =
+      PwpbSerializer<&CallbackMessage::kMessageFields, 4096>;
+  CallbackMessage::Message msg{};
+  msg.name.SetEncoder(
+      [](CallbackMessage::StreamEncoder&) { return Status::DataLoss(); });
+
+  EXPECT_EQ(LargeCallbackSerializer::MaxEncodedSize(msg),
+            std::numeric_limits<size_t>::max());
+  EXPECT_EQ(LargeCallbackSerializer::ReservationSize(msg, /*payload_limit=*/16),
+            std::numeric_limits<size_t>::max());
+}
+
+// Verifies that an empty nested submessage serializes into an exact-size span.
 TEST(PwpbSerialize, SerializeEmptyNestedSubmessageInExactSizeBuffer) {
   ParentWithCallbackChild::Message msg{};
   msg.id = 7;
@@ -364,7 +383,7 @@ struct TooSmall {
 
 [[maybe_unused]] void SerializeWithMismatchedTable() {
   std::byte buffer[32] = {};
-  static_cast<void>(TestRequestSerde::Serialize(TooSmall{}, buffer));
+  std::ignore = TestRequestSerde::Serialize(TooSmall{}, buffer);
 }
 #endif  // PW_NC_TEST
 

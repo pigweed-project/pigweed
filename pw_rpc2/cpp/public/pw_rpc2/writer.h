@@ -310,6 +310,20 @@ class WriterBase : public CallHandle {
                                         std::move(reservation.call));
   }
 
+  template <typename Message>
+  [[nodiscard]] ReserveWriteFuture ReserveTyped(const Message& message,
+                                                bool is_response) const {
+    if (is_closed()) {
+      return is_response ? ReserveResponse(0) : ReserveMessage(0);
+    }
+    const size_t size =
+        internal::ReservationSize(message, max_write_size_bytes());
+    if (size == internal::kInvalidReservationSize) {
+      return ReserveWriteFuture::Failed(RpcStatus::DataError());
+    }
+    return is_response ? ReserveResponse(size) : ReserveMessage(size);
+  }
+
  private:
   void CleanupIfUnfinished() {
     if (has_call()) {
@@ -367,8 +381,7 @@ class Writer : public internal::WriterBase {
   template <typename M = Message,
             typename = internal::EnableIfCopyableMessage<M>>
   [[nodiscard]] WriteFuture<Message> Write(const Message& message) {
-    return WriteFuture<Message>(ReserveWrite(internal::ReservationSize(
-                                    message, max_write_size_bytes())),
+    return WriteFuture<Message>(ReserveTyped(message, /*is_response=*/false),
                                 message);
   }
 
@@ -377,8 +390,7 @@ class Writer : public internal::WriterBase {
   template <typename M = Message,
             typename = std::enable_if_t<!std::is_same_v<M, ConstBuf>>>
   [[nodiscard]] WriteFuture<Message> Write(Message&& message) {
-    return WriteFuture<Message>(ReserveWrite(internal::ReservationSize(
-                                    message, max_write_size_bytes())),
+    return WriteFuture<Message>(ReserveTyped(message, /*is_response=*/false),
                                 std::move(message));
   }
 
@@ -465,8 +477,7 @@ class UnaryWriter : public internal::WriterBase {
   template <typename M = Message,
             typename = internal::EnableIfCopyableMessage<M>>
   [[nodiscard]] WriteFuture<Message> Finish(const Message& response) {
-    return WriteFuture<Message>(ReserveFinish(internal::ReservationSize(
-                                    response, max_write_size_bytes())),
+    return WriteFuture<Message>(ReserveTyped(response, /*is_response=*/true),
                                 response);
   }
 
@@ -480,8 +491,7 @@ class UnaryWriter : public internal::WriterBase {
   template <typename M = Message,
             typename = std::enable_if_t<!std::is_same_v<M, ConstBuf>>>
   [[nodiscard]] WriteFuture<Message> Finish(Message&& response) {
-    return WriteFuture<Message>(ReserveFinish(internal::ReservationSize(
-                                    response, max_write_size_bytes())),
+    return WriteFuture<Message>(ReserveTyped(response, /*is_response=*/true),
                                 std::move(response));
   }
 

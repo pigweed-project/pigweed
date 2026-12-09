@@ -561,16 +561,23 @@ pw_add_test(pw_rpc2.cpp.generated_service_test
   SOURCES
     generated_service_test.cc
   PRIVATE_DEPS
+    pw_allocator.testing
     pw_async2
+    pw_async2.testing
     pw_buf
     pw_bytes
     pw_compilation_testing._pigweed_only_negative_compilation
     pw_polyfill
+    pw_protobuf
+    pw_result
     pw_rpc2.cpp
+    pw_rpc2.cpp._pwpb_serialize
     pw_rpc2.cpp._test_utils
     pw_rpc2.cpp.test_harness
     pw_rpc2.pw_rpc2_test_proto.pwpb_rpc2
     pw_rpc2.pw_rpc2_test_proto.raw_rpc2
+    pw_span
+    pw_status
   GROUPS
     modules
     pw_rpc2

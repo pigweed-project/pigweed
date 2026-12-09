@@ -67,14 +67,13 @@ void UnaryFutureBase::PendAndDeserialize(async2::Context& cx,
                                          SerializeFn serialize,
                                          void* result_out,
                                          DeserializeFn deserialize) {
-  auto poll = PendRaw(cx, request, serialize);
-  if (poll.IsPending()) {
-    return;
-  }
-  if (poll->ok()) {
-    deserialize(result_out, ConstByteSpan(**poll));
-  } else {
-    deserialize(result_out, poll->status());
+  if (async2::Poll<RpcResult<ConstBuf>> poll = PendRaw(cx, request, serialize);
+      poll.IsReady()) {
+    if (poll->ok()) {
+      deserialize(result_out, ConstByteSpan(**poll));
+    } else {
+      deserialize(result_out, poll->status());
+    }
   }
 }
 
@@ -107,11 +106,14 @@ ReserveWriteFuture GeneratedServiceClient::StartCall(
   // request and closes the client stream. Client- and bidirectional-streaming
   // calls send a start packet with no payload and leave the stream open.
   const bool single_request = !HasClientStream(type);
-  const size_t payload_size =
-      size_request != nullptr
-          ? size_request(request,
-                         call->max_write_size_bytes(sizeof(RequestWireFormat)))
-          : max_message_size;
+  size_t payload_size = max_message_size;
+  if (size_request != nullptr) {
+    payload_size = size_request(
+        request, call->max_write_size_bytes(sizeof(RequestWireFormat)));
+    if (payload_size == kInvalidReservationSize) {
+      return ReserveWriteFuture::Failed(RpcStatus::DataError());
+    }
+  }
   RpcResult<transport::ReserveWriteFuture> reservation =
       call->ReserveWrite(sizeof(RequestWireFormat), payload_size);
   if (!reservation.ok()) {

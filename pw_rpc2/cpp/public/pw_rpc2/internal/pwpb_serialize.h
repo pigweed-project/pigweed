@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstddef>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -102,8 +103,7 @@ struct PwpbSerializer {
   template <typename MessageType>
   static constexpr size_t MaxEncodedSize(const MessageType& value) {
     if constexpr (kHasCallbacks) {
-      const StatusWithSize result = PwpbSerde<kTable>::EncodedSizeBytes(value);
-      return result.ok() ? result.size() : kMaxSizeBytes;
+      return ExactEncodedSize(value);
     } else {
       return kMaxSizeBytes;
     }
@@ -124,10 +124,9 @@ struct PwpbSerializer {
       if (kMaxSizeBytes <= payload_limit) {
         return kMaxSizeBytes;
       }
-      const StatusWithSize result = PwpbSerde<kTable>::EncodedSizeBytes(value);
-      return result.ok() ? result.size() : kMaxSizeBytes;
+      return ExactEncodedSize(value);
     } else {
-      static_cast<void>(payload_limit);
+      std::ignore = payload_limit;
       return MaxEncodedSize(value);
     }
   }
@@ -141,6 +140,13 @@ struct PwpbSerializer {
   template <typename MessageType>
   static Result<MessageType> Deserialize(span<const std::byte> source) {
     return PwpbSerde<kTable>::template Deserialize<MessageType>(source);
+  }
+
+ private:
+  template <typename MessageType>
+  static constexpr size_t ExactEncodedSize(const MessageType& value) {
+    const StatusWithSize result = PwpbSerde<kTable>::EncodedSizeBytes(value);
+    return result.ok() ? result.size() : kInvalidReservationSize;
   }
 };
 

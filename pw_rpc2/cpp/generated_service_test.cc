@@ -28,14 +28,22 @@
 #include <type_traits>
 #include <utility>
 
+#include "pw_allocator/testing.h"
 #include "pw_async2/await.h"
 #include "pw_async2/context.h"
+#include "pw_async2/dispatcher_for_test.h"
 #include "pw_async2/poll.h"
 #include "pw_buf/buf.h"
 #include "pw_bytes/span.h"
 #include "pw_compilation_testing/negative_compilation.h"
 #include "pw_polyfill/language_feature_macros.h"
+#include "pw_protobuf/encoder.h"
+#include "pw_protobuf/internal/codegen.h"
+#include "pw_protobuf/stream_decoder.h"
+#include "pw_result/result.h"
 #include "pw_rpc2/client.h"
+#include "pw_rpc2/internal/pwpb_serialize.h"
+#include "pw_rpc2/internal/server_task.h"
 #include "pw_rpc2/internal/service_info.h"
 #include "pw_rpc2/internal/test_utils.h"
 #include "pw_rpc2/reader.h"
@@ -46,6 +54,9 @@
 #include "pw_rpc2/writer.h"
 #include "pw_rpc2_test_pb/pw_rpc2_test.pwpb.rpc2.h"
 #include "pw_rpc2_test_pb/pw_rpc2_test.raw.rpc2.h"
+#include "pw_span/span.h"
+#include "pw_status/status.h"
+#include "pw_status/status_with_size.h"
 #include "pw_unit_test/framework.h"
 
 namespace pw::rpc2::test {
@@ -653,6 +664,145 @@ TEST_F(RawMemberServiceTest, Unary) { TestUnary(); }
 TEST_F(RawMemberServiceTest, ServerStreaming) { TestServerStreaming(); }
 TEST_F(RawMemberServiceTest, ClientStreaming) { TestClientStreaming(); }
 TEST_F(RawMemberServiceTest, BidiStreaming) { TestBidiStreaming(); }
+
+struct CopyableFailingUnaryResponse {
+  size_t reservation_size = internal::kInvalidReservationSize;
+  bool* size_called = nullptr;
+  bool* serialize_called = nullptr;
+
+  struct Serializer {
+    static constexpr bool kHasCallbacks = false;
+
+    static size_t MaxEncodedSize(const CopyableFailingUnaryResponse& msg) {
+      if (msg.size_called != nullptr) {
+        *msg.size_called = true;
+      }
+      return msg.reservation_size;
+    }
+
+    static size_t ReservationSize(const CopyableFailingUnaryResponse& msg,
+                                  size_t) {
+      return MaxEncodedSize(msg);
+    }
+
+    static StatusWithSize Serialize(const CopyableFailingUnaryResponse& msg,
+                                    ByteSpan) {
+      if (msg.serialize_called != nullptr) {
+        *msg.serialize_called = true;
+      }
+      return StatusWithSize::DataLoss();
+    }
+
+    template <typename T>
+    static Result<T> Deserialize(ConstByteSpan) {
+      return Status::DataLoss();
+    }
+  };
+};
+
+struct PwpbCallbackResponseBody {
+  ::pw::protobuf::Callback<::pw::protobuf::StreamEncoder,
+                           ::pw::protobuf::StreamDecoder>
+      payload;
+};
+
+constexpr ::pw::protobuf::internal::MessageField kCallbackResponseField = {
+    1,
+    ::pw::protobuf::WireType::kDelimited,
+    sizeof(char),
+    static_cast<::pw::protobuf::internal::VarintType>(0),
+    /*is_string=*/true,
+    /*is_fixed_size=*/false,
+    /*is_repeated=*/false,
+    /*is_optional=*/false,
+    ::pw::protobuf::internal::CallbackType::kSingleField,
+    offsetof(PwpbCallbackResponseBody, payload),
+    sizeof(PwpbCallbackResponseBody::payload),
+    nullptr,
+};
+
+inline constexpr ::pw::span<const ::pw::protobuf::internal::MessageField>
+    kPwpbCallbackResponseFields(&kCallbackResponseField, 1);
+
+struct PwpbCallbackResponse : PwpbCallbackResponseBody {
+  using Serializer =
+      ::pw::rpc2::internal::PwpbSerializer<&kPwpbCallbackResponseFields, 4096>;
+};
+
+// Verifies that UnaryWriter::Finish(const Message&) and
+// UnaryWriter::Finish(Message&&) return RpcStatus::DataError when message
+// sizing fails (including PWPB EncodedSizeBytes callback failures) and skip
+// sizing callbacks once is_closed() is true.
+TEST(GeneratedService,
+     UnaryWriterFinishPropagatesSizingErrorAndSkipsSizingWhenClosed) {
+  ::pw::allocator::test::AllocatorForTest<16384> allocator;
+  ::pw::async2::DispatcherForTest dispatcher;
+  internal::ServerTask server(allocator, dispatcher);
+  auto [conn, raw_conn] = MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ServerConnectionTask>(
+      allocator, internal::EstablishedConnection{conn}, allocator, server);
+  ASSERT_NE(connection_task, nullptr);
+
+  auto call1 = StartServerCall(*connection_task, 901u);
+  auto const_responder = internal::CallAccess::Create<
+      ::pw::rpc2::UnaryWriter<CopyableFailingUnaryResponse>>(call1);
+
+  bool const_sized = false;
+  bool const_serialized = false;
+  const CopyableFailingUnaryResponse bad_const_resp{
+      .size_called = &const_sized,
+      .serialize_called = &const_serialized,
+  };
+  EXPECT_EQ(RunToCompletion(dispatcher, const_responder.Finish(bad_const_resp)),
+            RpcStatus::DataError());
+  EXPECT_TRUE(const_sized);
+  EXPECT_FALSE(const_serialized);
+  EXPECT_FALSE(const_responder.is_closed());
+
+  const_responder.Cancel();
+  ASSERT_TRUE(const_responder.is_closed());
+  bool closed_const_sized = false;
+  const CopyableFailingUnaryResponse closed_const_resp{
+      .size_called = &closed_const_sized,
+  };
+  EXPECT_EQ(
+      RunToCompletion(dispatcher, const_responder.Finish(closed_const_resp)),
+      RpcStatus::Cancelled());
+  EXPECT_FALSE(closed_const_sized);
+
+  auto call2 = StartServerCall(*connection_task, 902u);
+  auto pwpb_responder = internal::CallAccess::Create<
+      ::pw::rpc2::UnaryWriter<PwpbCallbackResponse>>(call2);
+
+  bool pwpb_sized = false;
+  PwpbCallbackResponse bad_pwpb_resp{};
+  bad_pwpb_resp.payload.SetEncoder(
+      [&pwpb_sized](::pw::protobuf::StreamEncoder&) {
+        pwpb_sized = true;
+        return Status::DataLoss();
+      });
+  EXPECT_EQ(RunToCompletion(dispatcher,
+                            pwpb_responder.Finish(std::move(bad_pwpb_resp))),
+            RpcStatus::DataError());
+  EXPECT_TRUE(pwpb_sized);
+  EXPECT_FALSE(pwpb_responder.is_closed());
+
+  pwpb_responder.Cancel();
+  ASSERT_TRUE(pwpb_responder.is_closed());
+  bool closed_pwpb_sized = false;
+  PwpbCallbackResponse closed_pwpb_resp{};
+  closed_pwpb_resp.payload.SetEncoder(
+      [&closed_pwpb_sized](::pw::protobuf::StreamEncoder&) {
+        closed_pwpb_sized = true;
+        return Status::DataLoss();
+      });
+  EXPECT_EQ(RunToCompletion(dispatcher,
+                            pwpb_responder.Finish(std::move(closed_pwpb_resp))),
+            RpcStatus::Cancelled());
+  EXPECT_FALSE(closed_pwpb_sized);
+
+  connection_task->Deregister();
+}
 
 // =============================================================================
 // Negative compilation tests

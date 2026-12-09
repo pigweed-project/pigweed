@@ -13,6 +13,7 @@
 // the License.
 
 #include <cstddef>
+#include <limits>
 #include <utility>
 
 #include "pw_allocator/testing.h"
@@ -538,6 +539,214 @@ TEST(GeneratedRawClientTest, BidiStreamExchangesMessages) {
   invocation.Finish();
   auto end = test::RunToCompletion(dispatcher, stream->reader().Read());
   EXPECT_EQ(end.status(), RpcStatus::EndOfStream());
+}
+
+struct CustomSizedTestMessage {
+  size_t reservation_size = 8u;
+  Status serialize_status = OkStatus();
+  bool* size_called = nullptr;
+  bool* serialize_called = nullptr;
+
+  struct Serializer {
+    static constexpr bool kHasCallbacks = false;
+    static size_t MaxEncodedSize(const CustomSizedTestMessage& msg) {
+      if (msg.size_called != nullptr) {
+        *msg.size_called = true;
+      }
+      return msg.reservation_size;
+    }
+    static size_t ReservationSize(const CustomSizedTestMessage& msg, size_t) {
+      return MaxEncodedSize(msg);
+    }
+    static StatusWithSize Serialize(const CustomSizedTestMessage& msg,
+                                    ByteSpan) {
+      if (msg.serialize_called != nullptr) {
+        *msg.serialize_called = true;
+      }
+      if (!msg.serialize_status.ok()) {
+        return StatusWithSize(msg.serialize_status, 0);
+      }
+      return StatusWithSize(msg.reservation_size);
+    }
+    template <typename T>
+    static Result<T> Deserialize(ConstByteSpan) {
+      return Status::DataLoss();
+    }
+  };
+};
+
+class CustomSizedServiceClient final : public internal::GeneratedServiceClient {
+ public:
+  explicit CustomSizedServiceClient(const Client& client)
+      : internal::GeneratedServiceClient(client, /*service_id=*/98u) {}
+
+  ClientStreamFuture<CustomSizedTestMessage, EchoResponse> OpenClientStream()
+      const {
+    return CallClientStream<CustomSizedTestMessage, EchoResponse>(
+        /*method_id=*/1u);
+  }
+};
+
+// Verifies that the const-lvalue Writer::Write(const Message&) overload
+// propagates sizing failures as DataError, tracks WriteFutureBase::is_complete,
+// and reports RpcStatus::MessageTooLarge for valid oversized messages.
+TEST(GeneratedPwpbClientTest,
+     ConstLvalueWriteAndOversizedMessageReportExpectedStatuses) {
+  allocator::test::AllocatorForTest<16384> allocator;
+  async2::DispatcherForTest dispatcher;
+
+  auto peer = test::MakeMockPeer(dispatcher, allocator);
+  CustomSizedServiceClient failing_client(peer.client());
+
+  auto stream =
+      test::RunToCompletion(dispatcher, failing_client.OpenClientStream());
+  PW_TEST_ASSERT_OK(stream);
+
+  bool lvalue_sized = false;
+  bool lvalue_serialized = false;
+  const CustomSizedTestMessage const_msg{
+      .reservation_size = internal::kInvalidReservationSize,
+      .size_called = &lvalue_sized,
+      .serialize_called = &lvalue_serialized,
+  };
+  WriteFuture<CustomSizedTestMessage> lvalue_fut =
+      stream->writer().Write(const_msg);
+  EXPECT_FALSE(lvalue_fut.is_complete());
+  async2::FutureTask<WriteFuture<CustomSizedTestMessage>&> lvalue_task(
+      lvalue_fut);
+  dispatcher.Post(lvalue_task);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(lvalue_task.has_value());
+  EXPECT_TRUE(lvalue_fut.is_complete());
+  EXPECT_TRUE(lvalue_sized);
+  EXPECT_FALSE(lvalue_serialized);
+  EXPECT_EQ(lvalue_task.value(), RpcStatus::DataError());
+
+  CustomSizedServiceClient custom_client(peer.client());
+  auto custom_stream =
+      test::RunToCompletion(dispatcher, custom_client.OpenClientStream());
+  PW_TEST_ASSERT_OK(custom_stream);
+
+  const CustomSizedTestMessage huge_msg{
+      .reservation_size = std::numeric_limits<size_t>::max() - 1u,
+  };
+  EXPECT_EQ(test::RunToCompletion(dispatcher,
+                                  custom_stream->writer().Write(huge_msg)),
+            RpcStatus::MessageTooLarge());
+
+  const CustomSizedTestMessage exhaust_msg{
+      .reservation_size = 4u,
+      .serialize_status = Status::ResourceExhausted(),
+  };
+  WriteFuture<CustomSizedTestMessage> exhaust_fut =
+      custom_stream->writer().Write(exhaust_msg);
+  EXPECT_FALSE(exhaust_fut.is_complete());
+  async2::FutureTask<WriteFuture<CustomSizedTestMessage>&> exhaust_task(
+      exhaust_fut);
+  dispatcher.Post(exhaust_task);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(exhaust_task.has_value());
+  EXPECT_TRUE(exhaust_fut.is_complete());
+  EXPECT_EQ(exhaust_task.value(), RpcStatus::MessageTooLarge());
+}
+
+struct FailingSizingMessage {
+  bool* size_called = nullptr;
+  bool* serialize_called = nullptr;
+
+  struct Serializer {
+    static constexpr bool kHasCallbacks = true;
+
+    static size_t MaxEncodedSize(const FailingSizingMessage& msg) {
+      if (msg.size_called != nullptr) {
+        *msg.size_called = true;
+      }
+      return std::numeric_limits<size_t>::max();
+    }
+
+    static size_t ReservationSize(const FailingSizingMessage& msg, size_t) {
+      return MaxEncodedSize(msg);
+    }
+
+    static StatusWithSize Serialize(const FailingSizingMessage& msg, ByteSpan) {
+      if (msg.serialize_called != nullptr) {
+        *msg.serialize_called = true;
+      }
+      return StatusWithSize::DataLoss();
+    }
+
+    template <typename T>
+    static Result<T> Deserialize(ConstByteSpan) {
+      return Status::DataLoss();
+    }
+  };
+};
+
+class FailingSizingTestClient final : public internal::GeneratedServiceClient {
+ public:
+  explicit FailingSizingTestClient(const Client& client)
+      : internal::GeneratedServiceClient(client, /*service_id=*/99u) {}
+
+  UnaryFuture<FailingSizingMessage, EchoResponse> StartUnaryCall(
+      FailingSizingMessage&& request) const {
+    return CallUnary<FailingSizingMessage, EchoResponse>(/*method_id=*/1u,
+                                                         std::move(request));
+  }
+
+  ClientStreamFuture<FailingSizingMessage, EchoResponse> OpenClientStream()
+      const {
+    return CallClientStream<FailingSizingMessage, EchoResponse>(
+        /*method_id=*/2u);
+  }
+};
+
+// Verifies that client start calls and typed writers report
+// RpcStatus::DataError instead of RpcStatus::MessageTooLarge when
+// pre-reservation message sizing fails, and skip sizing callbacks when the
+// writer is already closed.
+TEST(GeneratedPwpbClientTest, SizingFailureReportsDataErrorInsteadOfTooLarge) {
+  allocator::test::AllocatorForTest<16384> allocator;
+  async2::DispatcherForTest dispatcher;
+
+  auto peer = test::MakeMockPeer(dispatcher, allocator);
+  FailingSizingTestClient client(peer.client());
+
+  bool unary_sized = false;
+  bool unary_serialized = false;
+  auto unary_res =
+      test::RunToCompletion(dispatcher,
+                            client.StartUnaryCall(FailingSizingMessage{
+                                .size_called = &unary_sized,
+                                .serialize_called = &unary_serialized,
+                            }));
+  EXPECT_TRUE(unary_sized);
+  EXPECT_FALSE(unary_serialized);
+  EXPECT_EQ(unary_res.status(), RpcStatus::DataError());
+
+  auto stream = test::RunToCompletion(dispatcher, client.OpenClientStream());
+  PW_TEST_ASSERT_OK(stream);
+
+  bool writer_sized = false;
+  bool writer_serialized = false;
+  RpcStatus write_status =
+      test::RunToCompletion(dispatcher,
+                            stream->writer().Write(FailingSizingMessage{
+                                .size_called = &writer_sized,
+                                .serialize_called = &writer_serialized,
+                            }));
+  EXPECT_TRUE(writer_sized);
+  EXPECT_FALSE(writer_serialized);
+  EXPECT_EQ(write_status, RpcStatus::DataError());
+
+  // Once cancelled, Write() must report Cancelled without running sizing.
+  stream->writer().Cancel();
+  bool closed_sized = false;
+  RpcStatus cancelled_status = test::RunToCompletion(
+      dispatcher,
+      stream->writer().Write(
+          FailingSizingMessage{.size_called = &closed_sized}));
+  EXPECT_FALSE(closed_sized);
+  EXPECT_EQ(cancelled_status, RpcStatus::Cancelled());
 }
 
 }  // namespace

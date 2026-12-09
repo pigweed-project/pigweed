@@ -602,14 +602,21 @@ pw_test("generated_service_test") {
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
     ":cpp",
+    ":pwpb_serialize",
     ":test_harness",
     ":test_utils",
+    "$dir_pw_allocator:testing",
+    "$dir_pw_async2:testing",
     "$dir_pw_rpc2:pw_rpc2_test_proto.pwpb_rpc2",
     "$dir_pw_rpc2:pw_rpc2_test_proto.raw_rpc2",
     dir_pw_async2,
     dir_pw_buf,
     dir_pw_bytes,
     dir_pw_polyfill,
+    dir_pw_protobuf,
+    dir_pw_result,
+    dir_pw_span,
+    dir_pw_status,
   ]
   sources = [ "generated_service_test.cc" ]
   negative_compilation_tests = true
