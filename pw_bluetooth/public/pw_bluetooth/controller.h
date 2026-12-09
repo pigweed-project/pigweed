@@ -48,9 +48,14 @@ class Controller {
     // Bits 4-31 reserved.
   };
 
+  // Coding formats for configuring SCO over HCI.
   enum class ScoCodingFormat : uint8_t {
     kCvsd,
+    // Kept for wire/API compatibility. In-band SCO over HCI should usually use
+    // `kTransparent` instead of `kMsbc` when the host encodes mSBC frames.
     kMsbc,
+    // Transparent (un-transcoded) SCO data, e.g. host-encoded mSBC over HCI.
+    kTransparent,
   };
 
   enum class ScoEncoding : uint8_t {
