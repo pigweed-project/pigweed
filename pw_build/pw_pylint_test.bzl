@@ -178,12 +178,10 @@ def pw_pylint_test_suite(name):
         deps = [
             # Internal py_library dep
             name + "_py_lib_dep",
-            # External py_library dep
+            # External py_library + well-known types protobuf dep
             "@com_google_protobuf//:protobuf_python",
             # Internal protobuf dep
             "//pw_protobuf:common_py_pb2",
-            # External protobuf dep
-            "@com_google_protobuf//:well_known_types_py_pb2",
             # Internal runfiles dep
             name + "_py_lib_dep_runfiles",
             # External runfiles dep
