@@ -2728,7 +2728,7 @@ TEST_F(ClientTest, WriteRequestExceedsMtu) {
 
   RunUntilIdle();
 
-  EXPECT_EQ(ToResult(HostError::kPacketMalformed), status);
+  EXPECT_EQ(ToResult(HostError::kInvalidParameters), status);
 }
 
 TEST_F(ClientTest, WriteRequestError) {
@@ -2807,7 +2807,7 @@ TEST_F(ClientTest, PrepareWriteRequestExceedsMtu) {
 
   RunUntilIdle();
 
-  EXPECT_EQ(ToResult(HostError::kPacketMalformed), status);
+  EXPECT_EQ(ToResult(HostError::kInvalidParameters), status);
 }
 
 TEST_F(ClientTest, PrepareWriteRequestError) {
@@ -2908,6 +2908,21 @@ TEST_F(ClientTest, ExecuteWriteRequestCancelSuccess) {
   EXPECT_FALSE(fake_chan()->link_error());
 }
 
+TEST_F(ClientTest, ExecuteWriteRequestExceedsMtu) {
+  constexpr uint16_t kMtu =
+      sizeof(att::OpCode) + sizeof(att::ExecuteWriteRequestParams) - 1;
+  att()->set_mtu(kMtu);
+
+  std::optional<att::Result<>> status;
+  // No packet should be sent.
+  client()->ExecuteWriteRequest(
+      att::ExecuteWriteFlag::kWritePending,
+      [&status](att::Result<> cb_status) { status = cb_status; });
+  RunUntilIdle();
+  ASSERT_TRUE(status.has_value());
+  EXPECT_EQ(ToResult(HostError::kFailed), *status);
+}
+
 // ExecutePrepareWrites should send each QueuedWrite request in the
 // PrepareWriteQueue as a PrepareWriteRequest then finally send an ExecuteWrite.
 TEST_F(ClientTest, ExecutePrepareWritesSuccess) {
@@ -2979,8 +2994,8 @@ TEST_F(ClientTest, ExecutePrepareWritesSuccess) {
 }
 
 // When the PreparedWrite request exceeds the mtu, the client should
-// automatically send a kCancellAll request.
-TEST_F(ClientTest, ExecutePrepareWritesMalformedFailure) {
+// automatically send a kCancelAll request.
+TEST_F(ClientTest, ExecutePrepareWritesExceedsMtuFailure) {
   const auto kHandle = 0x0001;
   const auto kOffset = 0;
   constexpr size_t kMtu = 7;
@@ -3004,8 +3019,8 @@ TEST_F(ClientTest, ExecutePrepareWritesMalformedFailure) {
                        'f',
                        'o'  // value: "fo"
       );
-  // The second request is malformed, the client should send an ExecuteWrite
-  // instead of the malformed PrepareWrite.
+  // The second request exceeds the MTU, so the client should send an
+  // ExecuteWrite instead of the oversized PrepareWrite.
   const StaticByteBuffer kExpectedPrep2(0x16,  // opcode: prepare write request
                                         0x01,
                                         0x00,  // handle: 0x0001
@@ -3038,7 +3053,7 @@ TEST_F(ClientTest, ExecutePrepareWritesMalformedFailure) {
   client()->ExecutePrepareWrites(
       std::move(prep_write_queue), ReliableMode::kDisabled, cb);
   RunUntilIdle();
-  EXPECT_EQ(ToResult(HostError::kPacketMalformed), status);
+  EXPECT_EQ(ToResult(HostError::kInvalidParameters), status);
 }
 
 // When the PreparedWrite receives an error response, the client should
@@ -3552,6 +3567,122 @@ TEST_F(ClientTest, ExecutePrepareWritesReliableOffsetMismatchError) {
   EXPECT_PACKET_OUT(kExpectedExec, &kExecResponse);
   RunUntilIdle();
   EXPECT_EQ(ToResult(HostError::kNotReliable), status);
+  EXPECT_FALSE(fake_chan()->link_error());
+}
+
+// If ReliableMode is enabled and a queued PreparedWrite request exceeds the
+// MTU, the client should send a kCancelAll request and preserve
+// kInvalidParameters instead of overwriting it with kNotReliable.
+TEST_F(ClientTest, ExecutePrepareWritesReliableExceedsMtuFailure) {
+  const auto kHandle = 0x0001;
+  const auto kOffset = 0;
+  constexpr size_t kMtu = 7;
+  const StaticByteBuffer kValue1('f', 'o');
+  const StaticByteBuffer kValue2('b', 'a', 'r');
+
+  const StaticByteBuffer kExpectedPrep1(0x16,  // opcode: prepare write request
+                                        0x01,
+                                        0x00,  // handle: 0x0001
+                                        0x00,
+                                        0x00,  // offset: 0x0000
+                                        'f',
+                                        'o'  // value: "fo"
+  );
+  const auto kResponse1 =
+      StaticByteBuffer(0x17,  // opcode: prepare write response
+                       0x01,
+                       0x00,  // handle: 0x0001
+                       0x00,
+                       0x00,  // offset: 0x0000
+                       'f',
+                       'o'  // value: "fo"
+      );
+  // The second request exceeds the MTU, so the client should send an
+  // ExecuteWrite instead of the oversized PrepareWrite.
+  const StaticByteBuffer kExpectedPrep2(0x16,  // opcode: prepare write request
+                                        0x01,
+                                        0x00,  // handle: 0x0001
+                                        0x02,
+                                        0x00,  // offset: 0x0002
+                                        'b',
+                                        'a',
+                                        'r'  // value: "bar"
+  );
+  const StaticByteBuffer kExpectedExec(0x18,  // opcode: execute write request
+                                       0x00   // flag: kCancelAll
+  );
+  const StaticByteBuffer kExecResponse(0x19);  // opcode: execute write response
+
+  ASSERT_EQ(kMtu, kExpectedPrep1.size());
+  ASSERT_EQ(kMtu + 1, kExpectedPrep2.size());
+
+  att()->set_mtu(kMtu);
+
+  std::optional<att::Result<>> status;
+  auto cb = [&status](att::Result<> cb_status) { status = cb_status; };
+
+  att::PrepareWriteQueue prep_write_queue;
+  prep_write_queue.push(att::QueuedWrite(kHandle, kOffset, kValue1));
+  prep_write_queue.push(att::QueuedWrite(
+      kHandle, static_cast<uint16_t>(kOffset + kValue1.size()), kValue2));
+
+  EXPECT_PACKET_OUT(kExpectedPrep1, &kResponse1);
+  EXPECT_PACKET_OUT(kExpectedExec, &kExecResponse);
+  client()->ExecutePrepareWrites(
+      std::move(prep_write_queue), ReliableMode::kEnabled, cb);
+  RunUntilIdle();
+  ASSERT_TRUE(status.has_value());
+  EXPECT_EQ(ToResult(HostError::kInvalidParameters), *status);
+  EXPECT_FALSE(fake_chan()->link_error());
+}
+
+// If ReliableMode is enabled and a PreparedWrite receives an ATT error
+// response, the client should send a kCancelAll request and preserve the ATT
+// error instead of overwriting it with kNotReliable.
+TEST_F(ClientTest, ExecutePrepareWritesReliableErrorFailure) {
+  const auto kHandle = 0x0001;
+  const auto kOffset = 0;
+  const StaticByteBuffer kValue1('f', 'o', 'o');
+  const StaticByteBuffer kValue2('b', 'a', 'r');
+
+  const StaticByteBuffer kExpectedPrep1(0x16,  // opcode: prepare write request
+                                        0x01,
+                                        0x00,  // handle: 0x0001
+                                        0x00,
+                                        0x00,  // offset: 0x0000
+                                        'f',
+                                        'o',
+                                        'o'  // value: "foo"
+  );
+  const auto kResponse1 =
+      StaticByteBuffer(0x01,  // opcode: error response
+                       0x16,  // request: prepare write request
+                       0x01,
+                       0x00,  // handle: 0x0001
+                       0x06   // error: Request Not Supported
+      );
+  // The first request returned an error, the client should send an ExecuteWrite
+  // instead of the second PrepareWrite.
+  const StaticByteBuffer kExpectedExec(0x18,  // opcode: execute write request
+                                       0x00   // flag: kCancelAll
+  );
+  const StaticByteBuffer kExecResponse(0x19);  // opcode: execute write response
+
+  std::optional<att::Result<>> status;
+  auto cb = [&status](att::Result<> cb_status) { status = cb_status; };
+
+  att::PrepareWriteQueue prep_write_queue;
+  prep_write_queue.push(att::QueuedWrite(kHandle, kOffset, kValue1));
+  prep_write_queue.push(att::QueuedWrite(
+      kHandle, static_cast<uint16_t>(kOffset + kValue1.size()), kValue2));
+
+  EXPECT_PACKET_OUT(kExpectedPrep1, &kResponse1);
+  EXPECT_PACKET_OUT(kExpectedExec, &kExecResponse);
+  client()->ExecutePrepareWrites(
+      std::move(prep_write_queue), ReliableMode::kEnabled, cb);
+  RunUntilIdle();
+  ASSERT_TRUE(status.has_value());
+  EXPECT_EQ(ToResult(att::ErrorCode::kRequestNotSupported), *status);
   EXPECT_FALSE(fake_chan()->link_error());
 }
 

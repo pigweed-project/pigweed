@@ -210,8 +210,8 @@ class Client {
   // (Vol 3, Part F, 3.4.5.1).
   //
   // Reports the status of the procedure in |callback|.
-  // HostError::kPacketMalformed is returned if |value| is too large to write in
-  // a single ATT request.
+  // HostError::kInvalidParameters is returned if |value| is too large to write
+  // in a single ATT request.
   virtual void WriteRequest(att::Handle handle,
                             const ByteBuffer& value,
                             att::ResultFunction<> callback) = 0;
@@ -221,8 +221,8 @@ class Client {
   // be enqueued if there are any pending.
   //
   // Reports the status of the procedure in |callback|.
-  // HostError::kPacketMalformed is returned if any writes in the queue are too
-  // large to write in a single ATT request.
+  // HostError::kInvalidParameters is returned if any writes in the queue are
+  // too large to write in a single ATT request.
   virtual void ExecutePrepareWrites(att::PrepareWriteQueue prep_write_queue,
                                     ReliableMode reliable_mode,
                                     att::ResultFunction<> callback) = 0;
@@ -235,7 +235,7 @@ class Client {
   //
   // Reports the status of the procedure in |callback|, along with mirroring the
   // data written to the buffer.
-  // HostError::kPacketMalformed is returned if |part_value| is too large to
+  // HostError::kInvalidParameters is returned if |part_value| is too large to
   // write in a single ATT request.
   using PrepareCallback = fit::function<void(att::Result<>, const ByteBuffer&)>;
   virtual void PrepareWriteRequest(att::Handle handle,

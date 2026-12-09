@@ -49,7 +49,7 @@ enum class HostError : uint8_t {
   // Operation is not supported by the host.
   kNotSupported,
 
-  // Received an invalid packet from the controller.
+  // Received an invalid packet from the controller or peer.
   kPacketMalformed,
 
   // Link was disconnected during operation.

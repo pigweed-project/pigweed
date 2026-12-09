@@ -1046,7 +1046,7 @@ class Impl final : public Client {
     const size_t payload_size = sizeof(att::WriteRequestParams) + value.size();
     if (sizeof(att::OpCode) + payload_size > att_->mtu()) {
       bt_log(TRACE, "gatt", "write request payload exceeds MTU");
-      callback(ToResult(HostError::kPacketMalformed));
+      callback(ToResult(HostError::kInvalidParameters));
       return;
     }
 
@@ -1137,7 +1137,8 @@ class Impl final : public Client {
         // and value will be verified if the requested |prep_write.mode| is
         // enabled (Vol 3, Part G, 4.9.5).
 
-        if (prep_write.reliable_mode == ReliableMode::kEnabled) {
+        if (status.is_ok() &&
+            prep_write.reliable_mode == ReliableMode::kEnabled) {
           if (blob.size() < sizeof(att::PrepareWriteResponseParams)) {
             // The response blob is malformed.
             status = ToResult(HostError::kNotReliable);
@@ -1224,7 +1225,7 @@ class Impl final : public Client {
         sizeof(att::PrepareWriteRequestParams) + part_value.size();
     if (sizeof(att::OpCode) + payload_size > att_->mtu()) {
       bt_log(TRACE, "gatt", "prepare write request payload exceeds MTU");
-      callback(ToResult(HostError::kPacketMalformed), BufferView());
+      callback(ToResult(HostError::kInvalidParameters), BufferView());
       return;
     }
 
@@ -1271,7 +1272,7 @@ class Impl final : public Client {
       // This really shouldn't happen because we aren't consuming any actual
       // payload here, but just in case...
       bt_log(TRACE, "gatt", "execute write request size exceeds MTU");
-      callback(ToResult(HostError::kPacketMalformed));
+      callback(ToResult(HostError::kFailed));
       return;
     }
 
