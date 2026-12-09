@@ -35,6 +35,17 @@
 #include "pw_status/try.h"
 
 namespace pw::uart {
+namespace {
+
+size_t GetInFlightReceiveBytes(const dma_handle_t* rx_dma_handle,
+                               size_t transfer_size) {
+  const size_t remaining =
+      DMA_GetRemainingBytes(rx_dma_handle->base, rx_dma_handle->channel);
+  return (remaining > transfer_size) ? transfer_size
+                                     : (transfer_size - remaining);
+}
+
+}  // namespace
 
 // Deinitialize the DMA channels and USART.
 void DmaUartMcuxpressoNonBlocking::Deinit() {
@@ -293,8 +304,6 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
   }
 
   size_t copy_size = 0;
-  bool request_completed_internally = false;
-  Function<void(Status status, ConstByteSpan buffer)> completed_callback;
 
   {
     // We must grab the interrupt lock before reading the `valid` flag to avoid
@@ -314,7 +323,6 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
     if (rx_data_.request.valid) {
       return Status::Unavailable();
     }
-    rx_data_.request.valid = true;
 
     // The user has requested at least `min_bytes`, but will take up to
     // `max_bytes`. Our strategy is to copy as much buffered data as we can
@@ -349,7 +357,22 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
         rx_data_.ring_buffer_read_idx,
         rx_data_.ring_buffer_write_idx);
 
-    if (bytes_in_ring_buffer < min_bytes) {
+    bool should_abort_dma = bytes_in_ring_buffer < min_bytes;
+    if (!should_abort_dma && bytes_in_ring_buffer + rx_data_.transfer.dataSize >
+                                 rx_data_.ring_buffer.size_bytes()) {
+      // Even when bytes_in_ring_buffer already satisfies min_bytes, an active
+      // ring-buffer DMA can overwrite unread bytes before its ISR runs. Check
+      // the in-flight DMA progress and enter the abort/overflow path if it has
+      // wrapped past the unread head.
+      const size_t in_flight = GetInFlightReceiveBytes(
+          uart_dma_handle_.rxDmaHandle, rx_data_.transfer.dataSize);
+      if (bytes_in_ring_buffer + in_flight >
+          rx_data_.ring_buffer.size_bytes()) {
+        should_abort_dma = true;
+      }
+    }
+
+    if (should_abort_dma) {
       // Cancel the DMA
       USART_TransferAbortReceiveDMA(config_.usart_base, &uart_dma_handle_);
 
@@ -375,11 +398,21 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
         rx_data_.ring_buffer_write_idx += bytes_received;
         rx_data_.data_received += bytes_received;
 
+        if (rx_data_.data_received - rx_data_.data_copied >
+            rx_data_.ring_buffer.size_bytes()) {
+          rx_data_.data_loss = true;
+        }
+
         if (rx_data_.ring_buffer_write_idx >=
             rx_data_.ring_buffer.size_bytes()) {
           PW_LOG_DEBUG("ring_buffer_write_idx rolled over in DoRead");
           rx_data_.ring_buffer_write_idx = 0;
         }
+      }
+
+      if (rx_data_.data_loss) {
+        PW_TRY(DoClearPendingReceiveBytesLockHeld());
+        return Status::DataLoss();
       }
 
       bytes_in_ring_buffer += bytes_received;
@@ -393,7 +426,7 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
     // we know if the ring buffer contains enough data to complete the request
     // immediately.
     copy_size = std::min(max_bytes, bytes_in_ring_buffer);
-    request_completed_internally = copy_size >= min_bytes;
+    const bool request_completed_internally = copy_size >= min_bytes;
 
     // Before we start copying out of the ring buffer, let's start the next DMA.
     // We want to minimize the time spent without a DMA in-flight, as that risks
@@ -401,8 +434,6 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
     if (request_completed_internally) {
       // We're about to complete the request with data just from the ring
       // buffer.
-      rx_data_.request.valid = false;
-      completed_callback = std::move(callback);
       if (dma_aborted) {
         // If we cancelled the DMA to complete this request, kick off the next
         // one manually.
@@ -418,7 +449,6 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
       rx_data_.request.write_idx = copy_size;
       rx_data_.request.bytes_remaining = min_bytes - copy_size;
       rx_data_.request.bytes_requested = min_bytes;
-      rx_data_.request.callback = std::move(callback);
       rx_data_.request.valid = true;
       TriggerReadDmaIntoUserBuffer();
     }
@@ -464,20 +494,37 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
           rx_data_.ring_buffer_read_idx = 0;
         }
       }
+    }
 
+    if (request_completed_internally) {
+      if (bytes_in_ring_buffer + rx_data_.transfer.dataSize >
+          rx_data_.ring_buffer.size_bytes()) {
+        // interrupt_lock_ disables CPU interrupts, not the hardware DMA engine.
+        // Re-check DMA progress after copying in case incoming RX bytes
+        // overwrote unread data in the ring buffer during the copy.
+        const size_t in_flight = GetInFlightReceiveBytes(
+            uart_dma_handle_.rxDmaHandle, rx_data_.transfer.dataSize);
+        if (bytes_in_ring_buffer + in_flight >
+            rx_data_.ring_buffer.size_bytes()) {
+          PW_TRY(DoClearPendingReceiveBytesLockHeld());
+          return Status::DataLoss();
+        }
+      }
       // TODO(shined): `ring_buffer_read_idx` could be deleted entirely in a
       // refactor, since `data_copied` encodes the same information (if the
       // ring_buffer size is aligned.)
       rx_data_.data_copied += copy_size;
+    } else {
+      rx_data_.request.callback = std::move(callback);
+      rx_data_.data_copied += copy_size;
+      return OkStatus();
     }
   }
 
   // Now that we've copied data out of the ring buffer and released the
-  // interrupt lock, call the user callback if the request completed inline.
-  if (request_completed_internally) {
-    PW_LOG_DEBUG("request completed in DoRead");
-    completed_callback(OkStatus(), rx_buffer.first(copy_size));
-  }
+  // interrupt lock, call the user callback since the request completed inline.
+  PW_LOG_DEBUG("request completed in DoRead");
+  callback(OkStatus(), rx_buffer.first(copy_size));
 
   return OkStatus();
 }
@@ -761,6 +808,9 @@ Status DmaUartMcuxpressoNonBlocking::DoClearPendingReceiveBytesLockHeld() {
   // critical section and rx_data_.request.valid is false.
   // Cancel the in-flight DMA.
   USART_TransferAbortReceiveDMA(config_.usart_base, &uart_dma_handle_);
+  // USART_TransferAbortReceiveDMA() does not clear latched INTA/INTB flags;
+  // drop any stale completion interrupt before re-arming the ring buffer.
+  static_cast<void>(ClearRxDmaInterrupt());
 
   // Reset the ring buffer state.
   rx_data_.data_received = 0;

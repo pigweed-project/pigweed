@@ -134,6 +134,8 @@ struct SdkState {
   DmaChannelState tx PW_GUARDED_BY(mutex){};
   bool rx_callback_pending PW_GUARDED_BY(mutex) = false;
   bool simulate_rx_remaining_rollover PW_GUARDED_BY(mutex) = false;
+  Vector<std::byte, 64> rx_bytes_after_next_remaining_query
+      PW_GUARDED_BY(mutex);
   sync::ThreadNotification* rx_start_notification PW_GUARDED_BY(mutex) =
       nullptr;
   size_t rx_start_expected_size PW_GUARDED_BY(mutex) = 0;
@@ -214,6 +216,7 @@ struct SdkState {
     tx = DmaChannelState{};
     rx_callback_pending = false;
     simulate_rx_remaining_rollover = false;
+    rx_bytes_after_next_remaining_query.clear();
     rx_start_notification = nullptr;
     rx_start_expected_size = 0;
 
@@ -534,6 +537,13 @@ void MockUsartSdk::SimulateNextRxRemainingRollover() {
   g_sdk.simulate_rx_remaining_rollover = true;
 }
 
+void MockUsartSdk::StageRxBytesAfterNextRemainingQuery(ConstByteSpan data) {
+  std::lock_guard lock(g_sdk.mutex);
+  PW_CHECK_UINT_LE(data.size(),
+                   g_sdk.rx_bytes_after_next_remaining_query.max_size());
+  g_sdk.rx_bytes_after_next_remaining_query.assign(data.begin(), data.end());
+}
+
 void MockUsartSdk::NotifyOnNextRxStart(sync::ThreadNotification& notification,
                                        size_t expected_size) {
   std::lock_guard lock(g_sdk.mutex);
@@ -826,7 +836,31 @@ uint32_t DMA_GetRemainingBytes(DMA_Type*, uint32_t channel) {
   PW_CHECK_NOTNULL(g_sdk.dma_handle);
   if (g_sdk.dma_handle->rxDmaHandle != nullptr &&
       g_sdk.dma_handle->rxDmaHandle->channel == channel) {
-    return static_cast<uint32_t>(g_sdk.rx.remaining);
+    if (g_sdk.simulate_rx_remaining_rollover) {
+      g_sdk.simulate_rx_remaining_rollover = false;
+      return DMA_MAX_TRANSFER_COUNT;
+    }
+    const uint32_t remaining = static_cast<uint32_t>(g_sdk.rx.remaining);
+    if (!g_sdk.rx_bytes_after_next_remaining_query.empty() && g_sdk.rx.active &&
+        g_sdk.rx.data != nullptr) {
+      const size_t chunk = std::min(
+          g_sdk.rx_bytes_after_next_remaining_query.size(), g_sdk.rx.remaining);
+      if (chunk > 0) {
+        std::memcpy(g_sdk.rx.data + g_sdk.rx.transferred,
+                    g_sdk.rx_bytes_after_next_remaining_query.data(),
+                    chunk);
+        g_sdk.rx.transferred += chunk;
+        g_sdk.rx.remaining -= chunk;
+      }
+      g_sdk.rx_bytes_after_next_remaining_query.clear();
+      if (g_sdk.rx.remaining == 0) {
+        const uint32_t mask = ChannelBit(channel);
+        g_sdk.dma_active &= ~mask;
+        g_sdk.dma_inta |= mask;
+        g_sdk.rx_callback_pending = true;
+      }
+    }
+    return remaining;
   }
   if (g_sdk.dma_handle->txDmaHandle != nullptr &&
       g_sdk.dma_handle->txDmaHandle->channel == channel) {

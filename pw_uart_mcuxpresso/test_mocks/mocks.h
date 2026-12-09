@@ -80,6 +80,7 @@ class MockUsartSdk {
   bool FirePendingRxDmaIrq();
   void InvokePendingRxCallback();
   void SimulateNextRxRemainingRollover();
+  void StageRxBytesAfterNextRemainingQuery(ConstByteSpan data);
   void NotifyOnNextRxStart(sync::ThreadNotification& notification,
                            size_t expected_size = 0);
 

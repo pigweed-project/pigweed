@@ -883,5 +883,458 @@ TEST_F(DmaUartNonBlockingHostTest,
   EXPECT_EQ(state.read.span.size(), kReadSize);
 }
 
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadPartialDmaAbortOverflowReturnsDataLossAndRecovers) {
+  // Fill the ring buffer to capacity without overflowing yet.
+  std::array<std::byte, kRingBufferSize> initial{};
+  initial.fill(std::byte{0x11});
+  sdk_.DeliverRxBytes(initial);
+
+  // Deliver partial bytes into the newly armed ring-buffer DMA, overwriting
+  // unread bytes before any DMA completion ISR fires.
+  constexpr size_t kPartialOverflow = 12;
+  std::array<std::byte, kPartialOverflow> overflow_bytes{};
+  overflow_bytes.fill(std::byte{0x22});
+  sdk_.DeliverRxBytes(overflow_bytes);
+
+  // Request more than kRingBufferSize bytes so DoRead aborts the in-flight DMA.
+  constexpr size_t kReadSize = kRingBufferSize + kPartialOverflow;
+  std::array<std::byte, kReadSize> rx_buffer{};
+  bool called = false;
+  EXPECT_EQ(
+      uart_->ReadAtLeast(rx_buffer,
+                         /*min_bytes=*/kRingBufferSize + 1,
+                         [&called](Status, ConstByteSpan) { called = true; }),
+      Status::DataLoss());
+  EXPECT_FALSE(called);
+
+  // A subsequent read after recovery receives fresh data cleanly.
+  constexpr auto kFresh = bytes::Array<0xAA, 0xBB, 0xCC, 0xDD>();
+  std::array<std::byte, kFresh.size()> recovery_buffer{};
+  ReadCapture recovery;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      recovery_buffer, [&recovery](Status status, ConstByteSpan buffer) {
+        recovery.called = true;
+        recovery.status = status;
+        recovery.span = buffer;
+      }));
+  sdk_.DeliverRxBytes(kFresh);
+  ASSERT_TRUE(recovery.called);
+  PW_TEST_EXPECT_OK(recovery.status);
+  EXPECT_EQ(recovery.span.data(), recovery_buffer.data());
+  EXPECT_EQ(recovery.span.size(), kFresh.size());
+  EXPECT_TRUE(
+      std::equal(kFresh.begin(), kFresh.end(), recovery_buffer.begin()));
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadPartialDmaAbortOverflowWithSmallMinBytesReturnsDataLoss) {
+  // Fill the ring buffer, then consume a prefix so ring_buffer_read_idx > 0
+  // and bytes_in_ring_buffer < kRingBufferSize.
+  std::array<std::byte, kRingBufferSize> initial{};
+  initial.fill(std::byte{0x11});
+  sdk_.DeliverRxBytes(initial);
+
+  constexpr size_t kConsumedPrefix = kRingBufferSize / 4;
+  std::array<std::byte, kConsumedPrefix> prefix_buffer{};
+  bool prefix_called = false;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      prefix_buffer,
+      [&prefix_called](Status, ConstByteSpan) { prefix_called = true; }));
+  ASSERT_TRUE(prefix_called);
+
+  // Deliver partial bytes into the wrapped ring-buffer DMA (at index 0) past
+  // ring_buffer_read_idx so unread bytes are overwritten before any ISR fires.
+  constexpr size_t kOverflowPartial = kConsumedPrefix + 8;
+  std::array<std::byte, kOverflowPartial> overflow_bytes{};
+  overflow_bytes.fill(std::byte{0x22});
+  sdk_.DeliverRxBytes(overflow_bytes);
+
+  // Request min_bytes <= kRingBufferSize that still exceeds the pre-abort
+  // ring-buffer count (kRingBufferSize - kConsumedPrefix), forcing DMA abort.
+  constexpr size_t kMinBytes = kRingBufferSize - kConsumedPrefix + 1;
+  static_assert(kMinBytes <= kRingBufferSize);
+  std::array<std::byte, kRingBufferSize> rx_buffer{};
+  bool called = false;
+  EXPECT_EQ(
+      uart_->ReadAtLeast(rx_buffer,
+                         /*min_bytes=*/kMinBytes,
+                         [&called](Status, ConstByteSpan) { called = true; }),
+      Status::DataLoss());
+  EXPECT_FALSE(called);
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadRacedDmaCompletionOverflowReturnsDataLossAndRecovers) {
+  // Fill the ring buffer to capacity without overflowing yet.
+  std::array<std::byte, kRingBufferSize> initial{};
+  initial.fill(std::byte{0x33});
+  sdk_.DeliverRxBytes(initial);
+
+  // Complete a second ring-buffer DMA without running its ISR so DoRead hits
+  // the bytes_remaining == 0 race path and overflows the ring buffer there.
+  std::array<std::byte, kRingBufferSize> overflow_chunk{};
+  overflow_chunk.fill(std::byte{0x44});
+  sdk_.StageRxBytesWithoutIrq(overflow_chunk);
+
+  std::array<std::byte, kRingBufferSize * 2> rx_buffer{};
+  bool called = false;
+  EXPECT_EQ(
+      uart_->ReadAtLeast(rx_buffer,
+                         /*min_bytes=*/kRingBufferSize * 2,
+                         [&called](Status, ConstByteSpan) { called = true; }),
+      Status::DataLoss());
+  EXPECT_FALSE(called);
+  EXPECT_FALSE(sdk_.FirePendingRxDmaIrq());
+
+  // A subsequent read after recovery receives fresh data cleanly.
+  constexpr auto kFresh = bytes::Array<0x55, 0x66, 0x77, 0x88>();
+  std::array<std::byte, kFresh.size()> recovery_buffer{};
+  ReadCapture recovery;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      recovery_buffer, [&recovery](Status status, ConstByteSpan buffer) {
+        recovery.called = true;
+        recovery.status = status;
+        recovery.span = buffer;
+      }));
+  sdk_.DeliverRxBytes(kFresh);
+  ASSERT_TRUE(recovery.called);
+  PW_TEST_EXPECT_OK(recovery.status);
+  EXPECT_EQ(recovery.span.data(), recovery_buffer.data());
+  EXPECT_EQ(recovery.span.size(), kFresh.size());
+  EXPECT_TRUE(
+      std::equal(kFresh.begin(), kFresh.end(), recovery_buffer.begin()));
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadImmediatePartialOverflowReturnsDataLossAndRecovers) {
+  // Fill the ring buffer to capacity without overflowing yet.
+  std::array<std::byte, kRingBufferSize> initial{};
+  initial.fill(std::byte{0x11});
+  sdk_.DeliverRxBytes(initial);
+
+  // Let partial bytes overwrite ring_buffer[0..11] in the newly armed DMA
+  // before any ISR runs.
+  constexpr size_t kPartialOverflow = 12;
+  std::array<std::byte, kPartialOverflow> overflow_bytes{};
+  overflow_bytes.fill(std::byte{0x22});
+  sdk_.DeliverRxBytes(overflow_bytes);
+
+  // Request kRingBufferSize bytes (min_bytes == bytes_in_ring_buffer). DoRead
+  // must detect the in-flight overwrite instead of copying corrupted bytes.
+  std::array<std::byte, kRingBufferSize> rx_buffer{};
+  bool called = false;
+  EXPECT_EQ(uart_->ReadExactly(
+                rx_buffer, [&called](Status, ConstByteSpan) { called = true; }),
+            Status::DataLoss());
+  EXPECT_FALSE(called);
+
+  // A subsequent read after recovery receives fresh data cleanly.
+  constexpr auto kFresh = bytes::Array<0x91, 0x92, 0x93, 0x94>();
+  std::array<std::byte, kFresh.size()> recovery_buffer{};
+  ReadCapture recovery;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      recovery_buffer, [&recovery](Status status, ConstByteSpan buffer) {
+        recovery.called = true;
+        recovery.status = status;
+        recovery.span = buffer;
+      }));
+  sdk_.DeliverRxBytes(kFresh);
+  ASSERT_TRUE(recovery.called);
+  PW_TEST_EXPECT_OK(recovery.status);
+  EXPECT_EQ(recovery.span.data(), recovery_buffer.data());
+  EXPECT_EQ(recovery.span.size(), kFresh.size());
+  EXPECT_TRUE(
+      std::equal(kFresh.begin(), kFresh.end(), recovery_buffer.begin()));
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadImmediateRacedCompletionOverflowReturnsDataLossAndRecovers) {
+  // Fill the ring buffer to capacity without overflowing yet.
+  std::array<std::byte, kRingBufferSize> initial{};
+  initial.fill(std::byte{0x33});
+  sdk_.DeliverRxBytes(initial);
+
+  // Complete a second full ring-buffer DMA without running its ISR.
+  std::array<std::byte, kRingBufferSize> overflow_chunk{};
+  overflow_chunk.fill(std::byte{0x44});
+  sdk_.StageRxBytesWithoutIrq(overflow_chunk);
+
+  // Request kRingBufferSize bytes (min_bytes == bytes_in_ring_buffer). DoRead
+  // must detect the raced completion, clear the pending IRQ, and report loss.
+  std::array<std::byte, kRingBufferSize> rx_buffer{};
+  bool called = false;
+  EXPECT_EQ(uart_->ReadExactly(
+                rx_buffer, [&called](Status, ConstByteSpan) { called = true; }),
+            Status::DataLoss());
+  EXPECT_FALSE(called);
+  EXPECT_FALSE(sdk_.FirePendingRxDmaIrq());
+
+  // A subsequent read after recovery receives fresh data cleanly.
+  constexpr auto kFresh = bytes::Array<0xA5, 0xA6, 0xA7, 0xA8>();
+  std::array<std::byte, kFresh.size()> recovery_buffer{};
+  ReadCapture recovery;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      recovery_buffer, [&recovery](Status status, ConstByteSpan buffer) {
+        recovery.called = true;
+        recovery.status = status;
+        recovery.span = buffer;
+      }));
+  sdk_.DeliverRxBytes(kFresh);
+  ASSERT_TRUE(recovery.called);
+  PW_TEST_EXPECT_OK(recovery.status);
+  EXPECT_EQ(recovery.span.data(), recovery_buffer.data());
+  EXPECT_EQ(recovery.span.size(), kFresh.size());
+  EXPECT_TRUE(
+      std::equal(kFresh.begin(), kFresh.end(), recovery_buffer.begin()));
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadImmediateWrappedPartialOverflowReturnsDataLoss) {
+  // Fill the ring buffer, then consume a prefix so ring_buffer_read_idx > 0.
+  std::array<std::byte, kRingBufferSize> initial{};
+  initial.fill(std::byte{0x55});
+  sdk_.DeliverRxBytes(initial);
+
+  constexpr size_t kConsumedPrefix = kRingBufferSize / 4;
+  std::array<std::byte, kConsumedPrefix> prefix_buffer{};
+  bool prefix_called = false;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      prefix_buffer,
+      [&prefix_called](Status, ConstByteSpan) { prefix_called = true; }));
+  ASSERT_TRUE(prefix_called);
+
+  // Overwrite past ring_buffer_read_idx in the newly wrapped DMA without ISR.
+  constexpr size_t kOverflowPartial = kConsumedPrefix + 8;
+  std::array<std::byte, kOverflowPartial> overflow_bytes{};
+  overflow_bytes.fill(std::byte{0x66});
+  sdk_.DeliverRxBytes(overflow_bytes);
+
+  // Request fewer bytes than bytes_in_ring_buffer; DoRead must still detect the
+  // in-flight overwrite and return Status::DataLoss().
+  std::array<std::byte, kConsumedPrefix> rx_buffer{};
+  bool called = false;
+  EXPECT_EQ(uart_->ReadExactly(
+                rx_buffer, [&called](Status, ConstByteSpan) { called = true; }),
+            Status::DataLoss());
+  EXPECT_FALSE(called);
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadImmediateRemainingRolloverClampsAndAbortsDma) {
+  std::array<std::byte, kRingBufferSize> initial{};
+  for (size_t i = 0; i < initial.size(); ++i) {
+    initial[i] = static_cast<std::byte>(0x20U + i);
+  }
+  sdk_.DeliverRxBytes(initial);
+
+  // Trigger a DMA_GetRemainingBytes() rollover (> transfer.dataSize) on the
+  // immediate-path check. The rollover clamp treats in-flight bytes as
+  // transfer.dataSize so DoRead enters the abort path instead of underflowing.
+  const uint32_t dma_starts_before = sdk_.rx_dma_start_count();
+  sdk_.SimulateNextRxRemainingRollover();
+
+  constexpr size_t kReadSize = kRingBufferSize / 4;
+  std::array<std::byte, kReadSize> rx_buffer{};
+  ReadCapture capture;
+  PW_TEST_ASSERT_OK(
+      uart_->ReadAtLeast(rx_buffer,
+                         /*min_bytes=*/kReadSize,
+                         [&capture](Status status, ConstByteSpan buffer) {
+                           capture.called = true;
+                           capture.status = status;
+                           capture.span = buffer;
+                         }));
+
+  ASSERT_TRUE(capture.called);
+  PW_TEST_EXPECT_OK(capture.status);
+  ASSERT_EQ(capture.span.data(), rx_buffer.data());
+  ASSERT_EQ(capture.span.size(), kReadSize);
+  EXPECT_TRUE(
+      std::equal(capture.span.begin(), capture.span.end(), initial.begin()));
+  EXPECT_EQ(sdk_.rx_dma_start_count(), dma_starts_before + 1);
+  EXPECT_TRUE(sdk_.rx_dma_active());
+  EXPECT_EQ(uart_->ConservativeReadAvailable(), kRingBufferSize - kReadSize);
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadImmediateLiveDmaOverflowDuringCopyReturnsDataLossAndRecovers) {
+  std::array<std::byte, kRingBufferSize> initial{};
+  initial.fill(std::byte{0x77});
+  sdk_.DeliverRxBytes(initial);
+
+  // Let the pre-copy DMA_GetRemainingBytes() see 0 in-flight bytes, then model
+  // hardware DMA writing into ring_buffer while DoRead copies out of it.
+  constexpr auto kLiveOverwrite = bytes::Array<0xEE, 0xFF>();
+  sdk_.StageRxBytesAfterNextRemainingQuery(kLiveOverwrite);
+
+  constexpr size_t kReadSize = kRingBufferSize / 4;
+  std::array<std::byte, kReadSize> rx_buffer{};
+  bool called = false;
+  EXPECT_EQ(
+      uart_->ReadAtLeast(rx_buffer,
+                         /*min_bytes=*/kReadSize,
+                         [&called](Status, ConstByteSpan) { called = true; }),
+      Status::DataLoss());
+  EXPECT_FALSE(called);
+  EXPECT_FALSE(sdk_.FirePendingRxDmaIrq());
+  EXPECT_EQ(uart_->ConservativeReadAvailable(), 0u);
+
+  constexpr auto kFresh = bytes::Array<0x31, 0x32, 0x33, 0x34>();
+  std::array<std::byte, kFresh.size()> recovery_buffer{};
+  ReadCapture recovery;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      recovery_buffer, [&recovery](Status status, ConstByteSpan buffer) {
+        recovery.called = true;
+        recovery.status = status;
+        recovery.span = buffer;
+      }));
+  sdk_.DeliverRxBytes(kFresh);
+  ASSERT_TRUE(recovery.called);
+  PW_TEST_EXPECT_OK(recovery.status);
+  EXPECT_EQ(recovery.span.data(), recovery_buffer.data());
+  EXPECT_EQ(recovery.span.size(), kFresh.size());
+  EXPECT_TRUE(
+      std::equal(kFresh.begin(), kFresh.end(), recovery_buffer.begin()));
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       ClearPendingReceiveBytesAndDataLossDropStaleRxDmaIrq) {
+  // Stage a full ring-buffer DMA without running its ISR, then clear pending
+  // receive bytes and verify the latched RX DMA IRQ does not fire afterward.
+  std::array<std::byte, kRingBufferSize> chunk{};
+  chunk.fill(std::byte{0xAA});
+  sdk_.StageRxBytesWithoutIrq(chunk);
+  PW_TEST_ASSERT_OK(uart_->ClearPendingReceiveBytes());
+  EXPECT_FALSE(sdk_.FirePendingRxDmaIrq());
+  EXPECT_EQ(uart_->ConservativeReadAvailable(), 0u);
+
+  // Trigger rx_data_.data_loss via normal ISR completions, then latch a stale
+  // completion IRQ on the next DMA before DoRead resets on entry.
+  sdk_.DeliverRxBytes(chunk);
+  sdk_.DeliverRxBytes(chunk);
+  sdk_.StageRxBytesWithoutIrq(chunk);
+
+  std::array<std::byte, 4> rx_buffer{};
+  bool called = false;
+  EXPECT_EQ(uart_->ReadExactly(
+                rx_buffer, [&called](Status, ConstByteSpan) { called = true; }),
+            Status::DataLoss());
+  EXPECT_FALSE(called);
+  EXPECT_FALSE(sdk_.FirePendingRxDmaIrq());
+  EXPECT_EQ(uart_->ConservativeReadAvailable(), 0u);
+
+  constexpr auto kFresh = bytes::Array<0xC1, 0xC2, 0xC3, 0xC4>();
+  std::array<std::byte, kFresh.size()> recovery_buffer{};
+  ReadCapture recovery;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      recovery_buffer, [&recovery](Status status, ConstByteSpan buffer) {
+        recovery.called = true;
+        recovery.status = status;
+        recovery.span = buffer;
+      }));
+  sdk_.DeliverRxBytes(kFresh);
+  ASSERT_TRUE(recovery.called);
+  PW_TEST_EXPECT_OK(recovery.status);
+  EXPECT_TRUE(
+      std::equal(kFresh.begin(), kFresh.end(), recovery_buffer.begin()));
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadPartialAbortAtExactRingBufferCapacitySucceeds) {
+  std::array<std::byte, kRingBufferSize> initial{};
+  for (size_t i = 0; i < initial.size(); ++i) {
+    initial[i] = static_cast<std::byte>(0x10U + i);
+  }
+  sdk_.DeliverRxBytes(initial);
+
+  // Consume a prefix so ring_buffer_read_idx > 0 and unread < kRingBufferSize.
+  constexpr size_t kPrefixSize = 20;
+  std::array<std::byte, kPrefixSize> prefix_buffer{};
+  bool prefix_called = false;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      prefix_buffer,
+      [&prefix_called](Status, ConstByteSpan) { prefix_called = true; }));
+  ASSERT_TRUE(prefix_called);
+
+  // Deliver exactly enough in-flight bytes to reach kRingBufferSize total.
+  std::array<std::byte, kPrefixSize> tail_bytes{};
+  for (size_t i = 0; i < tail_bytes.size(); ++i) {
+    tail_bytes[i] = static_cast<std::byte>(0x90U + i);
+  }
+  sdk_.DeliverRxBytes(tail_bytes);
+
+  // Request all kRingBufferSize bytes to force the partial DMA abort path at
+  // exact capacity (unread + aborted == kRingBufferSize).
+  std::array<std::byte, kRingBufferSize> rx_buffer{};
+  ReadCapture capture;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      rx_buffer, [&capture](Status status, ConstByteSpan buffer) {
+        capture.called = true;
+        capture.status = status;
+        capture.span = buffer;
+      }));
+
+  ASSERT_TRUE(capture.called);
+  PW_TEST_EXPECT_OK(capture.status);
+  ASSERT_EQ(capture.span.data(), rx_buffer.data());
+  ASSERT_EQ(capture.span.size(), kRingBufferSize);
+  constexpr size_t kRemainingInitial = kRingBufferSize - kPrefixSize;
+  EXPECT_TRUE(std::equal(
+      initial.begin() + kPrefixSize, initial.end(), capture.span.begin()));
+  EXPECT_TRUE(std::equal(tail_bytes.begin(),
+                         tail_bytes.end(),
+                         capture.span.begin() + kRemainingInitial));
+  EXPECT_TRUE(sdk_.rx_dma_active());
+  EXPECT_EQ(uart_->ConservativeReadAvailable(), 0u);
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       DoReadImmediateAtExactRingBufferCapacitySucceedsWithoutAbortingDma) {
+  std::array<std::byte, kRingBufferSize> initial{};
+  for (size_t i = 0; i < initial.size(); ++i) {
+    initial[i] = static_cast<std::byte>(0x30U + i);
+  }
+  sdk_.DeliverRxBytes(initial);
+
+  constexpr size_t kPrefixSize = 20;
+  std::array<std::byte, kPrefixSize> prefix_buffer{};
+  bool prefix_called = false;
+  PW_TEST_ASSERT_OK(uart_->ReadExactly(
+      prefix_buffer,
+      [&prefix_called](Status, ConstByteSpan) { prefix_called = true; }));
+  ASSERT_TRUE(prefix_called);
+
+  // Deliver exactly kPrefixSize in-flight bytes so unread + in_flight equals
+  // kRingBufferSize while unread + transfer.dataSize exceeds kRingBufferSize.
+  std::array<std::byte, kPrefixSize> tail_bytes{};
+  for (size_t i = 0; i < tail_bytes.size(); ++i) {
+    tail_bytes[i] = static_cast<std::byte>(0xB0U + i);
+  }
+  sdk_.DeliverRxBytes(tail_bytes);
+
+  const uint32_t dma_starts_before = sdk_.rx_dma_start_count();
+  constexpr size_t kReadSize = 16;
+  std::array<std::byte, kReadSize> rx_buffer{};
+  ReadCapture capture;
+  PW_TEST_ASSERT_OK(
+      uart_->ReadAtLeast(rx_buffer,
+                         /*min_bytes=*/kReadSize,
+                         [&capture](Status status, ConstByteSpan buffer) {
+                           capture.called = true;
+                           capture.status = status;
+                           capture.span = buffer;
+                         }));
+
+  ASSERT_TRUE(capture.called);
+  PW_TEST_EXPECT_OK(capture.status);
+  ASSERT_EQ(capture.span.data(), rx_buffer.data());
+  ASSERT_EQ(capture.span.size(), kReadSize);
+  EXPECT_TRUE(std::equal(
+      capture.span.begin(), capture.span.end(), initial.begin() + kPrefixSize));
+  EXPECT_EQ(sdk_.rx_dma_start_count(), dma_starts_before);
+  EXPECT_TRUE(sdk_.rx_dma_active());
+}
+
 }  // namespace
 }  // namespace pw::uart
