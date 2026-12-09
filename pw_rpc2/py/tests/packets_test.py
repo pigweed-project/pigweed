@@ -382,9 +382,10 @@ class ProtocolErrorAndStatusTest(unittest.TestCase):
     def test_rpc_status_enum(self) -> None:
         self.assertEqual(RpcStatus.OK, 0)
         self.assertEqual(RpcStatus.PROTOCOL_ERROR, 12)
+        self.assertEqual(RpcStatus.DEADLINE_EXCEEDED, 13)
         self.assertEqual(str(RpcStatus.UNIMPLEMENTED), 'UNIMPLEMENTED')
         self.assertTrue(RpcStatus.is_valid(0))
-        self.assertFalse(RpcStatus.is_valid(13))
+        self.assertFalse(RpcStatus.is_valid(14))
         self.assertTrue(RpcStatus.OK.ok())
         for status in RpcStatus:
             if status is not RpcStatus.OK:

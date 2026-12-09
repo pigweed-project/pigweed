@@ -13,6 +13,7 @@
 # the License.
 
 include($ENV{PW_ROOT}/pw_build/pigweed.cmake)
+include($ENV{PW_ROOT}/pw_chrono/backend.cmake)
 include($ENV{PW_ROOT}/pw_enum/pw_cc_enum_library.cmake)
 include($ENV{PW_ROOT}/pw_protobuf_compiler/proto.cmake)
 
@@ -29,16 +30,19 @@ pw_add_library(pw_rpc2.cpp._config INTERFACE
     ${pw_rpc2_CONFIG}
 )
 
-pw_add_test(pw_rpc2.cpp.status_test
-  SOURCES
-    status_test.cc
-  PRIVATE_DEPS
-    pw_enum
-    pw_rpc2.cpp
-  GROUPS
-    modules
-    pw_rpc2
-)
+if((NOT "${pw_chrono.system_clock_BACKEND}" STREQUAL "") AND
+   (NOT "${pw_chrono.system_timer_BACKEND}" STREQUAL ""))
+  pw_add_test(pw_rpc2.cpp.status_test
+    SOURCES
+      status_test.cc
+    PRIVATE_DEPS
+      pw_enum
+      pw_rpc2.cpp
+    GROUPS
+      modules
+      pw_rpc2
+  )
+endif()
 
 pw_add_enum_library(pw_rpc2.cpp._packet_type
   ENUMS
@@ -203,6 +207,7 @@ pw_add_enum_library(pw_rpc2.cpp
     public/pw_rpc2/service.h
     public/pw_rpc2/service_client.h
     public/pw_rpc2/status.h
+    public/pw_rpc2/timeout.h
     public/pw_rpc2/write_reservation.h
     public/pw_rpc2/writer.h
   PUBLIC_INCLUDES
@@ -213,10 +218,14 @@ pw_add_enum_library(pw_rpc2.cpp
     pw_assert.check
     pw_async2
     pw_async2.box
+    pw_async2.future_timeout
+    pw_async2.system_time_provider
+    pw_async2.time_provider
     ${_pw_rpc2_coro_deps}
     pw_buf
     pw_bytes
     pw_bytes.alignment
+    pw_chrono.system_clock
     pw_containers.dynamic_deque
     pw_containers.forward_list
     pw_containers.intrusive_forward_list
@@ -295,24 +304,45 @@ pw_add_library(pw_rpc2.cpp.test_harness INTERFACE
     pw_transport.cpp.forwarding_socket
 )
 
-pw_add_test(pw_rpc2.cpp.test_harness_test
-  SOURCES
-    test_harness_test.cc
-  PRIVATE_DEPS
-    pw_async2
-    ${_pw_rpc2_coro_deps}
-    pw_buf
-    pw_compilation_testing._pigweed_only_negative_compilation
-    pw_rpc2.cpp
-    pw_rpc2.cpp._test_utils
-    pw_rpc2.pw_rpc2_test_proto.pwpb_rpc2
-    pw_rpc2.pw_rpc2_test_proto.raw_rpc2
-    pw_rpc2.cpp.test_harness
-    pw_transport.cpp.forwarding_socket
-  GROUPS
-    modules
-    pw_rpc2
-)
+if((NOT "${pw_chrono.system_clock_BACKEND}" STREQUAL "") AND
+   (NOT "${pw_chrono.system_timer_BACKEND}" STREQUAL ""))
+  pw_add_test(pw_rpc2.cpp.test_harness_test
+    SOURCES
+      test_harness_test.cc
+    PRIVATE_DEPS
+      pw_async2
+      ${_pw_rpc2_coro_deps}
+      pw_buf
+      pw_compilation_testing._pigweed_only_negative_compilation
+      pw_rpc2.cpp
+      pw_rpc2.cpp._test_utils
+      pw_rpc2.pw_rpc2_test_proto.pwpb_rpc2
+      pw_rpc2.pw_rpc2_test_proto.raw_rpc2
+      pw_rpc2.cpp.test_harness
+      pw_transport.cpp.forwarding_socket
+    GROUPS
+      modules
+      pw_rpc2
+  )
+
+  pw_add_test(pw_rpc2.cpp.timeout_test
+    SOURCES
+      timeout_test.cc
+    PRIVATE_DEPS
+      pw_async2
+      ${_pw_rpc2_coro_deps}
+      pw_async2.simulated_time_provider
+      pw_buf
+      pw_chrono.system_clock
+      pw_rpc2.cpp
+      pw_rpc2.cpp._test_utils
+      pw_rpc2.cpp.test_harness
+      pw_rpc2.pw_rpc2_test_proto.pwpb_rpc2
+      pw_rpc2.pw_rpc2_test_proto.raw_rpc2
+    GROUPS
+      modules
+      pw_rpc2
+  )
 
 pw_add_test(pw_rpc2.cpp.handshake_test
   SOURCES
@@ -582,6 +612,7 @@ pw_add_test(pw_rpc2.cpp.generated_service_test
     modules
     pw_rpc2
 )
+endif()
 
 pw_proto_library(pw_rpc2.cpp.mixed_apis_proto
   SOURCES
@@ -590,6 +621,8 @@ pw_proto_library(pw_rpc2.cpp.mixed_apis_proto
     pw_rpc2
 )
 
+if((NOT "${pw_chrono.system_clock_BACKEND}" STREQUAL "") AND
+   (NOT "${pw_chrono.system_timer_BACKEND}" STREQUAL ""))
 pw_add_test(pw_rpc2.cpp.mixed_apis_test
   SOURCES
     mixed_apis_test.cc
@@ -612,6 +645,7 @@ pw_add_test(pw_rpc2.cpp.mixed_apis_test
     modules
     pw_rpc2
 )
+endif()
 
 pw_proto_library(pw_rpc2.cpp.codegen_test_proto
   SOURCES
@@ -623,6 +657,8 @@ pw_proto_library(pw_rpc2.cpp.codegen_test_proto
     pw_rpc2
 )
 
+if((NOT "${pw_chrono.system_clock_BACKEND}" STREQUAL "") AND
+   (NOT "${pw_chrono.system_timer_BACKEND}" STREQUAL ""))
 pw_add_test(pw_rpc2.cpp.codegen_test
   SOURCES
     codegen_test.cc
@@ -633,6 +669,7 @@ pw_add_test(pw_rpc2.cpp.codegen_test
     pw_async2.testing
     pw_buf
     pw_bytes
+    pw_chrono.system_clock
     pw_rpc2.cpp
     pw_rpc2.cpp._test_utils
     pw_rpc2.cpp.codegen_test_proto.pwpb_rpc2
@@ -666,6 +703,7 @@ pw_add_test(pw_rpc2.cpp.e2e_test
     modules
     pw_rpc2
 )
+endif()
 
 pw_proto_library(pw_rpc2.cpp.benchmark_proto
   SOURCES
@@ -674,6 +712,8 @@ pw_proto_library(pw_rpc2.cpp.benchmark_proto
     pw_rpc2
 )
 
+if((NOT "${pw_chrono.system_clock_BACKEND}" STREQUAL "") AND
+   (NOT "${pw_chrono.system_timer_BACKEND}" STREQUAL ""))
 pw_add_library(pw_rpc2.cpp.benchmark_service INTERFACE
   HEADERS
     public/pw_rpc2/benchmark_service.h
@@ -701,3 +741,4 @@ pw_add_test(pw_rpc2.cpp.benchmark_service_test
     modules
     pw_rpc2
 )
+endif()

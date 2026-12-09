@@ -84,6 +84,9 @@ TEST(RpcStatus, FactoriesAndQueries) {
       {RpcStatus::ProtocolError(),
        &RpcStatus::IsProtocolError,
        RpcCode::kProtocolError},
+      {RpcStatus::DeadlineExceeded(),
+       &RpcStatus::IsDeadlineExceeded,
+       RpcCode::kDeadlineExceeded},
   };
   // Every error code has a factory and an Is*() function.
   static_assert(std::size(kCases) + 1 ==
@@ -122,6 +125,7 @@ TEST(RpcStatus, EveryCode) {
       {RpcCode::kMessageTooLarge, "MESSAGE_TOO_LARGE"},
       {RpcCode::kDataError, "DATA_ERROR"},
       {RpcCode::kProtocolError, "PROTOCOL_ERROR"},
+      {RpcCode::kDeadlineExceeded, "DEADLINE_EXCEEDED"},
   };
   // Every code is covered.
   static_assert(std::size(kCases) ==

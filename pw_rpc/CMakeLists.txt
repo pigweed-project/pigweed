@@ -531,6 +531,7 @@ pw_add_test(pw_rpc.test_helpers_test
 if((NOT "${pw_rpc_CONFIG}" STREQUAL "pw_rpc.disable_global_mutex_config") AND
    (NOT "${pw_async2.dispatcher_for_test_BACKEND}" STREQUAL "") AND
    (NOT "${pw_chrono.system_clock_BACKEND}" STREQUAL "") AND
+   (NOT "${pw_chrono.system_timer_BACKEND}" STREQUAL "") AND
    (NOT "${pw_sync.interrupt_spin_lock_BACKEND}" STREQUAL "") AND
    (NOT "${pw_sync.mutex_BACKEND}" STREQUAL "") AND
    (NOT "${pw_sync.thread_notification_BACKEND}" STREQUAL "") AND

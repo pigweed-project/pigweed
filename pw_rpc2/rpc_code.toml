@@ -161,3 +161,13 @@ connection, later calls on the same `Client` also report
 **Action:** Nothing fixes this at runtime: reconnecting and retrying won't
 help. Log or report it; it needs a code or deployment fix.
 """
+
+[[enums.RpcCode.values]]
+name = "DEADLINE_EXCEEDED"
+doc = """
+The client gave up waiting because the call's timeout expired. The call was
+cancelled, so the server may have partly run the method.
+
+**Action:** Retry if the method is safe to repeat, possibly with a longer
+timeout.
+"""

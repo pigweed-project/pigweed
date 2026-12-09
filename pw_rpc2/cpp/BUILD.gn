@@ -17,6 +17,7 @@ import("//build_overrides/pigweed.gni")
 import("$dir_pw_async2/backend.gni")
 import("$dir_pw_build/module_config.gni")
 import("$dir_pw_build/target_types.gni")
+import("$dir_pw_chrono/backend.gni")
 import("$dir_pw_enum/pw_cc_enum_source_set.gni")
 import("$dir_pw_protobuf_compiler/proto.gni")
 import("$dir_pw_sync/backend.gni")
@@ -50,7 +51,9 @@ pw_source_set("config") {
 }
 
 pw_test("status_test") {
-  enable_if = pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
+  enable_if = pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
+              pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
     ":cpp",
@@ -206,6 +209,7 @@ pw_cc_enum_source_set("cpp") {
     "public/pw_rpc2/service.h",
     "public/pw_rpc2/service_client.h",
     "public/pw_rpc2/status.h",
+    "public/pw_rpc2/timeout.h",
     "public/pw_rpc2/write_reservation.h",
     "public/pw_rpc2/writer.h",
   ]
@@ -230,7 +234,11 @@ pw_cc_enum_source_set("cpp") {
                   "$dir_pw_assert:assert",
                   "$dir_pw_assert:check",
                   "$dir_pw_async2:box",
+                  "$dir_pw_async2:future_timeout",
+                  "$dir_pw_async2:system_time_provider",
+                  "$dir_pw_async2:time_provider",
                   "$dir_pw_bytes:alignment",
+                  "$dir_pw_chrono:system_clock",
                   "$dir_pw_containers:dynamic_deque",
                   "$dir_pw_containers:forward_list",
                   "$dir_pw_containers:intrusive_forward_list",
@@ -302,6 +310,8 @@ pw_source_set("test_harness") {
 
 pw_test("test_harness_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -318,8 +328,30 @@ pw_test("test_harness_test") {
   negative_compilation_tests = true
 }
 
+pw_test("timeout_test") {
+  enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
+              pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
+              pw_sync_THREAD_NOTIFICATION_BACKEND != ""
+  deps = [
+           ":cpp",
+           ":test_harness",
+           ":test_utils",
+           "$dir_pw_async2:simulated_time_provider",
+           "$dir_pw_chrono:system_clock",
+           "$dir_pw_rpc2:pw_rpc2_test_proto.pwpb_rpc2",
+           "$dir_pw_rpc2:pw_rpc2_test_proto.raw_rpc2",
+           dir_pw_async2,
+           dir_pw_buf,
+         ] + _coro_deps
+  sources = [ "timeout_test.cc" ]
+}
+
 pw_test("handshake_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -338,6 +370,8 @@ pw_test("handshake_test") {
 
 pw_test("call_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -353,6 +387,8 @@ pw_test("call_test") {
 
 pw_test("rpc_reader_writer_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -370,6 +406,8 @@ pw_test("rpc_reader_writer_test") {
 
 pw_test("server_dispatch_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -387,6 +425,8 @@ pw_test("server_dispatch_test") {
 
 pw_test("connection_task_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -406,6 +446,8 @@ pw_test("connection_task_test") {
 
 pw_test("server_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != "" &&
               pw_thread_THREAD_BACKEND != "" &&
@@ -429,6 +471,8 @@ pw_test("server_test") {
 
 pw_test("method_future_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -443,6 +487,8 @@ pw_test("method_future_test") {
 
 pw_test("internal_server_call_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -460,6 +506,8 @@ pw_test("internal_server_call_test") {
 
 pw_test("method_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -477,7 +525,9 @@ pw_test("method_test") {
 }
 
 pw_test("method_traits_test") {
-  enable_if = pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
+  enable_if = pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
+              pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
     ":cpp",
@@ -490,6 +540,8 @@ pw_test("method_traits_test") {
 
 pw_test("server_call_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -538,6 +590,8 @@ pw_test("benchmark_service_test") {
 
 pw_test("service_client_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -559,6 +613,8 @@ pw_test("service_client_test") {
 
 pw_test("client_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != "" &&
               pw_thread_THREAD_BACKEND != "" &&
@@ -581,6 +637,8 @@ pw_test("client_test") {
 
 pw_test("generated_client_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -598,6 +656,8 @@ pw_test("generated_client_test") {
 
 pw_test("generated_service_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -630,6 +690,8 @@ pw_proto_library("mixed_apis_proto") {
 
 pw_test("mixed_apis_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -664,6 +726,8 @@ pw_proto_library("codegen_test_proto") {
 
 pw_test("codegen_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -673,6 +737,7 @@ pw_test("codegen_test") {
     ":test_utils",
     "$dir_pw_allocator:testing",
     "$dir_pw_async2:testing",
+    "$dir_pw_chrono:system_clock",
     "$dir_pw_transport/cpp:forwarding_socket",
     dir_pw_allocator,
     dir_pw_async2,
@@ -684,6 +749,8 @@ pw_test("codegen_test") {
 
 pw_test("e2e_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != ""
   deps = [
@@ -733,5 +800,6 @@ pw_test_group("tests") {
     ":service_client_test",
     ":status_test",
     ":test_harness_test",
+    ":timeout_test",
   ]
 }

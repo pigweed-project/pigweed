@@ -113,6 +113,7 @@ class PwpbCodeGenerator(CodeGenerator):
 
     def includes(self, services: Sequence[Service]) -> Iterable[str]:
         yield '"pw_rpc2/internal/pwpb_serialize.h"'
+        yield '"pw_rpc2/timeout.h"'
         for message in self._used_messages(services):
             yield message.header
 
@@ -194,6 +195,9 @@ class PwpbCodeGenerator(CodeGenerator):
             output.write_line('}')
             output.write_line()
 
+            if method.type is MethodType.UNARY:
+                _write_unary_timeout_method(output, name, req)
+
             write_reserve_method(output, self, method)
             return
 
@@ -212,6 +216,62 @@ class PwpbCodeGenerator(CodeGenerator):
                 output.write_line(f'{req},')
                 output.write_line(f'{resp}>({method_id});')
         output.write_line('}')
+
+
+def _write_unary_timeout_method(
+    output: OutputFile, name: str, req: str
+) -> None:
+    """Writes the unary client method overloads that take a timeout.
+
+    The overloads wrap the regular call in `pw::rpc2::WithTimeout`, so the
+    future resolves to `kDeadlineExceeded` (and cancels the call) if the server
+    does not respond in time. The time provider defaults to the system clock.
+    As with the regular call, one overload copies the request and one moves it.
+    """
+
+    def write_params(request_param: str) -> None:
+        with output.indent(4):
+            output.write_line(f'{request_param},')
+            output.write_line('::pw::chrono::SystemClock::duration timeout,')
+            output.write_line(
+                '::pw::async2::TimeProvider<::pw::chrono::SystemClock>& '
+                'time_provider ='
+            )
+            output.write_line(
+                '    ::pw::async2::GetSystemTimeProvider()) const {'
+            )
+
+    output.write_line('template <')
+    with output.indent(4):
+        output.write_line(f'typename PwInternal_Request = {req},')
+        output.write_line(
+            'typename = ::pw::rpc2::internal::EnableIfCopyableMessage<'
+        )
+        output.write_line('    PwInternal_Request>>')
+    output.write_line(f'[[nodiscard]] auto {name}(')
+    write_params(f'const {req}& request')
+    with output.indent():
+        # Cast to the template parameter so the call is dependent and only
+        # checked when instantiated (messages with callbacks have no copying
+        # overload to call). Qualify with `this->` so a method named `request`,
+        # `timeout`, or `time_provider` is not hidden by the parameter.
+        output.write_line(
+            f'return ::pw::rpc2::WithTimeout(this->{name}('
+            'static_cast<const PwInternal_Request&>(request)), '
+            'time_provider, timeout);'
+        )
+    output.write_line('}')
+    output.write_line()
+
+    output.write_line(f'[[nodiscard]] auto {name}(')
+    write_params(f'{req}&& request')
+    with output.indent():
+        output.write_line(
+            f'return ::pw::rpc2::WithTimeout(this->{name}('
+            '::std::move(request)), time_provider, timeout);'
+        )
+    output.write_line('}')
+    output.write_line()
 
 
 def process_proto_file(

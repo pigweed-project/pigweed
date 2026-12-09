@@ -126,6 +126,10 @@ the logs to debug.
        also report ``kProtocolError``.
      - Nothing fixes it at runtime: reconnecting and retrying won't help. Log
        or report it; it needs a code or deployment fix.
+   * - ``kDeadlineExceeded``
+     - The client's timeout for the call expired, so the client cancelled it.
+       The method may have partly run.
+     - Retry only if the method is idempotent, possibly with a longer timeout.
 
 Codes that look similar call for different responses:
 
@@ -146,6 +150,47 @@ Codes that look similar call for different responses:
   content or schema.
 * ``kDisconnected`` versus ``kProtocolError``: reconnecting helps, or it
   doesn't.
+
+Client timeouts
+===============
+A unary call waits as long as it takes for the server to respond. To bound the
+wait, pass a timeout when making the call. If the timeout expires first, the
+call is cancelled and the future resolves to ``kDeadlineExceeded``. The
+future's value type does not change.
+
+.. code-block:: c++
+
+   constexpr auto kTimeout =
+       pw::chrono::SystemClock::for_at_least(std::chrono::seconds(5));
+
+   // Generated pwpb client:
+   auto response = co_await echo_client.Echo({.msg = "hi"}, kTimeout);
+   if (response.status().IsDeadlineExceeded()) {
+     // Timed out; the call was cancelled.
+   } else if (response.ok()) {
+     Use(*response);
+   }
+
+   // Raw client (already-encoded bytes):
+   auto raw_response = co_await raw_echo_client.Echo::Copy(
+       pw::ConstBuf::Unowned(request_bytes), kTimeout);
+
+The timeout is measured with :cc:`pw::chrono::SystemClock` by default.
+Generated unary overloads and ``Method::Copy()`` accept a
+:cc:`pw::async2::TimeProvider<pw::chrono::SystemClock>&
+<pw::async2::TimeProvider>` as the last argument to substitute another
+``SystemClock`` provider, such as
+:cc:`pw::async2::SimulatedTimeProvider<pw::chrono::SystemClock>
+<pw::async2::SimulatedTimeProvider>` in tests.
+
+A request written in place with ``client.Method(max_message_size)`` is sent in
+several steps, so it takes no timeout argument. Wrap its response future with
+:cc:`WithTimeout <pw::rpc2::WithTimeout>` instead, passing ``WithTimeout(future, timeout)``
+or ``WithTimeout(future, time_provider, timeout)`` (where ``time_provider`` is
+the second argument and may use any clock type).
+
+Currently, only unary calls accept a timeout. This will soon be expanded to all
+RPC types.
 
 Errors from the peer
 ====================

@@ -34,6 +34,7 @@
 #include "pw_async2/poll.h"
 #include "pw_buf/buf.h"
 #include "pw_bytes/span.h"
+#include "pw_chrono/system_clock.h"
 #include "pw_rpc2/client.h"
 #include "pw_rpc2/codegen_test_protos/common.pwpb.rpc2.h"
 #include "pw_rpc2/codegen_test_protos/common.raw.rpc2.h"
@@ -284,23 +285,52 @@ static_assert(std::is_copy_assignable_v<names_raw::Names::Client>);
 static_assert(std::is_move_assignable_v<names_pwpb::Kinds::Client>);
 
 // `Copy()` takes an rvalue `ConstBuf`: an owned buffer must be moved in.
-template <typename MemberFunction>
-struct CopySignature;
+template <typename Arg, typename = void>
+constexpr bool kPingCopyAccepts = false;
+template <typename Arg>
+constexpr bool kPingCopyAccepts<
+    Arg,
+    std::void_t<decltype(std::declval<const names_raw::Names::Client&>()
+                             .Ping::Copy(std::declval<Arg>()))>> = true;
 
-template <typename Class, typename Return, typename Param>
-struct CopySignature<Return (Class::*)(Param) const> {
-  using Result = Return;
-  using Parameter = Param;
-};
+template <typename Arg, typename = void>
+constexpr bool kServerStreamCopyAccepts = false;
+template <typename Arg>
+constexpr bool kServerStreamCopyAccepts<
+    Arg,
+    std::void_t<decltype(std::declval<const names_pwpb::Kinds::Client&>()
+                             .ServerStream::Copy(std::declval<Arg>()))>> = true;
 
-static_assert(std::is_same_v<
-              CopySignature<
-                  decltype(&names_raw::Names::Client::Ping::Copy)>::Parameter,
-              pw::ConstBuf&&>);
+static_assert(kPingCopyAccepts<pw::ConstBuf&&>);
+static_assert(!kPingCopyAccepts<pw::ConstBuf&>);
+static_assert(!kPingCopyAccepts<const pw::ConstBuf&>);
+static_assert(kServerStreamCopyAccepts<pw::ConstBuf&&>);
+static_assert(!kServerStreamCopyAccepts<pw::ConstBuf&>);
+static_assert(!kServerStreamCopyAccepts<const pw::ConstBuf&>);
+
+// Only unary methods have a `Copy()` overload that takes a timeout.
+template <typename Timeout, typename = void>
+constexpr bool kPingCopyAcceptsTimeout = false;
+template <typename Timeout>
+constexpr bool kPingCopyAcceptsTimeout<
+    Timeout,
+    std::void_t<
+        decltype(std::declval<const names_raw::Names::Client&>().Ping::Copy(
+            std::declval<pw::ConstBuf&&>(), std::declval<Timeout>()))>> = true;
+
+template <typename Timeout, typename = void>
+constexpr bool kServerStreamCopyAcceptsTimeout = false;
+template <typename Timeout>
+constexpr bool kServerStreamCopyAcceptsTimeout<
+    Timeout,
+    std::void_t<decltype(std::declval<const names_pwpb::Kinds::Client&>()
+                             .ServerStream::Copy(std::declval<pw::ConstBuf&&>(),
+                                                 std::declval<Timeout>()))>> =
+    true;
+
+static_assert(kPingCopyAcceptsTimeout<::pw::chrono::SystemClock::duration>);
 static_assert(
-    std::is_same_v<CopySignature<decltype(&names_pwpb::Kinds::Client::
-                                              ServerStream::Copy)>::Parameter,
-                   pw::ConstBuf&&>);
+    !kServerStreamCopyAcceptsTimeout<::pw::chrono::SystemClock::duration>);
 
 // Raw clients copy requests from a `ConstBuf` with `client.Method::Copy()`.
 static_assert(
@@ -418,6 +448,24 @@ static_assert(kDirectUnaryAccepts<WithCallbackMsg&&>);
 static_assert(!kDirectUnaryAccepts<const WithCallbackMsg&>);
 static_assert(!kDirectUnaryAccepts<WithCallbackMsg&>);
 static_assert(kDirectUnaryAccepts<size_t>);
+
+// The overloads that take a timeout follow the same rule: a message with
+// callbacks can be moved in, never copied.
+template <typename Arg, typename = void>
+constexpr bool kDirectUnaryWithTimeoutAccepts = false;
+template <typename Arg>
+constexpr bool kDirectUnaryWithTimeoutAccepts<
+    Arg,
+    std::void_t<decltype(std::declval<const names_pwpb::Callbacks::Client&>()
+                             .DirectUnary(
+                                 std::declval<Arg>(),
+                                 std::declval<::pw::chrono::SystemClock::
+                                                  duration>()))>> = true;
+
+static_assert(kDirectUnaryWithTimeoutAccepts<WithCallbackMsg>);
+static_assert(kDirectUnaryWithTimeoutAccepts<WithCallbackMsg&&>);
+static_assert(!kDirectUnaryWithTimeoutAccepts<const WithCallbackMsg&>);
+static_assert(!kDirectUnaryWithTimeoutAccepts<WithCallbackMsg&>);
 static_assert(
     std::is_same_v<decltype(std::declval<const names_pwpb::Callbacks::Client&>()
                                 .DirectUnary({})),

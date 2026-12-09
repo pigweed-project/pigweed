@@ -658,6 +658,7 @@ pw_test("rpc2_adapter_test") {
   enable_if = pw_rpc_CONFIG != "$dir_pw_rpc:disable_global_mutex" &&
               pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
               pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_MUTEX_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != "" &&

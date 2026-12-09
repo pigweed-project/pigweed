@@ -19,11 +19,15 @@
 #include <utility>
 
 #include "pw_assert/assert.h"
+#include "pw_async2/system_time_provider.h"
+#include "pw_async2/time_provider.h"
 #include "pw_buf/buf.h"
+#include "pw_chrono/system_clock.h"
 #include "pw_rpc2/client.h"
 #include "pw_rpc2/internal/serialize.h"
 #include "pw_rpc2/method_type.h"
 #include "pw_rpc2/service_client.h"
+#include "pw_rpc2/timeout.h"
 #include "pw_rpc2/write_reservation.h"
 
 namespace pw::rpc2::internal {
@@ -215,6 +219,19 @@ class CopyMethod {
       return client.CallServerStream<ConstBuf, Response>(kMethodId,
                                                          std::move(request));
     }
+  }
+
+  /// Like `Copy(request)` for a unary method, but gives up after `timeout`,
+  /// as measured by `time_provider`: the call is cancelled and the future
+  /// resolves to `kDeadlineExceeded`.
+  template <MethodType kMethodType = kType,
+            typename = std::enable_if_t<kMethodType == MethodType::kUnary>>
+  [[nodiscard]] auto Copy(
+      ConstBuf&& request,
+      chrono::SystemClock::duration timeout,
+      async2::TimeProvider<chrono::SystemClock>& time_provider =
+          async2::GetSystemTimeProvider()) const {
+    return WithTimeout(Copy(std::move(request)), time_provider, timeout);
   }
 
  protected:
