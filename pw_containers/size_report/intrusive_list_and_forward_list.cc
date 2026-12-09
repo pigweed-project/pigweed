@@ -22,7 +22,8 @@
 namespace pw::containers::size_report {
 
 int Measure() {
-  volatile uint32_t mask = bloat::kDefaultMask;
+  volatile uint32_t initial_mask = bloat::kDefaultMask;
+  uint32_t mask = initial_mask;
   auto& items1 = GetItems<ListItem<V1>>();
   auto& items2 = GetItems<ForwardListItem<V1>>();
   return MeasureIntrusiveList<ListItem<V1>>(

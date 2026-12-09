@@ -43,7 +43,8 @@ int MeasureDynamic(Iterator first, Iterator last, uint32_t mask) {
 }  // namespace
 
 int Measure() {
-  volatile uint32_t mask = bloat::kDefaultMask;
+  volatile uint32_t initial_mask = bloat::kDefaultMask;
+  uint32_t mask = initial_mask;
   auto& items = GetItems<V1>();
   return MeasureStatic<V1>(items.begin(), items.end(), mask) +
          MeasureDynamic<V1>(items.begin(), items.end(), mask);

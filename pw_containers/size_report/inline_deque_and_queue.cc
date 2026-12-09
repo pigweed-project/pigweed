@@ -23,7 +23,8 @@
 namespace pw::containers::size_report {
 
 int Measure() {
-  volatile uint32_t mask = bloat::kDefaultMask;
+  volatile uint32_t initial_mask = bloat::kDefaultMask;
+  uint32_t mask = initial_mask;
   auto& items = GetItems<V1>();
   auto& inline_deque = GetContainer<InlineDeque<V1, kNumItems>>();
   return MeasureDeque(inline_deque, items.begin(), items.end(), mask) +
