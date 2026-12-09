@@ -740,8 +740,8 @@ class Peer final {
   bool RegisterName(const std::string& name,
                     NameSource source = NameSource::kUnknown);
 
-  // Updates the appearance of this device.
-  void SetAppearance(uint16_t appearance) { appearance_ = appearance; }
+  // Updates the appearance of this device and notifies listeners if it changed.
+  void SetAppearance(uint16_t appearance);
 
   // Sets the value of the LMP |features| for the given |page| number.
   void SetFeaturePage(size_t page, uint64_t features) {
@@ -775,6 +775,7 @@ class Peer final {
   // * BR/EDR bond data updated
   // * BR/EDR services updated
   // * name is updated
+  // * appearance is updated
   pw::chrono::SystemClock::time_point last_updated() const {
     return last_updated_;
   }

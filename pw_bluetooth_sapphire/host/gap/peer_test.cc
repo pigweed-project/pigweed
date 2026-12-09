@@ -1620,6 +1620,105 @@ TEST_F(PeerTest, SettingLeAdvertisingDataOfBondedPeerDoesNotUpdateName) {
   EXPECT_EQ(peer().name().value(), "alice");
 }
 
+TEST_F(PeerTest,
+       SettingLeAdvertisingDataOfBondedPeerUpdatesScanDataWithoutNameChange) {
+  sm::PairingData bond_data;
+  bond_data.peer_ltk = kLTK;
+  bond_data.local_ltk = kLTK;
+  peer().RegisterName("alice");
+  ASSERT_TRUE(peer().MutLe().SetBondData(bond_data));
+
+  bool listener_notified = false;
+  set_notify_listeners_cb([&](const Peer&, Peer::NotifyListenersChange) {
+    listener_notified = true;
+  });
+
+  constexpr uint8_t kSid = 0x09;
+  constexpr uint16_t kPeriodicInterval = 0x0100;
+  const StaticByteBuffer kSpoofedAdvData(
+      // Tx Power: +20 dBm
+      0x02,
+      static_cast<uint8_t>(DataType::kTxPowerLevel),
+      20,
+      // Appearance: 0x03C1 (Keyboard)
+      0x03,
+      static_cast<uint8_t>(DataType::kAppearance),
+      0xC1,
+      0x03,
+      // Spoofed Complete Local Name: "Mallory"
+      0x08,
+      static_cast<uint8_t>(DataType::kCompleteLocalName),
+      'M',
+      'a',
+      'l',
+      'l',
+      'o',
+      'r',
+      'y');
+  peer().MutLe().SetAdvertisingData(
+      /*rssi=*/-20,
+      kSpoofedAdvData,
+      pw::chrono::SystemClock::time_point(std::chrono::nanoseconds(5)),
+      kSid,
+      kPeriodicInterval);
+
+  // Ephemeral LE scan fields update so reboot-restored bonded peers and
+  // dual-mode peers remain discoverable via le.Central / Central::Scan, while
+  // the bonded peer's identity name is preserved.
+  EXPECT_EQ(-20, peer().rssi());
+  ASSERT_TRUE(peer().le()->parsed_advertising_data().has_value());
+  EXPECT_EQ(20, peer().le()->parsed_advertising_data()->get().tx_power());
+  EXPECT_EQ(0x03C1u,
+            peer().le()->parsed_advertising_data()->get().appearance());
+  EXPECT_EQ(kSid, peer().le()->advertising_sid());
+  EXPECT_EQ(kPeriodicInterval, peer().le()->periodic_advertising_interval());
+  EXPECT_EQ(kSpoofedAdvData, peer().le()->advertising_data());
+  ASSERT_TRUE(peer().name().has_value());
+  EXPECT_EQ("alice", *peer().name());
+  EXPECT_TRUE(listener_notified);
+}
+
+TEST_F(PeerTest, SetAppearanceNotifiesListenersOnChange) {
+  EXPECT_EQ(peer().last_updated(),
+            pw::chrono::SystemClock::time_point(std::chrono::nanoseconds(0)));
+
+  int notify_count = 0;
+  int expiry_count = 0;
+  set_notify_listeners_cb([&](const Peer&, Peer::NotifyListenersChange change) {
+    EXPECT_EQ(Peer::NotifyListenersChange::kBondNotUpdated, change);
+    EXPECT_EQ(peer().last_updated(), dispatcher().now());
+    notify_count++;
+  });
+  set_update_expiry_cb([&](const Peer&) { expiry_count++; });
+
+  constexpr uint16_t kKeyboardAppearance = 0x03C1;
+  constexpr uint16_t kMouseAppearance = 0x03C2;
+  RunFor(pw::chrono::SystemClock::duration(2));
+  peer().SetAppearance(kKeyboardAppearance);
+  EXPECT_EQ(kKeyboardAppearance, peer().appearance());
+  EXPECT_EQ(peer().last_updated(),
+            pw::chrono::SystemClock::time_point(std::chrono::nanoseconds(2)));
+  EXPECT_EQ(1, notify_count);
+  EXPECT_EQ(1, expiry_count);
+
+  // Setting the same appearance again does not re-notify listeners or advance
+  // `last_updated()`.
+  RunFor(pw::chrono::SystemClock::duration(2));
+  peer().SetAppearance(kKeyboardAppearance);
+  EXPECT_EQ(peer().last_updated(),
+            pw::chrono::SystemClock::time_point(std::chrono::nanoseconds(2)));
+  EXPECT_EQ(1, notify_count);
+  EXPECT_EQ(1, expiry_count);
+
+  RunFor(pw::chrono::SystemClock::duration(2));
+  peer().SetAppearance(kMouseAppearance);
+  EXPECT_EQ(kMouseAppearance, peer().appearance());
+  EXPECT_EQ(peer().last_updated(),
+            pw::chrono::SystemClock::time_point(std::chrono::nanoseconds(6)));
+  EXPECT_EQ(2, notify_count);
+  EXPECT_EQ(2, expiry_count);
+}
+
 TEST_F(PeerTest, SettingInquiryDataOfBondedPeerDoesNotUpdateName) {
   peer().RegisterName("alice");
   EXPECT_TRUE(peer().MutBrEdr().SetBondData(kLTK));

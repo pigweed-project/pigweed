@@ -2190,6 +2190,52 @@ TEST_F(LowEnergyDiscoveryManagerTest,
 }
 
 TEST_F(LowEnergyDiscoveryManagerTest,
+       SpoofedAdvertisementDoesNotOverwriteBondedPeerName) {
+  Peer* bonded_peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  ASSERT_NE(nullptr, bonded_peer);
+  bonded_peer->RegisterName("Authentic");
+
+  sm::PairingData bond_data;
+  bond_data.peer_ltk = sm::LTK(
+      sm::SecurityProperties(
+          sm::SecurityLevel::kAuthenticated, 16, /*secure_connections=*/true),
+      hci_spec::LinkKey(UInt128{1}, 0, 0));
+  ASSERT_TRUE(
+      peer_cache()->StoreLowEnergyBond(bonded_peer->identifier(), bond_data));
+  ASSERT_TRUE(bonded_peer->bonded());
+
+  // Unauthenticated advertiser spoofs `kAddress0` with a different local name
+  // while the peer remains discoverable for LE scan consumers.
+  const StaticByteBuffer kSpoofedAdvData(
+      0x08,
+      static_cast<uint8_t>(DataType::kCompleteLocalName),
+      'M',
+      'a',
+      'l',
+      'l',
+      'o',
+      'r',
+      'y');
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  fake_peer->set_advertising_data(kSpoofedAdvData);
+  test_device()->AddPeer(std::move(fake_peer));
+
+  auto session = StartDiscoverySession(/*active=*/true);
+  bool discovered = false;
+  session->SetResultCallback([&](const Peer& peer) {
+    if (peer.identifier() == bonded_peer->identifier()) {
+      discovered = true;
+    }
+  });
+  RunUntilIdle();
+
+  EXPECT_TRUE(discovered);
+  ASSERT_TRUE(bonded_peer->name().has_value());
+  EXPECT_EQ("Authentic", *bonded_peer->name());
+  ASSERT_TRUE(bonded_peer->le()->parsed_advertising_data().has_value());
+}
+
+TEST_F(LowEnergyDiscoveryManagerTest,
        DirectedAdvertisementCallbackStopsOtherPassiveSession) {
   Peer* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
   ASSERT_NE(nullptr, peer);

@@ -1254,25 +1254,31 @@ fsys::Peer PeerToFidl(const bt::gap::Peer& peer) {
     output.set_name(*peer.name());
   }
 
-  if (peer.le()) {
+  std::optional<uint16_t> appearance =
+      peer.le() ? peer.appearance() : std::nullopt;
+  // Do not populate appearance or tx_power from unauthenticated advertising
+  // data for bonded peers.
+  if (peer.le() && !peer.bonded()) {
     const std::optional<std::reference_wrapper<const bt::AdvertisingData>>
         adv_data = peer.le()->parsed_advertising_data();
     if (adv_data.has_value()) {
-      if (adv_data->get().appearance().has_value()) {
-        if (auto appearance =
-                AppearanceToFidl(adv_data->get().appearance().value())) {
-          output.set_appearance(appearance.value());
-        } else {
-          bt_log(DEBUG,
-                 "fidl",
-                 "omitting unencodeable appearance %#.4x of peer %s",
-                 adv_data->get().appearance().value(),
-                 bt_str(peer.identifier()));
-        }
+      if (!appearance.has_value()) {
+        appearance = adv_data->get().appearance();
       }
       if (adv_data->get().tx_power()) {
         output.set_tx_power(adv_data->get().tx_power().value());
       }
+    }
+  }
+  if (appearance.has_value()) {
+    if (auto fidl_appearance = AppearanceToFidl(*appearance)) {
+      output.set_appearance(*fidl_appearance);
+    } else {
+      bt_log(DEBUG,
+             "fidl",
+             "omitting unencodeable appearance %#.4x of peer %s",
+             *appearance,
+             bt_str(peer.identifier()));
     }
   }
   if (peer.bredr() && peer.bredr()->device_class()) {

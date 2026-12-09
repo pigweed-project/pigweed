@@ -809,6 +809,15 @@ bool Peer::RegisterName(const std::string& name, Peer::NameSource source) {
   return false;
 }
 
+void Peer::SetAppearance(uint16_t appearance) {
+  if (appearance_ && *appearance_ == appearance) {
+    return;
+  }
+  appearance_ = appearance;
+  UpdateExpiry();
+  UpdatePeerAndNotifyListeners(NotifyListenersChange::kBondNotUpdated);
+}
+
 // Private methods below:
 
 bool Peer::SetRssiInternal(int8_t rssi) {

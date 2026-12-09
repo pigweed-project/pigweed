@@ -1257,6 +1257,176 @@ TEST(HelpersTest, PeerToFidlOptionalFields) {
               ::testing::UnorderedElementsAreArray(expected_uuids));
 }
 
+TEST(HelpersTest, PeerToFidlOmitsUnauthenticatedLeAdFieldsForBondedPeer) {
+  async::TestLoop test_loop;
+  pw::async_fuchsia::FuchsiaDispatcher pw_dispatcher(test_loop.dispatcher());
+
+  bt::gap::PeerCache cache(pw_dispatcher);
+  bt::DeviceAddress addr(bt::DeviceAddress::Type::kLEPublic,
+                         {0, 1, 2, 3, 4, 5});
+  bt::gap::Peer* peer = cache.NewPeer(addr, /*connectable=*/true);
+  ASSERT_NE(nullptr, peer);
+  peer->RegisterName("Authentic");
+
+  bt::sm::PairingData bond_data;
+  bond_data.peer_ltk = bt::sm::LTK(
+      bt::sm::SecurityProperties(bt::sm::SecurityLevel::kAuthenticated,
+                                 16,
+                                 /*secure_connections=*/true),
+      bt::hci_spec::LinkKey(bt::UInt128{1}, 0, 0));
+  ASSERT_TRUE(cache.StoreLowEnergyBond(peer->identifier(), bond_data));
+  ASSERT_TRUE(peer->bonded());
+
+  // Receive an unauthenticated advertisement spoofing appearance, tx_power, and
+  // local name on the bonded peer.
+  const auto kSpoofedAdv = bt::StaticByteBuffer(0x03,
+                                                0x19,
+                                                192,
+                                                0,  // Appearance: Watch
+                                                0x02,
+                                                0x0A,
+                                                0x06,  // Tx-Power: 6
+                                                0x08,
+                                                0x09,
+                                                'M',
+                                                'a',
+                                                'l',
+                                                'l',
+                                                'o',
+                                                'r',
+                                                'y');
+  peer->MutLe().SetAdvertisingData(
+      /*rssi=*/-40, kSpoofedAdv, pw::chrono::SystemClock::time_point());
+
+  // Ephemeral LE scan conversion (`PeerToFidlLe`) still exposes scan payload.
+  fble::Peer le_fidl = PeerToFidlLe(*peer);
+  ASSERT_TRUE(le_fidl.has_data());
+  ASSERT_TRUE(le_fidl.data().has_appearance());
+  EXPECT_EQ(fbt::Appearance::WATCH, le_fidl.data().appearance());
+  ASSERT_TRUE(le_fidl.data().has_tx_power());
+  EXPECT_EQ(6, le_fidl.data().tx_power());
+
+  // System peer conversion (`PeerToFidl`, used by PeerWatcher / sys.Access)
+  // preserves the bonded name and omits unauthenticated appearance / tx_power.
+  fsys::Peer sys_fidl = PeerToFidl(*peer);
+  EXPECT_TRUE(sys_fidl.bonded());
+  ASSERT_TRUE(sys_fidl.has_name());
+  EXPECT_EQ("Authentic", sys_fidl.name());
+  EXPECT_FALSE(sys_fidl.has_appearance());
+  EXPECT_FALSE(sys_fidl.has_tx_power());
+}
+
+TEST(HelpersTest, PeerToFidlOmitsUnauthenticatedLeAdFieldsForBrEdrBondedPeer) {
+  async::TestLoop test_loop;
+  pw::async_fuchsia::FuchsiaDispatcher pw_dispatcher(test_loop.dispatcher());
+
+  bt::gap::PeerCache cache(pw_dispatcher);
+  bt::DeviceAddress addr(bt::DeviceAddress::Type::kBREDR, {0, 1, 2, 3, 4, 5});
+  bt::gap::Peer* peer = cache.NewPeer(addr, /*connectable=*/true);
+  ASSERT_NE(nullptr, peer);
+  peer->RegisterName("Authentic");
+  ASSERT_TRUE(peer->MutBrEdr().SetBondData(kTestLtk));
+
+  const auto kSpoofedAdv = bt::StaticByteBuffer(0x03,
+                                                0x19,
+                                                192,
+                                                0,  // Appearance: Watch
+                                                0x02,
+                                                0x0A,
+                                                0x06,  // Tx-Power: 6
+                                                0x08,
+                                                0x09,
+                                                'M',
+                                                'a',
+                                                'l',
+                                                'l',
+                                                'o',
+                                                'r',
+                                                'y');
+  peer->MutLe().SetAdvertisingData(
+      /*rssi=*/-40, kSpoofedAdv, pw::chrono::SystemClock::time_point());
+
+  ASSERT_TRUE(peer->bonded());
+  ASSERT_TRUE(peer->le().has_value());
+  ASSERT_FALSE(peer->le()->bonded());
+
+  fsys::Peer sys_fidl = PeerToFidl(*peer);
+  EXPECT_TRUE(sys_fidl.bonded());
+  ASSERT_TRUE(sys_fidl.has_name());
+  EXPECT_EQ("Authentic", sys_fidl.name());
+  EXPECT_FALSE(sys_fidl.has_appearance());
+  EXPECT_FALSE(sys_fidl.has_tx_power());
+}
+
+TEST(HelpersTest, PeerToFidlUsesGapServiceAppearanceForBondedPeer) {
+  async::TestLoop test_loop;
+  pw::async_fuchsia::FuchsiaDispatcher pw_dispatcher(test_loop.dispatcher());
+
+  bt::gap::PeerCache cache(pw_dispatcher);
+  bt::DeviceAddress addr(bt::DeviceAddress::Type::kLEPublic,
+                         {0, 1, 2, 3, 4, 5});
+  bt::gap::Peer* peer = cache.NewPeer(addr, /*connectable=*/true);
+  ASSERT_NE(nullptr, peer);
+
+  bt::sm::PairingData bond_data;
+  bond_data.peer_ltk = bt::sm::LTK(
+      bt::sm::SecurityProperties(bt::sm::SecurityLevel::kAuthenticated,
+                                 16,
+                                 /*secure_connections=*/true),
+      bt::hci_spec::LinkKey(bt::UInt128{1}, 0, 0));
+  ASSERT_TRUE(cache.StoreLowEnergyBond(peer->identifier(), bond_data));
+  ASSERT_TRUE(peer->bonded());
+
+  // Populate GAP service appearance, then receive a spoofed advertisement
+  // carrying a different appearance and tx_power.
+  peer->SetAppearance(static_cast<uint16_t>(fbt::Appearance::HID_KEYBOARD));
+  const auto kSpoofedAdv = bt::StaticByteBuffer(0x03,
+                                                0x19,
+                                                192,
+                                                0,  // Appearance: Watch
+                                                0x02,
+                                                0x0A,
+                                                0x06);  // Tx-Power: 6
+  peer->MutLe().SetAdvertisingData(
+      /*rssi=*/-40, kSpoofedAdv, pw::chrono::SystemClock::time_point());
+
+  fsys::Peer sys_fidl = PeerToFidl(*peer);
+  EXPECT_TRUE(sys_fidl.bonded());
+  ASSERT_TRUE(sys_fidl.has_appearance());
+  EXPECT_EQ(fbt::Appearance::HID_KEYBOARD, sys_fidl.appearance());
+  EXPECT_FALSE(sys_fidl.has_tx_power());
+}
+
+TEST(HelpersTest, PeerToFidlPrefersPeerAppearanceOverAdvDataForUnbondedPeer) {
+  async::TestLoop test_loop;
+  pw::async_fuchsia::FuchsiaDispatcher pw_dispatcher(test_loop.dispatcher());
+
+  bt::gap::PeerCache cache(pw_dispatcher);
+  bt::DeviceAddress addr(bt::DeviceAddress::Type::kLEPublic,
+                         {0, 1, 2, 3, 4, 5});
+  bt::gap::Peer* peer = cache.NewPeer(addr, /*connectable=*/true);
+  ASSERT_NE(nullptr, peer);
+  ASSERT_FALSE(peer->bonded());
+
+  peer->SetAppearance(static_cast<uint16_t>(fbt::Appearance::HID_KEYBOARD));
+  const auto kAdv = bt::StaticByteBuffer(0x03,
+                                         0x19,
+                                         192,
+                                         0,  // Appearance: Watch
+                                         0x02,
+                                         0x0A,
+                                         0x06);  // Tx-Power: 6
+  peer->MutLe().SetAdvertisingData(
+      /*rssi=*/-40, kAdv, pw::chrono::SystemClock::time_point());
+
+  fsys::Peer sys_fidl = PeerToFidl(*peer);
+  EXPECT_FALSE(sys_fidl.bonded());
+  ASSERT_TRUE(sys_fidl.has_appearance());
+  EXPECT_EQ(fbt::Appearance::HID_KEYBOARD, sys_fidl.appearance());
+  ASSERT_TRUE(sys_fidl.has_tx_power());
+  EXPECT_EQ(6, sys_fidl.tx_power());
+}
+
 TEST(HelpersTest, ReliableModeFromFidl) {
   using WriteOptions = fuchsia::bluetooth::gatt::WriteOptions;
   using ReliableMode = fuchsia::bluetooth::gatt::ReliableMode;

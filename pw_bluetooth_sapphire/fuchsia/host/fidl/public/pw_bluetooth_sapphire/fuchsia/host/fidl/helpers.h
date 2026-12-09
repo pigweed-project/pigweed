@@ -167,6 +167,10 @@ fuchsia::bluetooth::sys::TechnologyType TechnologyTypeToFidl(
     bt::gap::TechnologyType type);
 fuchsia::bluetooth::sys::HostInfo HostInfoToFidl(
     const bt::gap::Adapter& adapter);
+// Converts `peer` to a `fuchsia.bluetooth.sys.Peer`. For bonded peers,
+// unauthenticated LE advertising `appearance` and `tx_power` are omitted;
+// `appearance` is populated only from `Peer::appearance()` (read from the
+// peer's GATT GAP service).
 fuchsia::bluetooth::sys::Peer PeerToFidl(const bt::gap::Peer& peer);
 
 // Functions to convert bonding data structures from FIDL.
