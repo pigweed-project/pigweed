@@ -372,8 +372,7 @@ uint32_t Ah(const UInt128& k, uint32_t r) {
   // r' = padding || r.
   UInt128 r_prime;
   r_prime.fill(0);
-  *reinterpret_cast<uint32_t*>(r_prime.data()) =
-      pw::bytes::ConvertOrderTo(cpp20::endian::little, r & k24BitMax);
+  pw::bytes::CopyInOrder(cpp20::endian::little, r & k24BitMax, r_prime.data());
 
   UInt128 hash128;
   Encrypt(k, r_prime, &hash128);

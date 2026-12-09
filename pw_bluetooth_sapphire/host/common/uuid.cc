@@ -17,6 +17,8 @@
 #include <pw_assert/check.h>
 #include <pw_bytes/endian.h>
 
+#include <cstring>
+
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
 #include "pw_string/format.h"
@@ -152,15 +154,11 @@ BufferView UUID::CompactView(bool allow_32bit) const {
 
 std::size_t UUID::Hash() const {
   static_assert(sizeof(value_) % sizeof(size_t) == 0);
-  // Morally we'd like to assert this, but:
-  //
-  // 'alignof' applied to an expression is a GNU extension.
-  //
-  // static_assert(alignof(value_) % alignof(size_t) == 0);
   size_t hash = 0;
   for (size_t i = 0; i < (sizeof(value_) / sizeof(size_t)); i++) {
-    hash ^=
-        *reinterpret_cast<const size_t*>(value_.data() + (i * sizeof(size_t)));
+    size_t chunk;
+    std::memcpy(&chunk, value_.data() + (i * sizeof(size_t)), sizeof(size_t));
+    hash ^= chunk;
   }
   return hash;
 }
@@ -184,17 +182,15 @@ std::optional<uint32_t> UUID::As32Bit() const {
 uint16_t UUID::ValueAs16Bit() const {
   PW_DCHECK(type_ == Type::k16Bit);
 
-  return pw::bytes::ConvertOrderFrom(
-      cpp20::endian::little,
-      *reinterpret_cast<const uint16_t*>(value_.data() + kBaseOffset));
+  return pw::bytes::ReadInOrder<uint16_t>(cpp20::endian::little,
+                                          value_.data() + kBaseOffset);
 }
 
 uint32_t UUID::ValueAs32Bit() const {
   PW_DCHECK(type_ != Type::k128Bit);
 
-  return pw::bytes::ConvertOrderFrom(
-      cpp20::endian::little,
-      *reinterpret_cast<const uint32_t*>(value_.data() + kBaseOffset));
+  return pw::bytes::ReadInOrder<uint32_t>(cpp20::endian::little,
+                                          value_.data() + kBaseOffset);
 }
 
 }  // namespace bt

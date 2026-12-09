@@ -18,6 +18,8 @@
 #include <pw_assert/check.h>
 #include <pw_bytes/endian.h>
 
+#include <cstddef>
+
 #include "pw_bluetooth_sapphire/internal/host/att/att.h"
 #include "pw_bluetooth_sapphire/internal/host/att/database.h"
 #include "pw_bluetooth_sapphire/internal/host/att/permissions.h"
@@ -276,8 +278,8 @@ class AttBasedServer final : public Server {
     auto out_entries =
         writer.mutable_payload_data().mutable_view(kRspStructSize);
     for (const auto& attr : results) {
-      *reinterpret_cast<att::Handle*>(out_entries.mutable_data()) =
-          pw::bytes::ConvertOrderTo(cpp20::endian::little, attr->handle());
+      out_entries.WriteObj(
+          pw::bytes::ConvertOrderTo(cpp20::endian::little, attr->handle()));
       auto uuid_view = out_entries.mutable_view(sizeof(att::Handle));
       attr->type().ToBytes(&uuid_view, /*allow_32bit=*/false);
 
@@ -358,17 +360,13 @@ class AttBasedServer final : public Server {
     // Points to the next entry in the target PDU.
     auto next_entry = writer.mutable_payload_data();
     for (const auto& attr : results) {
-      auto* entry = reinterpret_cast<att::HandlesInformationList*>(
-          next_entry.mutable_data());
-      entry->handle =
+      att::HandlesInformationList entry;
+      entry.handle =
           pw::bytes::ConvertOrderTo(cpp20::endian::little, attr->handle());
-      if (attr->group().active()) {
-        entry->group_end_handle = pw::bytes::ConvertOrderTo(
-            cpp20::endian::little, attr->group().end_handle());
-      } else {
-        entry->group_end_handle =
-            pw::bytes::ConvertOrderTo(cpp20::endian::little, attr->handle());
-      }
+      entry.group_end_handle = pw::bytes::ConvertOrderTo(
+          cpp20::endian::little,
+          attr->group().active() ? attr->group().end_handle() : attr->handle());
+      next_entry.WriteObj(entry);
       next_entry = next_entry.mutable_view(kRspStructSize);
     }
 
@@ -453,12 +451,14 @@ class AttBasedServer final : public Server {
     auto next_entry =
         writer.mutable_payload_data().mutable_view(kRspStructSize);
     for (const auto& attr : results) {
-      auto* entry = reinterpret_cast<att::AttributeGroupDataEntry*>(
-          next_entry.mutable_data());
-      entry->start_handle = pw::bytes::ConvertOrderTo(
-          cpp20::endian::little, attr->group().start_handle());
-      entry->group_end_handle = pw::bytes::ConvertOrderTo(
-          cpp20::endian::little, attr->group().end_handle());
+      next_entry.WriteObj(
+          pw::bytes::ConvertOrderTo(cpp20::endian::little,
+                                    attr->group().start_handle()),
+          offsetof(att::AttributeGroupDataEntry, start_handle));
+      next_entry.WriteObj(
+          pw::bytes::ConvertOrderTo(cpp20::endian::little,
+                                    attr->group().end_handle()),
+          offsetof(att::AttributeGroupDataEntry, group_end_handle));
       next_entry.Write(attr->group().decl_value().view(0, value_size),
                        sizeof(att::AttributeGroupDataEntry));
 
@@ -584,12 +584,10 @@ class AttBasedServer final : public Server {
     auto next_entry =
         writer.mutable_payload_data().mutable_view(kRspStructSize);
     for (const auto& attr : results) {
-      auto* entry =
-          reinterpret_cast<att::AttributeData*>(next_entry.mutable_data());
-      entry->handle =
-          pw::bytes::ConvertOrderTo(cpp20::endian::little, attr->handle());
+      next_entry.WriteObj(
+          pw::bytes::ConvertOrderTo(cpp20::endian::little, attr->handle()));
       next_entry.Write(attr->value()->view(0, out_value_size),
-                       sizeof(entry->handle));
+                       sizeof(att::AttributeData));
 
       next_entry = next_entry.mutable_view(entry_size);
     }
