@@ -1797,5 +1797,117 @@ TEST_F(BrEdrDiscoveryManagerTest, PendingNameRequestsResumeAfterCompletion) {
             static_cast<size_t>(lease_provider().lease_count()));
 }
 
+TEST_F(BrEdrDiscoveryManagerTest,
+       InquiryResultForNamelessBondedPeerDoesNotRequestName) {
+  ASSERT_TRUE(peer_cache()->AddBondedPeer(BondingData{
+      .identifier = PeerId(1),
+      .address = kDeviceAddress1,
+      .name = {},
+      .device_class = {},
+      .le_pairing_data = {},
+      .bredr_link_key = sm::LTK(),
+      .bredr_services = {},
+  }));
+  Peer* peer = peer_cache()->FindByAddress(kDeviceAddress1);
+  ASSERT_TRUE(peer);
+  ASSERT_TRUE(peer->bonded());
+  ASSERT_FALSE(peer->name());
+  ASSERT_FALSE(peer->bredr()->page_scan_repetition_mode());
+
+  EXPECT_CMD_PACKET_OUT(test_device(), kInquiry, &kInquiryRsp, &kInquiryResult);
+
+  std::unique_ptr<BrEdrDiscoverySession> session;
+  size_t peers_found = 0u;
+  discovery_manager()->RequestDiscovery(
+      [&session, &peers_found](auto status, auto cb_session) {
+        EXPECT_EQ(fit::ok(), status);
+        cb_session->set_result_callback([&peers_found](const Peer& found) {
+          EXPECT_EQ(kDeviceAddress1, found.address());
+          peers_found++;
+        });
+        session = std::move(cb_session);
+      });
+
+  RunUntilIdle();
+
+  EXPECT_EQ(1u, peers_found);
+  EXPECT_FALSE(peer->name());
+  EXPECT_FALSE(peer->bredr()->page_scan_repetition_mode());
+
+  session = nullptr;
+  test_device()->SendCommandChannelPacket(kInquiryComplete);
+  RunUntilIdle();
+}
+
+TEST_F(BrEdrDiscoveryManagerTest,
+       RemoteNameRequestDoesNotSetNameIfPeerBondsWhileInFlight) {
+  EXPECT_CMD_PACKET_OUT(test_device(), kInquiry, &kInquiryRsp, &kInquiryResult);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kRemoteNameRequest1, &kRemoteNameRequestRsp);
+
+  std::unique_ptr<BrEdrDiscoverySession> session;
+  discovery_manager()->RequestDiscovery(
+      [&session](auto status, auto cb_session) {
+        EXPECT_EQ(fit::ok(), status);
+        session = std::move(cb_session);
+      });
+  RunUntilIdle();
+  ASSERT_TRUE(session);
+
+  Peer* peer = peer_cache()->FindByAddress(kDeviceAddress1);
+  ASSERT_TRUE(peer);
+  ASSERT_FALSE(peer->bonded());
+  ASSERT_FALSE(peer->name());
+
+  // Drop the session and complete Inquiry so HCI_Remote_Name_Request is sent
+  // and remains in flight awaiting Remote_Name_Request_Complete.
+  session = nullptr;
+  test_device()->SendCommandChannelPacket(kInquiryComplete);
+  RunUntilIdle();
+  ASSERT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+
+  ASSERT_TRUE(peer_cache()->StoreBrEdrBond(kDeviceAddress1, sm::LTK()));
+  ASSERT_TRUE(peer->bonded());
+
+  test_device()->SendCommandChannelPacket(kRemoteNameRequestComplete1);
+  RunUntilIdle();
+
+  EXPECT_FALSE(peer->name());
+}
+
+TEST_F(BrEdrDiscoveryManagerTest,
+       RemoteNameRequestDoesNotOverwriteNameIfPeerBondsWhileInFlight) {
+  EXPECT_CMD_PACKET_OUT(test_device(), kInquiry, &kInquiryRsp, &kInquiryResult);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kRemoteNameRequest1, &kRemoteNameRequestRsp);
+
+  std::unique_ptr<BrEdrDiscoverySession> session;
+  discovery_manager()->RequestDiscovery(
+      [&session](auto status, auto cb_session) {
+        EXPECT_EQ(fit::ok(), status);
+        session = std::move(cb_session);
+      });
+  RunUntilIdle();
+  ASSERT_TRUE(session);
+
+  Peer* peer = peer_cache()->FindByAddress(kDeviceAddress1);
+  ASSERT_TRUE(peer);
+
+  session = nullptr;
+  test_device()->SendCommandChannelPacket(kInquiryComplete);
+  RunUntilIdle();
+  ASSERT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+
+  ASSERT_TRUE(peer_cache()->StoreBrEdrBond(kDeviceAddress1, sm::LTK()));
+  ASSERT_TRUE(peer->RegisterName("BondedName", Peer::NameSource::kUnknown));
+
+  test_device()->SendCommandChannelPacket(kRemoteNameRequestComplete1);
+  RunUntilIdle();
+
+  ASSERT_TRUE(peer->name());
+  EXPECT_EQ("BondedName", *peer->name());
+  EXPECT_EQ(Peer::NameSource::kUnknown, *peer->name_source());
+}
+
 }  // namespace
 }  // namespace bt::gap

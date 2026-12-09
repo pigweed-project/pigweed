@@ -472,7 +472,10 @@ void BrEdrDiscoveryManager::NotifyPeersUpdated(
     if (!peer) {
       continue;
     }
-    if (!peer->name()) {
+    // Inquiry results are unauthenticated, so SetInquiryData skips bonded
+    // peers (leaving page_scan_repetition_mode unset). Do not send an
+    // unauthenticated HCI_Remote_Name_Request for a nameless bonded peer.
+    if (!peer->bonded() && !peer->name()) {
       RequestPeerName(id);
     }
     for (BrEdrDiscoverySession* session : sessions) {
@@ -542,7 +545,9 @@ void BrEdrDiscoveryManager::RequestPeerName(PeerId id) {
 
     self->requesting_names_.erase(id);
     Peer* const cached_peer = self->cache_->FindById(id);
-    if (!cached_peer) {
+    // Remote name responses are unauthenticated, so ignore late completions if
+    // the peer was removed or bonded while the request was in flight.
+    if (!cached_peer || cached_peer->bonded()) {
       return;
     }
 

@@ -732,11 +732,13 @@ class Peer final {
 
   // The following methods mutate Peer properties:
 
-  // Updates the name of this device if no name is currently set or if the
-  // source of `name` has higher priority than that of the existing name.
-  // Returns true if a name change occurs.  If the name is updated and
-  // `notify_listeners` is false, then listeners will not be notified of an
-  // update to this peer.
+  // Updates the name of this device if `name` is valid UTF-8 and either no
+  // name is currently set, `source` has higher priority than the existing
+  // name's source, or `source` has equal priority and `name` differs from the
+  // existing name. Returns true if the stored name or its source changed, and
+  // notifies listeners (requesting a bond update only if this peer is bonded,
+  // the name string changed, and `source` is
+  // `NameSource::kGenericAccessService`).
   bool RegisterName(const std::string& name,
                     NameSource source = NameSource::kUnknown);
 

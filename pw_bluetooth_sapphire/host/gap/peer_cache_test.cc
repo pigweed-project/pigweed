@@ -1294,6 +1294,81 @@ TEST_F(PeerCacheTestBondingTest, BondsUpdatedWhenNewServicesAdded) {
   EXPECT_EQ(2, bonded_callback_count());
 }
 
+TEST_F(PeerCacheTestBondingTest, BondsUpdatedWhenLePeerNameChanges) {
+  sm::PairingData data;
+  data.peer_ltk = kLTK;
+  data.local_ltk = kLTK;
+  ASSERT_TRUE(cache()->StoreLowEnergyBond(peer()->identifier(), data));
+  EXPECT_EQ(1, bonded_callback_count());
+
+  EXPECT_TRUE(
+      peer()->RegisterName("NewName", Peer::NameSource::kGenericAccessService));
+  EXPECT_EQ(2, bonded_callback_count());
+
+  EXPECT_TRUE(peer()->RegisterName("UpdatedName",
+                                   Peer::NameSource::kGenericAccessService));
+  EXPECT_EQ(3, bonded_callback_count());
+}
+
+TEST_F(PeerCacheTestBondingTest,
+       BondsNotUpdatedWhenPeerNameChangesFromUnauthenticatedSources) {
+  ASSERT_TRUE(NewPeer(kAddrBrEdr, true));
+  ASSERT_EQ(peer(), cache()->FindByAddress(kAddrBrEdr));
+  ASSERT_FALSE(peer()->bonded());
+
+  EXPECT_TRUE(peer()->MutBrEdr().StoreBond(kBrEdrKey));
+  EXPECT_EQ(1, bonded_callback_count());
+
+  const int updated_before = updated_callback_count();
+  EXPECT_TRUE(peer()->RegisterName("Name1", Peer::NameSource::kUnknown));
+  EXPECT_EQ("Name1", peer()->name());
+  EXPECT_TRUE(peer()->RegisterName("Name2",
+                                   Peer::NameSource::kAdvertisingDataComplete));
+  EXPECT_EQ("Name2", peer()->name());
+  EXPECT_TRUE(
+      peer()->RegisterName("Name3", Peer::NameSource::kInquiryResultComplete));
+  EXPECT_EQ("Name3", peer()->name());
+  EXPECT_TRUE(
+      peer()->RegisterName("Name4", Peer::NameSource::kNameDiscoveryProcedure));
+  EXPECT_EQ("Name4", peer()->name());
+
+  EXPECT_EQ(updated_before + 4, updated_callback_count());
+  EXPECT_EQ(1, bonded_callback_count());
+}
+
+TEST_F(PeerCacheTestBondingTest,
+       BondsNotUpdatedWhenRestoredPeerNameSourceUpgradesWithSameName) {
+  sm::PairingData data;
+  data.peer_ltk = kLTK;
+  data.local_ltk = kLTK;
+  ASSERT_TRUE(cache()->AddBondedPeer(BondingData{.identifier = kId,
+                                                 .address = kAddrLeAlias,
+                                                 .name = kName,
+                                                 .device_class = {},
+                                                 .le_pairing_data = data,
+                                                 .bredr_link_key = {},
+                                                 .bredr_services = {}}));
+  EXPECT_EQ(0, bonded_callback_count());
+
+  Peer* restored = cache()->FindById(kId);
+  ASSERT_NE(nullptr, restored);
+  EXPECT_EQ(kName, restored->name());
+  EXPECT_EQ(Peer::NameSource::kUnknown, restored->name_source());
+
+  const int updated_before = updated_callback_count();
+  EXPECT_TRUE(
+      restored->RegisterName(kName, Peer::NameSource::kGenericAccessService));
+  EXPECT_EQ(kName, restored->name());
+  EXPECT_EQ(Peer::NameSource::kGenericAccessService, restored->name_source());
+  EXPECT_EQ(updated_before + 1, updated_callback_count());
+  EXPECT_EQ(0, bonded_callback_count());
+
+  EXPECT_TRUE(restored->RegisterName("Renamed",
+                                     Peer::NameSource::kGenericAccessService));
+  EXPECT_EQ("Renamed", restored->name());
+  EXPECT_EQ(1, bonded_callback_count());
+}
+
 TEST_F(PeerCacheTestBondingTest, RemoveDisconnectedPeerOnUnknownPeer) {
   const PeerId id(0x9999);
   ASSERT_FALSE(cache()->FindById(id));

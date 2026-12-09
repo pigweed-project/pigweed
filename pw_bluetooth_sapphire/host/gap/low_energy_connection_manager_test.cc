@@ -15,6 +15,7 @@
 #include "pw_bluetooth_sapphire/internal/host/gap/low_energy_connection_manager.h"
 
 #include <gmock/gmock.h>
+#include <lib/fit/defer.h>
 #include <lib/fit/function.h>
 #include <pw_assert/check.h>
 
@@ -4266,6 +4267,15 @@ TEST_F(LowEnergyConnectionManagerTest,
   AddGapServiceWithNameAndAppearance(
       fake_gatt(), peer->identifier(), kRemoteName, kRemoteAppearance);
 
+  int bonded_callback_count = 0;
+  std::optional<std::string> bonded_peer_name;
+  peer_cache()->set_peer_bonded_callback([&](const Peer& updated_peer) {
+    bonded_callback_count++;
+    bonded_peer_name = updated_peer.name();
+  });
+  auto clear_bonded_callback =
+      fit::defer([this] { peer_cache()->set_peer_bonded_callback(nullptr); });
+
   // The remote device initiates the connection, so the local device is the
   // peripheral and does not start encryption.
   test_device()->AddPeer(std::make_unique<FakePeer>(kAddress0, dispatcher()));
@@ -4288,6 +4298,7 @@ TEST_F(LowEnergyConnectionManagerTest,
   EXPECT_EQ(peer->name_source(), Peer::NameSource::kNameDiscoveryProcedure);
   ASSERT_TRUE(peer->appearance());
   EXPECT_EQ(*peer->appearance(), kBondedAppearance);
+  EXPECT_EQ(bonded_callback_count, 0);
 
   // The GAP service values are trusted once the link is encrypted.
   std::optional<sm::Result<>> pair_status;
@@ -4304,6 +4315,8 @@ TEST_F(LowEnergyConnectionManagerTest,
   EXPECT_EQ(peer->name_source(), Peer::NameSource::kGenericAccessService);
   ASSERT_TRUE(peer->appearance());
   EXPECT_EQ(*peer->appearance(), kRemoteAppearance);
+  EXPECT_EQ(bonded_callback_count, 1);
+  EXPECT_EQ(bonded_peer_name, kRemoteName);
 }
 
 // Listener receives remote initiated connection ref.

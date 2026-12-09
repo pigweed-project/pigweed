@@ -20,6 +20,7 @@
 #include <pw_async/fake_dispatcher_fixture.h>
 
 #include <algorithm>
+#include <vector>
 
 #include "pw_bluetooth_sapphire/internal/host/common/advertising_data.h"
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
@@ -1166,6 +1167,148 @@ TEST_F(PeerTest, RegisterNamesWithVariousSources) {
   // Test that stored name is replaced by a different name from the same source.
   ASSERT_TRUE(peer().RegisterName("different_name",
                                   Peer::NameSource::kGenericAccessService));
+}
+
+TEST_F(PeerTest, RegisterNameOnNonBondedPeerNotifiesBondNotUpdated) {
+  std::vector<Peer::NotifyListenersChange> changes;
+  set_notify_listeners_cb([&](auto&, Peer::NotifyListenersChange change) {
+    changes.push_back(change);
+  });
+
+  ASSERT_TRUE(
+      peer().RegisterName("Name1", Peer::NameSource::kAdvertisingDataComplete));
+  ASSERT_TRUE(
+      peer().RegisterName("Name2", Peer::NameSource::kGenericAccessService));
+
+  EXPECT_THAT(
+      changes,
+      ::testing::ElementsAre(Peer::NotifyListenersChange::kBondNotUpdated,
+                             Peer::NotifyListenersChange::kBondNotUpdated));
+}
+
+TEST_F(PeerTest,
+       RegisterNameOnBondedPeerFromGenericAccessServiceNotifiesBondUpdated) {
+  sm::PairingData bond_data;
+  bond_data.peer_ltk = kLTK;
+  ASSERT_TRUE(peer().MutLe().SetBondData(bond_data));
+
+  std::vector<Peer::NotifyListenersChange> changes;
+  set_notify_listeners_cb([&](auto&, Peer::NotifyListenersChange change) {
+    changes.push_back(change);
+  });
+
+  ASSERT_TRUE(
+      peer().RegisterName("Name1", Peer::NameSource::kGenericAccessService));
+  EXPECT_EQ(peer().name(), "Name1");
+  ASSERT_TRUE(
+      peer().RegisterName("Name2", Peer::NameSource::kGenericAccessService));
+  EXPECT_EQ(peer().name(), "Name2");
+
+  EXPECT_THAT(
+      changes,
+      ::testing::ElementsAre(Peer::NotifyListenersChange::kBondUpdated,
+                             Peer::NotifyListenersChange::kBondUpdated));
+}
+
+TEST_F(
+    PeerTest,
+    RegisterNameOnLeBondedPeerFromUnauthenticatedSourcesNotifiesBondNotUpdated) {
+  sm::PairingData bond_data;
+  bond_data.peer_ltk = kLTK;
+  ASSERT_TRUE(peer().MutLe().SetBondData(bond_data));
+
+  std::vector<Peer::NotifyListenersChange> changes;
+  set_notify_listeners_cb([&](auto&, Peer::NotifyListenersChange change) {
+    changes.push_back(change);
+  });
+
+  ASSERT_TRUE(peer().RegisterName("Name1", Peer::NameSource::kUnknown));
+  EXPECT_EQ(peer().name(), "Name1");
+  ASSERT_TRUE(
+      peer().RegisterName("Name2", Peer::NameSource::kAdvertisingDataComplete));
+  EXPECT_EQ(peer().name(), "Name2");
+  ASSERT_TRUE(
+      peer().RegisterName("Name3", Peer::NameSource::kInquiryResultComplete));
+  EXPECT_EQ(peer().name(), "Name3");
+  ASSERT_TRUE(
+      peer().RegisterName("Name4", Peer::NameSource::kNameDiscoveryProcedure));
+  EXPECT_EQ(peer().name(), "Name4");
+
+  EXPECT_THAT(
+      changes,
+      ::testing::ElementsAre(Peer::NotifyListenersChange::kBondNotUpdated,
+                             Peer::NotifyListenersChange::kBondNotUpdated,
+                             Peer::NotifyListenersChange::kBondNotUpdated,
+                             Peer::NotifyListenersChange::kBondNotUpdated));
+}
+
+TEST_F(
+    PeerTest,
+    RegisterNameOnBrEdrBondedPeerFromUnauthenticatedSourcesNotifiesBondNotUpdated) {
+  ASSERT_TRUE(peer().MutBrEdr().SetBondData(kSecureBrEdrKey));
+
+  std::vector<Peer::NotifyListenersChange> changes;
+  set_notify_listeners_cb([&](auto&, Peer::NotifyListenersChange change) {
+    changes.push_back(change);
+  });
+
+  ASSERT_TRUE(peer().RegisterName("BrEdrName1", Peer::NameSource::kUnknown));
+  EXPECT_EQ(peer().name(), "BrEdrName1");
+  ASSERT_TRUE(peer().RegisterName("BrEdrName2",
+                                  Peer::NameSource::kNameDiscoveryProcedure));
+  EXPECT_EQ(peer().name(), "BrEdrName2");
+
+  EXPECT_THAT(
+      changes,
+      ::testing::ElementsAre(Peer::NotifyListenersChange::kBondNotUpdated,
+                             Peer::NotifyListenersChange::kBondNotUpdated));
+}
+
+TEST_F(PeerTest,
+       RegisterNameOnBondedPeerWithSameNameUpgradesSourceWithoutBondUpdate) {
+  ASSERT_TRUE(peer().RegisterName("SameName", Peer::NameSource::kUnknown));
+  sm::PairingData bond_data;
+  bond_data.peer_ltk = kLTK;
+  ASSERT_TRUE(peer().MutLe().SetBondData(bond_data));
+
+  std::vector<Peer::NotifyListenersChange> changes;
+  set_notify_listeners_cb([&](auto&, Peer::NotifyListenersChange change) {
+    changes.push_back(change);
+  });
+
+  ASSERT_TRUE(
+      peer().RegisterName("SameName", Peer::NameSource::kGenericAccessService));
+  EXPECT_EQ(peer().name(), "SameName");
+  EXPECT_EQ(peer().name_source(), Peer::NameSource::kGenericAccessService);
+  EXPECT_THAT(
+      changes,
+      ::testing::ElementsAre(Peer::NotifyListenersChange::kBondNotUpdated));
+}
+
+TEST_F(PeerTest, RegisterNameOnBondedPeerNoOpCasesDoNotNotify) {
+  sm::PairingData bond_data;
+  bond_data.peer_ltk = kLTK;
+  ASSERT_TRUE(peer().MutLe().SetBondData(bond_data));
+  ASSERT_TRUE(peer().RegisterName("TestName",
+                                  Peer::NameSource::kNameDiscoveryProcedure));
+
+  int notify_count = 0;
+  set_notify_listeners_cb(
+      [&](auto&, Peer::NotifyListenersChange) { notify_count++; });
+
+  // Lower-priority source.
+  EXPECT_FALSE(peer().RegisterName("LowerName",
+                                   Peer::NameSource::kAdvertisingDataComplete));
+  // Identical name and source.
+  EXPECT_FALSE(peer().RegisterName("TestName",
+                                   Peer::NameSource::kNameDiscoveryProcedure));
+  // Invalid UTF-8 even from a higher-priority source.
+  EXPECT_FALSE(peer().RegisterName("Bad\xFFName",
+                                   Peer::NameSource::kGenericAccessService));
+
+  EXPECT_EQ(notify_count, 0);
+  EXPECT_EQ(peer().name(), "TestName");
+  EXPECT_EQ(peer().name_source(), Peer::NameSource::kNameDiscoveryProcedure);
 }
 
 TEST_F(PeerTest, SetValidAdvertisingData) {

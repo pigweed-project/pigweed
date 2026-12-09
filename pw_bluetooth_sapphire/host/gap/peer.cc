@@ -800,10 +800,20 @@ std::string Peer::ToString() const {
 }
 
 bool Peer::RegisterName(const std::string& name, Peer::NameSource source) {
+  // NameSource is not persisted, and PeerCache::AddBondedPeer restores names
+  // with NameSource::kUnknown. Only update the bond when the name string
+  // itself changes from an authenticated source so source-only upgrades and
+  // unauthenticated discovery do not trigger spurious or spoofed bond writes.
+  // TODO(b/594396047): Persist kNameDiscoveryProcedure updates once BR/EDR
+  // remote name requests wait for link authentication.
+  const bool name_changed = !name_->has_value() || (*name_)->name != name;
   if (RegisterNameInternal(name, source)) {
     UpdateExpiry();
-    // TODO(fxbug.dev/42140058): Update the bond when this happens
-    UpdatePeerAndNotifyListeners(NotifyListenersChange::kBondNotUpdated);
+    const auto update_bond = (bonded() && name_changed &&
+                              source == NameSource::kGenericAccessService)
+                                 ? NotifyListenersChange::kBondUpdated
+                                 : NotifyListenersChange::kBondNotUpdated;
+    UpdatePeerAndNotifyListeners(update_bond);
     return true;
   }
   return false;
