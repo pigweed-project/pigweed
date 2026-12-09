@@ -110,3 +110,24 @@ pw_add_test(pw_numeric.saturating_arithmetic_test
     pw_numeric.saturating_arithmetic
     pw_unit_test.constexpr
 )
+
+pw_add_library(pw_numeric.streaming_stats INTERFACE
+  HEADERS
+    public/pw_numeric/streaming_stats.h
+  PUBLIC_INCLUDES
+    public
+  PUBLIC_DEPS
+    pw_preprocessor
+)
+
+pw_add_test(pw_numeric.streaming_stats_test
+  SOURCES
+    streaming_stats_test.cc
+  PRIVATE_DEPS
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_numeric.streaming_stats
+    pw_unit_test.constexpr
+  GROUPS
+    modules
+    pw_numeric
+)

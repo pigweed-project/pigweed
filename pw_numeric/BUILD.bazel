@@ -109,6 +109,23 @@ pw_cc_test(
     ],
 )
 
+cc_library(
+    name = "streaming_stats",
+    hdrs = ["public/pw_numeric/streaming_stats.h"],
+    strip_include_prefix = "public",
+    deps = ["//pw_preprocessor"],
+)
+
+pw_cc_test(
+    name = "streaming_stats_test",
+    srcs = ["streaming_stats_test.cc"],
+    has_nc_test = True,
+    deps = [
+        ":streaming_stats",
+        "//pw_unit_test:constexpr",
+    ],
+)
+
 filegroup(
     name = "doxygen",
     srcs = [
@@ -116,6 +133,7 @@ filegroup(
         "public/pw_numeric/integer_division.h",
         "public/pw_numeric/rounding.h",
         "public/pw_numeric/saturating_arithmetic.h",
+        "public/pw_numeric/streaming_stats.h",
     ],
 )
 

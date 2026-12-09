@@ -103,6 +103,21 @@ pw_test("saturating_arithmetic_test") {
   ]
 }
 
+pw_source_set("streaming_stats") {
+  public = [ "public/pw_numeric/streaming_stats.h" ]
+  public_configs = [ ":public_include_path" ]
+  public_deps = [ dir_pw_preprocessor ]
+}
+
+pw_test("streaming_stats_test") {
+  sources = [ "streaming_stats_test.cc" ]
+  deps = [
+    ":streaming_stats",
+    "$dir_pw_unit_test:constexpr",
+  ]
+  negative_compilation_tests = true
+}
+
 pw_test_group("tests") {
   tests = [
     ":absolute_value_test",
@@ -110,5 +125,6 @@ pw_test_group("tests") {
     ":integer_division_test",
     ":rounding_test",
     ":saturating_arithmetic_test",
+    ":streaming_stats_test",
   ]
 }
