@@ -14,9 +14,21 @@
 
 #include "pw_uart_mcuxpresso/uart_nonblocking.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <utility>
+
+#include "fsl_clock.h"
 #include "fsl_flexcomm.h"
+#include "fsl_usart.h"
 #include "pw_assert/check.h"
+#include "pw_bytes/span.h"
+#include "pw_function/function.h"
 #include "pw_log/log.h"
+#include "pw_status/status.h"
+#include "pw_status/status_with_size.h"
+#include "pw_status/try.h"
 
 namespace pw::uart {
 
@@ -153,7 +165,7 @@ Status UartMcuxpressoNonBlocking::DoRead(
       return Status::Unavailable();
     }
 
-    PW_LOG_DEBUG("DoRead: size(%u)", min_bytes);
+    PW_LOG_DEBUG("DoRead: size(%zu)", min_bytes);
 
     rx_data_.request.valid = true;
     rx_data_.request.buffer = rx_buffer;
@@ -178,11 +190,11 @@ Status UartMcuxpressoNonBlocking::DoRead(
 
 Status UartMcuxpressoNonBlocking::DoWrite(
     ConstByteSpan tx_buffer, Function<void(StatusWithSize status)>&& callback) {
-  if (tx_buffer.size() == 0) {
+  if (tx_buffer.empty()) {
     return Status::InvalidArgument();
   }
 
-  PW_LOG_DEBUG("DoWrite: size(%u)", tx_buffer.size());
+  PW_LOG_DEBUG("DoWrite: size(%zu)", tx_buffer.size());
 
   std::lock_guard lock(interrupt_lock_);
 
@@ -358,7 +370,9 @@ bool UartMcuxpressoNonBlocking::CompleteFlushRequest(Status status) {
   tx_data_.flush_request.valid = false;
   tx_data_.flush_request.callback = nullptr;
 
-  PW_DCHECK(USART_FIFOSTAT_TXEMPTY(config_.usart_base->FIFOSTAT));
+  if (status.ok()) {
+    PW_DCHECK(USART_FIFOSTAT_TXEMPTY(config_.usart_base->FIFOSTAT));
+  }
 
   return true;
 }

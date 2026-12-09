@@ -14,16 +14,25 @@
 
 #include "pw_uart_mcuxpresso/dma_uart_nonblocking.h"
 
-#include <optional>
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <utility>
 
-#include "fsl_common_arm.h"
+#include "fsl_common.h"
 #include "fsl_dma.h"
 #include "fsl_flexcomm.h"
+#include "fsl_inputmux.h"
 #include "fsl_usart_dma.h"
 #include "pw_assert/check.h"
 #include "pw_bytes/byte_builder.h"
+#include "pw_bytes/span.h"
+#include "pw_function/function.h"
 #include "pw_log/log.h"
-#include "pw_preprocessor/util.h"
+#include "pw_status/status.h"
+#include "pw_status/status_with_size.h"
+#include "pw_status/try.h"
 
 namespace pw::uart {
 
@@ -88,18 +97,18 @@ Status DmaUartMcuxpressoNonBlocking::Init() {
     return Status::Internal();
   }
 
-  tx_data_.tx_idx = 0;
-
-  rx_data_.data_received = 0;
-  rx_data_.data_copied = 0;
-  rx_data_.ring_buffer_read_idx = 0;
-  rx_data_.ring_buffer_write_idx = 0;
-  rx_data_.data_loss = false;
-
   {
     // We need exclusive access to INPUTMUX registers, as it is used by many DMA
     // peripherals.
     std::lock_guard lock(interrupt_lock_);
+
+    tx_data_.tx_idx = 0;
+
+    rx_data_.data_received = 0;
+    rx_data_.data_copied = 0;
+    rx_data_.ring_buffer_read_idx = 0;
+    rx_data_.ring_buffer_write_idx = 0;
+    rx_data_.data_loss = false;
 
     // Temporarily enable clock to inputmux, so that RX and TX DMA requests can
     // get enabled.
@@ -184,7 +193,7 @@ void DmaUartMcuxpressoNonBlocking::TriggerReadDmaIntoRingBuffer() {
   PW_DCHECK_UINT_LE(rx_data_.ring_buffer_write_idx + rx_data_.transfer.dataSize,
                     rx_data_.ring_buffer.size_bytes());
 
-  PW_LOG_DEBUG("TriggerReadDma(Ring) write_idx[%u-%u) size(%u)",
+  PW_LOG_DEBUG("TriggerReadDma(Ring) write_idx[%zu-%zu) size(%zu)",
                rx_data_.ring_buffer_write_idx,
                rx_data_.ring_buffer_write_idx + rx_data_.transfer.dataSize,
                rx_data_.transfer.dataSize);
@@ -210,7 +219,7 @@ void DmaUartMcuxpressoNonBlocking::TriggerReadDmaIntoUserBuffer() {
   rx_data_.transfer.dataSize =
       std::min(rx_data_.request.bytes_remaining, kUsartDmaMaxTransferCount);
 
-  PW_LOG_DEBUG("TriggerReadDma(User) write_idx[%u-%u) size(%u)",
+  PW_LOG_DEBUG("TriggerReadDma(User) write_idx[%zu-%zu) size(%zu)",
                rx_data_.request.write_idx,
                rx_data_.request.write_idx + rx_data_.transfer.dataSize,
                rx_data_.transfer.dataSize);
@@ -245,7 +254,8 @@ void DmaUartMcuxpressoNonBlocking::TriggerWriteDma() {
 // This function is based on fsl_dma.cc::DMA_IRQHandle().
 bool DmaUartMcuxpressoNonBlocking::ClearRxDmaInterrupt() {
   const dma_handle_t* handle = uart_dma_handle_.rxDmaHandle;
-  const uint8_t channel_index = DMA_CHANNEL_INDEX(base, handle->channel);
+  const uint8_t channel_index =
+      DMA_CHANNEL_INDEX(handle->base, handle->channel);
   const bool interrupt_enabled =
       ((DMA_COMMON_REG_GET(handle->base, handle->channel, INTENSET) &
         (1UL << channel_index)) != 0UL);
@@ -327,11 +337,12 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
   bool dma_aborted = false;
   size_t bytes_in_ring_buffer = rx_data_.data_received - rx_data_.data_copied;
 
-  PW_LOG_DEBUG("DoRead min_bytes(%u) ring_bytes(%u) read_idx(%u) write_idx(%u)",
-               min_bytes,
-               bytes_in_ring_buffer,
-               rx_data_.ring_buffer_read_idx,
-               rx_data_.ring_buffer_write_idx);
+  PW_LOG_DEBUG(
+      "DoRead min_bytes(%zu) ring_bytes(%zu) read_idx(%zu) write_idx(%zu)",
+      min_bytes,
+      bytes_in_ring_buffer,
+      rx_data_.ring_buffer_read_idx,
+      rx_data_.ring_buffer_write_idx);
 
   if (bytes_in_ring_buffer < min_bytes) {
     // Cancel the DMA
@@ -380,9 +391,11 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
   // Before we start copying out of the ring buffer, let's start the next DMA.
   // We want to minimize the time spent without a DMA in-flight, as that risks
   // data loss.
+  Function<void(Status status, ConstByteSpan buffer)> completed_callback;
   if (request_completed_internally) {
     // We're about to complete the request with data just from the ring buffer.
     rx_data_.request.valid = false;
+    completed_callback = std::move(callback);
     if (dma_aborted) {
       // If we cancelled the DMA to complete this request, kick off the next
       // one manually.
@@ -409,7 +422,7 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
     ByteSpan ring_buffer = rx_data_.ring_buffer;
     auto bb = ByteBuilder{rx_buffer};
     PW_LOG_DEBUG(
-        "copy (%u bytes) @ [%u]", copy_size, rx_data_.ring_buffer_read_idx);
+        "copy (%zu bytes) @ [%zu]", copy_size, rx_data_.ring_buffer_read_idx);
 
     // If the data crosses the end of the ring_buffer, we need to do a split
     // copy operation.
@@ -425,7 +438,7 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
       bb.append(ring_buffer.subspan(0, second_copy_size));
       rx_data_.ring_buffer_read_idx = second_copy_size;
 
-      PW_LOG_DEBUG("split copy first(%u bytes) second(%u bytes)",
+      PW_LOG_DEBUG("split copy first(%zu bytes) second(%zu bytes)",
                    first_copy_size,
                    second_copy_size);
     } else {
@@ -453,7 +466,7 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
   // callback if the request has been completed.
   if (request_completed_internally) {
     PW_LOG_DEBUG("request completed in DoRead");
-    callback(OkStatus(), rx_data_.request.buffer.first(copy_size));
+    completed_callback(OkStatus(), rx_data_.request.buffer.first(copy_size));
   }
 
   return OkStatus();
@@ -461,11 +474,11 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
 
 Status DmaUartMcuxpressoNonBlocking::DoWrite(
     ConstByteSpan tx_buffer, Function<void(StatusWithSize status)>&& callback) {
-  if (tx_buffer.size() == 0) {
+  if (tx_buffer.empty()) {
     return Status::InvalidArgument();
   }
 
-  PW_LOG_DEBUG("DoWrite: size(%u)", tx_buffer.size());
+  PW_LOG_DEBUG("DoWrite: size(%zu)", tx_buffer.size());
 
   std::lock_guard lock(interrupt_lock_);
 
@@ -691,16 +704,29 @@ bool DmaUartMcuxpressoNonBlocking::DoCancelWriteLockHeld() {
 size_t DmaUartMcuxpressoNonBlocking::DoConservativeReadAvailable() {
   std::lock_guard lock(interrupt_lock_);
 
-  size_t bytes_received = rx_data_.data_received - rx_data_.data_copied;
-
-  uint32_t count = 0;
-  status_t status = USART_TransferGetReceiveCountDMA(
-      config_.usart_base, &uart_dma_handle_, &count);
-  if (status == kStatus_Success) {
-    bytes_received += count;
+  if (!initialized_ || rx_data_.data_loss) {
+    return 0;
   }
 
-  return count;
+  size_t bytes_received = rx_data_.data_received - rx_data_.data_copied;
+
+  if (rx_data_.target == DmaRxTarget::kRingBuffer) {
+    uint32_t count = 0;
+    status_t status = USART_TransferGetReceiveCountDMA(
+        config_.usart_base, &uart_dma_handle_, &count);
+    if (status == kStatus_Success) {
+      if (count > rx_data_.transfer.dataSize) {
+        return 0;
+      }
+      bytes_received += count;
+    }
+  }
+
+  if (bytes_received > rx_data_.ring_buffer.size_bytes()) {
+    return 0;
+  }
+
+  return bytes_received;
 }
 
 Status DmaUartMcuxpressoNonBlocking::DoClearPendingReceiveBytes() {
@@ -778,7 +804,9 @@ bool DmaUartMcuxpressoNonBlocking::CompleteFlushRequest(Status status) {
   tx_data_.flush_request.valid = false;
   tx_data_.flush_request.callback = nullptr;
 
-  PW_DCHECK(USART_FIFOSTAT_TXEMPTY(config_.usart_base->FIFOSTAT));
+  if (status.ok()) {
+    PW_DCHECK(USART_FIFOSTAT_TXEMPTY(config_.usart_base->FIFOSTAT));
+  }
 
   return true;
 }

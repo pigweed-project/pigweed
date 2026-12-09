@@ -13,14 +13,21 @@
 // the License.
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+
+#include "fsl_common.h"
 #include "fsl_dma.h"
 #include "fsl_inputmux.h"
 #include "fsl_usart_dma.h"
 #include "pw_bytes/span.h"
 #include "pw_clock_tree/clock_tree.h"
 #include "pw_dma_mcuxpresso/dma.h"
+#include "pw_function/function.h"
 #include "pw_status/status.h"
+#include "pw_status/status_with_size.h"
 #include "pw_sync/interrupt_spin_lock.h"
+#include "pw_sync/lock_annotations.h"
 #include "pw_uart/uart_non_blocking.h"
 
 namespace pw::uart {
@@ -49,7 +56,7 @@ class DmaUartMcuxpressoNonBlocking final : public UartNonBlocking {
         config_(config),
         clock_tree_element_(config.clock_tree_element) {}
 
-  ~DmaUartMcuxpressoNonBlocking();
+  ~DmaUartMcuxpressoNonBlocking() override;
 
   DmaUartMcuxpressoNonBlocking(const DmaUartMcuxpressoNonBlocking& other) =
       delete;
@@ -119,7 +126,8 @@ class DmaUartMcuxpressoNonBlocking final : public UartNonBlocking {
                  Function<void(StatusWithSize status)>&& callback) override
       PW_LOCKS_EXCLUDED(interrupt_lock_);
   bool DoCancelWrite() override PW_LOCKS_EXCLUDED(interrupt_lock_);
-  Status DoFlushOutput(Function<void(Status status)>&& callback) override;
+  Status DoFlushOutput(Function<void(Status status)>&& callback) override
+      PW_LOCKS_EXCLUDED(interrupt_lock_);
   bool DoCancelFlushOutput() override PW_LOCKS_EXCLUDED(interrupt_lock_);
   size_t DoConservativeReadAvailable() override
       PW_LOCKS_EXCLUDED(interrupt_lock_);
@@ -154,7 +162,8 @@ class DmaUartMcuxpressoNonBlocking final : public UartNonBlocking {
       PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
   void TriggerWriteDma() PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
 
-  void TxRxCompletionCallback(status_t status);
+  void TxRxCompletionCallback(status_t status)
+      PW_LOCKS_EXCLUDED(interrupt_lock_);
 
   static void DmaCallback(USART_Type* base,
                           usart_dma_handle_t* handle,
@@ -164,14 +173,14 @@ class DmaUartMcuxpressoNonBlocking final : public UartNonBlocking {
   pw::sync::InterruptSpinLock
       interrupt_lock_;  // Lock to synchronize with interrupt handler and to
                         // guarantee exclusive access to DMA control registers
-  usart_dma_handle_t uart_dma_handle_;  // USART DMA Handle
+  usart_dma_handle_t uart_dma_handle_{};  // USART DMA Handle
   struct UsartDmaTxData tx_data_ PW_GUARDED_BY(interrupt_lock_);
   struct UsartDmaRxData rx_data_ PW_GUARDED_BY(interrupt_lock_);
 
   Config config_;  // USART DMA configuration
   pw::clock_tree::OptionalElement clock_tree_element_;
-  bool
-      initialized_;  // Whether the USART and DMA channels have been initialized
+  bool initialized_ =
+      false;  // Whether the USART and DMA channels have been initialized
   uint32_t flexcomm_clock_freq_{};
 };
 

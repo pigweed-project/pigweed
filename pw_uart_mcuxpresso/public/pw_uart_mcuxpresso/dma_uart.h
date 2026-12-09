@@ -14,16 +14,22 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 
 #include "fsl_dma.h"
 #include "fsl_inputmux.h"
 #include "fsl_usart_dma.h"
 #include "pw_bytes/byte_builder.h"
 #include "pw_bytes/span.h"
+#include "pw_chrono/system_clock.h"
 #include "pw_clock_tree/clock_tree.h"
 #include "pw_dma_mcuxpresso/dma.h"
 #include "pw_status/status.h"
+#include "pw_status/status_with_size.h"
 #include "pw_sync/interrupt_spin_lock.h"
+#include "pw_sync/lock_annotations.h"
 #include "pw_sync/timed_thread_notification.h"
 #include "pw_uart/uart.h"
 
@@ -54,7 +60,7 @@ class DmaUartMcuxpresso final : public Uart {
         clock_tree_element_(config.clock_tree_element),
         initialized_(false) {}
 
-  ~DmaUartMcuxpresso();
+  ~DmaUartMcuxpresso() override;
 
   DmaUartMcuxpresso(const DmaUartMcuxpresso& other) = delete;
 

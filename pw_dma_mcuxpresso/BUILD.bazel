@@ -31,6 +31,23 @@ cc_library(
     ],
 )
 
+# Header-only target without the MCUXpresso SDK dependency, for host tests
+# that supply mock fsl_dma.h headers.
+cc_library(
+    name = "headers",
+    testonly = True,
+    hdrs = [
+        "public/pw_dma_mcuxpresso/dma.h",
+    ],
+    strip_include_prefix = "public",
+    tags = ["noclangtidy"],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        "//pw_assert:check",
+        "//pw_status",
+    ],
+)
+
 sphinx_docs_library(
     name = "docs",
     srcs = [

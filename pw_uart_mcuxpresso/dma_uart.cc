@@ -14,11 +14,22 @@
 
 #include "pw_uart_mcuxpresso/dma_uart.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 
+#include "fsl_dma.h"
 #include "fsl_flexcomm.h"
+#include "fsl_inputmux.h"
+#include "fsl_usart_dma.h"
 #include "pw_assert/check.h"
-#include "pw_preprocessor/util.h"
+#include "pw_bytes/byte_builder.h"
+#include "pw_bytes/span.h"
+#include "pw_chrono/system_clock.h"
+#include "pw_status/status.h"
+#include "pw_status/status_with_size.h"
+#include "pw_status/try.h"
 
 namespace pw::uart {
 
@@ -579,7 +590,7 @@ StatusWithSize DmaUartMcuxpresso::DoTryWriteFor(
     return StatusWithSize(Status::FailedPrecondition(), 0);
   }
 
-  if (tx_buffer.size() == 0) {
+  if (tx_buffer.empty()) {
     return StatusWithSize(0);
   }
 

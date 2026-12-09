@@ -30,17 +30,22 @@ cc_library(
     name = "uart_nonblocking",
     srcs = ["uart_nonblocking.cc"],
     hdrs = ["public/pw_uart_mcuxpresso/uart_nonblocking.h"],
-    implementation_deps = ["//pw_assert:check"],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
+    ],
     local_defines = log_defines,
     strip_include_prefix = "public",
     target_compatible_with = [
         "//pw_build/constraints/board:mimxrt595_evk",
     ],
     deps = [
+        "//pw_bytes",
         "//pw_clock_tree",
-        "//pw_log",
-        "//pw_preprocessor",
+        "//pw_function",
+        "//pw_status",
         "//pw_sync:interrupt_spin_lock",
+        "//pw_sync:lock_annotations",
         "//pw_uart:uart_non_blocking",
         "//targets:mcuxpresso_sdk",
     ],
@@ -57,10 +62,13 @@ cc_library(
         "//pw_build/constraints/board:mimxrt595_evk",
     ],
     deps = [
+        "//pw_bytes",
+        "//pw_chrono:system_clock",
         "//pw_clock_tree",
         "//pw_dma_mcuxpresso",
-        "//pw_preprocessor",
+        "//pw_status",
         "//pw_sync:interrupt_spin_lock",
+        "//pw_sync:lock_annotations",
         "//pw_sync:timed_thread_notification",
         "//pw_uart:uart",
         "//targets:mcuxpresso_sdk",
@@ -80,18 +88,23 @@ cc_library(
     name = "dma_uart_nonblocking",
     srcs = ["dma_uart_nonblocking.cc"],
     hdrs = ["public/pw_uart_mcuxpresso/dma_uart_nonblocking.h"],
-    implementation_deps = ["//pw_assert:check"],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
+    ],
     local_defines = log_defines,
     strip_include_prefix = "public",
     target_compatible_with = [
         "//pw_build/constraints/board:mimxrt595_evk",
     ],
     deps = [
+        "//pw_bytes",
         "//pw_clock_tree",
         "//pw_dma_mcuxpresso",
-        "//pw_log",
-        "//pw_preprocessor",
+        "//pw_function",
+        "//pw_status",
         "//pw_sync:interrupt_spin_lock",
+        "//pw_sync:lock_annotations",
         "//pw_uart:uart_non_blocking",
         "//targets:mcuxpresso_sdk",
     ],
@@ -106,6 +119,164 @@ pw_cc_test(
     deps = [
         ":dma_uart_nonblocking",
         "//pw_uart:blocking_adapter",
+    ],
+)
+
+# Stand-ins for the MCUXpresso USART and DMA SDK headers and functions, for
+# host tests.
+cc_library(
+    name = "test_mocks",
+    testonly = True,
+    srcs = ["test_mocks/mocks.cc"],
+    hdrs = [
+        "test_mocks/fsl_clock.h",
+        "test_mocks/fsl_common.h",
+        "test_mocks/fsl_dma.h",
+        "test_mocks/fsl_flexcomm.h",
+        "test_mocks/fsl_inputmux.h",
+        "test_mocks/fsl_usart.h",
+        "test_mocks/fsl_usart_dma.h",
+        "test_mocks/mocks.h",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_containers:vector",
+        "//pw_sync:lock_annotations",
+        "//pw_sync:mutex",
+    ],
+    strip_include_prefix = "test_mocks",
+    target_compatible_with = incompatible_with_mcu(),
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pw_bytes",
+        "//pw_sync:thread_notification",
+    ],
+)
+
+# UartMcuxpressoNonBlocking built against the mock SDK instead of hardware.
+cc_library(
+    name = "uart_nonblocking_testing",
+    testonly = True,
+    srcs = ["uart_nonblocking.cc"],
+    hdrs = ["public/pw_uart_mcuxpresso/uart_nonblocking.h"],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
+    ],
+    local_defines = log_defines,
+    strip_include_prefix = "public",
+    target_compatible_with = incompatible_with_mcu(),
+    visibility = ["//visibility:private"],
+    deps = [
+        ":test_mocks",
+        "//pw_bytes",
+        "//pw_clock_tree",
+        "//pw_function",
+        "//pw_status",
+        "//pw_sync:interrupt_spin_lock",
+        "//pw_sync:lock_annotations",
+        "//pw_uart:uart_non_blocking",
+    ],
+)
+
+pw_cc_test(
+    name = "uart_nonblocking_host_test",
+    size = "small",
+    srcs = ["uart_nonblocking_host_test.cc"],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":test_mocks",
+        ":uart_nonblocking_testing",
+        "//pw_bytes",
+        "//pw_clock_tree",
+        "//pw_status",
+    ],
+)
+
+# DmaUartMcuxpresso built against the mock SDK instead of hardware.
+cc_library(
+    name = "dma_uart_testing",
+    testonly = True,
+    srcs = ["dma_uart.cc"],
+    hdrs = ["public/pw_uart_mcuxpresso/dma_uart.h"],
+    implementation_deps = ["//pw_assert:check"],
+    local_defines = log_defines,
+    strip_include_prefix = "public",
+    target_compatible_with = incompatible_with_mcu(),
+    visibility = ["//visibility:private"],
+    deps = [
+        ":test_mocks",
+        "//pw_bytes",
+        "//pw_chrono:system_clock",
+        "//pw_clock_tree",
+        "//pw_dma_mcuxpresso:headers",
+        "//pw_status",
+        "//pw_sync:interrupt_spin_lock",
+        "//pw_sync:lock_annotations",
+        "//pw_sync:timed_thread_notification",
+        "//pw_uart:uart",
+    ],
+)
+
+pw_cc_test(
+    name = "dma_uart_host_test",
+    size = "small",
+    srcs = ["dma_uart_host_test.cc"],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":dma_uart_testing",
+        ":test_mocks",
+        "//pw_bytes",
+        "//pw_chrono:system_clock",
+        "//pw_clock_tree",
+        "//pw_dma_mcuxpresso:headers",
+        "//pw_memory:no_destructor",
+        "//pw_status",
+        "//pw_sync:thread_notification",
+        "//pw_thread:test_thread_context",
+        "//pw_thread:thread",
+    ],
+)
+
+# DmaUartMcuxpressoNonBlocking built against the mock SDK instead of hardware.
+cc_library(
+    name = "dma_uart_nonblocking_testing",
+    testonly = True,
+    srcs = ["dma_uart_nonblocking.cc"],
+    hdrs = ["public/pw_uart_mcuxpresso/dma_uart_nonblocking.h"],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
+    ],
+    local_defines = log_defines,
+    strip_include_prefix = "public",
+    target_compatible_with = incompatible_with_mcu(),
+    visibility = ["//visibility:private"],
+    deps = [
+        ":test_mocks",
+        "//pw_bytes",
+        "//pw_clock_tree",
+        "//pw_dma_mcuxpresso:headers",
+        "//pw_function",
+        "//pw_status",
+        "//pw_sync:interrupt_spin_lock",
+        "//pw_sync:lock_annotations",
+        "//pw_uart:uart_non_blocking",
+    ],
+)
+
+pw_cc_test(
+    name = "dma_uart_nonblocking_host_test",
+    size = "small",
+    srcs = ["dma_uart_nonblocking_host_test.cc"],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":dma_uart_nonblocking_testing",
+        ":test_mocks",
+        "//pw_bytes",
+        "//pw_dma_mcuxpresso:headers",
+        "//pw_memory:no_destructor",
+        "//pw_status",
     ],
 )
 
