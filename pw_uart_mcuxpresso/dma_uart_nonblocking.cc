@@ -466,7 +466,7 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
   // callback if the request has been completed.
   if (request_completed_internally) {
     PW_LOG_DEBUG("request completed in DoRead");
-    completed_callback(OkStatus(), rx_data_.request.buffer.first(copy_size));
+    completed_callback(OkStatus(), rx_buffer.first(copy_size));
   }
 
   return OkStatus();
@@ -527,6 +527,8 @@ void DmaUartMcuxpressoNonBlocking::HandleCompletedRxIntoUserBuffer() {
     rx_data_.request.callback(
         OkStatus(),
         rx_data_.request.buffer.first(rx_data_.request.bytes_requested));
+    rx_data_.request.buffer = {};
+    rx_data_.request.callback = nullptr;
     rx_data_.request.valid = false;
   }
 }
@@ -649,6 +651,8 @@ bool DmaUartMcuxpressoNonBlocking::DoCancelReadLockHeld() {
       rx_data_.request.bytes_requested - rx_data_.request.bytes_remaining;
   rx_data_.request.callback(Status::Cancelled(),
                             rx_data_.request.buffer.first(bytes_copied));
+  rx_data_.request.buffer = {};
+  rx_data_.request.callback = nullptr;
   rx_data_.request.valid = false;
 
   // Set up a new RX DMA into the ring buffer.
