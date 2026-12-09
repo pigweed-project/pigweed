@@ -741,6 +741,8 @@ class Awaitable final {
 /// # Using co_await
 /// Inside a coroutine function, `co_await <expr>` can be used for pw_async2
 /// futures or other coroutines. The result will be a value of type `T`.
+///
+/// @example{pw_async2/examples/channel.cc,pw_async2-coro-read-and-send}
 template <typename T>
 class PW_ATTRIBUTE_CORO_RETURN_TYPE PW_ATTRIBUTE_CORO_LIFETIME_BOUND
     Coro final {
@@ -1039,6 +1041,8 @@ static_assert(Future<FallibleCoro<int, internal::ReturnValueHandler<int>>>);
 /// Generators are coroutines that use `co_yield` to produce a stream of values.
 /// They implement a `Next()` method that returns a future, allowing them to be
 /// consumed in a `while` loop with `co_await`.
+///
+/// @example{pw_async2/examples/futures.cc,pw_async2-coro-generator}
 template <typename T>
 class
     [[nodiscard]] PW_ATTRIBUTE_CORO_RETURN_TYPE PW_ATTRIBUTE_CORO_LIFETIME_BOUND

@@ -131,6 +131,8 @@ enum class RunTaskResult {
 /// via `Dispatcher::Post`. The `Dispatcher` will then `Pend` the `Task` every
 /// time that the `Task` indicates it is able to make progress.
 ///
+/// @example{pw_async2/examples/channel.cc,pw_async2-task-receive-and-print}
+///
 /// Note that `Task` objects *must not* be destroyed while they are actively
 /// being `Pend`'d by a `Dispatcher`. To protect against this, be sure to do one
 /// of the following:

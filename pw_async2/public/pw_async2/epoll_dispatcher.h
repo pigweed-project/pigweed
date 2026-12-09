@@ -26,6 +26,13 @@ namespace pw::async2 {
 
 /// @submodule{pw_async2,dispatchers}
 
+/// `RunnableDispatcher` for Linux that uses `epoll` to wait for tasks to wake.
+///
+/// In addition to running tasks, `EpollDispatcher` can wake tasks when file
+/// descriptors become readable or writable, which allows tasks to perform
+/// non-blocking I/O without a helper thread.
+///
+/// @example{pw_async2/examples/epoll_read_test.cc,pw_async2-epoll-read}
 class EpollDispatcher final : public RunnableDispatcher {
  public:
   EpollDispatcher() { PW_ASSERT_OK(NativeInit()); }

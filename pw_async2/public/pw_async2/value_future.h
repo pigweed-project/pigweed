@@ -61,6 +61,8 @@ using DerivedValueListProvider =
 /// A `ValueFuture` is a concrete `Future` implementation that is vended by a
 /// `ValueProvider` or a `BroadcastValueProvider`. It waits until the provider
 /// resolves it with a value.
+///
+/// @example{pw_async2/examples/futures.cc,pw_async2-value-future-button}
 template <typename T>
 class ValueFuture {
  public:

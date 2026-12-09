@@ -50,6 +50,8 @@ namespace pw::async2 {
 ///
 /// The `Future` concept describes the future API. All future implementations
 /// must satisfy this concept.
+///
+/// @example{pw_async2/examples/futures.cc,pw_async2-future-click}
 template <typename T>
 concept Future = requires {
   /// `value_type` is the type produced by the future, which may be `void`.
@@ -233,6 +235,8 @@ class FutureState {
 /// PW_GUARDED_BY to ensure accesses to the storage list are done while holding
 /// the appropriate lock. Implementing futures with a base class does not enable
 /// comparable thread safety ergonomics.
+///
+/// @example{pw_async2/examples/custom_future.cc,pw_async2-examples-custom-future}
 class FutureCore : public IntrusiveForwardList<FutureCore>::Item {
  public:
   constexpr FutureCore() = default;

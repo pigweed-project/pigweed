@@ -12,15 +12,19 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 
+#include <optional>
 #include <tuple>
 #include <utility>
 
 #include "pw_allocator/testing.h"
+#include "pw_assert/assert.h"
 #include "pw_async2/await.h"
 #include "pw_async2/coro.h"
 #include "pw_async2/dispatcher.h"
 #include "pw_async2/dispatcher_for_test.h"
+#include "pw_async2/future.h"
 #include "pw_async2/future_or_value.h"
+#include "pw_async2/future_task.h"
 #include "pw_async2/future_timeout.h"
 #include "pw_async2/join.h"
 #include "pw_async2/poll.h"
@@ -31,6 +35,7 @@
 #include "pw_async2/value_future.h"
 #include "pw_chrono/system_clock.h"
 #include "pw_log/log.h"
+#include "pw_result/result.h"
 #include "pw_status/status.h"
 #include "pw_unit_test/framework.h"
 
@@ -39,6 +44,8 @@ using ::pw::async2::Timeout;
 using ::pw::async2::TimeoutOr;
 using ::pw::async2::ValueFuture;
 using ::std::chrono_literals::operator""ms;
+
+namespace {
 
 // DOCSTAG: [pw_async2-examples-futures-number-generator]
 class NumberGenerator {
@@ -77,9 +84,13 @@ pw::async2::Coro<void> MyCoroutineFunction(pw::async2::CoroContext,
 }
 // DOCSTAG: [pw_async2-examples-futures-my-coro]
 
+}  // namespace
+
 // DOCSTAG: [pw_async2-examples-futures-join-function]
 ValueFuture<pw::Status> DoWork(int id);
 // DOCSTAG: [pw_async2-examples-futures-join-function]
+
+namespace {
 
 // DOCSTAG: [pw_async2-examples-futures-join-task]
 class JoinTask : public pw::async2::Task {
@@ -156,12 +167,16 @@ class ConcurrentOperationsTask : public pw::async2::Task {
 };
 // DOCSTAG: [pw_async2-examples-futures-future-or-value]
 
+}  // namespace
+
 // DOCSTAG: [pw_async2-examples-futures-select-functions]
 #include "pw_async2/select.h"
 
 ValueFuture<int> DoWork();
 ValueFuture<int> DoOtherWork();
 // DOCSTAG: [pw_async2-examples-futures-select-functions]
+
+namespace {
 
 // DOCSTAG: [pw_async2-examples-futures-select-task]
 class SelectTask : public pw::async2::Task {
@@ -305,7 +320,7 @@ void TimeoutExamples(ValueProvider& value_provider,
   // For a sentinel with a simple constant:
   auto future_with_timeout_ex3 = TimeoutOr(int_value_provider.Get(), 15ms, -1);
 
-  // To use a function to obtain a sentinnel value:
+  // To use a function to obtain a sentinel value:
   auto future_with_timeout_ex4 =
       TimeoutOr(int_value_provider.Get(), 15ms, []() { return -1; });
   // DOCSTAG: [pw_async2-examples-futures-timeout]
@@ -314,6 +329,9 @@ void TimeoutExamples(ValueProvider& value_provider,
 ValueFuture<int> NumberGenerator::GetNextNumber() {
   return ValueFuture<int>::Resolved(42);
 }
+
+}  // namespace
+
 ValueFuture<pw::Status> DoWork(int id) {
   if (id == 2) {
     return ValueFuture<pw::Status>::Resolved(pw::Status::Unknown());
@@ -328,6 +346,9 @@ ValueFuture<int> DoOtherWork() {
   return _provider.TryGet().value_or(ValueFuture<int>());
 }
 ValueFuture<int> DoWork() { return ValueFuture<int>::Resolved(100); }
+
+namespace {
+
 ValueFuture<int> IntValueProvider::Get() {
   return ValueFuture<int>::Resolved(0);
 }
@@ -416,3 +437,153 @@ TEST(Futures, ConcurrentOperationsTask) {
   dispatcher.Post(task);
   EXPECT_FALSE(dispatcher.RunUntilStalled());
 }
+
+// DOCSTAG: [pw_async2-value-future-button]
+class Button {
+ public:
+  // Returns a future that resolves when the button is next pressed or released.
+  pw::async2::VoidFuture WaitForPress() { return pressed_.Get(); }
+  pw::async2::VoidFuture WaitForRelease() { return released_.Get(); }
+
+  // Called from the button's interrupt handler.
+  void HandlePressInterrupt() { pressed_.Resolve(); }
+  void HandleReleaseInterrupt() { released_.Resolve(); }
+
+ private:
+  pw::async2::BroadcastValueProvider<void> pressed_;
+  pw::async2::BroadcastValueProvider<void> released_;
+};
+// DOCSTAG: [pw_async2-value-future-button]
+
+// DOCSTAG: [pw_async2-future-click]
+// Waits for a button to be pressed, then released. Call WaitForClick() to
+// create one.
+//
+// This future can miss a release that quickly follows a press. Button does not
+// remember releases, so a future from WaitForRelease() only resolves for a
+// release that happens after the call. This future makes that call when its
+// task runs after a press. If the button is released before the task runs,
+// this future waits for the next release.
+class ClickFuture {
+ public:
+  using value_type = void;
+
+  // Futures must be default constructible. This future is empty.
+  ClickFuture() = default;
+
+  // Moving a future must leave the moved-from future empty. The default move
+  // operations do that here, because a moved-from FutureState is empty.
+  ClickFuture(ClickFuture&&) = default;
+  ClickFuture& operator=(ClickFuture&&) = default;
+
+  bool is_pendable() const { return state_.is_pendable(); }
+  bool is_complete() const { return state_.is_complete(); }
+
+  pw::async2::Poll<> Pend(pw::async2::Context& cx) {
+    PW_ASSERT(is_pendable());
+    if (!pressed_) {
+      if (!future_.is_pendable()) {
+        future_ = button_->WaitForPress();
+      }
+      PW_AWAIT(future_, cx);
+      pressed_ = true;
+    }
+    // Continue to the next step without returning Pending(), so that the next
+    // future is pended and can wake the task.
+    if (!future_.is_pendable()) {
+      future_ = button_->WaitForRelease();
+    }
+    PW_AWAIT(future_, cx);
+    state_.MarkComplete();
+    return pw::async2::Ready();
+  }
+
+ private:
+  friend ClickFuture WaitForClick(Button& button);
+
+  // Creates a pendable future. This does not start any work. The work happens
+  // in Pend().
+  explicit ClickFuture(Button& button)
+      : button_(&button), state_(pw::async2::FutureState::kPending) {}
+
+  Button* button_ = nullptr;
+  bool pressed_ = false;
+  pw::async2::VoidFuture future_;
+  pw::async2::FutureState state_;
+};
+
+static_assert(pw::async2::Future<ClickFuture>);
+
+// Returns a future that completes when the button is pressed, then released.
+ClickFuture WaitForClick(Button& button) { return ClickFuture(button); }
+// DOCSTAG: [pw_async2-future-click]
+
+// DOCSTAG: [pw_async2-coro-generator]
+pw::async2::Generator<int> Counter(pw::async2::CoroContext, int count) {
+  for (int i = 0; i < count; ++i) {
+    co_yield i;
+  }
+}
+
+pw::async2::Coro<pw::Result<int>> SumCounter(pw::async2::CoroContext cx,
+                                             int count) {
+  pw::async2::Generator<int> counter = Counter(cx, count);
+  // A generator is not ok() if allocating its coroutine frame failed. Without
+  // this check, Next() would return std::nullopt and the sum would be 0.
+  if (!counter.ok()) {
+    co_return pw::Status::ResourceExhausted();
+  }
+  int sum = 0;
+  while (std::optional<int> value = co_await counter.Next()) {
+    sum += *value;
+  }
+  co_return sum;
+}
+// DOCSTAG: [pw_async2-coro-generator]
+
+TEST(Futures, ClickFuture) {
+  Button button;
+  ClickFuture click = WaitForClick(button);
+  pw::async2::DispatcherForTest dispatcher;
+
+  EXPECT_EQ(dispatcher.RunInTaskUntilStalled(click), pw::async2::Pending());
+  button.HandlePressInterrupt();
+  EXPECT_EQ(dispatcher.RunInTaskUntilStalled(click), pw::async2::Pending());
+  button.HandleReleaseInterrupt();
+  EXPECT_EQ(dispatcher.RunInTaskUntilStalled(click), pw::async2::Ready());
+  EXPECT_TRUE(click.is_complete());
+}
+
+TEST(Futures, ClickFutureMoveLeavesSourceEmpty) {
+  Button button;
+  ClickFuture click = WaitForClick(button);
+
+  ClickFuture moved(std::move(click));
+  EXPECT_TRUE(moved.is_pendable());
+  EXPECT_FALSE(click.is_pendable());  // NOLINT(bugprone-use-after-move)
+  EXPECT_FALSE(click.is_complete());  // NOLINT(bugprone-use-after-move)
+}
+
+TEST(Futures, SumCounterAddsGeneratedValues) {
+  pw::allocator::test::AllocatorForTest<1024> allocator;
+  pw::async2::DispatcherForTest dispatcher;
+  pw::async2::FutureTask task(SumCounter(allocator, 4));
+  dispatcher.Post(task);
+  ASSERT_FALSE(dispatcher.RunUntilStalled());
+
+  ASSERT_EQ(task.value().status(), pw::OkStatus());
+  EXPECT_EQ(*task.value(), 6);
+}
+
+TEST(Futures, SumCounterReportsGeneratorAllocationFailure) {
+  pw::allocator::test::AllocatorForTest<1024> allocator;
+  pw::async2::DispatcherForTest dispatcher;
+  pw::async2::FutureTask task(SumCounter(allocator, 4));
+  allocator.Exhaust();  // SumCounter cannot allocate the Counter generator.
+  dispatcher.Post(task);
+  ASSERT_FALSE(dispatcher.RunUntilStalled());
+
+  EXPECT_EQ(task.value().status(), pw::Status::ResourceExhausted());
+}
+
+}  // namespace
