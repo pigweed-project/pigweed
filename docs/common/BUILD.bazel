@@ -54,6 +54,12 @@ pw_py_library(
 )
 
 pw_py_test(
+    name = "doctree_test",
+    srcs = ["doctree_test.py"],
+    deps = [":common_lib"],
+)
+
+pw_py_test(
     name = "head_test",
     srcs = ["head_test.py"],
     deps = [":common_lib"],

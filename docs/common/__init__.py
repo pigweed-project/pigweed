@@ -24,7 +24,24 @@ from .header import postprocess
 _LOG = logging.getLogger(__name__)
 
 
-def _on_doctree_read(app: Sphinx, doctree: nodes.document) -> None:
+def _detach_subdocuments(app: Sphinx, doctree: nodes.document) -> None:
+    """Re-parent sub-document nodes onto the root doctree before pickling.
+
+    Extensions like sphinxarg.ext parse nested fragments in temporary
+    sub-documents sharing publisher.settings. Re-parent those nodes onto the
+    root doctree so Builder.write_doctree does not pickle
+    publisher.settings.env (BuildEnvironment) into .doctree files.
+
+    See https://pwbug.dev/581510858.
+    """
+    del app
+    for node in doctree.findall():
+        if node.document is not doctree:
+            node.document = doctree
+
+
+def _warn_nested_inline_code(app: Sphinx, doctree: nodes.document) -> None:
+    """Warn on inline code literals nested inside bold or italic spans."""
     del app
     for node in doctree.findall(
         lambda n: isinstance(n, (nodes.strong, nodes.emphasis))
@@ -49,7 +66,8 @@ def _on_build_finished(app: Sphinx, exception: Exception | None) -> None:
 
 
 def setup(app: Sphinx) -> dict[str, Any]:
-    app.connect("doctree-read", _on_doctree_read)
+    app.connect("doctree-read", _detach_subdocuments)
+    app.connect("doctree-read", _warn_nested_inline_code)
     app.connect("build-finished", _on_build_finished)
     return {
         "version": "0.1",
