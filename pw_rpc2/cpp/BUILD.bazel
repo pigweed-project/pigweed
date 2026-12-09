@@ -555,6 +555,46 @@ pw_cc_test(
     ],
 )
 
+proto_library(
+    name = "benchmark_proto",
+    srcs = ["benchmark.proto"],
+    import_prefix = "pw_rpc2",
+    strip_import_prefix = "/pw_rpc2/cpp",
+)
+
+raw_rpc2_proto_library(
+    name = "benchmark_raw_rpc2",
+    deps = [":benchmark_proto"],
+)
+
+cc_library(
+    name = "benchmark_service",
+    hdrs = ["public/pw_rpc2/benchmark_service.h"],
+    strip_include_prefix = "public",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":benchmark_raw_rpc2",
+        ":cpp",
+        "//pw_async2",
+        "//pw_buf",
+        "//pw_bytes",
+    ],
+)
+
+pw_cc_test(
+    name = "benchmark_service_test",
+    srcs = ["benchmark_service_test.cc"],
+    deps = [
+        ":benchmark_service",
+        ":cpp",
+        ":test_harness",
+        "//pw_buf",
+        "//pw_bytes",
+        "//pw_transport/cpp:forwarding_socket",
+        "//pw_unit_test",
+    ],
+)
+
 raw_rpc2_proto_library(
     name = "pw_rpc2_test_raw_rpc2",
     deps = ["//pw_rpc2:pw_rpc2_test_proto"],
@@ -702,6 +742,7 @@ pw_cc_test(
 filegroup(
     name = "doxygen",
     srcs = [
+        "public/pw_rpc2/benchmark_service.h",
         "public/pw_rpc2/client.h",
         "public/pw_rpc2/internal/config.h",
         "public/pw_rpc2/internal/control_future.h",

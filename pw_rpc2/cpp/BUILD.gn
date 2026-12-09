@@ -504,6 +504,38 @@ pw_test("server_call_test") {
   sources = [ "server_call_test.cc" ]
 }
 
+pw_proto_library("benchmark_proto") {
+  sources = [ "benchmark.proto" ]
+  prefix = "pw_rpc2"
+}
+
+pw_source_set("benchmark_service") {
+  public_configs = [ ":public_include_path" ]
+  public = [ "public/pw_rpc2/benchmark_service.h" ]
+  public_deps = [
+    ":benchmark_proto.raw_rpc2",
+    ":cpp",
+    dir_pw_async2,
+    dir_pw_buf,
+    dir_pw_bytes,
+  ]
+}
+
+pw_test("benchmark_service_test") {
+  enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
+              pw_sync_THREAD_NOTIFICATION_BACKEND != ""
+  deps = [
+    ":benchmark_service",
+    ":cpp",
+    ":test_harness",
+    "$dir_pw_transport/cpp:forwarding_socket",
+    dir_pw_buf,
+    dir_pw_bytes,
+  ]
+  sources = [ "benchmark_service_test.cc" ]
+}
+
 pw_test("service_client_test") {
   enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
@@ -669,6 +701,7 @@ pw_test("e2e_test") {
 
 pw_test_group("tests") {
   tests = [
+    ":benchmark_service_test",
     ":call_test",
     ":client_test",
     ":codegen_test",

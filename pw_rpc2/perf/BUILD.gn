@@ -1,0 +1,42 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+import("//build_overrides/pigweed.gni")
+
+import("$dir_pw_async2/backend.gni")
+import("$dir_pw_perf_test/perf_test.gni")
+import("$dir_pw_sync/backend.gni")
+
+pw_perf_test("perf_test") {
+  enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
+              pw_sync_THREAD_NOTIFICATION_BACKEND != ""
+  sources = [ "perf_test.cc" ]
+  deps = [
+    "$dir_pw_allocator:first_fit",
+    "$dir_pw_assert:check",
+    "$dir_pw_async2:basic_dispatcher",
+    "$dir_pw_rpc2/cpp",
+    "$dir_pw_rpc2/cpp:benchmark_service",
+    "$dir_pw_rpc2/cpp:packet",
+    "$dir_pw_transport/cpp:forwarding_socket",
+    dir_pw_async2,
+    dir_pw_buf,
+    dir_pw_bytes,
+  ]
+}
+
+group("perf_tests") {
+  deps = [ ":perf_test" ]
+}

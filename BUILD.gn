@@ -664,7 +664,10 @@ if (current_toolchain != default_toolchain) {
   }
 
   pw_test_group("pw_perf_tests") {
-    tests = [ "$dir_pw_perf_test:examples" ]
+    tests = [
+      "$dir_pw_perf_test:examples",
+      "$dir_pw_rpc2:perf_tests",
+    ]
     output_metadata = true
   }
 

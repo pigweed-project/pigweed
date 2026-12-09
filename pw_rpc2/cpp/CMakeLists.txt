@@ -659,3 +659,38 @@ pw_add_test(pw_rpc2.cpp.e2e_test
     modules
     pw_rpc2
 )
+
+pw_proto_library(pw_rpc2.cpp.benchmark_proto
+  SOURCES
+    benchmark.proto
+  PREFIX
+    pw_rpc2
+)
+
+pw_add_library(pw_rpc2.cpp.benchmark_service INTERFACE
+  HEADERS
+    public/pw_rpc2/benchmark_service.h
+  PUBLIC_INCLUDES
+    public
+  PUBLIC_DEPS
+    pw_async2
+    pw_buf
+    pw_bytes
+    pw_rpc2.cpp
+    pw_rpc2.cpp.benchmark_proto.raw_rpc2
+)
+
+pw_add_test(pw_rpc2.cpp.benchmark_service_test
+  SOURCES
+    benchmark_service_test.cc
+  PRIVATE_DEPS
+    pw_buf
+    pw_bytes
+    pw_rpc2.cpp
+    pw_rpc2.cpp.benchmark_service
+    pw_rpc2.cpp.test_harness
+    pw_transport.cpp.forwarding_socket
+  GROUPS
+    modules
+    pw_rpc2
+)

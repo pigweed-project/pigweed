@@ -48,3 +48,7 @@ pw_proto_library("pw_rpc2_test_proto") {
 pw_test_group("tests") {
   group_deps = [ "cpp:tests" ]
 }
+
+group("perf_tests") {
+  deps = [ "perf:perf_tests" ]
+}
