@@ -58,6 +58,7 @@ All workflows follow this pattern:
 Triggers:
 
 * `*.rst` files are in context.
+* Adding or updating code examples in `*.rst` files.
 * "format the rst"
 * "rest formatting"
 * The user is creating a significant amount of new documentation

@@ -229,6 +229,20 @@ green blue
 
 ## Code blocks
 
+### Code examples
+
+Prefer compiled, tested `.. literalinclude::` snippets (`:start-after:` /
+`:end-before:` with `:dedent:` on body lines only) over inline `.. code-block::`
+**only** when the snippet stays simple, readable, and roughly as short. Follow
+`//docs/sphinx/style/rest.rst` (`Code includes`) and
+`//docs/sphinx/contributing/docs/examples.rst` (**Instructions for AI
+agents**). Otherwise (when compiling adds boilerplate that hurts readability, or
+for pseudo-code and CLI output), use inline `.. code-block::`: keep real syntax
+for the Pigweed API being shown, simplifying or using placeholders only for
+unrelated setup.
+
+### Inline `code-block` directives
+
 Use the `code-block` directive. Do not use the `code` or `sourcecode` aliases.
 
 If Google has a style guide for the programming language in the code block,

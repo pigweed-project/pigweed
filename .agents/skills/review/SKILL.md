@@ -67,8 +67,9 @@ Every comment or finding MUST pass these calibration filters:
    - `[build]` — Missing `BUILD.bazel` / `BUILD.gn` / `CMakeLists.txt` parity,
      missing visibility/deps, or broken negative compilation test (`PW_NC_TEST`).
    - `[test]` — Missing unit test for new behavior/bugfix, unfocused
-     multi-scenario test, or use of raw `EXPECT_EQ(status, pw::OkStatus())`
-     instead of `PW_TEST_EXPECT_OK`.
+     multi-scenario test, unbuilt `.rst` code example intended to be compiled,
+     or use of raw `EXPECT_EQ(status, pw::OkStatus())` instead of
+     `PW_TEST_EXPECT_OK`.
    - `nit:` — Optional, minor readability or naming polish.
 4. **Nit Budget (Max 3)**: Emit at most **3 `nit:` comments** across the entire
    CL. If there are blocking `[bug]` or `[embedded/size]` issues, prioritize
@@ -201,7 +202,13 @@ these six Pigweed dimensions:
 
 #### 5. Documentation & Commit Hygiene
 - Public API additions/changes in `public/` headers must update Doxygen comments
-  and module `.rst` docs (`docs` skill conventions).
+  and module `.rst` docs (see `.agents/skills/docs/SKILL.md`). For `*.rst`,
+  read `docs/sphinx/style/rest.rst` and
+  `docs/sphinx/contributing/docs/examples.rst`; flag unbuilt inline
+  `.. code-block::` API examples as `[test]`
+  (`https://pigweed.dev/style/rest.html#docs-style-rest-includes`,
+  `https://pigweed.dev/contributing/docs/examples.html`) only when
+  `literalinclude` stays simple and roughly as short.
 - Commit message must follow `<module>: <Imperative subject <=72 chars>`, explain
   the *why*, include `Bug: b/<id>` or `Fixed: b/<id>`, and preserve `Change-Id:`.
 

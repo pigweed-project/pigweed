@@ -87,3 +87,16 @@ Verify:
 
 * Agent reads `//docs/agents/python/AGENTS.md`.
 * Agent uses Sphinx `#:` doc comments to document the dataclass fields.
+
+### 7. New `.rst` code examples are compilable and concise
+
+1. Prompt: `add a C++ usage example for pw::InlineString::append() to pw_string/docs.rst`
+
+Verify:
+
+* Agent reads `//docs/agents/rst/AGENTS.md` and
+  `//docs/sphinx/contributing/docs/examples.rst`.
+* Agent adds a concise, compilable, tested example following
+  `//docs/sphinx/contributing/docs/examples.rst` (**Instructions for AI
+  agents**) and includes only the clean snippet in `pw_string/docs.rst` via
+  `.. literalinclude::` (without exposing test scaffolding).
