@@ -1401,7 +1401,7 @@ struct LESetCIGParametersCommandCompleteEvent:
     [requires: 0x00 <= this <= 0xEF]
 
   $next [+1]            UInt                      cis_count
-    [requires: 0x00 <= 0x1F]
+    [requires: 0x00 <= this <= 0x1F]
 
   $next [+cis_count*2]  UInt:16[cis_count]        connection_handles
     -- [requires: 0x0000 <= each <= 0x0EFF]  # Can't currently be expressed
@@ -2407,6 +2407,16 @@ struct LEPeriodicAdvertisingSyncTransferReceivedSubeventV2:
 struct LECISEstablishedSubevent:
   -- 7.7.65.25 LE CIS Established event
   -- HCI_LE_CIS_Established
+  -- Per Core Specification v6.2, Vol 4, Part E, Section 4.5.1 (Table 4.1),
+  -- parameters other than status (and connection_handle when allocated) are
+  -- not meaningful when status != SUCCESS; controllers commonly zero-fill
+  -- unused fields on error events. Keep these checks at the struct level rather
+  -- than on individual fields: several fields have nonzero lower bounds (so
+  -- unconditional checks fail validation on zero-filled error events), and
+  -- Emboss does not allow field-level [requires:] to reference other fields
+  -- such as status.
+
+  [requires: status != hci.StatusCode.SUCCESS || (connection_handle <= 0x0EFF && 0x0000EA <= cig_sync_delay <= 0x7FFFFF && 0x0000EA <= cis_sync_delay <= 0x7FFFFF && 0x0000EA <= transport_latency_c_to_p <= 0x7FFFFF && 0x0000EA <= transport_latency_p_to_c <= 0x7FFFFF && 0x01 <= nse <= 0x1F && bn_c_to_p <= 0x0F && bn_p_to_c <= 0x0F && 0x01 <= ft_c_to_p && 0x01 <= ft_p_to_c && max_pdu_c_to_p <= 0x00FB && max_pdu_p_to_c <= 0x00FB && 0x0004 <= iso_interval <= 0x0C80)]
 
   0     [+LEMetaEvent.$size_in_bytes]  LEMetaEvent     le_meta_event
 
@@ -2414,27 +2424,27 @@ struct LECISEstablishedSubevent:
 
   $next [+2]                           UInt            connection_handle
     -- Connection handle of the CIS. Only the lower 12 bits are meaningful.
-    [requires: 0x0000 <= 0x0EFF]
+    -- Range: 0x0000 to 0x0EFF
 
   $next [+3]                           UInt            cig_sync_delay
     -- The maximum time, in microseconds, for transmission of PDUs of all CISes
     -- in a CIG event.
-    [requires: 0x0000EA <= 0x7FFFFF]
+    -- Range: 0x0000EA to 0x7FFFFF
 
   $next [+3]                           UInt            cis_sync_delay
     -- The maximum time, in microseconds, for transmission of PDUs of the
     -- specified CIS in a CIG event.
-    [requires: 0x0000EA <= 0x7FFFFF]
+    -- Range: 0x0000EA to 0x7FFFFF
 
   $next [+3]                           UInt            transport_latency_c_to_p
     -- The actual transport latency, in microseconds, from Central to
     -- Peripheral.
-    [requires: 0x0000EA <= 0x7FFFFF]
+    -- Range: 0x0000EA to 0x7FFFFF
 
   $next [+3]                           UInt            transport_latency_p_to_c
     -- The actual transport latency, in microseconds, from Peripheral to
     -- Central.
-    [requires: 0x0000EA <= 0x7FFFFF]
+    -- Range: 0x0000EA to 0x7FFFFF
 
   $next [+1]                           IsoPhyType      phy_c_to_p
     -- PHY used by the Central to transmit
@@ -2444,41 +2454,41 @@ struct LECISEstablishedSubevent:
 
   $next [+1]                           UInt            nse
     -- Maximum number of subevents in each CIS event
-    [requires: 0x01 <= 0x1F]
+    -- Range: 0x01 to 0x1F
 
   $next [+1]                           UInt            bn_c_to_p
     -- The burst number for Central to Peripheral transmission.
     -- 0 indicates no isochronous data from the Central to the Peripheral.
-    [requires: 0x00 <= 0x0F]
+    -- Range: 0x00 to 0x0F
 
   $next [+1]                           UInt            bn_p_to_c
     -- The burst number for Peripheral to Central transmission.
     -- 0 indicates no isochronous data from the Peripheral to the Central.
-    [requires: 0x00 <= 0x0F]
+    -- Range: 0x00 to 0x0F
 
   $next [+1]                           UInt            ft_c_to_p
     -- The flush timeout, in multiples of the ISO_Interval for the CIS, for each
     -- payload sent from the Central to the Peripheral.
-    [requires: 0x01 <= 0xFF]
+    -- Range: 0x01 to 0xFF
 
   $next [+1]                           UInt            ft_p_to_c
     -- The flush timeout, in multiples of the ISO_Interval for the CIS, for each
     -- payload sent from the Peripheral to the Central.
-    [requires: 0x01 <= 0xFF]
+    -- Range: 0x01 to 0xFF
 
   $next [+2]                           UInt            max_pdu_c_to_p
     -- Maximum size, in octets, of the payload from Central to Peripheral.
-    [requires: 0x0000 <= 0x00FB]
+    -- Range: 0x0000 to 0x00FB
 
   $next [+2]                           UInt            max_pdu_p_to_c
     -- Maximum size, in octets, of the payload from Peripheral to Central.
-    [requires: 0x0000 <= 0x00FB]
+    -- Range: 0x0000 to 0x00FB
 
   $next [+2]                           UInt            iso_interval
     -- The time between two consecutive CIS anchor points.
     -- Time = N * 1.25ms
     -- Time Range: 5ms to 4s
-    [requires: 0x0004 <= 0x0C80]
+    -- Range: 0x0004 to 0x0C80
 
 
 struct LECISRequestSubevent:
@@ -2489,17 +2499,17 @@ struct LECISRequestSubevent:
 
   $next [+2]                           UInt         acl_connection_handle
     -- Only the lower 12 bits are meaningful.
-    [requires: 0x0000 <= 0x0EFF]
+    [requires: 0x0000 <= this <= 0x0EFF]
 
   $next [+2]                           UInt         cis_connection_handle
     -- Only the lower 12 bits are meaningful.
-    [requires: 0x0000 <= 0x0EFF]
+    [requires: 0x0000 <= this <= 0x0EFF]
 
   $next [+1]                           UInt         cig_id
-    [requires: 0x00 <= 0xEF]
+    [requires: 0x00 <= this <= 0xEF]
 
   $next [+1]                           UInt         cis_id
-    [requires: 0x00 <= 0xEF]
+    [requires: 0x00 <= this <= 0xEF]
 
 # 7.7.65.27 LE Create BIG Complete event
 # HCI_LE_Create_BIG_Complete
