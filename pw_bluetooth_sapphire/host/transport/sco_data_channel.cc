@@ -388,7 +388,12 @@ void ScoDataChannelImpl::ConfigureHci() {
 
   ScoCodingFormat coding_format;
   if (view.output_coding_format().coding_format().Read() ==
-      pw::bluetooth::emboss::CodingFormat::MSBC) {
+      pw::bluetooth::emboss::CodingFormat::TRANSPARENT) {
+    coding_format = ScoCodingFormat::kTransparent;
+  } else if (view.output_coding_format().coding_format().Read() ==
+             pw::bluetooth::emboss::CodingFormat::MSBC) {
+    // In-band SCO over HCI should usually use TRANSPARENT rather than MSBC;
+    // keep MSBC mapping for compatibility.
     coding_format = ScoCodingFormat::kMsbc;
   } else if (view.output_coding_format().coding_format().Read() ==
              pw::bluetooth::emboss::CodingFormat::CVSD) {

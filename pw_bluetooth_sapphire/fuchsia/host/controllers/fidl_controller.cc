@@ -75,6 +75,13 @@ fhbt::ScoCodingFormat ScoCodingFormatToFidl(
       return fhbt::ScoCodingFormat::kCvsd;
     case pw::bluetooth::Controller::ScoCodingFormat::kMsbc:
       return fhbt::ScoCodingFormat::kMsbc;
+    case pw::bluetooth::Controller::ScoCodingFormat::kTransparent:
+      // TODO: https://fxbug.dev/595180052 - Map to `kTransparent` once
+      // `fuchsia.hardware.bluetooth::ScoCodingFormat` defines `TRANSPARENT`
+      // and `bt-transport-usb` supports it. Currently only `CVSD` and `MSBC`
+      // are defined, and `bt-transport-usb` expects `kMsbc` for
+      // wideband/transparent SCO links.
+      return fhbt::ScoCodingFormat::kMsbc;
     default:
       PW_CRASH("invalid SCO coding format");
   }

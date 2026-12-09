@@ -32,18 +32,18 @@ constexpr hci_spec::ConnectionHandle kConnectionHandle1 = 0x0001;
 constexpr size_t kBufferMaxNumPackets = 2;
 
 bt::StaticPacket<pw::bluetooth::emboss::SynchronousConnectionParametersWriter>
-MsbcConnectionParams() {
+TransparentConnectionParams() {
   bt::StaticPacket<pw::bluetooth::emboss::SynchronousConnectionParametersWriter>
       out;
   auto view = out.view();
   view.transmit_bandwidth().Write(0);
   view.receive_bandwidth().Write(0);
   view.transmit_coding_format().coding_format().Write(
-      pw::bluetooth::emboss::CodingFormat::MSBC);
+      pw::bluetooth::emboss::CodingFormat::TRANSPARENT);
   view.transmit_coding_format().company_id().Write(0);
   view.transmit_coding_format().vendor_codec_id().Write(0);
   view.receive_coding_format().coding_format().Write(
-      pw::bluetooth::emboss::CodingFormat::MSBC);
+      pw::bluetooth::emboss::CodingFormat::TRANSPARENT);
   view.receive_coding_format().company_id().Write(0);
   view.receive_coding_format().vendor_codec_id().Write(0);
   view.transmit_codec_frame_size_bytes().Write(0);
@@ -51,11 +51,11 @@ MsbcConnectionParams() {
   view.input_bandwidth().Write(32000);
   view.output_bandwidth().Write(32000);
   view.input_coding_format().coding_format().Write(
-      pw::bluetooth::emboss::CodingFormat::MSBC);
+      pw::bluetooth::emboss::CodingFormat::TRANSPARENT);
   view.input_coding_format().company_id().Write(0);
   view.input_coding_format().vendor_codec_id().Write(0);
   view.output_coding_format().coding_format().Write(
-      pw::bluetooth::emboss::CodingFormat::MSBC);
+      pw::bluetooth::emboss::CodingFormat::TRANSPARENT);
   view.output_coding_format().company_id().Write(0);
   view.output_coding_format().vendor_codec_id().Write(0);
   view.input_coded_data_size_bits().Write(16);
@@ -131,7 +131,7 @@ class FakeScoConnection : public ScoDataChannel::ConnectionInterface {
       hci_spec::ConnectionHandle handle = kConnectionHandle0,
       bt::StaticPacket<
           pw::bluetooth::emboss::SynchronousConnectionParametersWriter> params =
-          MsbcConnectionParams())
+          TransparentConnectionParams())
       : handle_(handle),
         params_(std::move(params)),
         data_channel_(data_channel),
@@ -215,7 +215,7 @@ class ScoDataChannelSingleConnectionTest : public ScoDataChannelTest {
                ScoSampleRate rate,
                fit::callback<void(pw::Status)> callback) {
           config_count_++;
-          EXPECT_EQ(format, ScoCodingFormat::kMsbc);
+          EXPECT_EQ(format, ScoCodingFormat::kTransparent);
           EXPECT_EQ(encoding, ScoEncoding::k16Bits);
           EXPECT_EQ(rate, ScoSampleRate::k16Khz);
           callback(PW_STATUS_OK);
@@ -251,7 +251,7 @@ class ScoDataChannelSingleConnectionTest : public ScoDataChannelTest {
   int reset_count_ = 0;
 };
 
-TEST_F(ScoDataChannelSingleConnectionTest, SendManyMsbcPackets) {
+TEST_F(ScoDataChannelSingleConnectionTest, SendManyTransparentPackets) {
   // Queue 1 more than than the max number of packets (1 packet will remain
   // queued).
   for (size_t i = 0; i <= kBufferMaxNumPackets; i++) {
@@ -560,6 +560,42 @@ TEST_F(ScoDataChannelSingleConnectionTest,
   test_device()->SendScoDataChannelPacket(packet);
   RunUntilIdle();
   EXPECT_EQ(connection()->received_packets().size(), 1u);
+}
+
+TEST_F(ScoDataChannelTest, TransparentConnectionEncodingBits16SampleRate8Khz) {
+  int config_count = 0;
+  test_device()->set_configure_sco_cb(
+      [&](ScoCodingFormat format,
+          ScoEncoding encoding,
+          ScoSampleRate rate,
+          fit::callback<void(pw::Status)> callback) {
+        config_count++;
+        EXPECT_EQ(format, ScoCodingFormat::kTransparent);
+        EXPECT_EQ(encoding, ScoEncoding::k16Bits);
+        EXPECT_EQ(rate, ScoSampleRate::k8Khz);
+        callback(PW_STATUS_OK);
+      });
+
+  int reset_count = 0;
+  test_device()->set_reset_sco_cb(
+      [&](fit::callback<void(pw::Status)> callback) {
+        reset_count++;
+        callback(PW_STATUS_OK);
+      });
+
+  bt::StaticPacket<pw::bluetooth::emboss::SynchronousConnectionParametersWriter>
+      params = TransparentConnectionParams();
+  auto view = params.view();
+  view.input_coded_data_size_bits().Write(16);
+  view.output_coded_data_size_bits().Write(16);
+  // Bandwidth = sample size (2 bytes/sample) * sample rate (8000 samples/sec) =
+  // 16000 bytes/sec (matches HFP in-band mSBC T2 parameters).
+  view.output_bandwidth().Write(16000);
+  view.input_bandwidth().Write(16000);
+  FakeScoConnection connection(sco_data_channel(), kConnectionHandle0, params);
+  sco_data_channel()->RegisterConnection(connection.GetWeakPtr());
+  EXPECT_EQ(config_count, 1);
+  EXPECT_EQ(reset_count, 0);
 }
 
 TEST_F(ScoDataChannelTest, CvsdConnectionEncodingBits8SampleRate8Khz) {
@@ -918,6 +954,41 @@ TEST_F(ScoDataChannelTest, UnsupportedCodingFormatTreatedAsCvsd) {
       pw::bluetooth::emboss::CodingFormat::U_LAW);
   view.input_coding_format().coding_format().Write(
       pw::bluetooth::emboss::CodingFormat::U_LAW);
+  FakeScoConnection connection_0(
+      sco_data_channel(), kConnectionHandle0, params);
+  sco_data_channel()->RegisterConnection(connection_0.GetWeakPtr());
+  EXPECT_EQ(config_count, 1);
+  EXPECT_EQ(reset_count, 0);
+}
+
+TEST_F(ScoDataChannelTest, MsbcConnectionEncodingBits16SampleRate16Khz) {
+  int config_count = 0;
+  test_device()->set_configure_sco_cb(
+      [&](ScoCodingFormat format,
+          ScoEncoding encoding,
+          ScoSampleRate rate,
+          fit::callback<void(pw::Status)> callback) {
+        config_count++;
+        EXPECT_EQ(format, ScoCodingFormat::kMsbc);
+        EXPECT_EQ(encoding, ScoEncoding::k16Bits);
+        EXPECT_EQ(rate, ScoSampleRate::k16Khz);
+        callback(PW_STATUS_OK);
+      });
+
+  int reset_count = 0;
+  test_device()->set_reset_sco_cb(
+      [&](fit::callback<void(pw::Status)> callback) {
+        reset_count++;
+        callback(PW_STATUS_OK);
+      });
+
+  bt::StaticPacket<pw::bluetooth::emboss::SynchronousConnectionParametersWriter>
+      params = TransparentConnectionParams();
+  auto view = params.view();
+  view.output_coding_format().coding_format().Write(
+      pw::bluetooth::emboss::CodingFormat::MSBC);
+  view.input_coding_format().coding_format().Write(
+      pw::bluetooth::emboss::CodingFormat::MSBC);
   FakeScoConnection connection_0(
       sco_data_channel(), kConnectionHandle0, params);
   sco_data_channel()->RegisterConnection(connection_0.GetWeakPtr());

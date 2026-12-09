@@ -380,6 +380,37 @@ TEST_F(FidlControllerTest,
   EXPECT_EQ(config_cb_count, 1);
 }
 
+TEST_F(FidlControllerTest,
+       ConfigureScoWithFormatTransparentEncoding16BitsSampleRate16Khz) {
+  RETURN_IF_FATAL(InitializeController());
+  RunLoopUntilIdle();
+  ASSERT_THAT(complete_status(), ::testing::Optional(PW_STATUS_OK));
+
+  hci_server()->set_check_configure_sco([](fhbt::ScoCodingFormat format,
+                                           fhbt::ScoEncoding encoding,
+                                           fhbt::ScoSampleRate rate) {
+    // TODO: https://fxbug.dev/595180052 - Expect `kTransparent` once
+    // `fuchsia.hardware.bluetooth::ScoCodingFormat` defines `TRANSPARENT`.
+    // Currently only `CVSD` and `MSBC` are defined, so `kTransparent` maps to
+    // `kMsbc` on the wire.
+    EXPECT_EQ(format, fhbt::ScoCodingFormat::kMsbc);
+    EXPECT_EQ(encoding, fhbt::ScoEncoding::kBits16);
+    EXPECT_EQ(rate, fhbt::ScoSampleRate::kKhz16);
+  });
+
+  int config_cb_count = 0;
+  controller()->ConfigureSco(
+      pw::bluetooth::Controller::ScoCodingFormat::kTransparent,
+      pw::bluetooth::Controller::ScoEncoding::k16Bits,
+      pw::bluetooth::Controller::ScoSampleRate::k16Khz,
+      [&](pw::Status status) {
+        config_cb_count++;
+        EXPECT_EQ(status, PW_STATUS_OK);
+      });
+  RunLoopUntilIdle();
+  EXPECT_EQ(config_cb_count, 1);
+}
+
 TEST_F(FidlControllerTest, ConfigureAndResetScoTwice) {
   RETURN_IF_FATAL(InitializeController());
   RunLoopUntilIdle();
@@ -390,13 +421,14 @@ TEST_F(FidlControllerTest, ConfigureAndResetScoTwice) {
       [&device_cb_count]() { device_cb_count++; });
 
   int config_cb_count_0 = 0;
-  controller()->ConfigureSco(pw::bluetooth::Controller::ScoCodingFormat::kMsbc,
-                             pw::bluetooth::Controller::ScoEncoding::k16Bits,
-                             pw::bluetooth::Controller::ScoSampleRate::k16Khz,
-                             [&](pw::Status status) {
-                               config_cb_count_0++;
-                               EXPECT_EQ(status, PW_STATUS_OK);
-                             });
+  controller()->ConfigureSco(
+      pw::bluetooth::Controller::ScoCodingFormat::kTransparent,
+      pw::bluetooth::Controller::ScoEncoding::k16Bits,
+      pw::bluetooth::Controller::ScoSampleRate::k16Khz,
+      [&](pw::Status status) {
+        config_cb_count_0++;
+        EXPECT_EQ(status, PW_STATUS_OK);
+      });
   EXPECT_EQ(config_cb_count_0, 1);
 
   int reset_cb_count_0 = 0;
@@ -412,13 +444,14 @@ TEST_F(FidlControllerTest, ConfigureAndResetScoTwice) {
   EXPECT_EQ(reset_cb_count_0, 1);
 
   int config_cb_count_1 = 0;
-  controller()->ConfigureSco(pw::bluetooth::Controller::ScoCodingFormat::kMsbc,
-                             pw::bluetooth::Controller::ScoEncoding::k16Bits,
-                             pw::bluetooth::Controller::ScoSampleRate::k16Khz,
-                             [&](pw::Status status) {
-                               config_cb_count_1++;
-                               EXPECT_EQ(status, PW_STATUS_OK) << status.str();
-                             });
+  controller()->ConfigureSco(
+      pw::bluetooth::Controller::ScoCodingFormat::kTransparent,
+      pw::bluetooth::Controller::ScoEncoding::k16Bits,
+      pw::bluetooth::Controller::ScoSampleRate::k16Khz,
+      [&](pw::Status status) {
+        config_cb_count_1++;
+        EXPECT_EQ(status, PW_STATUS_OK) << status.str();
+      });
   EXPECT_EQ(config_cb_count_1, 1);
 
   int reset_cb_count_1 = 0;
@@ -608,13 +641,14 @@ TEST_F(FidlControllerTest, ScoServerClosesProtocolUnexpectedly) {
   ASSERT_THAT(complete_status(), ::testing::Optional(PW_STATUS_OK));
 
   int config_cb_count = 0;
-  controller()->ConfigureSco(pw::bluetooth::Controller::ScoCodingFormat::kMsbc,
-                             pw::bluetooth::Controller::ScoEncoding::k16Bits,
-                             pw::bluetooth::Controller::ScoSampleRate::k16Khz,
-                             [&](pw::Status status) {
-                               config_cb_count++;
-                               EXPECT_EQ(status, PW_STATUS_OK);
-                             });
+  controller()->ConfigureSco(
+      pw::bluetooth::Controller::ScoCodingFormat::kTransparent,
+      pw::bluetooth::Controller::ScoEncoding::k16Bits,
+      pw::bluetooth::Controller::ScoSampleRate::k16Khz,
+      [&](pw::Status status) {
+        config_cb_count++;
+        EXPECT_EQ(status, PW_STATUS_OK);
+      });
   RunLoopUntilIdle();
   EXPECT_EQ(config_cb_count, 1);
 
@@ -629,21 +663,23 @@ TEST_F(FidlControllerTest, ConfigureScoAlreadyConfigured) {
   ASSERT_THAT(complete_status(), ::testing::Optional(PW_STATUS_OK));
 
   int config_cb_count_0 = 0;
-  controller()->ConfigureSco(pw::bluetooth::Controller::ScoCodingFormat::kMsbc,
-                             pw::bluetooth::Controller::ScoEncoding::k16Bits,
-                             pw::bluetooth::Controller::ScoSampleRate::k16Khz,
-                             [&](pw::Status status) {
-                               config_cb_count_0++;
-                               EXPECT_EQ(status, PW_STATUS_OK);
-                             });
+  controller()->ConfigureSco(
+      pw::bluetooth::Controller::ScoCodingFormat::kTransparent,
+      pw::bluetooth::Controller::ScoEncoding::k16Bits,
+      pw::bluetooth::Controller::ScoSampleRate::k16Khz,
+      [&](pw::Status status) {
+        config_cb_count_0++;
+        EXPECT_EQ(status, PW_STATUS_OK);
+      });
   int config_cb_count_1 = 0;
-  controller()->ConfigureSco(pw::bluetooth::Controller::ScoCodingFormat::kMsbc,
-                             pw::bluetooth::Controller::ScoEncoding::k16Bits,
-                             pw::bluetooth::Controller::ScoSampleRate::k16Khz,
-                             [&](pw::Status status) {
-                               config_cb_count_1++;
-                               EXPECT_EQ(status, PW_STATUS_ALREADY_EXISTS);
-                             });
+  controller()->ConfigureSco(
+      pw::bluetooth::Controller::ScoCodingFormat::kTransparent,
+      pw::bluetooth::Controller::ScoEncoding::k16Bits,
+      pw::bluetooth::Controller::ScoSampleRate::k16Khz,
+      [&](pw::Status status) {
+        config_cb_count_1++;
+        EXPECT_EQ(status, PW_STATUS_ALREADY_EXISTS);
+      });
   EXPECT_EQ(config_cb_count_0, 1);
   EXPECT_EQ(config_cb_count_1, 1);
   RunLoopUntilIdle();
@@ -683,13 +719,14 @@ TEST_F(FidlControllerTest, ResetScoAlreadyPending) {
       [&device_cb_count]() { device_cb_count++; });
 
   int config_cb_count_0 = 0;
-  controller()->ConfigureSco(pw::bluetooth::Controller::ScoCodingFormat::kMsbc,
-                             pw::bluetooth::Controller::ScoEncoding::k16Bits,
-                             pw::bluetooth::Controller::ScoSampleRate::k16Khz,
-                             [&](pw::Status status) {
-                               config_cb_count_0++;
-                               EXPECT_EQ(status, PW_STATUS_OK);
-                             });
+  controller()->ConfigureSco(
+      pw::bluetooth::Controller::ScoCodingFormat::kTransparent,
+      pw::bluetooth::Controller::ScoEncoding::k16Bits,
+      pw::bluetooth::Controller::ScoSampleRate::k16Khz,
+      [&](pw::Status status) {
+        config_cb_count_0++;
+        EXPECT_EQ(status, PW_STATUS_OK);
+      });
   EXPECT_EQ(config_cb_count_0, 1);
 
   int reset_cb_count_0 = 0;
