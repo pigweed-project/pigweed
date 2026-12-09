@@ -35,6 +35,9 @@
 
 namespace pw::uart {
 
+// Blocking DMA-backed UART driver for uniprocessor MCUXpresso MCUs (such as
+// MIMXRT595). This driver is not safe on SMP hardware because the underlying
+// NXP SDK DMA and Flexcomm IRQ handlers execute outside `interrupt_lock_`.
 class DmaUartMcuxpresso final : public Uart {
  public:
   // Configuration structure
@@ -74,6 +77,7 @@ class DmaUartMcuxpresso final : public Uart {
     ConstByteSpan buffer;         // TX transaction buffer
     size_t tx_idx{};              // Position within TX transaction
     usart_transfer_t transfer{};  // USART TX transfer structure
+    bool active{};                // True while a TX DMA transfer is active
     std::atomic_uint8_t
         busy{};  // Flag to prevent concurrent access to TX queue
     pw::sync::TimedThreadNotification
@@ -121,7 +125,8 @@ class DmaUartMcuxpresso final : public Uart {
       std::optional<chrono::SystemClock::duration> timeout) override;
   StatusWithSize DoTryWriteFor(
       ConstByteSpan tx_buffer,
-      std::optional<chrono::SystemClock::duration> timeout) override;
+      std::optional<chrono::SystemClock::duration> timeout) override
+      PW_LOCKS_EXCLUDED(interrupt_lock_);
   size_t DoConservativeReadAvailable() override;
   Status DoClearPendingReceiveBytes() override;
   Status DoFlushOutput() override;
@@ -131,7 +136,7 @@ class DmaUartMcuxpresso final : public Uart {
   Status Init();
   void Deinit();
   void TriggerReadDma() PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
-  void TriggerWriteDma();
+  void TriggerWriteDma() PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
 
   StatusWithSize TransferGetReceiveDMACount()
       PW_LOCKS_EXCLUDED(interrupt_lock_);

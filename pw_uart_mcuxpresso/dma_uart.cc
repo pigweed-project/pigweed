@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 
 #include "fsl_dma.h"
@@ -132,7 +133,14 @@ Status DmaUartMcuxpresso::Init() {
   return OkStatus();
 }
 
-void DmaUartMcuxpresso::UsartDmaTxData::Init() { tx_idx = 0; }
+void DmaUartMcuxpresso::UsartDmaTxData::Init() {
+  buffer = {};
+  tx_idx = 0;
+  active = false;
+  // Clear any permit released by a previous Deinit() so the next write after
+  // Disable()/Enable() does not wake early while TX DMA is still active.
+  static_cast<void>(notification.try_acquire());
+}
 
 void DmaUartMcuxpresso::UsartDmaRxData::Init() {
   ring_buffer_read_idx = 0;
@@ -184,8 +192,9 @@ void DmaUartMcuxpresso::TriggerWriteDma() {
     tx_data_.transfer.dataSize = kUsartDmaMaxTransferCount;
   }
 
-  USART_TransferSendDMA(
+  status_t status = USART_TransferSendDMA(
       config_.usart_base, &uart_dma_handle_, &tx_data_.transfer);
+  PW_CHECK(status == kStatus_Success);
 }
 
 // Completion callback for TX and RX transactions
@@ -231,15 +240,41 @@ void DmaUartMcuxpresso::TxRxCompletionCallback(USART_Type* /* base */,
       rx_data->notification.release();
     }
   } else if (status == kStatus_USART_TxIdle) {
-    // Tx transfer
-    UsartDmaTxData* tx_data = &stream->tx_data_;
-    tx_data->tx_idx += tx_data->transfer.dataSize;
-    if (tx_data->tx_idx == tx_data->buffer.size_bytes()) {
-      // We have completed the send request, we must wake up the sender.
-      tx_data->notification.release();
-    } else {
-      PW_CHECK_INT_LT(tx_data->tx_idx, tx_data->buffer.size_bytes());
-      stream->TriggerWriteDma();
+    // TX transfer
+    bool notify_tx_completion = false;
+    {
+      // Acquire interrupt_lock_ to synchronize tx_data_ access with
+      // DoTryWriteFor(). On uniprocessor MCUXpresso targets, interrupt_lock_
+      // masks the SDK DMA and Flexcomm ISRs; true SMP hardware is not
+      // supported because fsl_usart_dma.c runs its IRQ handlers outside
+      // interrupt_lock_.
+      std::lock_guard lock(stream->interrupt_lock_);
+      UsartDmaTxData* tx_data = &stream->tx_data_;
+      uint32_t unused_count = 0;
+      // Ignore callbacks from aborted transfers, including delayed callbacks
+      // that arrive after a newer transfer starts or finishes.
+      if (tx_data->active &&
+          USART_TransferGetSendCountDMA(stream->config_.usart_base,
+                                        &stream->uart_dma_handle_,
+                                        &unused_count) ==
+              kStatus_NoTransferInProgress &&
+          DMA_GetRemainingBytes(
+              stream->uart_dma_handle_.txDmaHandle->base,
+              stream->uart_dma_handle_.txDmaHandle->channel) == 0) {
+        tx_data->tx_idx += tx_data->transfer.dataSize;
+        if (tx_data->tx_idx == tx_data->buffer.size_bytes()) {
+          // We have completed the send request, we must wake up the sender.
+          tx_data->active = false;
+          tx_data->buffer = {};
+          notify_tx_completion = true;
+        } else {
+          PW_CHECK_INT_LT(tx_data->tx_idx, tx_data->buffer.size_bytes());
+          stream->TriggerWriteDma();
+        }
+      }
+    }
+    if (notify_tx_completion) {
+      stream->tx_data_.notification.release();
     }
   }
 }
@@ -600,21 +635,48 @@ StatusWithSize DmaUartMcuxpresso::DoTryWriteFor(
     return StatusWithSize::FailedPrecondition(0);
   }
 
-  // Start the DMA. If multiple DMA transactions are needed, the completion
-  // callback will set them up.
-  tx_data_.buffer = tx_buffer;
-  tx_data_.tx_idx = 0;
-
-  TriggerWriteDma();
+  {
+    std::lock_guard lock(interrupt_lock_);
+    // Start the DMA. If multiple DMA transactions are needed, the completion
+    // callback sets them up.
+    tx_data_.buffer = tx_buffer;
+    tx_data_.tx_idx = 0;
+    tx_data_.active = true;
+    TriggerWriteDma();
+  }
 
   // Wait for completion, optionally with timeout.
   Status status = OkStatus();
   if (timeout.has_value()) {
     if (!tx_data_.notification.try_acquire_for(*timeout)) {
-      interrupt_lock_.lock();
-      USART_TransferAbortSendDMA(config_.usart_base, &uart_dma_handle_);
-      interrupt_lock_.unlock();
-      status.Update(Status::DeadlineExceeded());
+      bool completed = false;
+      {
+        std::lock_guard lock(interrupt_lock_);
+        if (tx_data_.active) {
+          tx_data_.active = false;
+          tx_data_.buffer = {};
+          USART_EnableTxDMA(config_.usart_base, /*enable=*/false);
+          USART_TransferAbortSendDMA(config_.usart_base, &uart_dma_handle_);
+          const dma_handle_t* tx_dma_handle = uart_dma_handle_.txDmaHandle;
+          const uint8_t channel_index =
+              DMA_CHANNEL_INDEX(tx_dma_handle->base, tx_dma_handle->channel);
+          const uint32_t channel_mask = uint32_t{1} << channel_index;
+          DMA_COMMON_REG_SET(
+              tx_dma_handle->base, tx_dma_handle->channel, INTA, channel_mask);
+          DMA_COMMON_REG_SET(
+              tx_dma_handle->base, tx_dma_handle->channel, INTB, channel_mask);
+          USART_DisableInterrupts(config_.usart_base,
+                                  kUSART_TxIdleInterruptEnable);
+          status.Update(Status::DeadlineExceeded());
+        } else {
+          // The TX completion ISR finished the transfer after the timeout
+          // expired and will release tx_data_.notification.
+          completed = true;
+        }
+      }
+      if (completed) {
+        tx_data_.notification.acquire();
+      }
     }
   } else {
     tx_data_.notification.acquire();
@@ -625,7 +687,11 @@ StatusWithSize DmaUartMcuxpresso::DoTryWriteFor(
     status.Update(Status::Cancelled());
   }
 
-  size_t bytes_written = tx_data_.tx_idx;
+  size_t bytes_written = 0;
+  {
+    std::lock_guard lock(interrupt_lock_);
+    bytes_written = tx_data_.tx_idx;
+  }
 
   tx_data_.busy.store(false);
 
