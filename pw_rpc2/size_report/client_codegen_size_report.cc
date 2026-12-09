@@ -114,7 +114,9 @@ class ClientMeasurementTask : public async2::Task {
 
 int Measure() {
   volatile uint32_t mask = bloat::kDefaultMask;
-  PW_BLOAT_COND(SetBaseline(mask) == mask, mask);
+  uint32_t mask1 = mask;
+  uint32_t mask2 = mask;
+  PW_BLOAT_COND(SetBaseline(mask1) == mask2, mask);
 
 #if defined(PW_RPC2_SIZE_REPORT_PWPB_CLIENT_BASE) ||  \
     defined(PW_RPC2_SIZE_REPORT_PWPB_CLIENT_UNARY) || \

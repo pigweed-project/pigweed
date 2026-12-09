@@ -19,7 +19,9 @@ namespace pw::rpc2::size_report {
 
 int Measure() {
   volatile uint32_t mask = bloat::kDefaultMask;
-  return SetBaseline(mask) == mask ? 0 : 1;
+  uint32_t mask1 = mask;
+  uint32_t mask2 = mask;
+  return SetBaseline(mask1) == mask2 ? 0 : 1;
 }
 
 }  // namespace pw::rpc2::size_report

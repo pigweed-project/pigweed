@@ -61,7 +61,9 @@ class AlternateRawService
 
 int Measure() {
   volatile uint32_t mask = bloat::kDefaultMask;
-  PW_BLOAT_COND(SetBaseline(mask) == mask, mask);
+  uint32_t mask1 = mask;
+  uint32_t mask2 = mask;
+  PW_BLOAT_COND(SetBaseline(mask1) == mask2, mask);
 
   async2::BasicDispatcher dispatcher;
   Allocator& alloc = GetAllocator();
