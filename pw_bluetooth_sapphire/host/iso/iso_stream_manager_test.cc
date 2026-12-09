@@ -512,4 +512,51 @@ TEST_F(IsoStreamManagerTest, TruncatedCisRequestIgnored) {
   EXPECT_TRUE(iso_stream_manager()->registered_handles().empty());
 }
 
+TEST_F(IsoStreamManagerTest, OutOfRangeCisRequestFieldsIgnored) {
+  bool cb_invoked = false;
+  EXPECT_EQ(CallAcceptCis(kCigCisId, &cb_invoked), AcceptCisStatus::kSuccess);
+  ASSERT_TRUE(iso_stream_manager()->HandlerRegistered(kCigCisId));
+
+  // None of these malformed events should crash or trigger
+  // LE_Accept_CIS_Request or LE_Reject_CIS_Request commands on the mock
+  // controller.
+
+  // Out-of-range ACL_Connection_Handle (> 0x0EFF).
+  test_device()->SendCommandChannelPacket(testing::LECisRequestEventPacket(
+      /*acl_connection_handle=*/0x0F00, kCisHandleId, kCigId, kCisId));
+  RunUntilIdle();
+
+  // Out-of-range CIS_Connection_Handle (> 0x0EFF) matching a registered
+  // handler.
+  test_device()->SendCommandChannelPacket(
+      testing::LECisRequestEventPacket(kAclConnectionHandleId1,
+                                       /*cis_connection_handle=*/0x0F00,
+                                       kCigId,
+                                       kCisId));
+  RunUntilIdle();
+
+  // Out-of-range CIS_Connection_Handle (> 0x0EFF) with no registered handler
+  // (would otherwise trigger LE_Reject_CIS_Request).
+  test_device()->SendCommandChannelPacket(
+      testing::LECisRequestEventPacket(kAclConnectionHandleId1,
+                                       /*cis_connection_handle=*/0x0F00,
+                                       kCigId,
+                                       kCisId + 1));
+  RunUntilIdle();
+
+  // Out-of-range CIG_ID (> 0xEF).
+  test_device()->SendCommandChannelPacket(testing::LECisRequestEventPacket(
+      kAclConnectionHandleId1, kCisHandleId, /*cig_id=*/0xF0, kCisId));
+  RunUntilIdle();
+
+  // Out-of-range CIS_ID (> 0xEF).
+  test_device()->SendCommandChannelPacket(testing::LECisRequestEventPacket(
+      kAclConnectionHandleId1, kCisHandleId, kCigId, /*cis_id=*/0xF0));
+  RunUntilIdle();
+
+  EXPECT_FALSE(cb_invoked);
+  EXPECT_TRUE(iso_stream_manager()->HandlerRegistered(kCigCisId));
+  EXPECT_TRUE(iso_stream_manager()->registered_handles().empty());
+}
+
 }  // namespace bt::iso
