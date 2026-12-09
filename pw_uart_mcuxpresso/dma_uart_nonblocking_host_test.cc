@@ -31,6 +31,9 @@
 #include "pw_memory/no_destructor.h"
 #include "pw_status/status.h"
 #include "pw_status/status_with_size.h"
+#include "pw_sync/thread_notification.h"
+#include "pw_thread/test_thread_context.h"
+#include "pw_thread/thread.h"
 #include "pw_uart_mcuxpresso/dma_uart_nonblocking.h"
 #include "pw_unit_test/framework.h"
 
@@ -820,6 +823,64 @@ TEST_F(DmaUartNonBlockingHostTest,
   ASSERT_EQ(immediate.span.size(), kFresh.size());
   EXPECT_TRUE(std::equal(kFresh.begin(), kFresh.end(), immediate.span.begin()));
   EXPECT_TRUE(sdk_.rx_dma_active());
+}
+
+TEST_F(DmaUartNonBlockingHostTest,
+       ImmediateReadInvokesCallbackWithoutHoldingInterruptLock) {
+  std::array<std::byte, kRingBufferSize> incoming{};
+  incoming.fill(std::byte{0x5A});
+  sdk_.DeliverRxBytes(incoming);
+
+  struct CallbackLockState {
+    DmaUartMcuxpressoNonBlocking* uart = nullptr;
+    sync::ThreadNotification entered_callback;
+    sync::ThreadNotification worker_finished;
+    bool worker_cancel_result = true;
+    ReadCapture read;
+  };
+  CallbackLockState state;
+  state.uart = &*uart_;
+
+  thread::test::TestThreadContext worker_context;
+  Thread worker(worker_context.options(), [&state]() {
+    state.entered_callback.acquire();
+    if (!state.read.called) {
+      state.worker_finished.release();
+      return;
+    }
+    // Acquires interrupt_lock_; deadlocks if DoRead holds it across callback.
+    state.worker_cancel_result = state.uart->CancelRead();
+    state.worker_finished.release();
+  });
+
+  constexpr size_t kReadSize = kRingBufferSize / 4;
+  std::array<std::byte, kReadSize> rx_buffer{};
+
+  const Status read_status =
+      uart_->ReadAtLeast(rx_buffer,
+                         /*min_bytes=*/kReadSize,
+                         [&state](Status status, ConstByteSpan buffer) {
+                           state.read.called = true;
+                           state.read.status = status;
+                           state.read.span = buffer;
+                           state.entered_callback.release();
+                           state.worker_finished.acquire();
+                         });
+  const bool completed_inline = state.read.called;
+  if (!completed_inline) {
+    state.entered_callback.release();
+  }
+  worker.join();
+  if (!completed_inline) {
+    uart_->CancelRead();
+  }
+
+  PW_TEST_ASSERT_OK(read_status);
+  ASSERT_TRUE(completed_inline);
+  PW_TEST_EXPECT_OK(state.read.status);
+  EXPECT_FALSE(state.worker_cancel_result);
+  EXPECT_EQ(state.read.span.data(), rx_buffer.data());
+  EXPECT_EQ(state.read.span.size(), kReadSize);
 }
 
 }  // namespace

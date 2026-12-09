@@ -292,178 +292,188 @@ Status DmaUartMcuxpressoNonBlocking::DoRead(
     return Status::InvalidArgument();
   }
 
-  // We must grab the interrupt lock before reading the `valid` flag to avoid
-  // racing with `TxRxCompletionCallback()`.
-  std::lock_guard lock(interrupt_lock_);
-
-  if (!initialized_) {
-    return Status::FailedPrecondition();
-  }
-
-  // Has the ring buffer overflowed?
-  if (rx_data_.data_loss) {
-    PW_TRY(DoClearPendingReceiveBytesLockHeld());
-    return Status::DataLoss();
-  }
-
-  if (rx_data_.request.valid) {
-    return Status::Unavailable();
-  }
-  rx_data_.request.valid = true;
-
-  // The user has requested at least `min_bytes`, but will take up to
-  // `max_bytes`. Our strategy is to copy as much buffered data as we can right
-  // now, up to `max_bytes`. We start by consuming bytes from the ring buffer.
-  // After exhausting the ring buffer, we cancel the in-flight DMA early to get
-  // any data the DMA transferred, but hasn't been accounted for.
-  // Since the DMA transfer size is large, data sitting in the transfer buffer
-  // could potentially be quite old. If we _still_ don't have enough, we setup
-  // a DMA for the remaining amount, directly into the user's buffer.
-  //
-  // We can split this up into three scenarios:
-  // 1. The ring buffer has enough data to immediately complete the request.
-  // 2. We can complete the request only if we cancel the in-flight DMA.
-  // 3. We don't have enough data. Consume any bytes we have and start a DMA
-  // directly into the user's buffer.
-  //
-  // (Note, scenarios 1 and 2 both complete the read request within the
-  // `DoRead()` call.)
-  //
-  // The code below handles these three scenarios, but slightly reorders things
-  // for the sake of optimization.
-
-  // First, if we know the ring buffer isn't going to be enough, get the
-  // DMA abort out of the way for scenarios 2 and 3.
-  bool dma_aborted = false;
-  size_t bytes_in_ring_buffer = rx_data_.data_received - rx_data_.data_copied;
-
-  PW_LOG_DEBUG(
-      "DoRead min_bytes(%zu) ring_bytes(%zu) read_idx(%zu) write_idx(%zu)",
-      min_bytes,
-      bytes_in_ring_buffer,
-      rx_data_.ring_buffer_read_idx,
-      rx_data_.ring_buffer_write_idx);
-
-  if (bytes_in_ring_buffer < min_bytes) {
-    // Cancel the DMA
-    USART_TransferAbortReceiveDMA(config_.usart_base, &uart_dma_handle_);
-
-    // Get the number of bytes that the transfer didn't fulfill.
-    size_t bytes_remaining =
-        DMA_GetRemainingBytes(uart_dma_handle_.rxDmaHandle->base,
-                              uart_dma_handle_.rxDmaHandle->channel);
-    size_t bytes_received = rx_data_.transfer.dataSize - bytes_remaining;
-
-    if (bytes_remaining == 0) {
-      // We raced a completed RX DMA.
-      // If we exit the critical section without doing anything, the DMA idle
-      // interrupt will fire and call `TxRxCompletionCallback()`.
-      // Clear the interrupt flag to prevent the ISR from firing.
-      // We'll manually handle the completion here instead.
-      const bool int_was_set = ClearRxDmaInterrupt();
-      PW_DCHECK(int_was_set);
-      HandleCompletedRxIntoRingBuffer();
-    } else {
-      // Otherwise, the DMA was successfully cancelled, with partial data
-      // written to the ring buffer. Manually fix up any ring buffer accounting.
-      rx_data_.ring_buffer_write_idx += bytes_received;
-      rx_data_.data_received += bytes_received;
-
-      if (rx_data_.ring_buffer_write_idx >= rx_data_.ring_buffer.size_bytes()) {
-        PW_LOG_DEBUG("ring_buffer_write_idx rolled over in DoRead");
-        rx_data_.ring_buffer_write_idx = 0;
-      }
-    }
-
-    bytes_in_ring_buffer += bytes_received;
-
-    // Data from the cancelled transfer should now be accounted for.
-
-    dma_aborted = true;
-  }
-
-  // Now that we've dealt with any accounting issues from DMA cancellation,
-  // we know if the ring buffer contains enough data to complete the request
-  // immediately.
-  const size_t copy_size = std::min(max_bytes, bytes_in_ring_buffer);
-  const bool request_completed_internally = copy_size >= min_bytes;
-
-  // Before we start copying out of the ring buffer, let's start the next DMA.
-  // We want to minimize the time spent without a DMA in-flight, as that risks
-  // data loss.
+  size_t copy_size = 0;
+  bool request_completed_internally = false;
   Function<void(Status status, ConstByteSpan buffer)> completed_callback;
-  if (request_completed_internally) {
-    // We're about to complete the request with data just from the ring buffer.
-    rx_data_.request.valid = false;
-    completed_callback = std::move(callback);
-    if (dma_aborted) {
-      // If we cancelled the DMA to complete this request, kick off the next
-      // one manually.
-      TriggerReadDmaIntoRingBuffer();
+
+  {
+    // We must grab the interrupt lock before reading the `valid` flag to avoid
+    // racing with `TxRxCompletionCallback()`.
+    std::lock_guard lock(interrupt_lock_);
+
+    if (!initialized_) {
+      return Status::FailedPrecondition();
     }
-  } else {
-    // We still need more data to complete the request.
-    // Configure the next DMA to point directly into the user buffer.
-    // Note we can only request enough for `min_bytes`. If the user calls
-    // Read() in a tight loop with `min_bytes = 1`, this can result in many
-    // single-byte DMA transactions.
-    rx_data_.request.buffer = rx_buffer;
-    rx_data_.request.write_idx = copy_size;
-    rx_data_.request.bytes_remaining = min_bytes - copy_size;
-    rx_data_.request.bytes_requested = min_bytes;
-    rx_data_.request.callback = std::move(callback);
+
+    // Has the ring buffer overflowed?
+    if (rx_data_.data_loss) {
+      PW_TRY(DoClearPendingReceiveBytesLockHeld());
+      return Status::DataLoss();
+    }
+
+    if (rx_data_.request.valid) {
+      return Status::Unavailable();
+    }
     rx_data_.request.valid = true;
-    TriggerReadDmaIntoUserBuffer();
-  }
 
-  // Copy all the data we can from the ring buffer.
-  // This is needed in all three scenarios.
-  if (copy_size > 0) {
-    ByteSpan ring_buffer = rx_data_.ring_buffer;
-    auto bb = ByteBuilder{rx_buffer};
+    // The user has requested at least `min_bytes`, but will take up to
+    // `max_bytes`. Our strategy is to copy as much buffered data as we can
+    // right now, up to `max_bytes`. We start by consuming bytes from the ring
+    // buffer. After exhausting the ring buffer, we cancel the in-flight DMA
+    // early to get any data the DMA transferred, but hasn't been accounted for.
+    // Since the DMA transfer size is large, data sitting in the transfer buffer
+    // could potentially be quite old. If we _still_ don't have enough, we setup
+    // a DMA for the remaining amount, directly into the user's buffer.
+    //
+    // We can split this up into three scenarios:
+    // 1. The ring buffer has enough data to immediately complete the request.
+    // 2. We can complete the request only if we cancel the in-flight DMA.
+    // 3. We don't have enough data. Consume any bytes we have and start a DMA
+    // directly into the user's buffer.
+    //
+    // (Note, scenarios 1 and 2 both complete the read request within the
+    // `DoRead()` call.)
+    //
+    // The code below handles these three scenarios, but slightly reorders
+    // things for the sake of optimization.
+
+    // First, if we know the ring buffer isn't going to be enough, get the
+    // DMA abort out of the way for scenarios 2 and 3.
+    bool dma_aborted = false;
+    size_t bytes_in_ring_buffer = rx_data_.data_received - rx_data_.data_copied;
+
     PW_LOG_DEBUG(
-        "copy (%zu bytes) @ [%zu]", copy_size, rx_data_.ring_buffer_read_idx);
+        "DoRead min_bytes(%zu) ring_bytes(%zu) read_idx(%zu) write_idx(%zu)",
+        min_bytes,
+        bytes_in_ring_buffer,
+        rx_data_.ring_buffer_read_idx,
+        rx_data_.ring_buffer_write_idx);
 
-    // If the data crosses the end of the ring_buffer, we need to do a split
-    // copy operation.
-    if (rx_data_.ring_buffer_read_idx + copy_size > ring_buffer.size_bytes()) {
-      // The first copy is any bytes at the end of the buffer.
-      size_t first_copy_size =
-          ring_buffer.size_bytes() - rx_data_.ring_buffer_read_idx;
-      bb.append(
-          ring_buffer.subspan(rx_data_.ring_buffer_read_idx, first_copy_size));
+    if (bytes_in_ring_buffer < min_bytes) {
+      // Cancel the DMA
+      USART_TransferAbortReceiveDMA(config_.usart_base, &uart_dma_handle_);
 
-      // The second copy starts back at offset 0.
-      size_t second_copy_size = copy_size - first_copy_size;
-      bb.append(ring_buffer.subspan(0, second_copy_size));
-      rx_data_.ring_buffer_read_idx = second_copy_size;
+      // Get the number of bytes that the transfer didn't fulfill.
+      size_t bytes_remaining =
+          DMA_GetRemainingBytes(uart_dma_handle_.rxDmaHandle->base,
+                                uart_dma_handle_.rxDmaHandle->channel);
+      size_t bytes_received = rx_data_.transfer.dataSize - bytes_remaining;
 
-      PW_LOG_DEBUG("split copy first(%zu bytes) second(%zu bytes)",
-                   first_copy_size,
-                   second_copy_size);
-    } else {
-      // Otherwise, it's just a normal copy.
-      PW_DCHECK_UINT_LE(rx_data_.ring_buffer_read_idx + copy_size,
-                        ring_buffer.size_bytes());
-      bb.append(ring_buffer.subspan(rx_data_.ring_buffer_read_idx, copy_size));
-      rx_data_.ring_buffer_read_idx += copy_size;
+      if (bytes_remaining == 0) {
+        // We raced a completed RX DMA.
+        // If we exit the critical section without doing anything, the DMA idle
+        // interrupt will fire and call `TxRxCompletionCallback()`.
+        // Clear the interrupt flag to prevent the ISR from firing.
+        // We'll manually handle the completion here instead.
+        const bool int_was_set = ClearRxDmaInterrupt();
+        PW_DCHECK(int_was_set);
+        HandleCompletedRxIntoRingBuffer();
+      } else {
+        // Otherwise, the DMA was successfully cancelled, with partial data
+        // written to the ring buffer. Manually fix up any ring buffer
+        // accounting.
+        rx_data_.ring_buffer_write_idx += bytes_received;
+        rx_data_.data_received += bytes_received;
 
-      // But we still need to do the ring buffer accounting for our reader
-      // index!
-      if (rx_data_.ring_buffer_read_idx == ring_buffer.size_bytes()) {
-        PW_LOG_DEBUG("read_idx rollover to 0 in DoRead");
-        rx_data_.ring_buffer_read_idx = 0;
+        if (rx_data_.ring_buffer_write_idx >=
+            rx_data_.ring_buffer.size_bytes()) {
+          PW_LOG_DEBUG("ring_buffer_write_idx rolled over in DoRead");
+          rx_data_.ring_buffer_write_idx = 0;
+        }
       }
+
+      bytes_in_ring_buffer += bytes_received;
+
+      // Data from the cancelled transfer should now be accounted for.
+
+      dma_aborted = true;
     }
 
-    // TODO(shined): `ring_buffer_read_idx` could be deleted entirely in a
-    // refactor, since `data_copied` encodes the same information (if the
-    // ring_buffer size is aligned.)
-    rx_data_.data_copied += copy_size;
+    // Now that we've dealt with any accounting issues from DMA cancellation,
+    // we know if the ring buffer contains enough data to complete the request
+    // immediately.
+    copy_size = std::min(max_bytes, bytes_in_ring_buffer);
+    request_completed_internally = copy_size >= min_bytes;
+
+    // Before we start copying out of the ring buffer, let's start the next DMA.
+    // We want to minimize the time spent without a DMA in-flight, as that risks
+    // data loss.
+    if (request_completed_internally) {
+      // We're about to complete the request with data just from the ring
+      // buffer.
+      rx_data_.request.valid = false;
+      completed_callback = std::move(callback);
+      if (dma_aborted) {
+        // If we cancelled the DMA to complete this request, kick off the next
+        // one manually.
+        TriggerReadDmaIntoRingBuffer();
+      }
+    } else {
+      // We still need more data to complete the request.
+      // Configure the next DMA to point directly into the user buffer.
+      // Note we can only request enough for `min_bytes`. If the user calls
+      // Read() in a tight loop with `min_bytes = 1`, this can result in many
+      // single-byte DMA transactions.
+      rx_data_.request.buffer = rx_buffer;
+      rx_data_.request.write_idx = copy_size;
+      rx_data_.request.bytes_remaining = min_bytes - copy_size;
+      rx_data_.request.bytes_requested = min_bytes;
+      rx_data_.request.callback = std::move(callback);
+      rx_data_.request.valid = true;
+      TriggerReadDmaIntoUserBuffer();
+    }
+
+    // Copy all the data we can from the ring buffer.
+    // This is needed in all three scenarios.
+    if (copy_size > 0) {
+      ByteSpan ring_buffer = rx_data_.ring_buffer;
+      auto bb = ByteBuilder{rx_buffer};
+      PW_LOG_DEBUG(
+          "copy (%zu bytes) @ [%zu]", copy_size, rx_data_.ring_buffer_read_idx);
+
+      // If the data crosses the end of the ring_buffer, we need to do a split
+      // copy operation.
+      if (rx_data_.ring_buffer_read_idx + copy_size >
+          ring_buffer.size_bytes()) {
+        // The first copy is any bytes at the end of the buffer.
+        size_t first_copy_size =
+            ring_buffer.size_bytes() - rx_data_.ring_buffer_read_idx;
+        bb.append(ring_buffer.subspan(rx_data_.ring_buffer_read_idx,
+                                      first_copy_size));
+
+        // The second copy starts back at offset 0.
+        size_t second_copy_size = copy_size - first_copy_size;
+        bb.append(ring_buffer.subspan(0, second_copy_size));
+        rx_data_.ring_buffer_read_idx = second_copy_size;
+
+        PW_LOG_DEBUG("split copy first(%zu bytes) second(%zu bytes)",
+                     first_copy_size,
+                     second_copy_size);
+      } else {
+        // Otherwise, it's just a normal copy.
+        PW_DCHECK_UINT_LE(rx_data_.ring_buffer_read_idx + copy_size,
+                          ring_buffer.size_bytes());
+        bb.append(
+            ring_buffer.subspan(rx_data_.ring_buffer_read_idx, copy_size));
+        rx_data_.ring_buffer_read_idx += copy_size;
+
+        // But we still need to do the ring buffer accounting for our reader
+        // index!
+        if (rx_data_.ring_buffer_read_idx == ring_buffer.size_bytes()) {
+          PW_LOG_DEBUG("read_idx rollover to 0 in DoRead");
+          rx_data_.ring_buffer_read_idx = 0;
+        }
+      }
+
+      // TODO(shined): `ring_buffer_read_idx` could be deleted entirely in a
+      // refactor, since `data_copied` encodes the same information (if the
+      // ring_buffer size is aligned.)
+      rx_data_.data_copied += copy_size;
+    }
   }
 
-  // Now that we've copied data out of the ring buffer, we can call the user
-  // callback if the request has been completed.
+  // Now that we've copied data out of the ring buffer and released the
+  // interrupt lock, call the user callback if the request completed inline.
   if (request_completed_internally) {
     PW_LOG_DEBUG("request completed in DoRead");
     completed_callback(OkStatus(), rx_buffer.first(copy_size));

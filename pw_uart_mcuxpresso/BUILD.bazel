@@ -277,6 +277,9 @@ pw_cc_test(
         "//pw_dma_mcuxpresso:headers",
         "//pw_memory:no_destructor",
         "//pw_status",
+        "//pw_sync:thread_notification",
+        "//pw_thread:test_thread_context",
+        "//pw_thread:thread",
     ],
 )
 
