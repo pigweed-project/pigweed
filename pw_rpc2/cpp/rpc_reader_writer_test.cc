@@ -53,6 +53,16 @@ TEST(RawReaderWriterTest, RequireValidCallAndExposeCallId) {
   EXPECT_FALSE(writer.is_closed());
 }
 
+// Verifies that calling Read() on a default-constructed empty RawReader
+// returns an unpendable, incomplete RawReadFuture without crashing.
+TEST(RawReaderWriterTest, DefaultConstructedEmptyRawReaderIsUnpendable) {
+  RawReader empty_reader;
+  auto fut = empty_reader.Read();
+  EXPECT_FALSE(fut.is_pendable());
+  EXPECT_FALSE(fut.is_complete());
+}
+
+// Verifies that RawWriter frames a streaming message followed by Finish().
 TEST(RawWriterTest, WritesMessageAndFinish) {
   allocator::test::AllocatorForTest<4096> allocator;
   async2::DispatcherForTest dispatcher;

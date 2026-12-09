@@ -457,5 +457,86 @@ TEST(CallTest, CallOutlivesItsConnection) {
   EXPECT_EQ(call->completion_status(), RpcStatus::Closed());
 }
 
+// Verifies that when a server call closes its outbound stream before the client
+// sends STREAM_END, draining any buffered message is followed by
+// RpcStatus::Closed rather than a false RpcStatus::EndOfStream.
+TEST(CallTest, ServerCloseWriteWithoutPeerStreamEndReportsClosed) {
+  allocator::test::AllocatorForTest<16384> allocator;
+  async2::DispatcherForTest dispatcher;
+  ServerTask server(allocator, dispatcher);
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<ServerConnectionTask>(
+      allocator, EstablishedConnection{conn}, allocator, server);
+  ASSERT_NE(connection_task, nullptr);
+
+  auto call = test::StartServerCall(*connection_task, 307u);
+  RawReader reader = CallAccess::Create<RawReader>(call);
+
+  ASSERT_TRUE(call->ReserveMessageSlot());
+  call->OnMessage(MakePayload(allocator, 3, std::byte(0x5A)));
+
+  call->CloseWrite();
+  EXPECT_FALSE(call->peer_ended_stream());
+
+  async2::FutureTask first_read(reader.Read());
+  dispatcher.Post(first_read);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(first_read.has_value());
+  PW_TEST_ASSERT_OK(first_read.value());
+  EXPECT_EQ(first_read.value()->size(), 3u);
+
+  async2::FutureTask cutoff_read(reader.Read());
+  dispatcher.Post(cutoff_read);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(cutoff_read.has_value());
+  EXPECT_EQ(cutoff_read.value().status(), RpcStatus::Closed());
+
+  connection_task->Deregister();
+}
+
+// Verifies that once server CloseWrite() has closed ingress and dropped further
+// client messages, a subsequent OnPeerStreamEnd() does not mark
+// peer_ended_stream() true or cause Read() to report EndOfStream.
+TEST(CallTest, ServerCloseWriteIgnoresLatePeerStreamEndAfterDroppedMessages) {
+  allocator::test::AllocatorForTest<16384> allocator;
+  async2::DispatcherForTest dispatcher;
+  ServerTask server(allocator, dispatcher);
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<ServerConnectionTask>(
+      allocator, EstablishedConnection{conn}, allocator, server);
+  ASSERT_NE(connection_task, nullptr);
+
+  auto call = test::StartServerCall(*connection_task, 308u);
+  RawReader reader = CallAccess::Create<RawReader>(call);
+
+  ASSERT_TRUE(call->ReserveMessageSlot());
+  call->OnMessage(MakePayload(allocator, 4, std::byte(0x11)));
+
+  call->CloseWrite();
+  ASSERT_TRUE(call->is_read_closed());
+
+  // Inbound message arriving after CloseIngress() is dropped; a trailing
+  // STREAM_END must not retroactively mark the truncated stream as complete.
+  ASSERT_TRUE(call->ReserveMessageSlot());
+  call->OnMessage(MakePayload(allocator, 4, std::byte(0x22)));
+  call->OnPeerStreamEnd();
+  EXPECT_FALSE(call->peer_ended_stream());
+
+  async2::FutureTask first_read(reader.Read());
+  dispatcher.Post(first_read);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(first_read.has_value());
+  PW_TEST_ASSERT_OK(first_read.value());
+  EXPECT_EQ(first_read.value()->size(), 4u);
+
+  async2::FutureTask second_read(reader.Read());
+  dispatcher.Post(second_read);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(second_read.has_value());
+  EXPECT_EQ(second_read.value().status(), RpcStatus::Closed());
+
+  connection_task->Deregister();
+}
+
 }  // namespace
 }  // namespace pw::rpc2::internal

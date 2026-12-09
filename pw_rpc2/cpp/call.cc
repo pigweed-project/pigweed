@@ -84,16 +84,21 @@ async2::Poll<RpcResult<ConstBuf>> Call::PendRead(async2::Context& cx) {
 
   if (HasReadFlag<kIngressClosed>()) {
     // A server's reader ends cleanly once the client half-closes its stream,
-    // whatever happens to the call afterwards. A client's reader ends with the
-    // RPC, since a server that half-closes still sends a terminal packet, so
-    // it reports the call's final status.
+    // whatever happens to the call afterwards. If the server cut off ingress
+    // early by closing its own outbound stream before the client half-closed,
+    // report `kClosed` rather than a false end of stream. A client's reader
+    // ends with the RPC, since a server that half-closes still sends a
+    // terminal packet, so it reports the call's final status.
     if (role() == EndpointRole::kServer && peer_ended_stream()) {
       return async2::Ready(RpcResult<ConstBuf>(RpcStatus::EndOfStream()));
     }
     if (is_completed() && !completion_status().ok()) {
       return async2::Ready(RpcResult<ConstBuf>(completion_status()));
     }
-    return async2::Ready(RpcResult<ConstBuf>(RpcStatus::EndOfStream()));
+    const RpcStatus end_status = role() == EndpointRole::kServer
+                                     ? RpcStatus::Closed()
+                                     : RpcStatus::EndOfStream();
+    return async2::Ready(RpcResult<ConstBuf>(end_status));
   }
 
   PW_ASYNC_STORE_WAKER(cx, read_waker_, "waiting for RPC message");
@@ -348,6 +353,9 @@ void Call::OnMessage(ConstBuf payload) {
 }
 
 void Call::OnPeerStreamEnd() {
+  if (HasReadFlag<kIngressClosed>()) {
+    return;
+  }
   SetReadFlag<kPeerClosed>();
   if (role() == EndpointRole::kClient) {
     // A server's half-close does not end the RPC. Keep the reader open until
