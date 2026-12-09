@@ -23,16 +23,16 @@ namespace internal {
 
 // Generic PtrIterator for const or non-const iterators. Extended by
 // pw::containers::PtrIterator and pw::containers::ConstPtrIterator.
-template <typename Iterator, typename Container>
+template <typename Iterator, typename Container, bool kIsConst = false>
 class PtrIterator {
  public:
   using value_type = typename Container::value_type;
   using difference_type = std::ptrdiff_t;
   using reference =
-      typename std::conditional_t<std::is_const_v<Container>,
+      typename std::conditional_t<kIsConst,
                                   typename Container::const_reference,
                                   typename Container::reference>;
-  using pointer = typename std::conditional_t<std::is_const_v<Container>,
+  using pointer = typename std::conditional_t<kIsConst,
                                               typename Container::const_pointer,
                                               typename Container::pointer>;
   using iterator_category = containers::contiguous_iterator_tag;
@@ -162,7 +162,8 @@ class PtrIterator
 template <typename Container>
 class ConstPtrIterator
     : public internal::PtrIterator<ConstPtrIterator<Container>,
-                                   const Container> {
+                                   Container,
+                                   /*kIsConst=*/true> {
  public:
   constexpr ConstPtrIterator() = default;
 
@@ -171,7 +172,8 @@ class ConstPtrIterator
       : Base(other.operator->()) {}
 
  private:
-  using Base = internal::PtrIterator<ConstPtrIterator, const Container>;
+  using Base =
+      internal::PtrIterator<ConstPtrIterator, Container, /*kIsConst=*/true>;
 
   friend Base;
   friend Container;

@@ -24,7 +24,7 @@ namespace pw::containers {
 /// @addtogroup pw_containers_utilities
 /// @{
 
-#if PW_CXX_STANDARD_IS_SUPPORTED(20)
+#if PW_CXX_STANDARD_IS_SUPPORTED(20) && defined(__cpp_lib_concepts)
 
 // If std::contiguous_iterator_tag exists, use it directly.
 using std::contiguous_iterator_tag;
@@ -34,6 +34,6 @@ using std::contiguous_iterator_tag;
 // If std::contiguous_iterator_tag does not exist, define a stand-in type.
 struct contiguous_iterator_tag : public std::random_access_iterator_tag {};
 
-#endif  // PW_CXX_STANDARD_IS_SUPPORTED(20)
+#endif  // PW_CXX_STANDARD_IS_SUPPORTED(20) && defined(__cpp_lib_concepts)
 
 }  // namespace pw::containers
