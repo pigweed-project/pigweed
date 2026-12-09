@@ -100,7 +100,7 @@ Module index
    ":ref:`module-pw_fuzzer`", ":bdg-secondary:`unstable`", "Better C++ code through easier fuzzing", "C++"
    ":ref:`module-pw_ghish`", ":bdg-warning:`experimental`", "GitHub CLI-like interface for Gerrit code reviews and CI checks", "Go"
    ":ref:`module-pw_grpc`", ":bdg-secondary:`unstable`", "pw_rpc over gRPC", "C++"
-   ":ref:`module-pw_hal`", ":bdg-warning:`experimental`", "", ""
+   ":ref:`module-pw_hal`", ":bdg-warning:`experimental`", "", "C++"
    ":ref:`module-pw_hdlc`", ":bdg-primary:`stable`", "Simple, robust, and efficient serial communication", "Python, C++, TypeScript"
    ":ref:`module-pw_hex_dump`", ":bdg-primary:`stable`", "Handy hexdump utilities", "C++"
    ":ref:`module-pw_hil`", ":bdg-warning:`experimental`", "", ""

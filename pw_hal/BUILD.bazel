@@ -15,15 +15,23 @@
 load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
 load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
 
-package(default_visibility = ["//visibility:private"])
+package(default_visibility = ["//visibility:public"])
 
 licenses(["notice"])
+
+filegroup(
+    name = "doxygen",
+    srcs = [
+        "//pw_hal/uart/cpp:doxygen",
+    ],
+)
 
 sphinx_docs_library(
     name = "docs",
     srcs = [
         "docs.rst",
         "module.toml",
+        "//pw_hal/uart:docs",
     ],
     prefix = "pw_hal/",
     target_compatible_with = incompatible_with_mcu(),

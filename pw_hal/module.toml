@@ -13,7 +13,7 @@
 # the License.
 
 status = "experimental"
-languages = []
+languages = ["C++"]
 
 [category]
 id = "hal"

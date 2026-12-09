@@ -156,3 +156,9 @@ part of the planned ``pw_hal`` interface.
 * Graphics Acceleration
 * I2S
 * Watchdog Timer
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+
+   uart/docs

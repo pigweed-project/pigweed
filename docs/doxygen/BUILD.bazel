@@ -65,6 +65,7 @@ filegroup(
         "//pw_elf:doxygen",
         "//pw_enum:doxygen",
         "//pw_function:doxygen",
+        "//pw_hal:doxygen",
         "//pw_hdlc:doxygen",
         "//pw_hex_dump:doxygen",
         "//pw_i2c:doxygen",

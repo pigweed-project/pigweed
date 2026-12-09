@@ -36,6 +36,8 @@ class BufferedUartDriver {
   /// receiving data. Calling Enable() when the driver is already enabled is a
   /// no-op and returns `OkStatus()`.
   ///
+  /// @post The driver and peripheral hardware are "enabled" and running.
+  ///
   /// @returns
   /// * @OK: The UART driver was successfully enabled.
   /// * @FAILED_PRECONDITION: The driver is not initialized or configured.
@@ -51,6 +53,8 @@ class BufferedUartDriver {
   /// Shuts down UART communication and disables the hardware and associated
   /// interrupts. Calling Disable() when the driver is already disabled is a
   /// no-op and returns `OkStatus()`.
+  ///
+  /// @post The driver and peripheral hardware are "disabled".
   ///
   /// @returns
   /// * @OK: The UART driver was successfully disabled.
@@ -106,6 +110,8 @@ class BufferedUartDriver {
   ///       available to be sent. The buffer may have additional space
   ///       available beyond that.
   ///
+  /// @pre The driver must be in the "disabled" state (e.g. before `Enable()`).
+  ///
   /// @param bytes The new level at which to notify the user of space available
   ///        in the buffer.
   /// @returns
@@ -122,7 +128,9 @@ class BufferedUartDriver {
   ///
   /// @warning The `on_ready` callback may be called from ISR context. It should
   ///          follow all best practices for [ISR-safe
-  ///          functions](https://pigweed.dev/embedded_cpp_guide.html#isr-safety).
+  ///          functions](../../embedded_cpp_guide.html#docs-embedded-cpp-isr-safety).
+  ///
+  /// @pre The driver must be in the "disabled" state (e.g. before `Enable()`).
   ///
   /// @param on_ready The callback function to call when the TX buffer
   ///        notification level is reached. The size_t parameter in the
@@ -144,6 +152,8 @@ class BufferedUartDriver {
   /// may be stored internally for later transmission.
   ///
   /// @note This function is guaranteed not to block.
+  ///
+  /// @pre The driver must be in the "enabled" state.
   ///
   /// @param tx_buffer The buffer of bytes to send.
   /// @return A Status along with the number of bytes accepted.
@@ -197,6 +207,8 @@ class BufferedUartDriver {
   /// @note The notification will be called when _at least_ that many bytes are
   ///       available. The buffer may have additional bytes beyond that.
   ///
+  /// @pre The driver must be in the "disabled" state (e.g. before `Enable()`).
+  ///
   /// @param bytes The new level at which to notify the user of bytes available
   ///        in the buffer.
   /// @returns
@@ -213,7 +225,9 @@ class BufferedUartDriver {
   ///
   /// @warning The `on_ready` callback may be called from ISR context. It should
   ///          follow all best practices for [ISR-safe
-  ///          functions](https://pigweed.dev/embedded_cpp_guide.html#isr-safety).
+  ///          functions](../../embedded_cpp_guide.html#docs-embedded-cpp-isr-safety).
+  ///
+  /// @pre The driver must be in the "disabled" state (e.g. before `Enable()`).
   ///
   /// @param on_ready The callback function to call when the RX buffer
   ///        notification level is reached. The size_t parameter in the
@@ -235,6 +249,8 @@ class BufferedUartDriver {
   /// caller.
   ///
   /// @note This function is guaranteed not to block.
+  ///
+  /// @pre The driver must be in the "enabled" state.
   ///
   /// @param rx_buffer The buffer to write bytes into.
   /// @return A Status along with the number of bytes accepted.

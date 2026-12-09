@@ -168,6 +168,8 @@
 /// @defgroup pw_function pw_function
 /// @ingroup category_core
 /// @brief Embedded-friendly std::function
+/// @defgroup pw_hal pw_hal
+/// @ingroup category_hal
 /// @defgroup pw_hdlc pw_hdlc
 /// @ingroup category_comms
 /// @brief Simple, robust, and efficient serial communication
@@ -470,6 +472,10 @@
 /// @defgroup pw_bytes_span Byte spans
 /// @ingroup pw_bytes
 /// @brief Aliases for `pw::span` of bytes
+
+/// @defgroup pw_hal_uart uart
+/// @ingroup pw_hal
+/// @brief Pigweed HAL Uart
 
 /// @defgroup pw_json_builder_api Builder API
 /// @ingroup pw_json

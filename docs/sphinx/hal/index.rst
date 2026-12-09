@@ -25,7 +25,7 @@ The following table lists all modules related to HALs.
    ":ref:`module-pw_clock_tree`", ":bdg-secondary:`unstable`", "Clock tree management for embedded devices", "C++"
    ":ref:`module-pw_digital_io`", ":bdg-primary:`stable`", "Digital I/O interface", "C++"
    ":ref:`module-pw_display`", ":bdg-warning:`experimental`", "Graphic display support and framebuffer management", ""
-   ":ref:`module-pw_hal`", ":bdg-warning:`experimental`", "", ""
+   ":ref:`module-pw_hal`", ":bdg-warning:`experimental`", "", "C++"
    ":ref:`module-pw_i2c`", ":bdg-primary:`stable`", "Cross-platform I2C API with interactive debugging", "C++"
    ":ref:`module-pw_sensor`", ":bdg-warning:`experimental`", "A modular way to see the world", "Python, C++"
    ":ref:`module-pw_spi`", ":bdg-primary:`stable`", "", ""
