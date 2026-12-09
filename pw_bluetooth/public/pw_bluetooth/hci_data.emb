@@ -51,13 +51,20 @@ enum AclDataPacketBroadcastFlag:
 struct AclDataFrameHeader:
   -- HCI ACL Data packet frame header
   -- Core Spec v5.4, Vol 4, Part E, Section 5.4.2
+
   0     [+2]  bits:
+
     0     [+12]      UInt                        handle
       -- Connection_Handle to be used for transmitting a data packet or segment
       -- over a Controller.
+      # Left commented out: snoop logging reads handle after checking only
+      # IsComplete() so raw/malformed ACL frames can still be captured, and
+      # pw_bluetooth_proxy inspects raw ACL headers via MakeEmbossView
+      # (see b/42067564).
       -- [requires: 0x0000 <= this <= 0x0EFF]
 
     $next [+2]       AclDataPacketBoundaryFlag   packet_boundary_flag
+
     $next [+2]       AclDataPacketBroadcastFlag  broadcast_flag
 
   $next [+2]         UInt                        data_total_length

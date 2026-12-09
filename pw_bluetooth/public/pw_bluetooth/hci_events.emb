@@ -1428,11 +1428,16 @@ struct LERejectCisRequestCommandCompleteEvent:
 
 struct LESetupISODataPathCommandCompleteEvent:
   -- 7.7.14 Command Complete event (7.8.109 LE Setup ISO Data Path command)
+  -- Per Core Spec Vol 4, Part E, Section 4.1 (Table 4.1), parameters other
+  -- than status are not meaningful when status != SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || connection_handle <= 0x0EFF]
   let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
   0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
   let header = command_complete.header
   $next [+1]         hci.StatusCode            status
   $next [+2]         UInt                      connection_handle
+    -- Connection handle of the CIS or BIS. Only the lower 12-bits are meaningful.
+    -- Range: 0x0000 to 0x0EFF
 
 
 struct CommandStatusEvent:
@@ -1477,6 +1482,10 @@ struct RoleChangeEvent:
 
 struct NumberOfCompletedPacketsEventData:
   0     [+2]  UInt  connection_handle
+    # Left commented out: callers (e.g. pw_bluetooth_sapphire) read entries
+    # via unchecked_view without checking Ok(), and pw_bluetooth_proxy calls
+    # Ok() on the entire event where one invalid entry would drop credit
+    # reclamation for all valid handles (see b/42067564).
     -- [requires: 0x0000 <= this <= 0x0EFF]
 
   $next [+2]  UInt  num_completed_packets

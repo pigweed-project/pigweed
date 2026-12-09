@@ -579,6 +579,7 @@ struct DisconnectCommand:
   $next [+2]         UInt               connection_handle
     -- Connection_Handle (only the lower 12-bits are meaningful).
     --   Range: 0x0000 to 0x0EFF
+    [requires: 0x0000 <= this <= 0x0EFF]
 
   $next [+1]         hci.StatusCode     reason
     -- Reason for the disconnect.
@@ -675,6 +676,7 @@ struct ChangeConnectionPacketTypeCommand:
   $next [+2]         UInt               connection_handle
     -- Connection_Handle (only the lower 12-bits are meaningful).
     --   Range: 0x0000 to 0x0EFF
+    [requires: 0x0000 <= this <= 0x0EFF]
 
   $next [+2]         hci.PacketType     packet_type
 
@@ -693,6 +695,7 @@ struct AuthenticationRequestedCommand:
     -- Connection_Handle (only the lower 12-bits are meaningful).
     --   Range: 0x0000 to 0x0EFF
     -- Must be the handle of a connected ACL-U logical link.
+    [requires: 0x0000 <= this <= 0x0EFF]
 
 
 struct SetConnectionEncryptionCommand:
@@ -702,12 +705,16 @@ struct SetConnectionEncryptionCommand:
   -- NOTE on ReturnParams: No Command Complete event will be sent by the
   -- Controller to indicate that this command has been completed. Instead, the
   -- Encryption Change event will indicate that this command has been completed.
+
   let hdr_size = hci.CommandHeader.$size_in_bytes
+
   0     [+hdr_size]  hci.CommandHeader       header
+
   $next [+2]         UInt                    connection_handle
     -- Connection_Handle (only the lower 12-bits are meaningful).
     --   Range: 0x0000 to 0x0EFF
     -- Must be the handle of a connected ACL-U logical link.
+    [requires: 0x0000 <= this <= 0x0EFF]
 
   $next [+1]         hci.GenericEnableParam  encryption_enable
     -- Whether link level encryption should be turned on or off.
@@ -764,6 +771,7 @@ struct ReadRemoteSupportedFeaturesCommand:
     -- Connection_Handle (only the lower 12-bits are meaningful).
     --   Range: 0x0000 to 0x0EFF
     -- Must be the handle of a connected ACL-U logical link.
+    [requires: 0x0000 <= this <= 0x0EFF]
 
 
 struct ReadRemoteExtendedFeaturesCommand:
@@ -774,12 +782,16 @@ struct ReadRemoteExtendedFeaturesCommand:
   -- Controller to indicate that this command has been completed. Instead, the
   -- Read Remote Extended Features Complete event will indicate that this
   -- command has been completed.
+
   let hdr_size = hci.CommandHeader.$size_in_bytes
+
   0     [+hdr_size]  hci.CommandHeader  header
+
   $next [+2]         UInt               connection_handle
     -- Connection_Handle (only the lower 12-bits are meaningful).
     --   Range: 0x0000 to 0x0EFF
     -- Must be the handle of a connected ACL-U logical link.
+    [requires: 0x0000 <= this <= 0x0EFF]
 
   $next [+1]         UInt               page_number
     -- Page of features to read.
@@ -801,6 +813,7 @@ struct ReadRemoteVersionInfoCommand:
   $next [+2]         UInt               connection_handle
     -- Connection_Handle (only the lower 12-bits are meaningful).
     --   Range: 0x0000 to 0x0EFF
+    [requires: 0x0000 <= this <= 0x0EFF]
 
 # 7.1.24 Read Clock Offset command
 # HCI_Read_Clock_Offset
@@ -1022,6 +1035,7 @@ struct EnhancedSetupSynchronousConnectionCommand:
   $next [+2]         UInt                             connection_handle
     -- The connection handle of the associated ACL link if creating a new (e)SCO connection, or the
     -- handle of an existing eSCO link if updating connection parameters.
+    [requires: 0x0000 <= this <= 0x0EFF]
 
   let scp_size = SynchronousConnectionParameters.$size_in_bytes
   $next [+scp_size]  SynchronousConnectionParameters  connection_parameters
@@ -3138,7 +3152,7 @@ struct LERequestPeerSCACommand:
   0     [+hdr_size]  hci.CommandHeader  header
   $next [+2]         UInt               connection_handle
     -- Connection handle of the ACL
-    [requires: 0x0000 <= this <= 0xEFF]
+    [requires: 0x0000 <= this <= 0x0EFF]
 
 
 struct LESetupISODataPathCommand:
