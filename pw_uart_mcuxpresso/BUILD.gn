@@ -209,6 +209,8 @@ pw_test("uart_nonblocking_host_test") {
               pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
               pw_sync_MUTEX_BACKEND != "" &&
               pw_sync_THREAD_NOTIFICATION_BACKEND != "" &&
+              pw_thread_TEST_THREAD_CONTEXT_BACKEND != "" &&
+              pw_thread_THREAD_BACKEND != "" &&
               defined(pw_toolchain_SCOPE.is_host_toolchain) &&
               pw_toolchain_SCOPE.is_host_toolchain
   sources = [ "uart_nonblocking_host_test.cc" ]
@@ -218,6 +220,9 @@ pw_test("uart_nonblocking_host_test") {
     "$dir_pw_bytes",
     "$dir_pw_clock_tree",
     "$dir_pw_status",
+    "$dir_pw_sync:thread_notification",
+    "$dir_pw_thread:test_thread_context",
+    "$dir_pw_thread:thread",
   ]
 }
 

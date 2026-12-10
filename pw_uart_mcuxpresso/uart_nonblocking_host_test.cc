@@ -13,6 +13,7 @@
 // the License.
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -26,6 +27,9 @@
 #include "pw_clock_tree/clock_tree.h"
 #include "pw_status/status.h"
 #include "pw_status/status_with_size.h"
+#include "pw_sync/thread_notification.h"
+#include "pw_thread/test_thread_context.h"
+#include "pw_thread/thread.h"
 #include "pw_uart_mcuxpresso/uart_nonblocking.h"
 #include "pw_unit_test/framework.h"
 
@@ -35,14 +39,57 @@ namespace {
 constexpr uint32_t kDefaultBaudRate = 115200U;
 constexpr uint32_t kUpdatedBaudRate = 921600U;
 constexpr size_t kRingBufferSize = 32;
+constexpr int kRaceIterations = 50;
+constexpr std::byte kSentinelByte{0x5A};
 constexpr auto kRxPayload = bytes::Array<0x11, 0x22, 0x33, 0x44>();
+constexpr auto kSecondRxPayload = bytes::Array<0x55, 0x66, 0x77, 0x88>();
 constexpr size_t kReadSize = kRxPayload.size();
+static_assert(kSecondRxPayload.size() == kReadSize);
 constexpr auto kTxPayload = bytes::Array<0xAA, 0xBB, 0xCC>();
 
 struct ReadCapture {
   Status status = Status::Unknown();
   size_t size = 0;
   int count = 0;
+};
+
+struct ReadThreadArgs {
+  UartMcuxpressoNonBlocking* uart = nullptr;
+  ByteSpan rx_buf;
+  Status read_status = Status::Unknown();
+  ReadCapture capture;
+};
+
+class ReceiveStartGate {
+ public:
+  explicit ReceiveStartGate(test::MockUsartSdk& sdk) : sdk_(sdk) {
+    sdk_.SetOnReceiveStart(&Hook, this);
+  }
+
+  ~ReceiveStartGate() {
+    sdk_.SetOnReceiveStart(/*hook=*/nullptr, /*context=*/nullptr);
+  }
+
+  ReceiveStartGate(const ReceiveStartGate&) = delete;
+  ReceiveStartGate& operator=(const ReceiveStartGate&) = delete;
+
+  void Arm() { armed_.store(true, std::memory_order_release); }
+  void WaitForEntry() { entered_.acquire(); }
+  void Release() { release_.release(); }
+
+ private:
+  static void Hook(void* context) {
+    auto* gate = static_cast<ReceiveStartGate*>(context);
+    if (gate->armed_.exchange(false, std::memory_order_acq_rel)) {
+      gate->entered_.release();
+      gate->release_.acquire();
+    }
+  }
+
+  test::MockUsartSdk& sdk_;
+  std::atomic<bool> armed_{false};
+  sync::ThreadNotification entered_;
+  sync::ThreadNotification release_;
 };
 
 struct WriteCapture {
@@ -383,6 +430,308 @@ TEST_F(UartNonBlockingHostTest, SetBaudRateAndFlowControl) {
   EXPECT_TRUE(sdk_.cts_enabled());
   PW_TEST_EXPECT_OK(uart_->SetFlowControl(/*enable=*/false));
   EXPECT_FALSE(sdk_.cts_enabled());
+}
+
+TEST_F(UartNonBlockingHostTest,
+       CancelReadDoesNotLeaveGhostTransferWhenRacingWithReadStart) {
+  ReceiveStartGate gate(sdk_);
+
+  for (int i = 0; i < kRaceIterations; ++i) {
+    std::array<std::byte, kReadSize> rx_buf;
+    rx_buf.fill(kSentinelByte);
+
+    ReadThreadArgs args;
+    args.uart = &*uart_;
+    args.rx_buf = rx_buf;
+
+    gate.Arm();
+    thread::test::TestThreadContext thread_context;
+    Thread reader_thread(thread_context.options(), [&args]() {
+      args.read_status = args.uart->ReadExactly(
+          args.rx_buf, [&args](Status status, ConstByteSpan) {
+            args.capture.status = status;
+            ++args.capture.count;
+          });
+    });
+
+    gate.WaitForEntry();
+    gate.Release();
+    const bool cancelled = uart_->CancelRead();
+    reader_thread.join();
+
+    PW_TEST_ASSERT_OK(args.read_status);
+    ASSERT_TRUE(cancelled);
+    EXPECT_EQ(args.capture.count, 1);
+    EXPECT_EQ(args.capture.status, Status::Cancelled());
+    ASSERT_FALSE(sdk_.rx_transfer_active());
+
+    // Subsequent incoming bytes must land in the ring buffer and never write
+    // into the cancelled caller buffer.
+    sdk_.InjectRxBytes(kRxPayload);
+    for (std::byte byte : rx_buf) {
+      EXPECT_EQ(byte, kSentinelByte);
+    }
+    EXPECT_EQ(args.capture.count, 1);
+    PW_TEST_ASSERT_OK(uart_->ClearPendingReceiveBytes());
+  }
+}
+
+TEST_F(UartNonBlockingHostTest, ReadCancelAndSecondReadDoNotCorruptRequests) {
+  ReceiveStartGate gate(sdk_);
+
+  for (int i = 0; i < kRaceIterations; ++i) {
+    std::array<std::byte, kReadSize> rx_buf_a;
+    std::array<std::byte, kReadSize> rx_buf_b;
+    rx_buf_a.fill(kSentinelByte);
+    rx_buf_b.fill(kSentinelByte);
+
+    ReadThreadArgs args_a;
+    args_a.uart = &*uart_;
+    args_a.rx_buf = rx_buf_a;
+    ReadCapture read_b;
+
+    gate.Arm();
+    thread::test::TestThreadContext thread_context;
+    Thread reader_thread(thread_context.options(), [&args_a]() {
+      args_a.read_status = args_a.uart->ReadExactly(
+          args_a.rx_buf, [&args_a](Status status, ConstByteSpan) {
+            args_a.capture.status = status;
+            ++args_a.capture.count;
+          });
+    });
+
+    gate.WaitForEntry();
+    gate.Release();
+    const bool cancelled = uart_->CancelRead();
+    const Status read_status_b = uart_->ReadExactly(
+        rx_buf_b, [&read_b](Status status, ConstByteSpan data) {
+          read_b.status = status;
+          read_b.size = data.size();
+          ++read_b.count;
+        });
+    reader_thread.join();
+
+    PW_TEST_ASSERT_OK(args_a.read_status);
+    ASSERT_TRUE(cancelled);
+    PW_TEST_ASSERT_OK(read_status_b);
+    EXPECT_EQ(args_a.capture.count, 1);
+    EXPECT_EQ(args_a.capture.status, Status::Cancelled());
+    EXPECT_EQ(read_b.count, 0);
+
+    sdk_.InjectRxBytes(kRxPayload);
+    EXPECT_EQ(args_a.capture.count, 1);
+    EXPECT_EQ(read_b.count, 1);
+    PW_TEST_EXPECT_OK(read_b.status);
+    EXPECT_EQ(read_b.size, kReadSize);
+    EXPECT_EQ(std::memcmp(rx_buf_b.data(), kRxPayload.data(), kReadSize), 0);
+    for (std::byte byte : rx_buf_a) {
+      EXPECT_EQ(byte, kSentinelByte);
+    }
+    EXPECT_FALSE(sdk_.rx_transfer_active());
+  }
+}
+
+TEST_F(UartNonBlockingHostTest,
+       ConcurrentReadsAreSerializedWhenRingBufferHasData) {
+  ReceiveStartGate gate(sdk_);
+
+  for (int i = 0; i < kRaceIterations; ++i) {
+    sdk_.InjectRxBytes(kRxPayload);
+    sdk_.InjectRxBytes(kSecondRxPayload);
+
+    std::array<std::byte, kReadSize> rx_buf_a;
+    std::array<std::byte, kReadSize> rx_buf_b;
+    rx_buf_a.fill(kSentinelByte);
+    rx_buf_b.fill(kSentinelByte);
+
+    ReadThreadArgs args_a;
+    args_a.uart = &*uart_;
+    args_a.rx_buf = rx_buf_a;
+    ReadCapture read_b;
+
+    gate.Arm();
+    thread::test::TestThreadContext thread_context;
+    Thread reader_thread(thread_context.options(), [&args_a]() {
+      args_a.read_status = args_a.uart->ReadExactly(
+          args_a.rx_buf, [&args_a](Status status, ConstByteSpan data) {
+            args_a.capture.status = status;
+            args_a.capture.size = data.size();
+            ++args_a.capture.count;
+          });
+    });
+
+    gate.WaitForEntry();
+    gate.Release();
+    const Status read_status_b = uart_->ReadExactly(
+        rx_buf_b, [&read_b](Status status, ConstByteSpan data) {
+          read_b.status = status;
+          read_b.size = data.size();
+          ++read_b.count;
+        });
+    reader_thread.join();
+
+    PW_TEST_ASSERT_OK(args_a.read_status);
+    PW_TEST_ASSERT_OK(read_status_b);
+    EXPECT_EQ(args_a.capture.count, 1);
+    PW_TEST_EXPECT_OK(args_a.capture.status);
+    EXPECT_EQ(args_a.capture.size, kReadSize);
+    EXPECT_EQ(std::memcmp(rx_buf_a.data(), kRxPayload.data(), kReadSize), 0);
+
+    EXPECT_EQ(read_b.count, 1);
+    PW_TEST_EXPECT_OK(read_b.status);
+    EXPECT_EQ(read_b.size, kReadSize);
+    EXPECT_EQ(std::memcmp(rx_buf_b.data(), kSecondRxPayload.data(), kReadSize),
+              0);
+    EXPECT_EQ(uart_->ConservativeReadAvailable(), 0u);
+    EXPECT_FALSE(sdk_.rx_transfer_active());
+  }
+}
+
+TEST_F(UartNonBlockingHostTest, DisableDoesNotRaceWithReadStart) {
+  ReceiveStartGate gate(sdk_);
+
+  for (int i = 0; i < kRaceIterations; ++i) {
+    std::array<std::byte, kReadSize> rx_buf;
+    rx_buf.fill(kSentinelByte);
+
+    ReadThreadArgs args;
+    args.uart = &*uart_;
+    args.rx_buf = rx_buf;
+
+    gate.Arm();
+    thread::test::TestThreadContext thread_context;
+    Thread reader_thread(thread_context.options(), [&args]() {
+      args.read_status = args.uart->ReadExactly(
+          args.rx_buf, [&args](Status status, ConstByteSpan) {
+            args.capture.status = status;
+            ++args.capture.count;
+          });
+    });
+
+    gate.WaitForEntry();
+    gate.Release();
+    const Status disable_status = uart_->Disable();
+    reader_thread.join();
+
+    PW_TEST_ASSERT_OK(disable_status);
+    PW_TEST_ASSERT_OK(args.read_status);
+    EXPECT_EQ(args.capture.count, 1);
+    EXPECT_EQ(args.capture.status, Status::Cancelled());
+    ASSERT_FALSE(sdk_.clock_violation());
+    ASSERT_FALSE(sdk_.deinit_violation());
+    EXPECT_FALSE(sdk_.usart_initialized());
+
+    PW_TEST_ASSERT_OK(uart_->Enable());
+  }
+}
+
+TEST_F(UartNonBlockingHostTest,
+       ClearPendingReceiveBytesDoesNotRaceWithReadStart) {
+  ReceiveStartGate gate(sdk_);
+
+  for (int i = 0; i < kRaceIterations; ++i) {
+    sdk_.InjectRxBytes(kRxPayload);
+    sdk_.InjectRxBytes(kSecondRxPayload);
+
+    std::array<std::byte, kReadSize> rx_buf;
+    rx_buf.fill(kSentinelByte);
+
+    ReadThreadArgs args;
+    args.uart = &*uart_;
+    args.rx_buf = rx_buf;
+
+    gate.Arm();
+    thread::test::TestThreadContext thread_context;
+    Thread reader_thread(thread_context.options(), [&args]() {
+      args.read_status = args.uart->ReadExactly(
+          args.rx_buf, [&args](Status status, ConstByteSpan data) {
+            args.capture.status = status;
+            args.capture.size = data.size();
+            ++args.capture.count;
+          });
+    });
+
+    gate.WaitForEntry();
+    gate.Release();
+    const Status clear_status = uart_->ClearPendingReceiveBytes();
+    reader_thread.join();
+
+    PW_TEST_ASSERT_OK(args.read_status);
+    PW_TEST_ASSERT_OK(clear_status);
+    EXPECT_EQ(args.capture.count, 1);
+    PW_TEST_EXPECT_OK(args.capture.status);
+    EXPECT_EQ(args.capture.size, kReadSize);
+    EXPECT_EQ(std::memcmp(rx_buf.data(), kRxPayload.data(), kReadSize), 0);
+    EXPECT_EQ(uart_->ConservativeReadAvailable(), 0u);
+    EXPECT_FALSE(sdk_.rx_transfer_active());
+    EXPECT_TRUE(sdk_.ring_buffer_active());
+  }
+}
+
+TEST_F(UartNonBlockingHostTest, SyncRingBufferReadAndConcurrentCancelRead) {
+  ReceiveStartGate gate(sdk_);
+
+  for (int i = 0; i < kRaceIterations; ++i) {
+    sdk_.InjectRxBytes(kRxPayload);
+    std::array<std::byte, kReadSize> rx_buf;
+    rx_buf.fill(kSentinelByte);
+
+    ReadThreadArgs args;
+    args.uart = &*uart_;
+    args.rx_buf = rx_buf;
+
+    gate.Arm();
+    thread::test::TestThreadContext thread_context;
+    Thread reader_thread(thread_context.options(), [&args]() {
+      args.read_status = args.uart->ReadExactly(
+          args.rx_buf, [&args](Status status, ConstByteSpan data) {
+            args.capture.status = status;
+            args.capture.size = data.size();
+            ++args.capture.count;
+          });
+    });
+
+    gate.WaitForEntry();
+    gate.Release();
+    const bool cancelled = uart_->CancelRead();
+    reader_thread.join();
+
+    PW_TEST_ASSERT_OK(args.read_status);
+    ASSERT_FALSE(cancelled);
+    EXPECT_EQ(args.capture.count, 1);
+    PW_TEST_EXPECT_OK(args.capture.status);
+    EXPECT_EQ(args.capture.size, kReadSize);
+    EXPECT_EQ(std::memcmp(rx_buf.data(), kRxPayload.data(), kReadSize), 0);
+    EXPECT_FALSE(sdk_.rx_transfer_active());
+  }
+}
+
+TEST_F(UartNonBlockingHostTest, ReadAtLeastCompletesAtMinBytes) {
+  constexpr size_t kMinBytes = kReadSize / 2;
+  static_assert(kMinBytes > 0 && kMinBytes < kReadSize);
+
+  std::array<std::byte, kReadSize> rx_buf;
+  rx_buf.fill(kSentinelByte);
+  ReadCapture read;
+
+  PW_TEST_ASSERT_OK(uart_->ReadAtLeast(
+      rx_buf, kMinBytes, [&read](Status status, ConstByteSpan data) {
+        read.status = status;
+        read.size = data.size();
+        ++read.count;
+      }));
+  EXPECT_TRUE(sdk_.rx_transfer_active());
+  EXPECT_EQ(read.count, 0);
+
+  // Inject exactly min_bytes (< rx_buf.size()). If transfer.dataSize were set
+  // to rx_buf.size(), the read would stay pending instead of completing here.
+  sdk_.InjectRxBytes(ConstByteSpan(kRxPayload).first(kMinBytes));
+  EXPECT_EQ(read.count, 1);
+  PW_TEST_EXPECT_OK(read.status);
+  EXPECT_EQ(read.size, kMinBytes);
+  EXPECT_EQ(std::memcmp(rx_buf.data(), kRxPayload.data(), kMinBytes), 0);
+  EXPECT_EQ(rx_buf[kMinBytes], kSentinelByte);
+  EXPECT_FALSE(sdk_.rx_transfer_active());
 }
 
 }  // namespace

@@ -72,8 +72,6 @@ class UartMcuxpressoNonBlocking final : public UartNonBlocking {
 
   // Usart RX data structure
   struct UsartRxData {
-    usart_transfer_t transfer{};  // USART RX transfer structure
-
     // User read request data
     struct {
       bool valid{};     // A request is in-flight
@@ -83,15 +81,16 @@ class UartMcuxpressoNonBlocking final : public UartNonBlocking {
     } request{};
   };
 
-  Status DoEnable(bool enable) override PW_LOCKS_EXCLUDED(interrupt_lock_);
+  Status DoEnable(bool enable) override
+      PW_LOCKS_EXCLUDED(rx_lock_, interrupt_lock_);
   Status DoSetBaudRate(uint32_t baud_rate) override;
   Status DoSetFlowControl(bool enable) override;
 
   Status DoRead(ByteSpan rx_buffer,
                 size_t min_bytes,
                 Function<void(Status status, ConstByteSpan buffer)>&& callback)
-      override PW_LOCKS_EXCLUDED(interrupt_lock_);
-  bool DoCancelRead() override PW_LOCKS_EXCLUDED(interrupt_lock_);
+      override PW_LOCKS_EXCLUDED(rx_lock_, interrupt_lock_);
+  bool DoCancelRead() override PW_LOCKS_EXCLUDED(rx_lock_, interrupt_lock_);
 
   Status DoWrite(ConstByteSpan tx_buffer,
                  Function<void(StatusWithSize status)>&& callback) override
@@ -103,19 +102,20 @@ class UartMcuxpressoNonBlocking final : public UartNonBlocking {
   size_t DoConservativeReadAvailable() override
       PW_LOCKS_EXCLUDED(interrupt_lock_);
   Status DoClearPendingReceiveBytes() override
-      PW_LOCKS_EXCLUDED(interrupt_lock_);
+      PW_LOCKS_EXCLUDED(rx_lock_, interrupt_lock_);
 
   // Helper functions
 
-  void Deinit() PW_LOCKS_EXCLUDED(interrupt_lock_);
-  Status Init() PW_LOCKS_EXCLUDED(interrupt_lock_);
+  void Deinit() PW_LOCKS_EXCLUDED(rx_lock_, interrupt_lock_);
+  Status Init() PW_LOCKS_EXCLUDED(rx_lock_, interrupt_lock_);
 
-  bool DoCancelReadLockHeld() PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
+  bool DoCancelReadLockHeld()
+      PW_EXCLUSIVE_LOCKS_REQUIRED(rx_lock_, interrupt_lock_);
   bool DoCancelWriteLockHeld() PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
   bool DoCancelFlushOutputLockHeld()
       PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
   Status DoClearPendingReceiveBytesLockHeld()
-      PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
+      PW_EXCLUSIVE_LOCKS_REQUIRED(rx_lock_, interrupt_lock_);
 
   void HandleCompletedRx() PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
 
@@ -133,9 +133,12 @@ class UartMcuxpressoNonBlocking final : public UartNonBlocking {
                             status_t status,
                             void* userdata);
 
-  pw::sync::InterruptSpinLock
-      interrupt_lock_;  // Lock to synchronize with interrupt handler and to
-                        // guarantee exclusive access to control registers
+  // Serializes RX transfer setup, cancellation, ring-buffer reset, and
+  // deinitialization across USART_TransferReceiveNonBlocking().
+  pw::sync::InterruptSpinLock rx_lock_;
+  pw::sync::InterruptSpinLock interrupt_lock_ PW_ACQUIRED_AFTER(
+      rx_lock_);  // Lock to synchronize with interrupt handler and to
+                  // guarantee exclusive access to control registers
   usart_handle_t uart_handle_{};  // USART Handle
   struct UsartTxData tx_data_ PW_GUARDED_BY(interrupt_lock_);
   struct UsartRxData rx_data_ PW_GUARDED_BY(interrupt_lock_);

@@ -34,6 +34,7 @@ namespace pw::uart {
 
 // Deinitialize the USART.
 void UartMcuxpressoNonBlocking::Deinit() {
+  std::lock_guard rx_lock(rx_lock_);
   std::lock_guard lock(interrupt_lock_);
 
   if (!initialized_) {
@@ -105,6 +106,7 @@ Status UartMcuxpressoNonBlocking::Init() {
   }
 
   {
+    std::lock_guard rx_lock(rx_lock_);
     std::lock_guard lock(interrupt_lock_);
 
     rx_data_.request.valid = false;
@@ -152,8 +154,14 @@ Status UartMcuxpressoNonBlocking::DoRead(
     return Status::InvalidArgument();
   }
 
-  // We must grab the interrupt lock before reading the `valid` flag to avoid
-  // racing with `TxRxCompletionCallback()`.
+  // Hold `rx_lock_` across `USART_TransferReceiveNonBlocking()` so
+  // `DoCancelRead()`, `Deinit()`, `DoClearPendingReceiveBytes()`, and
+  // concurrent `DoRead()` calls cannot interleave before the transfer starts.
+  // Release `interrupt_lock_` before the SDK call because it can invoke
+  // `UsartCallback()` synchronously when the ring buffer already holds
+  // `min_bytes`.
+  std::lock_guard rx_lock(rx_lock_);
+  usart_transfer_t transfer{};
   {
     std::lock_guard lock(interrupt_lock_);
 
@@ -172,19 +180,18 @@ Status UartMcuxpressoNonBlocking::DoRead(
     rx_data_.request.size = min_bytes;
     rx_data_.request.callback = std::move(callback);
 
-    rx_data_.transfer.data =
+    transfer.rxData =
         reinterpret_cast<uint8_t*>(rx_data_.request.buffer.data());
-    rx_data_.transfer.dataSize = rx_data_.request.size;
+    transfer.dataSize = rx_data_.request.size;
   }
 
-  // Call outside of interrupt lock since it could call our callback right away.
-  //
   // This should only fail if we try and start a transfer when already started,
   // which would be a bug in this driver.
   PW_CHECK(USART_TransferReceiveNonBlocking(config_.usart_base,
                                             &uart_handle_,
-                                            &rx_data_.transfer,
-                                            nullptr) == kStatus_Success);
+                                            &transfer,
+                                            /*receivedBytes=*/nullptr) ==
+           kStatus_Success);
   return OkStatus();
 }
 
@@ -255,6 +262,7 @@ void UartMcuxpressoNonBlocking::TxRxCompletionCallback(status_t status) {
 }
 
 bool UartMcuxpressoNonBlocking::DoCancelRead() {
+  std::lock_guard rx_lock(rx_lock_);
   std::lock_guard lock(interrupt_lock_);
   return DoCancelReadLockHeld();
 }
@@ -304,6 +312,7 @@ size_t UartMcuxpressoNonBlocking::DoConservativeReadAvailable() {
 }
 
 Status UartMcuxpressoNonBlocking::DoClearPendingReceiveBytes() {
+  std::lock_guard rx_lock(rx_lock_);
   std::lock_guard lock(interrupt_lock_);
   return DoClearPendingReceiveBytesLockHeld();
 }

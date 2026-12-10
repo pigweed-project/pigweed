@@ -190,6 +190,9 @@ pw_cc_test(
         "//pw_bytes",
         "//pw_clock_tree",
         "//pw_status",
+        "//pw_sync:thread_notification",
+        "//pw_thread:test_thread_context",
+        "//pw_thread:thread",
     ],
 )
 
