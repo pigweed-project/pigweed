@@ -52,11 +52,10 @@ static_assert(
 // is expected to store, so that they hold for any size and alignment of
 // `size_t`, the value type, and the floating-point types.
 
-TEST(StreamingStatsSize, NoOptionalStatisticsStoresCountTotalAndAverage) {
+TEST(StreamingStatsSize, NoOptionalStatisticsStoresCountAndTotal) {
   struct Expected {
-    size_t count;
     uint32_t total;
-    float average;
+    size_t count;
   };
 
   EXPECT_EQ(
@@ -64,12 +63,32 @@ TEST(StreamingStatsSize, NoOptionalStatisticsStoresCountTotalAndAverage) {
       sizeof(Expected));
 }
 
+TEST(StreamingStatsSize, NoOptionalStatisticsWithA64BitValueType) {
+  struct Expected {
+    uint64_t total;
+    size_t count;
+  };
+
+  EXPECT_EQ(
+      sizeof(pw::numeric::StreamingStats<uint64_t, kNoOptionalStatistics>),
+      sizeof(Expected));
+}
+
+TEST(StreamingStatsSize, NoOptionalStatisticsWithADoubleValueType) {
+  struct Expected {
+    double total;
+    size_t count;
+  };
+
+  EXPECT_EQ(sizeof(pw::numeric::StreamingStats<double, kNoOptionalStatistics>),
+            sizeof(Expected));
+}
+
 TEST(StreamingStatsSize, MinOnlyAddsOneValue) {
   struct Expected {
     uint32_t min;
-    size_t count;
     uint32_t total;
-    float average;
+    size_t count;
   };
 
   EXPECT_EQ(sizeof(pw::numeric::StreamingStats<uint32_t, kMinOnly>),
@@ -79,21 +98,20 @@ TEST(StreamingStatsSize, MinOnlyAddsOneValue) {
 TEST(StreamingStatsSize, MaxOnlyAddsOneValue) {
   struct Expected {
     uint32_t max;
-    size_t count;
     uint32_t total;
-    float average;
+    size_t count;
   };
 
   EXPECT_EQ(sizeof(pw::numeric::StreamingStats<uint32_t, kMaxOnly>),
             sizeof(Expected));
 }
 
-TEST(StreamingStatsSize, StdevOnlyAddsOneFloat) {
+TEST(StreamingStatsSize, StdevOnlyAddsTwoFloats) {
   struct Expected {
     float sum_squared_differences;
-    size_t count;
+    float running_average;
     uint32_t total;
-    float average;
+    size_t count;
   };
 
   EXPECT_EQ(sizeof(pw::numeric::StreamingStats<uint32_t, kStdevOnly>),
@@ -104,9 +122,8 @@ TEST(StreamingStatsSize, MinAndMaxAddsTwoValues) {
   struct Expected {
     uint32_t min;
     uint32_t max;
-    size_t count;
     uint32_t total;
-    float average;
+    size_t count;
   };
 
   EXPECT_EQ(sizeof(pw::numeric::StreamingStats<uint32_t, kMinAndMax>),
@@ -118,10 +135,10 @@ TEST(StreamingStatsSize, AllStatisticsStoresEveryField) {
     uint32_t min;
     uint32_t max;
     float sum_squared_differences;
+    float running_average;
     uint32_t partial;
-    size_t count;
     uint32_t total;
-    float average;
+    size_t count;
   };
 
   EXPECT_EQ(sizeof(pw::numeric::StreamingStats<uint32_t>), sizeof(Expected));
@@ -130,9 +147,8 @@ TEST(StreamingStatsSize, AllStatisticsStoresEveryField) {
 TEST(StreamingStatsSize, PartialValuesAddOneValue) {
   struct Expected {
     uint32_t partial;
-    size_t count;
     uint32_t total;
-    float average;
+    size_t count;
   };
 
   EXPECT_EQ(
@@ -151,24 +167,23 @@ TEST(StreamingStatsSize, MinMaxAndTotalHaveTheSizeOfTheValueType) {
   struct Expected {
     uint8_t min;
     uint8_t max;
-    size_t count;
     uint8_t total;
-    float average;
+    size_t count;
   };
 
   EXPECT_EQ(sizeof(pw::numeric::StreamingStats<uint8_t, kMinAndMax>),
             sizeof(Expected));
 }
 
-TEST(StreamingStatsSize, DoubleStoresAverageAndDeviationAsDouble) {
+TEST(StreamingStatsSize, DoubleStoresDeviationStateAsDouble) {
   struct Expected {
     uint32_t min;
     uint32_t max;
     double sum_squared_differences;
+    double running_average;
     uint32_t partial;
-    size_t count;
     uint32_t total;
-    double average;
+    size_t count;
   };
 
   EXPECT_EQ(sizeof(pw::numeric::StreamingStats<uint32_t,
@@ -288,6 +303,36 @@ TEST(StreamingStats, TotalHasTheValueType) {
 
   static_assert(std::is_same_v<decltype(stats.total()), uint8_t>);
   EXPECT_EQ(stats.total(), 200u);
+}
+
+TEST(StreamingStats, AverageOfIntegersFromTheTotalKeepsTheFraction) {
+  pw::numeric::StreamingStats<int32_t, kNoOptionalStatistics> stats;
+
+  stats.Add(-1);
+  stats.Add(-2);
+
+  EXPECT_FLOAT_EQ(stats.average(), -1.5f);
+}
+
+TEST(StreamingStats, AverageOfDoublesWhoseTotalExceedsFloat) {
+  pw::numeric::StreamingStats<double, StreamingStatsConfig::kNone> stats;
+
+  // The total, 4e38, is larger than the largest `float`.
+  for (int i = 0; i < 4; ++i) {
+    stats.Add(1e38);
+  }
+
+  EXPECT_FLOAT_EQ(stats.average(), 1e38f);
+}
+
+TEST(StreamingStats, AverageWithStdevDoesNotDependOnTheTotal) {
+  pw::numeric::StreamingStats<uint8_t, kStdevOnly> stats;
+
+  // The total, 400, overflows a `uint8_t`.
+  stats.Add(200);
+  stats.Add(200);
+
+  EXPECT_FLOAT_EQ(stats.average(), 200.0f);
 }
 
 TEST(StreamingStats, ResetDiscardsValues) {

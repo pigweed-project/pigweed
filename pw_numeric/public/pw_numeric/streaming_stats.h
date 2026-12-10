@@ -17,7 +17,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
-#include <variant>
 
 #include "pw_preprocessor/compiler.h"
 
@@ -64,6 +63,13 @@ constexpr bool StreamingStatsInclude(StreamingStatsConfig stats,
   return (static_cast<uint8_t>(stats) & static_cast<uint8_t>(stat)) != 0;
 }
 
+// The type of the field of a statistic or feature that is excluded. It is
+// empty, so that as a `PW_NO_UNIQUE_ADDRESS` member it takes no space. Each
+// field uses a different `kTag`, because only empty members of different types
+// can share an address.
+template <int kTag>
+struct Empty {};
+
 }  // namespace internal
 
 /// @module{pw_numeric}
@@ -75,9 +81,20 @@ constexpr bool StreamingStatsInclude(StreamingStatsConfig stats,
 /// constant time per value, so it suits measurements that arrive one at a time,
 /// such as the duration of each call to a function.
 ///
-/// The average and standard deviation are computed with Welford's online
-/// algorithm. Unlike a sum of squares, it does not overflow and it keeps the
-/// deviation of values that are large relative to their spread.
+/// The standard deviation is computed with Welford's online algorithm, which
+/// keeps a running average. Unlike a sum of squares, it does not overflow and
+/// it keeps the deviation of values that are large relative to their spread.
+/// With `Float` as `float`, the running average and the standard deviation
+/// lose accuracy after about 2^24 values; use `double` for longer streams.
+///
+/// If the standard deviation is included, the average is that running average.
+/// Otherwise, the average is the total divided by the count, so it is only
+/// correct while the total is. Choose a value type `T` that can hold the sum of
+/// all the values added, such as `uint64_t` for a long-running stream, or call
+/// `Reset()` periodically. Once the sum overflows `T`, `total()` is wrong, and
+/// so is `average()` without the standard deviation. If `T` is `float`, the
+/// total stops growing once it is about 2^24 times the size of the values
+/// added; use `double` for long streams of floating-point values.
 ///
 /// @code{.cpp}
 ///   pw::numeric::StreamingStats<uint32_t> latency_us;
@@ -137,12 +154,13 @@ class StreamingStats {
     ++count_;
     total_ += value;
 
-    const Float sample = static_cast<Float>(value);
-    const Float difference_from_old_average = sample - average_;
-    average_ += difference_from_old_average / static_cast<Float>(count_);
     if constexpr (kIncludeStdev) {
+      const Float sample = static_cast<Float>(value);
+      const Float difference_from_old_average = sample - running_average_;
+      running_average_ +=
+          difference_from_old_average / static_cast<Float>(count_);
       sum_squared_differences_ +=
-          difference_from_old_average * (sample - average_);
+          difference_from_old_average * (sample - running_average_);
     }
   }
 
@@ -196,8 +214,25 @@ class StreamingStats {
     return max_;
   }
 
-  /// @returns The mean of the values added, or 0 if none were added.
-  constexpr Float average() const { return average_; }
+  /// @returns The mean of the values added, or 0 if none were added. If the
+  /// standard deviation is included, this is its running average. Otherwise,
+  /// it is the total divided by the count, which is wrong if the total
+  /// overflowed `T`.
+  constexpr Float average() const {
+    if constexpr (kIncludeStdev) {
+      return running_average_;
+    }
+    if (count_ == 0) {
+      return 0;
+    }
+    // Divide in `T` if it is the wider floating-point type, because the total
+    // may not fit in `Float` even if the average does.
+    if constexpr (std::is_floating_point_v<T> && sizeof(T) > sizeof(Float)) {
+      return static_cast<Float>(total_ / static_cast<T>(count_));
+    } else {
+      return static_cast<Float>(total_) / static_cast<Float>(count_);
+    }
+  }
 
   /// @returns The population variance of the values added, or 0 if none were
   /// added.
@@ -228,24 +263,27 @@ class StreamingStats {
   static constexpr bool kIncludePartialValues = internal::StreamingStatsInclude(
       kConfig, StreamingStatsConfig::kPartialValues);
 
-  // The field of a statistic or feature that is excluded is an empty
-  // `std::monostate`, so that as a `PW_NO_UNIQUE_ADDRESS` member it takes no
-  // space.
+  // The field of a statistic or feature that is excluded is an
+  // `internal::Empty`, which takes no space.
   PW_NO_UNIQUE_ADDRESS
-  std::conditional_t<kIncludeMin, T, std::monostate> min_{};
+  std::conditional_t<kIncludeMin, T, internal::Empty<0>> min_{};
   PW_NO_UNIQUE_ADDRESS
-  std::conditional_t<kIncludeMax, T, std::monostate> max_{};
+  std::conditional_t<kIncludeMax, T, internal::Empty<1>> max_{};
   // The sum of the squared differences between each value and the average.
   PW_NO_UNIQUE_ADDRESS
-  std::conditional_t<kIncludeStdev, Float, std::monostate>
+  std::conditional_t<kIncludeStdev, Float, internal::Empty<2>>
       sum_squared_differences_{};
+  // The average of the values added, updated with each value, for the
+  // standard deviation.
+  PW_NO_UNIQUE_ADDRESS
+  std::conditional_t<kIncludeStdev, Float, internal::Empty<3>>
+      running_average_{};
   // The sum of the values passed to `AddPartial()` since `SubmitPartial()`.
   PW_NO_UNIQUE_ADDRESS
-  std::conditional_t<kIncludePartialValues, T, std::monostate> partial_{};
+  std::conditional_t<kIncludePartialValues, T, internal::Empty<4>> partial_{};
 
-  size_t count_ = 0;
   T total_ = 0;
-  Float average_ = 0;
+  size_t count_ = 0;
 };
 
 /// @endmodule

@@ -49,6 +49,13 @@ function.
    // count() == 2, total() == 300, min() == 120, max() == 180,
    // average() == 150, stdev() == 30
 
+Choose a value type that can hold the sum of all the values added, such as
+``uint64_t`` for a long-running stream, or call ``Reset()`` periodically. Once
+the sum overflows the value type, ``total()`` is wrong. So is ``average()`` if
+the standard deviation is excluded, because the average is then the total
+divided by the count. Use ``double`` for long streams of floating-point values,
+because a ``float`` total stops growing once it is large.
+
 The count, total, and average are always computed. The minimum, maximum, and
 standard deviation are selected at compile time with
 :cc:`pw::numeric::StreamingStatsConfig`. A statistic that is excluded adds no
