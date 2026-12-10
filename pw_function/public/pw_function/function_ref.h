@@ -40,7 +40,7 @@ namespace pw {
 ///   }
 /// @endcode
 template <typename Signature>
-class FunctionRef;
+class PW_ATTRIBUTE_VIEW FunctionRef;
 
 template <typename T>
 inline constexpr bool is_function_ref_v = false;
@@ -51,7 +51,7 @@ inline constexpr bool is_function_ref_v<FunctionRef<Sig>> = true;
 namespace function::internal {
 
 template <bool kIsConst, bool IsNoExcept, typename R, typename... Args>
-class BasicFunctionRef;
+class PW_ATTRIBUTE_VIEW BasicFunctionRef;
 
 union Storage {
   void* ptr;
@@ -60,7 +60,7 @@ union Storage {
 
 // Specialization for non-noexcept
 template <bool kIsConst, typename R, typename... Args>
-class BasicFunctionRef<kIsConst, false, R, Args...> {
+class PW_ATTRIBUTE_VIEW BasicFunctionRef<kIsConst, false, R, Args...> {
  public:
   // Constructor for function pointers
   template <typename F,
@@ -126,7 +126,7 @@ class BasicFunctionRef<kIsConst, false, R, Args...> {
 
 // Specialization for noexcept
 template <bool kIsConst, typename R, typename... Args>
-class BasicFunctionRef<kIsConst, true, R, Args...> {
+class PW_ATTRIBUTE_VIEW BasicFunctionRef<kIsConst, true, R, Args...> {
  public:
   // Constructor for function pointers
   template <typename F,
@@ -201,7 +201,7 @@ class BasicFunctionRef<kIsConst, true, R, Args...> {
 
 // Specialization for R(Args...)
 template <typename R, typename... Args>
-class FunctionRef<R(Args...)> final
+class PW_ATTRIBUTE_VIEW FunctionRef<R(Args...)> final
     : public function::internal::BasicFunctionRef<false, false, R, Args...> {
   using Base = function::internal::BasicFunctionRef<false, false, R, Args...>;
 
@@ -213,7 +213,7 @@ class FunctionRef<R(Args...)> final
 
 // Specialization for R(Args...) const
 template <typename R, typename... Args>
-class FunctionRef<R(Args...) const> final
+class PW_ATTRIBUTE_VIEW FunctionRef<R(Args...) const> final
     : public function::internal::BasicFunctionRef<true, false, R, Args...> {
   using Base = function::internal::BasicFunctionRef<true, false, R, Args...>;
 
@@ -225,7 +225,7 @@ class FunctionRef<R(Args...) const> final
 
 // Specialization for R(Args...) noexcept
 template <typename R, typename... Args>
-class FunctionRef<R(Args...) noexcept> final
+class PW_ATTRIBUTE_VIEW FunctionRef<R(Args...) noexcept> final
     : public function::internal::BasicFunctionRef<false, true, R, Args...> {
   using Base = function::internal::BasicFunctionRef<false, true, R, Args...>;
 
@@ -237,7 +237,7 @@ class FunctionRef<R(Args...) noexcept> final
 
 // Specialization for R(Args...) const noexcept
 template <typename R, typename... Args>
-class FunctionRef<R(Args...) const noexcept> final
+class PW_ATTRIBUTE_VIEW FunctionRef<R(Args...) const noexcept> final
     : public function::internal::BasicFunctionRef<true, true, R, Args...> {
   using Base = function::internal::BasicFunctionRef<true, true, R, Args...>;
 

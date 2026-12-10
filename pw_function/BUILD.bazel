@@ -77,6 +77,7 @@ pw_cc_test(
     has_nc_test = True,
     deps = [
         ":pw_function",
+        "//pw_preprocessor",
     ],
 )
 

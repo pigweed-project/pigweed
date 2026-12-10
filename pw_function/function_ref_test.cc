@@ -15,10 +15,23 @@
 #include "pw_function/function_ref.h"
 
 #include "pw_compilation_testing/negative_compilation.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_unit_test/framework.h"
 
 namespace pw {
 namespace {
+
+#if defined(__clang__) && defined(__has_warning)
+#if __has_warning("-Wlifetime-safety")
+#define _PW_HAS_LIFETIME_SAFETY 1
+PW_MODIFY_DIAGNOSTICS_PUSH();
+PW_MODIFY_DIAGNOSTIC_CLANG(error, "-Wlifetime-safety");
+#else
+#define _PW_HAS_LIFETIME_SAFETY 0
+#endif
+#else
+#define _PW_HAS_LIFETIME_SAFETY 0
+#endif
 
 // We rely on a clang-specific attribute to catch this lifetime error
 #ifdef __clang__
@@ -29,6 +42,22 @@ PW_NC_EXPECT_CLANG("temporary.*destroyed.*Wdangling");
 }
 #endif  // PW_NC_TEST
 #endif  // __clang__
+
+#if _PW_HAS_LIFETIME_SAFETY
+#if PW_NC_TEST(UseAfterScopeLambda)
+PW_NC_EXPECT_CLANG("Wlifetime-safety-use-after-scope");
+[[maybe_unused]] int TriggerUseAfterScopeLambda() {
+  int (*fallback)() = []() { return 0; };
+  FunctionRef<int()> ref(fallback);
+  {
+    int value = 42;
+    auto lambda = [&value]() { return value; };
+    ref = lambda;
+  }
+  return ref();
+}
+#endif  // PW_NC_TEST
+#endif  // _PW_HAS_LIFETIME_SAFETY
 
 int Multiply(int a, int b) { return a * b; }
 
@@ -163,6 +192,10 @@ TEST(FunctionRefTest, MoveSupport) {
   ref2 = std::move(ref3);  // Move assign
   EXPECT_EQ(ref2(3), 9);
 }
+
+#if _PW_HAS_LIFETIME_SAFETY
+PW_MODIFY_DIAGNOSTICS_POP();
+#endif
 
 }  // namespace
 }  // namespace pw
