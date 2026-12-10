@@ -441,5 +441,26 @@ class TestSourceInBuild(unittest.TestCase):
         self.assertFalse(gn_exclude_only.filter.matches('excluded/foo.cc'))
 
 
+class TestInclusiveLanguageCheck(unittest.TestCase):
+    """Tests for inclusive_language_check filters."""
+
+    def test_inclusive_language_excludes_lockfiles(self) -> None:
+        """Checks that Cargo and Bazel lockfiles are excluded."""
+        check = upstream_checks.inclusive_language_check
+        self.assertFalse(
+            check.filter.matches('third_party/crates_io/Cargo.Bazel.lock')
+        )
+        self.assertFalse(
+            check.filter.matches('third_party/crates_io/Cargo.lock')
+        )
+        self.assertFalse(check.filter.matches('MODULE.bazel.lock'))
+        self.assertTrue(check.filter.matches('pw_presubmit/Cargo.Bazel.txt'))
+        self.assertFalse(
+            upstream_checks.copyright_notice.filter.matches(
+                'third_party/crates_io/Cargo.Bazel.lock'
+            )
+        )
+
+
 if __name__ == '__main__':
     unittest.main()

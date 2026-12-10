@@ -260,6 +260,7 @@ _EXCLUDE_FROM_COPYRIGHT_NOTICE: Sequence[str] = (
     r'MODULE.bazel.lock',
     r'\b49-pico.rules$',
     r'\bCargo.lock$',
+    r'\bCargo\.Bazel\.lock$',
     r'\bDoxyfile$',
     r'\bPW_PLUGINS$',
     r'\bconstraint.list$',
@@ -729,6 +730,8 @@ def source_in_bazel_build() -> Step:
 @step(
     name='inclusive_language',
     exclude=(
+        r'\bCargo\.Bazel\.lock$',
+        r'\bCargo\.lock$',
         r'\bMODULE.bazel.lock$',
         r'\bgo.sum$',
         r'\bpackage-lock.json$',

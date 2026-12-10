@@ -228,7 +228,13 @@ ignored with "{disable_tag}" and reenabled with
 
 @presubmit.check(
     name='inclusive_language',
-    path_filter=file_filter.FileFilter(exclude=[r'MODULE\.bazel\.lock']),
+    path_filter=file_filter.FileFilter(
+        exclude=[
+            r'\bCargo\.Bazel\.lock$',
+            r'\bCargo\.lock$',
+            r'MODULE\.bazel\.lock',
+        ]
+    ),
 )
 def presubmit_check(ctx: presubmit_context.PresubmitContext) -> None:
     generic_presubmit_check(

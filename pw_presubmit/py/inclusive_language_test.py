@@ -185,6 +185,26 @@ class TestInclusiveLanguage(unittest.TestCase):
         self._run(filename='slave')
         self.assert_failures(1)
 
+    def test_presubmit_check_excludes_lockfiles(self) -> None:
+        self.assertFalse(
+            inclusive_language.presubmit_check.filter.matches(
+                'third_party/crates_io/Cargo.Bazel.lock'
+            )
+        )
+        self.assertFalse(
+            inclusive_language.presubmit_check.filter.matches(
+                'third_party/crates_io/Cargo.lock'
+            )
+        )
+        self.assertFalse(
+            inclusive_language.presubmit_check.filter.matches(
+                'MODULE.bazel.lock'
+            )
+        )
+        self.assertTrue(
+            inclusive_language.presubmit_check.filter.matches('foo/Cargo.rs')
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
