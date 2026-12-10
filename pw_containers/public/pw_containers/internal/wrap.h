@@ -13,25 +13,39 @@
 // the License.
 #pragma once
 
+#include <type_traits>
+
 namespace pw::containers::internal {
 
 /// Increments `index` by `count`, modulo `capacity`.
+///
+/// Precondition: Either `index < capacity` and `count <= capacity`, or
+/// `capacity == 0 && index == 0 && count == 0`. Container API entry points are
+/// responsible for enforcing bounds via `PW_ASSERT`/`PW_DASSERT`.
 template <typename T>
 constexpr void IncrementWithWrap(T& index, T count, T capacity) {
-  index += count;
-  // Note: branch is faster than mod (%) on common embedded architectures.
-  if (index >= capacity) {
-    index -= capacity;
+  static_assert(std::is_unsigned_v<T>, "Type must be unsigned.");
+  const T until_end = static_cast<T>(capacity - index);
+  if (count < until_end) {
+    index = static_cast<T>(index + count);
+  } else {
+    index = static_cast<T>(count - until_end);
   }
 }
 
 /// Decrements `index` by `count`, modulo `capacity`.
+///
+/// Precondition: Either `index < capacity` and `count <= capacity`, or
+/// `capacity == 0 && index == 0 && count == 0`. Container API entry points are
+/// responsible for enforcing bounds via `PW_ASSERT`/`PW_DASSERT`.
 template <typename T>
 constexpr void DecrementWithWrap(T& index, T count, T capacity) {
+  static_assert(std::is_unsigned_v<T>, "Type must be unsigned.");
   if (index < count) {
-    index += capacity;
+    index = static_cast<T>(capacity - static_cast<T>(count - index));
+  } else {
+    index = static_cast<T>(index - count);
   }
-  index -= count;
 }
 
 }  // namespace pw::containers::internal

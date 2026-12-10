@@ -995,6 +995,7 @@ pw_test("intrusive_item_test") {
 pw_test("internal_helpers_test") {
   sources = [ "internal_helpers_test.cc" ]
   deps = [
+    ":common",
     ":maybe",
     ":pack_indexing",
     ":special_members",

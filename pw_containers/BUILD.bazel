@@ -1048,6 +1048,7 @@ pw_cc_test(
     srcs = ["internal_helpers_test.cc"],
     has_nc_test = True,
     deps = [
+        ":common",
         ":maybe",
         ":pack_indexing",
         ":special_members",

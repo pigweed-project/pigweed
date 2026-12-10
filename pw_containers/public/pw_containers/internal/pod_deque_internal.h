@@ -59,18 +59,26 @@ class PodDequeImpl
   constexpr size_type max_size() const noexcept { return capacity(); }
 
   void push_back(const std::byte* data) {
+    PW_ASSERT(!Base::full());
     std::memcpy(&derived().data()[tail() * pod_size_], data, pod_size_);
     Base::PushBack();
   }
 
-  void pop_back() { Base::PopBack(); }
+  void pop_back() {
+    PW_ASSERT(!empty());
+    Base::PopBack();
+  }
 
   void push_front(const std::byte* data) {
+    PW_ASSERT(!Base::full());
     Base::PushFront();
     std::memcpy(&derived().data()[head() * pod_size_], data, pod_size_);
   }
 
-  void pop_front() { Base::PopFront(); }
+  void pop_front() {
+    PW_ASSERT(!empty());
+    Base::PopFront();
+  }
 
   std::byte* front() {
     PW_DASSERT(!empty());
@@ -482,7 +490,8 @@ class PodDeque : public TypeErasedDequeStorage<alignof(ValueType), SizeType> {
                             second.size() / sizeof(ValueType))};
   }
 
-  template <typename It>
+  template <typename It,
+            typename = containers::internal::EnableIfInputIterator<It>>
   void assign(It start, It finish) {
     Base::clear();
     while (start != finish) {

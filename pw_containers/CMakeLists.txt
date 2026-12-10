@@ -1104,6 +1104,7 @@ pw_add_test(pw_containers.internal_helpers_test
     internal_helpers_test.cc
   PRIVATE_DEPS
     pw_compilation_testing._pigweed_only_negative_compilation
+    pw_containers._common
     pw_containers._maybe
     pw_containers._pack_indexing
     pw_containers._special_members

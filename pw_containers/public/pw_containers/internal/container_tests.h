@@ -16,8 +16,10 @@
 #include <algorithm>  // std::min, std::max_element
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
-#include <iterator>     // std::input_iterator_tag
+#include <iterator>  // std::input_iterator_tag
+#include <limits>
 #include <type_traits>  // std::is_base_of_v, std::is_same_v, etc.
 #include <utility>
 
@@ -1886,6 +1888,247 @@ bool CommonTestFixture<Derived>::SpansContain(
     ++expected;
   }
   return expected == expected_contents.end();
+}
+
+// Reference model for uint8_t-indexed deque wraparound overflow tests.
+struct Uint8DequeOracle {
+  std::array<uint8_t, 255> items{};
+  size_t count = 0;
+
+  void push_back(uint8_t value) { items[count++] = value; }
+
+  void pop_back() { --count; }
+
+  void push_front(uint8_t value) {
+    for (size_t i = count; i > 0; --i) {
+      items[i] = items[i - 1];
+    }
+    items[0] = value;
+    ++count;
+  }
+
+  void pop_front() {
+    for (size_t i = 1; i < count; ++i) {
+      items[i - 1] = items[i];
+    }
+    --count;
+  }
+
+  void erase(size_t first, size_t last) {
+    const size_t removed = last - first;
+    for (size_t i = last; i < count; ++i) {
+      items[i - removed] = items[i];
+    }
+    count -= removed;
+  }
+
+  void insert(size_t pos, size_t n, uint8_t value) {
+    for (size_t i = count; i > pos; --i) {
+      items[i + n - 1] = items[i - 1];
+    }
+    for (size_t i = 0; i < n; ++i) {
+      items[pos + i] = value;
+    }
+    count += n;
+  }
+};
+
+template <typename DequeType>
+void ExpectMatchesOracle(DequeType& deque, const Uint8DequeOracle& oracle) {
+  const DequeType& const_deque = deque;
+  ASSERT_EQ(deque.size(), oracle.count);
+  EXPECT_EQ(deque.empty(), oracle.count == 0);
+  if (oracle.count > 0) {
+    EXPECT_EQ(deque.front(), oracle.items[0]);
+    EXPECT_EQ(const_deque.front(), oracle.items[0]);
+    EXPECT_EQ(deque.back(), oracle.items[oracle.count - 1]);
+    EXPECT_EQ(const_deque.back(), oracle.items[oracle.count - 1]);
+  }
+  for (size_t i = 0; i < oracle.count; ++i) {
+    const auto index = static_cast<uint8_t>(i);
+    EXPECT_EQ(deque[index], oracle.items[i]);
+    EXPECT_EQ(const_deque[index], oracle.items[i]);
+    EXPECT_EQ(deque.at(index), oracle.items[i]);
+    EXPECT_EQ(const_deque.at(index), oracle.items[i]);
+  }
+}
+
+// Exercises deque operations across wraparound when capacity > 127 and
+// head_ + count overflows uint8_t.
+template <typename DequeType>
+void TestUint8WrapAroundOverflow(DequeType& deque) {
+  const size_t capacity = deque.capacity();
+  ASSERT_GT(capacity,
+            static_cast<size_t>(std::numeric_limits<uint8_t>::max() / 2));
+  ASSERT_LE(capacity, static_cast<size_t>(std::numeric_limits<uint8_t>::max()));
+  ASSERT_GE(capacity, 200u);
+
+  Uint8DequeOracle oracle;
+
+  // Advance head_ to capacity - 50 (150 for cap 200, 205 for cap 255) so
+  // head_ + index overflows uint8_t across the wrapped region.
+  for (size_t i = 0; i < capacity - 50; ++i) {
+    deque.push_back(static_cast<uint8_t>(i));
+    deque.pop_front();
+  }
+  ExpectMatchesOracle(deque, oracle);
+
+  // Fill to full capacity via push_back, wrapping tail_ back to head_.
+  for (size_t i = 0; i < capacity; ++i) {
+    const auto value = static_cast<uint8_t>((i * 7 + 3) & 0xFFu);
+    deque.push_back(value);
+    oracle.push_back(value);
+  }
+  EXPECT_TRUE(deque.full());
+  ExpectMatchesOracle(deque, oracle);
+
+  // Exercise pop_back while head_ + size > 255, then pop_front wrapping head_
+  // across capacity (from capacity - 50 to 10).
+  for (size_t i = 0; i < 20; ++i) {
+    deque.pop_back();
+    oracle.pop_back();
+  }
+  ExpectMatchesOracle(deque, oracle);
+
+  for (size_t i = 0; i < 60; ++i) {
+    deque.pop_front();
+    oracle.pop_front();
+  }
+  ExpectMatchesOracle(deque, oracle);
+
+  // Exercise push_front wrapping head_ backwards across 0 (from 10 to
+  // capacity - 20) so head_ + size > 255 again.
+  for (size_t i = 0; i < 30; ++i) {
+    const auto value = static_cast<uint8_t>(0xE0u - i);
+    deque.push_front(value);
+    oracle.push_front(value);
+  }
+  ExpectMatchesOracle(deque, oracle);
+
+  // Single-element erase closer to back (AbsoluteIndex(first + items_after)
+  // with head_ + offset > 255).
+  {
+    const size_t pos = oracle.count - 10;
+    auto it = deque.erase(deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    oracle.erase(pos, pos + 1);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    ExpectMatchesOracle(deque, oracle);
+  }
+
+  // Range erase closer to back (head_ + first + items_after > 255).
+  {
+    const size_t first = oracle.count - 25;
+    const size_t last = oracle.count - 10;
+    auto it = deque.erase(deque.begin() + static_cast<std::ptrdiff_t>(first),
+                          deque.begin() + static_cast<std::ptrdiff_t>(last));
+    oracle.erase(first, last);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(first));
+    ExpectMatchesOracle(deque, oracle);
+  }
+
+  // Single-element erase closer to front.
+  {
+    const size_t pos = 5;
+    auto it = deque.erase(deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    oracle.erase(pos, pos + 1);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    ExpectMatchesOracle(deque, oracle);
+  }
+
+  // Range erase closer to front with head_ + items_to_erase > 255, wrapping
+  // head_ across capacity (from capacity - 19 to 61).
+  {
+    const size_t first = 2;
+    const size_t last = 82;
+    auto it = deque.erase(deque.begin() + static_cast<std::ptrdiff_t>(first),
+                          deque.begin() + static_cast<std::ptrdiff_t>(last));
+    oracle.erase(first, last);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(first));
+    ExpectMatchesOracle(deque, oracle);
+  }
+
+  // Multi-element insert via ShiftLeft wrapping head_ backwards across 0
+  // (head_ == 61 < count == 70, DecrementWithWrap moves head_ to capacity - 9).
+  {
+    const size_t pos = 10;
+    const uint8_t count = 70;
+    const uint8_t value = 0xA5u;
+    auto it = deque.insert(
+        deque.begin() + static_cast<std::ptrdiff_t>(pos), count, value);
+    oracle.insert(pos, count, value);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    ExpectMatchesOracle(deque, oracle);
+  }
+
+  // Single-element insert via ShiftLeft while wrapped (head_ + size > 255).
+  {
+    const size_t pos = 20;
+    const uint8_t value = 0x5Au;
+    auto it =
+        deque.insert(deque.begin() + static_cast<std::ptrdiff_t>(pos), value);
+    oracle.insert(pos, 1, value);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    ExpectMatchesOracle(deque, oracle);
+  }
+
+  // Single-element insert via ShiftRight while wrapped (head_ + pos > 255).
+  {
+    const size_t pos = oracle.count - 15;
+    const uint8_t value = 0x3Cu;
+    auto it =
+        deque.insert(deque.begin() + static_cast<std::ptrdiff_t>(pos), value);
+    oracle.insert(pos, 1, value);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    ExpectMatchesOracle(deque, oracle);
+  }
+
+  // Multi-element insert via ShiftRight filling up to full capacity with
+  // head_ + pos > 255.
+  {
+    const size_t pos = oracle.count - 5;
+    const auto remaining = static_cast<uint8_t>(capacity - oracle.count);
+    const uint8_t value = 0xC3u;
+    auto it = deque.insert(
+        deque.begin() + static_cast<std::ptrdiff_t>(pos), remaining, value);
+    oracle.insert(pos, remaining, value);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    EXPECT_TRUE(deque.full());
+    ExpectMatchesOracle(deque, oracle);
+  }
+
+  // Exercise pop_back wrapping tail_ backwards across 0 (from capacity - 10 to
+  // capacity - 5).
+  for (size_t i = 0; i < capacity - 5; ++i) {
+    deque.pop_back();
+    oracle.pop_back();
+  }
+  ExpectMatchesOracle(deque, oracle);
+
+  // Multi-element insert via ShiftRight wrapping tail_ across capacity with
+  // tail_ + count > 255 (tail_ == capacity - 5, count == 120).
+  {
+    const size_t pos = 3;
+    const uint8_t count = 120;
+    const uint8_t value = 0x7Eu;
+    auto it = deque.insert(
+        deque.begin() + static_cast<std::ptrdiff_t>(pos), count, value);
+    oracle.insert(pos, count, value);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    ExpectMatchesOracle(deque, oracle);
+  }
+
+  // Multi-element insert via ShiftLeft filling back up to full capacity.
+  {
+    const size_t pos = 10;
+    const auto remaining = static_cast<uint8_t>(capacity - oracle.count);
+    const uint8_t value = 0x81u;
+    auto it = deque.insert(
+        deque.begin() + static_cast<std::ptrdiff_t>(pos), remaining, value);
+    oracle.insert(pos, remaining, value);
+    EXPECT_EQ(it, deque.begin() + static_cast<std::ptrdiff_t>(pos));
+    EXPECT_TRUE(deque.full());
+    ExpectMatchesOracle(deque, oracle);
+  }
 }
 
 }  // namespace pw::containers::test

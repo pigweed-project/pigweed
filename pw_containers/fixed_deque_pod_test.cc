@@ -331,6 +331,49 @@ TEST(PodDeque, UnalignedBuffer_EmptyDueToAlignment) {
 
   PodDeque<uint64_t> deque(unaligned);
   EXPECT_EQ(deque.capacity(), 0u);
+  EXPECT_DEATH_IF_SUPPORTED(deque.push_back(1), "");
+  EXPECT_DEATH_IF_SUPPORTED(deque.push_front(1), "");
+  EXPECT_DEATH_IF_SUPPORTED(deque.pop_back(), "");
+  EXPECT_DEATH_IF_SUPPORTED(deque.pop_front(), "");
+}
+
+TEST(PodDeque, PushWhenFullAsserts) {
+  FixedDeque<int, 2> deque;
+  deque.push_back(1);
+  deque.push_back(2);
+  EXPECT_TRUE(deque.full());
+
+  EXPECT_DEATH_IF_SUPPORTED(deque.push_back(3), "");
+  EXPECT_DEATH_IF_SUPPORTED(deque.push_front(0), "");
+}
+
+TEST(PodDeque, PopWhenEmptyAsserts) {
+  FixedDeque<int, 2> deque;
+  EXPECT_TRUE(deque.empty());
+
+  EXPECT_DEATH_IF_SUPPORTED(deque.pop_back(), "");
+  EXPECT_DEATH_IF_SUPPORTED(deque.pop_front(), "");
+}
+
+TEST(PodDeque, ZeroCapacityPushAndPopAssert) {
+  FixedDeque<int, 0> deque;
+  EXPECT_EQ(deque.capacity(), 0u);
+  EXPECT_TRUE(deque.empty());
+  EXPECT_TRUE(deque.full());
+
+  deque.assign(0, 1);
+  EXPECT_TRUE(deque.empty());
+
+  EXPECT_DEATH_IF_SUPPORTED(deque.push_back(1), "");
+  EXPECT_DEATH_IF_SUPPORTED(deque.push_front(1), "");
+  EXPECT_DEATH_IF_SUPPORTED(deque.pop_back(), "");
+  EXPECT_DEATH_IF_SUPPORTED(deque.pop_front(), "");
+}
+
+TEST(PodDeque, AssignExceedsCapacityAsserts) {
+  FixedDeque<int, 2> deque;
+  std::array<int, 3> too_many = {1, 2, 3};
+  EXPECT_DEATH_IF_SUPPORTED(deque.assign(too_many.begin(), too_many.end()), "");
 }
 
 }  // namespace

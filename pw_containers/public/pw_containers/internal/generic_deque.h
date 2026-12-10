@@ -134,12 +134,9 @@ class GenericDequeBase {
   //
   // Precondition: The relative index must be valid, i.e. < size().
   constexpr size_type AbsoluteIndex(const size_type relative_index) const {
-    const size_type absolute_index = head_ + relative_index;
-    if (absolute_index < capacity()) {
-      return absolute_index;
-    }
-    // Offset wrapped across the end of the circular buffer.
-    return absolute_index - capacity();
+    size_type absolute_index = head_;
+    IncrementWithWrap(absolute_index, relative_index, capacity());
+    return absolute_index;
   }
 
   constexpr size_type AbsoluteIndexChecked(

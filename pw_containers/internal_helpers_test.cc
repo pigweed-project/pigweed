@@ -13,6 +13,8 @@
 // the License.
 
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <tuple>
@@ -25,6 +27,7 @@
 #include "pw_containers/internal/special_members.h"
 #include "pw_containers/internal/tag.h"
 #include "pw_containers/internal/test_helpers.h"
+#include "pw_containers/internal/wrap.h"
 #include "pw_polyfill/language_feature_macros.h"
 #include "pw_unit_test/constexpr.h"
 #include "pw_unit_test/framework.h"
@@ -34,7 +37,9 @@ namespace {
 using pw::containers::internal::ConstructAt;
 using pw::containers::internal::ConstructFromFactoryTag;
 using pw::containers::internal::ConstructFromTag;
+using pw::containers::internal::DecrementWithWrap;
 using pw::containers::internal::Empty;
+using pw::containers::internal::IncrementWithWrap;
 using pw::containers::internal::InvalidTypeIndex;
 using pw::containers::internal::kAllTriviallyDestructible;
 using pw::containers::internal::kCopyAssignTrait;
@@ -566,5 +571,404 @@ PW_CONSTEXPR_TEST(SpecialMembersTest, ConstexprCpp17NonTrivialHooks, {
   PW_TEST_EXPECT_EQ(m3.value, 10);
   PW_TEST_EXPECT_EQ(m3.move_assigns, 1);
 });
+
+// ============================================================================
+// wrap.h tests
+// ============================================================================
+
+template <typename T>
+constexpr T Incremented(T index, T count, T capacity) {
+  IncrementWithWrap(index, count, capacity);
+  return index;
+}
+
+template <typename T>
+constexpr T Decremented(T index, T count, T capacity) {
+  DecrementWithWrap(index, count, capacity);
+  return index;
+}
+
+PW_CONSTEXPR_TEST(WrapTest, ZeroCapacity, {
+  uint8_t u8 = 0;
+  IncrementWithWrap<uint8_t>(u8, 0, 0);
+  PW_TEST_EXPECT_EQ(u8, uint8_t{0});
+  DecrementWithWrap<uint8_t>(u8, 0, 0);
+  PW_TEST_EXPECT_EQ(u8, uint8_t{0});
+
+  uint16_t u16 = 0;
+  IncrementWithWrap<uint16_t>(u16, 0, 0);
+  PW_TEST_EXPECT_EQ(u16, uint16_t{0});
+  DecrementWithWrap<uint16_t>(u16, 0, 0);
+  PW_TEST_EXPECT_EQ(u16, uint16_t{0});
+
+  uint32_t u32 = 0;
+  IncrementWithWrap<uint32_t>(u32, 0, 0);
+  PW_TEST_EXPECT_EQ(u32, uint32_t{0});
+  DecrementWithWrap<uint32_t>(u32, 0, 0);
+  PW_TEST_EXPECT_EQ(u32, uint32_t{0});
+
+  size_t sz = 0;
+  IncrementWithWrap<size_t>(sz, 0, 0);
+  PW_TEST_EXPECT_EQ(sz, size_t{0});
+  DecrementWithWrap<size_t>(sz, 0, 0);
+  PW_TEST_EXPECT_EQ(sz, size_t{0});
+});
+
+PW_CONSTEXPR_TEST(WrapTest, CapacityOne, {
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(0, 0, 1), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(0, 1, 1), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(0, 0, 1), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(0, 1, 1), uint8_t{0});
+
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(0, 0, 1), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(0, 1, 1), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(0, 0, 1), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(0, 1, 1), uint16_t{0});
+
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(0u, 0u, 1u), 0u);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(0u, 1u, 1u), 0u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(0u, 0u, 1u), 0u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(0u, 1u, 1u), 0u);
+
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(0, 0, 1), size_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(0, 1, 1), size_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(0, 0, 1), size_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(0, 1, 1), size_t{0});
+});
+
+PW_CONSTEXPR_TEST(WrapTest, Uint8Capacity200, {
+  constexpr uint8_t kCap = 200;
+
+  // count == 0
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(0, 0, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(100, 0, kCap), uint8_t{100});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(199, 0, kCap), uint8_t{199});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(0, 0, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(100, 0, kCap), uint8_t{100});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(199, 0, kCap), uint8_t{199});
+
+  // count == capacity
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(0, kCap, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(100, kCap, kCap), uint8_t{100});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(199, kCap, kCap), uint8_t{199});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(0, kCap, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(100, kCap, kCap), uint8_t{100});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(199, kCap, kCap), uint8_t{199});
+
+  // Non-wrapping steps
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(10, 50, kCap), uint8_t{60});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(150, 49, kCap), uint8_t{199});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(60, 50, kCap), uint8_t{10});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(199, 49, kCap), uint8_t{150});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(150, 150, kCap), uint8_t{0});
+
+  // Exact boundary wrap
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(199, 1, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(150, 50, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(0, 1, kCap), uint8_t{199});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(0, 50, kCap), uint8_t{150});
+
+  // Non-overflowing wraparound
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(150, 60, kCap), uint8_t{10});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(10, 60, kCap), uint8_t{150});
+
+  // Wraparound where index + count (or index + capacity) overflows uint8_t
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(128, 128, kCap), uint8_t{56});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(56, 128, kCap), uint8_t{128});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(128, 150, kCap), uint8_t{178});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(178, 150, kCap), uint8_t{128});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(199, 199, kCap), uint8_t{198});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(198, 199, kCap), uint8_t{199});
+});
+
+PW_CONSTEXPR_TEST(WrapTest, Uint8CapacityMax, {
+  constexpr uint8_t kCap = std::numeric_limits<uint8_t>::max();
+
+  // count == 0
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(0, 0, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(128, 0, kCap), uint8_t{128});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(254, 0, kCap), uint8_t{254});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(0, 0, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(128, 0, kCap), uint8_t{128});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(254, 0, kCap), uint8_t{254});
+
+  // count == capacity
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(0, kCap, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(128, kCap, kCap), uint8_t{128});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(254, kCap, kCap), uint8_t{254});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(0, kCap, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(128, kCap, kCap), uint8_t{128});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(254, kCap, kCap), uint8_t{254});
+
+  // Non-wrapping steps
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(100, 154, kCap), uint8_t{254});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(254, 154, kCap), uint8_t{100});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(254, 254, kCap), uint8_t{0});
+
+  // Exact boundary wrap
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(254, 1, kCap), uint8_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(0, 1, kCap), uint8_t{254});
+
+  // Wraparound where index + count (or index + capacity) overflows uint8_t
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(128, 128, kCap), uint8_t{1});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(1, 128, kCap), uint8_t{128});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(200, 100, kCap), uint8_t{45});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(45, 100, kCap), uint8_t{200});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(200, 250, kCap), uint8_t{205});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(205, 250, kCap), uint8_t{200});
+  PW_TEST_EXPECT_EQ(Incremented<uint8_t>(254, 254, kCap), uint8_t{253});
+  PW_TEST_EXPECT_EQ(Decremented<uint8_t>(253, 254, kCap), uint8_t{254});
+});
+
+PW_CONSTEXPR_TEST(WrapTest, Uint16Capacity40000, {
+  constexpr uint16_t kCap = 40000;
+
+  // count == 0
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(0, 0, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(20000, 0, kCap), uint16_t{20000});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(39999, 0, kCap), uint16_t{39999});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(0, 0, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(20000, 0, kCap), uint16_t{20000});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(39999, 0, kCap), uint16_t{39999});
+
+  // count == capacity
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(0, kCap, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(20000, kCap, kCap), uint16_t{20000});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(39999, kCap, kCap), uint16_t{39999});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(0, kCap, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(20000, kCap, kCap), uint16_t{20000});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(39999, kCap, kCap), uint16_t{39999});
+
+  // Non-wrapping steps
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(10000, 29999, kCap), uint16_t{39999});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(39999, 29999, kCap), uint16_t{10000});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(30000, 30000, kCap), uint16_t{0});
+
+  // Exact boundary wrap
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(39999, 1, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(0, 1, kCap), uint16_t{39999});
+
+  // Wraparound where index + count (or index + capacity) overflows uint16_t
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(32768, 32768, kCap), uint16_t{25536});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(25536, 32768, kCap), uint16_t{32768});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(30000, 35000, kCap), uint16_t{35000});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(35000, 35000, kCap), uint16_t{30000});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(39999, 39999, kCap), uint16_t{39998});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(39998, 39999, kCap), uint16_t{39999});
+});
+
+PW_CONSTEXPR_TEST(WrapTest, Uint16CapacityMax, {
+  constexpr uint16_t kCap = std::numeric_limits<uint16_t>::max();
+
+  // count == 0
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(0, 0, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(32768, 0, kCap), uint16_t{32768});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(65534, 0, kCap), uint16_t{65534});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(0, 0, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(32768, 0, kCap), uint16_t{32768});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(65534, 0, kCap), uint16_t{65534});
+
+  // count == capacity
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(0, kCap, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(32768, kCap, kCap), uint16_t{32768});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(65534, kCap, kCap), uint16_t{65534});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(0, kCap, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(32768, kCap, kCap), uint16_t{32768});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(65534, kCap, kCap), uint16_t{65534});
+
+  // Non-wrapping steps
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(20000, 45534, kCap), uint16_t{65534});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(65534, 45534, kCap), uint16_t{20000});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(65534, 65534, kCap), uint16_t{0});
+
+  // Exact boundary wrap
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(65534, 1, kCap), uint16_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(0, 1, kCap), uint16_t{65534});
+
+  // Wraparound where index + count (or index + capacity) overflows uint16_t
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(32768, 32768, kCap), uint16_t{1});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(1, 32768, kCap), uint16_t{32768});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(50000, 60000, kCap), uint16_t{55535});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(55535, 60000, kCap), uint16_t{50000});
+  PW_TEST_EXPECT_EQ(Incremented<uint16_t>(65534, 65534, kCap), uint16_t{65533});
+  PW_TEST_EXPECT_EQ(Decremented<uint16_t>(65533, 65534, kCap), uint16_t{65534});
+});
+
+PW_CONSTEXPR_TEST(WrapTest, Uint32CapacityOverHalfMax, {
+  constexpr uint32_t kCap = 3'000'000'000u;
+  constexpr uint32_t kHalf = 2'147'483'648u;
+
+  // count == 0
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(0u, 0u, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kHalf, 0u, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kCap - 1u, 0u, kCap), kCap - 1u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(0u, 0u, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kHalf, 0u, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kCap - 1u, 0u, kCap), kCap - 1u);
+
+  // count == capacity
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(0u, kCap, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kHalf, kCap, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kCap - 1u, kCap, kCap), kCap - 1u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(0u, kCap, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kHalf, kCap, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kCap - 1u, kCap, kCap), kCap - 1u);
+
+  // Non-wrapping steps
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(1'000'000'000u, 1'999'999'999u, kCap),
+                    kCap - 1u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kCap - 1u, 1'999'999'999u, kCap),
+                    1'000'000'000u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kHalf, kHalf, kCap), 0u);
+
+  // Exact boundary wrap
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kCap - 1u, 1u, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(0u, 1u, kCap), kCap - 1u);
+
+  // Wraparound where index + count (or index + capacity) overflows uint32_t
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kHalf, kHalf, kCap), 1'294'967'296u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(1'294'967'296u, kHalf, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(2'500'000'000u, 2'800'000'000u, kCap),
+                    2'700'000'000u);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(2'700'000'000u, 2'800'000'000u, kCap),
+                    2'500'000'000u);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kCap - 1u, kCap - 1u, kCap),
+                    kCap - 2u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kCap - 2u, kCap - 1u, kCap),
+                    kCap - 1u);
+});
+
+PW_CONSTEXPR_TEST(WrapTest, Uint32CapacityMax, {
+  constexpr uint32_t kCap = std::numeric_limits<uint32_t>::max();
+  constexpr uint32_t kHalf = kCap / 2u + 1u;
+
+  // count == 0
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(0u, 0u, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kHalf, 0u, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kCap - 1u, 0u, kCap), kCap - 1u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(0u, 0u, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kHalf, 0u, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kCap - 1u, 0u, kCap), kCap - 1u);
+
+  // count == capacity
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(0u, kCap, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kHalf, kCap, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kCap - 1u, kCap, kCap), kCap - 1u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(0u, kCap, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kHalf, kCap, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kCap - 1u, kCap, kCap), kCap - 1u);
+
+  // Non-wrapping steps
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(100u, kCap - 101u, kCap), kCap - 1u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kCap - 1u, kCap - 101u, kCap), 100u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kHalf, kHalf, kCap), 0u);
+
+  // Exact boundary wrap
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kCap - 1u, 1u, kCap), 0u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(0u, 1u, kCap), kCap - 1u);
+
+  // Wraparound where index + count (or index + capacity) overflows uint32_t
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kHalf, kHalf, kCap), 1u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(1u, kHalf, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kCap - 100u, kCap - 10u, kCap),
+                    kCap - 90u);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kCap - 90u, kCap - 10u, kCap),
+                    kCap - 100u);
+  PW_TEST_EXPECT_EQ(Incremented<uint32_t>(kCap - 1u, kCap - 1u, kCap),
+                    kCap - 2u);
+  PW_TEST_EXPECT_EQ(Decremented<uint32_t>(kCap - 2u, kCap - 1u, kCap),
+                    kCap - 1u);
+});
+
+PW_CONSTEXPR_TEST(WrapTest, SizeTCapacityOverHalfMax, {
+  constexpr size_t kMax = std::numeric_limits<size_t>::max();
+  constexpr size_t kHalf = kMax / 2 + 1;
+  constexpr size_t kCap = kMax / 2 + 101;
+
+  // count == 0
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(0, 0, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kHalf, 0, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 1, 0, kCap), kCap - 1);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(0, 0, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kHalf, 0, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 1, 0, kCap), kCap - 1);
+
+  // count == capacity
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(0, kCap, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kHalf, kCap, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 1, kCap, kCap), kCap - 1);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(0, kCap, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kHalf, kCap, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 1, kCap, kCap), kCap - 1);
+
+  // Non-wrapping steps
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(100, kCap - 101, kCap), kCap - 1);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 1, kCap - 101, kCap),
+                    size_t{100});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kHalf, kHalf, kCap), size_t{0});
+
+  // Exact boundary wrap
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 1, 1, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(0, 1, kCap), kCap - 1);
+
+  // Wraparound where index + count (or index + capacity) overflows size_t
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kHalf, kHalf, kCap), kHalf - 100);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kHalf - 100, kHalf, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 50, kCap - 10, kCap), kCap - 40);
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 40, kCap - 10, kCap), kCap - 50);
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 1, kCap - 1, kCap), kCap - 2);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 2, kCap - 1, kCap), kCap - 1);
+});
+
+PW_CONSTEXPR_TEST(WrapTest, SizeTCapacityMax, {
+  constexpr size_t kCap = std::numeric_limits<size_t>::max();
+  constexpr size_t kHalf = kCap / 2 + 1;
+
+  // count == 0
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(0, 0, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kHalf, 0, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 1, 0, kCap), kCap - 1);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(0, 0, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kHalf, 0, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 1, 0, kCap), kCap - 1);
+
+  // count == capacity
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(0, kCap, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kHalf, kCap, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 1, kCap, kCap), kCap - 1);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(0, kCap, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kHalf, kCap, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 1, kCap, kCap), kCap - 1);
+
+  // Non-wrapping steps
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(100, kCap - 101, kCap), kCap - 1);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 1, kCap - 101, kCap),
+                    size_t{100});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kHalf, kHalf, kCap), size_t{0});
+
+  // Exact boundary wrap
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 1, 1, kCap), size_t{0});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(0, 1, kCap), kCap - 1);
+
+  // Wraparound where index + count (or index + capacity) overflows size_t
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kHalf, kHalf, kCap), size_t{1});
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(1, kHalf, kCap), kHalf);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 50, kCap - 10, kCap), kCap - 40);
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 40, kCap - 10, kCap), kCap - 50);
+  PW_TEST_EXPECT_EQ(Incremented<size_t>(kCap - 1, kCap - 1, kCap), kCap - 2);
+  PW_TEST_EXPECT_EQ(Decremented<size_t>(kCap - 2, kCap - 1, kCap), kCap - 1);
+});
+
+TEST(WrapTest, RequiresUnsignedType) {
+#if PW_NC_TEST(IncrementWithWrapRequiresUnsigned)
+  PW_NC_EXPECT("Type must be unsigned");
+  int index = 0;
+  IncrementWithWrap(index, 1, 10);
+#elif PW_NC_TEST(DecrementWithWrapRequiresUnsigned)
+  PW_NC_EXPECT("Type must be unsigned");
+  int index = 0;
+  DecrementWithWrap(index, 1, 10);
+#endif  // PW_NC_TEST
+}
 
 }  // namespace

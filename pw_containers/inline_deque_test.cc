@@ -75,6 +75,14 @@ TEST(InlineDeque, ZeroCapacity) {
   EXPECT_EQ(Counter::destroyed, 0);
 }
 
+TEST(InlineDeque, ZeroCapacityAssignZero) {
+  BasicInlineDeque<uint8_t, uint8_t, 0> deque;
+  deque.assign(0, 1);
+  EXPECT_TRUE(deque.empty());
+  EXPECT_EQ(deque.size(), 0u);
+  EXPECT_EQ(deque.capacity(), 0u);
+}
+
 TEST(InlineDeque, Construct_Sized) {
   InlineDeque<int, 3> deque;
   EXPECT_TRUE(deque.empty());
@@ -285,6 +293,18 @@ TEST(InlineDeque, MaxSizeConstexpr) {
   PW_NC_EXPECT_GCC("call to non-'constexpr' function .*InlineDeque.*max_size");
   [[maybe_unused]] constexpr size_t kGenericMaxSize = generic_deque.max_size();
 #endif  // PW_NC_TEST
+}
+
+TEST(InlineDeque, WrapAroundOverflowCapacity200) {
+  BasicInlineDeque<uint8_t, uint8_t, 200> deque;
+  test::TestUint8WrapAroundOverflow(
+      static_cast<BasicInlineDeque<uint8_t, uint8_t>&>(deque));
+}
+
+TEST(InlineDeque, WrapAroundOverflowCapacity255) {
+  BasicInlineDeque<uint8_t, uint8_t, 255> deque;
+  test::TestUint8WrapAroundOverflow(
+      static_cast<BasicInlineDeque<uint8_t, uint8_t>&>(deque));
 }
 
 // max_size() is capacity()

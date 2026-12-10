@@ -800,4 +800,36 @@ TEST(Deque, TryInsertShiftRight_WrappedIterator) {
   EXPECT_EQ(deque[5], 7);
 }
 
+TEST(Deque, WrapAroundOverflowCapacity200) {
+  pw::containers::StorageFor<uint8_t, 200> storage;
+  pw::Deque<uint8_t, uint8_t> deque(storage);
+  pw::containers::test::TestUint8WrapAroundOverflow(deque);
+}
+
+TEST(Deque, WrapAroundOverflowCapacity255) {
+  pw::containers::StorageFor<uint8_t, 255> storage;
+  pw::Deque<uint8_t, uint8_t> deque(storage);
+  pw::containers::test::TestUint8WrapAroundOverflow(deque);
+}
+
+TEST(FixedDeque, ZeroCapacityAssignZero) {
+  pw::FixedDeque<uint8_t, 0, uint8_t> deque;
+  deque.assign(0, 1);
+  EXPECT_TRUE(deque.empty());
+  EXPECT_EQ(deque.size(), 0u);
+  EXPECT_EQ(deque.capacity(), 0u);
+}
+
+TEST(FixedDeque, WrapAroundOverflowCapacity200) {
+  pw::FixedDeque<uint8_t, 200, uint8_t> deque;
+  pw::containers::test::TestUint8WrapAroundOverflow(
+      static_cast<decltype(deque)::Base&>(deque));
+}
+
+TEST(FixedDeque, WrapAroundOverflowCapacity255) {
+  pw::FixedDeque<uint8_t, 255, uint8_t> deque;
+  pw::containers::test::TestUint8WrapAroundOverflow(
+      static_cast<decltype(deque)::Base&>(deque));
+}
+
 }  // namespace
