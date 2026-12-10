@@ -381,7 +381,7 @@
     "@@pigweed+//pw_toolchain/rust:extensions.bzl%pw_rust": {
       "general": {
         "bzlTransitiveDigest": "cVxJgWMCdzbo/gKkXhgE/iTSbbMOgtXFnDqoh1eqOhw=",
-        "usagesDigest": "MonIQ2/Qh3elRq2fMGQrdNirVn+s+JelIgDKwcssamU=",
+        "usagesDigest": "LdyaRfDoTIBYrdya1bL3mjFQvzS6u6BLA6vN0oo9RYk=",
         "recordedInputs": [
           "REPO_MAPPING:pigweed+,bazel_tools bazel_tools"
         ],

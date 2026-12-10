@@ -96,8 +96,8 @@ pw_cxx_toolchain = use_extension("//pw_toolchain/cc:pw_cxx_toolchain.bzl", "pw_c
 
 # Fetch llvm toolchain.
 # ROLL: Warning: this is automatically updated by
-# ROLL: https://cr-buildbucket.appspot.com/build/8664893828981719937
-LLVM_VERSION = "git_revision:af6388c513b2fa42aeb09f3aaf4d42742858223d"
+# ROLL: https://cr-buildbucket.appspot.com/build/8663112145012208817
+LLVM_VERSION = "git_revision:8817a66ccf36c5585c36b424ee3eaf3f2bad6848"
 
 pw_cxx_toolchain.llvm(cipd_tag = LLVM_VERSION)
 pw_cxx_toolchain.arm_gcc(cipd_tag = "version:2@15.2.rel1.1")
@@ -128,8 +128,8 @@ rust.toolchain(versions = [])
 pw_rust = use_extension("//pw_toolchain/rust:extensions.bzl", "pw_rust")
 
 # ROLL: Warning: this is automatically updated by
-# ROLL: https://cr-buildbucket.appspot.com/build/8664893828981719937
-RUST_VERSION = "git_revisions:29a5d066d98b58d948d285ba22390a5f849f5938,af6388c513b2fa42aeb09f3aaf4d42742858223d"
+# ROLL: https://cr-buildbucket.appspot.com/build/8663112145012208817
+RUST_VERSION = "git_revisions:058c701055c4b6f60f622d616afc0349911c38c3,8817a66ccf36c5585c36b424ee3eaf3f2bad6848"
 
 # TODO(b/488384121): Setup a roller
 # ROLL: Warning: this is automatically updated by
