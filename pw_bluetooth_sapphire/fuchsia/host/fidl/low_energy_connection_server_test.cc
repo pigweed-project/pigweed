@@ -107,7 +107,7 @@ class LowEnergyConnectionServerTest
     // Start our FIDL connection server.
     fidl::InterfaceHandle<fuchsia::bluetooth::le::Connection> handle;
     server_ = std::make_unique<LowEnergyConnectionServer>(
-        adapter()->AsWeakPtr(),
+        adapter()->GetWeakPtr(),
         gatt()->GetWeakPtr(),
         lease_provider_,
         std::move(connection),

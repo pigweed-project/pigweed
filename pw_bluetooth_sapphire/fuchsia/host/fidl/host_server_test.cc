@@ -225,7 +225,7 @@ class HostServerTest : public bthost::testing::AdapterTestFixture {
     uint8_t sco_offload_index = 6;
     host_server_ =
         std::make_unique<HostServer>(host_handle.NewRequest().TakeChannel(),
-                                     adapter()->AsWeakPtr(),
+                                     adapter()->GetWeakPtr(),
                                      gatt_->GetWeakPtr(),
                                      lease_provider(),
                                      sco_offload_index,
@@ -1877,7 +1877,7 @@ class HostServerTestFakeAdapter
     uint8_t sco_offload_index = 6;
     host_server_ =
         std::make_unique<HostServer>(host_handle.NewRequest().TakeChannel(),
-                                     adapter()->AsWeakPtr(),
+                                     adapter()->GetWeakPtr(),
                                      gatt_->GetWeakPtr(),
                                      lease_provider_,
                                      sco_offload_index,

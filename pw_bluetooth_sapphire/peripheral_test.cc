@@ -96,7 +96,7 @@ class PeripheralTest : public ::testing::Test {
   pw::async::test::FakeDispatcher async_dispatcher_;
   pw::async2::DispatcherForTest async2_dispatcher_;
   bt::gap::testing::FakeAdapter adapter_{async_dispatcher_};
-  pw::bluetooth_sapphire::Peripheral peripheral_{adapter_.AsWeakPtr(),
+  pw::bluetooth_sapphire::Peripheral peripheral_{adapter_.GetWeakPtr(),
                                                  async_dispatcher_};
 };
 

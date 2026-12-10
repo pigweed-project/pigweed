@@ -107,14 +107,14 @@ HostServer::~HostServer() { Shutdown(); }
 void HostServer::RequestProtocol(fhost::ProtocolRequest request) {
   switch (request.Which()) {
     case fhost::ProtocolRequest::Tag::kCentral:
-      BindServer<LowEnergyCentralServer>(adapter()->AsWeakPtr(),
+      BindServer<LowEnergyCentralServer>(adapter()->GetWeakPtr(),
                                          std::move(request.central()),
                                          gatt_,
                                          wake_lease_provider_,
                                          dispatcher_);
       break;
     case fhost::ProtocolRequest::Tag::kPeripheral:
-      BindServer<LowEnergyPeripheralServer>(adapter()->AsWeakPtr(),
+      BindServer<LowEnergyPeripheralServer>(adapter()->GetWeakPtr(),
                                             gatt_,
                                             wake_lease_provider_,
                                             std::move(request.peripheral()));
@@ -128,14 +128,14 @@ void HostServer::RequestProtocol(fhost::ProtocolRequest request) {
                                     std::move(request.gatt2_server()));
       break;
     case fhost::ProtocolRequest::Tag::kProfile:
-      BindServer<ProfileServer>(adapter()->AsWeakPtr(),
+      BindServer<ProfileServer>(adapter()->GetWeakPtr(),
                                 wake_lease_provider_,
                                 sco_offload_index_,
                                 std::move(request.profile()));
       break;
     case fhost::ProtocolRequest::Tag::kPrivilegedPeripheral:
       BindServer<LowEnergyPrivilegedPeripheralServer>(
-          adapter()->AsWeakPtr(),
+          adapter()->GetWeakPtr(),
           gatt_,
           wake_lease_provider_,
           std::move(request.privileged_peripheral()));

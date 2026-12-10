@@ -204,7 +204,7 @@ void BtHostComponent::BindToHostInterface(
   zx::channel channel = host_client.TakeChannel();
 
   host_server_ = std::make_unique<HostServer>(std::move(channel),
-                                              gap_->AsWeakPtr(),
+                                              gap_->GetWeakPtr(),
                                               gatt_->GetWeakPtr(),
                                               lease_provider(),
                                               sco_offload_index,

@@ -435,7 +435,7 @@ class AdapterImpl final : public Adapter {
 
   void AttachInspect(inspect::Node& parent, std::string name) override;
 
-  WeakSelf<Adapter>::WeakPtr AsWeakPtr() override {
+  WeakSelf<Adapter>::WeakPtr GetWeakPtr() override {
     return weak_self_adapter_.GetWeakPtr();
   }
 

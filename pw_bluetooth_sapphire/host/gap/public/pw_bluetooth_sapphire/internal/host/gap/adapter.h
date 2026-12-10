@@ -595,7 +595,7 @@ class Adapter {
 
   // Returns a weak pointer to this adapter.
   using WeakPtr = WeakSelf<Adapter>::WeakPtr;
-  virtual Adapter::WeakPtr AsWeakPtr() = 0;
+  virtual Adapter::WeakPtr GetWeakPtr() = 0;
 };
 
 }  // namespace gap

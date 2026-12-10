@@ -60,7 +60,7 @@ class ConnectedIsochronousGroupServerTest
                          std::unique_ptr<IsoStreamServer>> stream_servers =
           {}) {
     server_ = std::make_unique<ConnectedIsochronousGroupServer>(
-        adapter()->AsWeakPtr(),
+        adapter()->GetWeakPtr(),
         std::move(request),
         iso_group,
         std::move(stream_servers),

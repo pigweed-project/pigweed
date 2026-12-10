@@ -345,7 +345,7 @@ void LowEnergyCentralServer::Scan(
   }
 
   scan_instance_ =
-      std::make_unique<ScanInstance>(adapter()->AsWeakPtr(),
+      std::make_unique<ScanInstance>(adapter()->GetWeakPtr(),
                                      this,
                                      std::move(*options.mutable_filters()),
                                      std::move(result_watcher),
@@ -898,7 +898,7 @@ void LowEnergyCentralServer::SyncToPeriodicAdvertising(
   std::unique_ptr<PeriodicAdvertisingSyncServer> server =
       PeriodicAdvertisingSyncServer::Create(dispatcher_,
                                             std::move(server_end),
-                                            adapter()->AsWeakPtr(),
+                                            adapter()->GetWeakPtr(),
                                             peer_id,
                                             advertising_sid,
                                             options,

@@ -61,7 +61,7 @@ class LowEnergyPeripheralServerTestFakeAdapter
     // Create a LowEnergyPeripheralServer and bind it to a local client.
     fidl::InterfaceHandle<fble::Peripheral> handle;
     peripheral_server_ =
-        std::make_unique<LowEnergyPeripheralServer>(adapter()->AsWeakPtr(),
+        std::make_unique<LowEnergyPeripheralServer>(adapter()->GetWeakPtr(),
                                                     fake_gatt_->GetWeakPtr(),
                                                     lease_provider_,
                                                     handle.NewRequest());
@@ -109,7 +109,7 @@ class LowEnergyPrivilegedPeripheralServerTestFakeAdapter
     fidl::InterfaceHandle<fble::PrivilegedPeripheral> privileged_handle;
     privileged_peripheral_server_ =
         std::make_unique<LowEnergyPrivilegedPeripheralServer>(
-            adapter()->AsWeakPtr(),
+            adapter()->GetWeakPtr(),
             fake_gatt_->GetWeakPtr(),
             lease_provider_,
             privileged_handle.NewRequest());

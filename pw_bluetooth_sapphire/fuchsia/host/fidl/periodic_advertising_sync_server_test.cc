@@ -118,7 +118,7 @@ class PeriodicAdvertisingSyncServerSyncEstablishedTest
     auto closed_cb = [this]() { ++closed_count_; };
     server_ = PeriodicAdvertisingSyncServer::Create(dispatcher(),
                                                     std::move(server_end),
-                                                    adapter()->AsWeakPtr(),
+                                                    adapter()->GetWeakPtr(),
                                                     kPeerId,
                                                     kAdvertisingSid,
                                                     options,
@@ -190,7 +190,7 @@ TEST_F(PeriodicAdvertisingSyncServerTest, NotSupportedLocalError) {
   std::unique_ptr<PeriodicAdvertisingSyncServer> server =
       PeriodicAdvertisingSyncServer::Create(dispatcher(),
                                             std::move(server_end),
-                                            adapter()->AsWeakPtr(),
+                                            adapter()->GetWeakPtr(),
                                             kPeerId,
                                             kAdvertisingSid,
                                             options,
@@ -225,7 +225,7 @@ TEST_F(PeriodicAdvertisingSyncServerTest, EstablishSyncAndUnbindClient) {
   std::unique_ptr<PeriodicAdvertisingSyncServer> server =
       PeriodicAdvertisingSyncServer::Create(dispatcher(),
                                             std::move(server_end),
-                                            adapter()->AsWeakPtr(),
+                                            adapter()->GetWeakPtr(),
                                             kPeerId,
                                             kAdvertisingSid,
                                             options,

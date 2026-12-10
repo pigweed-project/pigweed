@@ -71,7 +71,7 @@ class CentralTest : public ::testing::Test {
  public:
   void SetUp() override {
     central_.emplace(
-        adapter_.AsWeakPtr(), async_dispatcher_, multibuf_allocator_);
+        adapter_.GetWeakPtr(), async_dispatcher_, multibuf_allocator_);
   }
 
   ScanHandle::Ptr Scan(Central::ScanOptions& options) {

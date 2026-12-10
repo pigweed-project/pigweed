@@ -50,7 +50,7 @@ class AdapterTestFixture
                  pw::bluetooth::Controller::FeaturesBits{0});
   void TearDown() override;
 
-  bt::gap::Adapter::WeakPtr adapter() const { return adapter_->AsWeakPtr(); }
+  bt::gap::Adapter::WeakPtr adapter() const { return adapter_->GetWeakPtr(); }
   bt::gatt::testing::FakeLayer* gatt() const { return gatt_.get(); }
   std::unique_ptr<bt::gatt::testing::FakeLayer> take_gatt() {
     return std::move(gatt_);

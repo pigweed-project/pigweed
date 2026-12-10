@@ -425,7 +425,7 @@ class FakeAdapter final : public Adapter {
 
   void AttachInspect(inspect::Node&, std::string) override {}
 
-  Adapter::WeakPtr AsWeakPtr() override { return weak_self_.GetWeakPtr(); }
+  Adapter::WeakPtr GetWeakPtr() override { return weak_self_.GetWeakPtr(); }
 
  private:
   enum InitState {
