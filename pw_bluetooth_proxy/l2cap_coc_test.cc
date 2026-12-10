@@ -327,14 +327,14 @@ TEST_F(L2capCocTest, StopAndSendEventAfterConcurrentCloseDoesNotCrash) {
       proxy, kHandle, emboss::StatusCode::SUCCESS));
 
   pw::Vector<L2capChannelEvent, 4> events;
-  L2capCoc coc = BuildCoc(
-      proxy,
-      CocParameters{
-          .handle = kHandle,
-          .receive_fn = [](multibuf::MultiBuf&&) {},
-          .event_fn =
-              [&events](L2capChannelEvent event) { events.push_back(event); },
-      });
+  L2capCoc coc = BuildCoc(proxy,
+                          CocParameters{
+                              .handle = kHandle,
+                              .receive_fn = [](multibuf::MultiBuf&&) {},
+                              .event_fn = [&events](L2capChannelEvent event) {
+                                events.push_back(event);
+                              },
+                          });
 
   L2capChannel* internal_channel = coc.InternalForTesting();
   ASSERT_NE(internal_channel, nullptr);
@@ -396,19 +396,18 @@ TEST_F(L2capCocTest, StoppedChannelIsCleanedUpOnAclDisconnection) {
   // The client does NOT synchronously destroy its handle on kRxInvalid; it
   // merely records events (modelling a deferred-destruction integration).
   pw::Vector<L2capChannelEvent, 4> events;
-  L2capCoc old_channel = BuildCoc(
-      proxy,
-      CocParameters{
-          .handle = kHandle,
-          .local_cid = kLocalCid,
-          .remote_cid = kRemoteCid,
-          .rx_mtu = kRxMtu,
-          .receive_fn =
-              [](multibuf::MultiBuf&&) {
-                FAIL() << "old_channel receive_fn must not run";
-              },
-          .event_fn =
-              [&events](L2capChannelEvent event) { events.push_back(event); }});
+  L2capCoc old_channel =
+      BuildCoc(proxy,
+               CocParameters{.handle = kHandle,
+                             .local_cid = kLocalCid,
+                             .remote_cid = kRemoteCid,
+                             .rx_mtu = kRxMtu,
+                             .receive_fn = [](multibuf::MultiBuf&&) {
+                               FAIL() << "old_channel receive_fn must not run";
+                             },
+                             .event_fn = [&events](L2capChannelEvent event) {
+                               events.push_back(event);
+                             }});
 
   // ---- Attacker step 1: malformed K-frame (sdu_length > rx_mtu) ----
   // Drives CreditBasedFlowControlRxEngine to return kRxInvalid, which calls
@@ -1318,11 +1317,10 @@ TEST_F(L2capCocReadTest, ErrorOnRxToStoppedChannel) {
                     .local_cid = local_cid,
                     .rx_credits = num_invalid_rx,
                     .receive_fn = [](multibuf::MultiBuf&&) { FAIL(); },
-                    .event_fn =
-                        [&events_received](L2capChannelEvent event) {
-                          ++events_received;
-                          EXPECT_EQ(event, L2capChannelEvent::kRxWhileStopped);
-                        }});
+                    .event_fn = [&events_received](L2capChannelEvent event) {
+                      ++events_received;
+                      EXPECT_EQ(event, L2capChannelEvent::kRxWhileStopped);
+                    }});
 
   std::array<uint8_t, kFirstKFrameOverAclMinSize> hci_arr;
   hci_arr.fill(0);
@@ -1412,11 +1410,10 @@ TEST_F(L2capCocReadTest, ChannelClosedWithErrorIfMtuExceeded) {
                     .local_cid = local_cid,
                     .rx_mtu = kRxMtu,
                     .receive_fn = [](multibuf::MultiBuf&&) { FAIL(); },
-                    .event_fn =
-                        [&events_received](L2capChannelEvent event) {
-                          ++events_received;
-                          EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
-                        }});
+                    .event_fn = [&events_received](L2capChannelEvent event) {
+                      ++events_received;
+                      EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
+                    }});
 
   constexpr uint16_t kPayloadSize = kRxMtu + 1;
   std::array<uint8_t, kFirstKFrameOverAclMinSize + kPayloadSize> hci_arr;
@@ -1464,11 +1461,10 @@ TEST_F(L2capCocReadTest, ChannelClosedWithErrorIfMpsExceeded) {
                     .local_cid = local_cid,
                     .rx_mps = kRxMps,
                     .receive_fn = [](multibuf::MultiBuf&&) { FAIL(); },
-                    .event_fn =
-                        [&events_received](L2capChannelEvent event) {
-                          ++events_received;
-                          EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
-                        }});
+                    .event_fn = [&events_received](L2capChannelEvent event) {
+                      ++events_received;
+                      EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
+                    }});
 
   constexpr uint16_t kPayloadSize = kRxMps + 1;
   std::array<uint8_t, kFirstKFrameOverAclMinSize + kPayloadSize> hci_arr;
@@ -1514,11 +1510,10 @@ TEST_F(L2capCocReadTest, ChannelClosedWithErrorIfPayloadsExceedSduLength) {
       CocParameters{.handle = kConnectionHandle,
                     .local_cid = local_cid,
                     .receive_fn = [](multibuf::MultiBuf&&) { FAIL(); },
-                    .event_fn =
-                        [&events_received](L2capChannelEvent event) {
-                          ++events_received;
-                          EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
-                        }});
+                    .event_fn = [&events_received](L2capChannelEvent event) {
+                      ++events_received;
+                      EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
+                    }});
 
   constexpr uint16_t k1stPayloadSize = 1;
   constexpr uint16_t k2ndPayloadSize = 3;
@@ -2602,11 +2597,10 @@ TEST_F(L2capCocReassemblyTest, ErrorIfPayloadBytesExceedSduLength) {
                    .handle = kConnectionHandle,
                    .local_cid = local_cid,
                    .receive_fn = [](multibuf::MultiBuf&&) { FAIL(); },
-                   .event_fn =
-                       [&events_received](L2capChannelEvent event) {
-                         ++events_received;
-                         EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
-                       },
+                   .event_fn = [&events_received](L2capChannelEvent event) {
+                     ++events_received;
+                     EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
+                   },
                });
 
   constexpr uint16_t kIndicatedSduLength = 5;
@@ -2661,11 +2655,10 @@ TEST_F(L2capCocReassemblyTest, ErrorIfRxBufferTooSmallForFirstKFrame) {
                    .handle = kConnectionHandle,
                    .local_cid = local_cid,
                    .receive_fn = [](multibuf::MultiBuf&&) { FAIL(); },
-                   .event_fn =
-                       [&events_received](L2capChannelEvent event) {
-                         ++events_received;
-                         EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
-                       },
+                   .event_fn = [&events_received](L2capChannelEvent event) {
+                     ++events_received;
+                     EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
+                   },
                });
 
   std::array<uint8_t, kFirstKFrameOverAclMinSize - 1> hci_arr;
@@ -2972,27 +2965,26 @@ TEST_F(L2capCocTest, ConcurrentDeletionDuringSendEvent) {
                    .remote_cid = kStaleRemoteCid,
                    .tx_credits = 1,
                    .receive_fn = [](multibuf::MultiBuf&&) {},
-                   .event_fn =
-                       [&state](L2capChannelEvent event) {
-                         EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
-                         ++state.events_received;
-                         // Disconnect client handle while SendEvent is
-                         // executing. ClientCallbackGuard keeps IsStale()
-                         // false and holds a BorrowedL2capChannel until
-                         // SendEvent finishes, so the drain thread can run a
-                         // full drain pass without deleting the channel out
-                         // from under SendEvent or blocking on
-                         // BlockWhileBorrowed().
-                         state.stale_coc.reset();
-                         state.client_reset_done.release();
-                         state.write_starting.acquire();
-                         state.drain_finished.acquire();
-                         // The drain on `drain_thread` ran while this callback
-                         // was still active (`!IsStale()`), so `stale_coc` must
-                         // not have been reaped yet.
-                         EXPECT_GT(state.allocator->GetAllocated(),
-                                   state.allocated_before_stale);
-                       },
+                   .event_fn = [&state](L2capChannelEvent event) {
+                     EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
+                     ++state.events_received;
+                     // Disconnect client handle while SendEvent is
+                     // executing. ClientCallbackGuard keeps IsStale()
+                     // false and holds a BorrowedL2capChannel until
+                     // SendEvent finishes, so the drain thread can run a
+                     // full drain pass without deleting the channel out
+                     // from under SendEvent or blocking on
+                     // BlockWhileBorrowed().
+                     state.stale_coc.reset();
+                     state.client_reset_done.release();
+                     state.write_starting.acquire();
+                     state.drain_finished.acquire();
+                     // The drain on `drain_thread` ran while this callback
+                     // was still active (`!IsStale()`), so `stale_coc` must
+                     // not have been reaped yet.
+                     EXPECT_GT(state.allocator->GetAllocated(),
+                               state.allocated_before_stale);
+                   },
                }));
   ASSERT_GT(allocator.GetAllocated(), state.allocated_before_stale);
 

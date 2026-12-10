@@ -55,13 +55,12 @@ TEST(CodegenMessage, Equality) {
       .proto = {.bin = Proto::Binary::OFF,
                 .pigweed_pigweed_bin = Pigweed::Pigweed::Binary::ZERO,
                 .pigweed_protobuf_bin = Pigweed::Protobuf::Binary::ZERO,
-                .meta =
-                    {
-                        .file_name = "/etc/passwd",
-                        .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
-                        .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
-                        .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
-                    }},
+                .meta = {
+                    .file_name = "/etc/passwd",
+                    .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
+                    .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
+                    .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
+                }},
       .data = {std::byte{0x10},
                std::byte{0x20},
                std::byte{0x30},
@@ -84,13 +83,12 @@ TEST(CodegenMessage, Equality) {
       .proto = {.bin = Proto::Binary::OFF,
                 .pigweed_pigweed_bin = Pigweed::Pigweed::Binary::ZERO,
                 .pigweed_protobuf_bin = Pigweed::Protobuf::Binary::ZERO,
-                .meta =
-                    {
-                        .file_name = "/etc/passwd",
-                        .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
-                        .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
-                        .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
-                    }},
+                .meta = {
+                    .file_name = "/etc/passwd",
+                    .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
+                    .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
+                    .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
+                }},
       .data = {std::byte{0x10},
                std::byte{0x20},
                std::byte{0x30},
@@ -117,13 +115,12 @@ TEST(CodegenMessage, CopyEquality) {
       .proto = {.bin = Proto::Binary::OFF,
                 .pigweed_pigweed_bin = Pigweed::Pigweed::Binary::ZERO,
                 .pigweed_protobuf_bin = Pigweed::Protobuf::Binary::ZERO,
-                .meta =
-                    {
-                        .file_name = "/etc/passwd",
-                        .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
-                        .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
-                        .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
-                    }},
+                .meta = {
+                    .file_name = "/etc/passwd",
+                    .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
+                    .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
+                    .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
+                }},
       .data = {std::byte{0x10},
                std::byte{0x20},
                std::byte{0x30},
@@ -158,13 +155,12 @@ TEST(CodegenMessage, Inequality) {
       .proto = {.bin = Proto::Binary::OFF,
                 .pigweed_pigweed_bin = Pigweed::Pigweed::Binary::ZERO,
                 .pigweed_protobuf_bin = Pigweed::Protobuf::Binary::ZERO,
-                .meta =
-                    {
-                        .file_name = "/etc/passwd",
-                        .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
-                        .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
-                        .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
-                    }},
+                .meta = {
+                    .file_name = "/etc/passwd",
+                    .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
+                    .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
+                    .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
+                }},
       .data = {std::byte{0x10},
                std::byte{0x20},
                std::byte{0x30},
@@ -186,13 +182,12 @@ TEST(CodegenMessage, Inequality) {
       .proto = {.bin = Proto::Binary::OFF,
                 .pigweed_pigweed_bin = Pigweed::Pigweed::Binary::ZERO,
                 .pigweed_protobuf_bin = Pigweed::Protobuf::Binary::ONE,
-                .meta =
-                    {
-                        .file_name = "/etc/passwd",
-                        .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
-                        .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
-                        .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
-                    }},
+                .meta = {
+                    .file_name = "/etc/passwd",
+                    .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
+                    .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
+                    .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
+                }},
       .data = {std::byte{0x20},
                std::byte{0x30},
                std::byte{0x40},
@@ -236,13 +231,12 @@ TEST(CodegenMessage, ConstCopyable) {
       .proto = {.bin = Proto::Binary::OFF,
                 .pigweed_pigweed_bin = Pigweed::Pigweed::Binary::ZERO,
                 .pigweed_protobuf_bin = Pigweed::Protobuf::Binary::ZERO,
-                .meta =
-                    {
-                        .file_name = "/etc/passwd",
-                        .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
-                        .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
-                        .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
-                    }},
+                .meta = {
+                    .file_name = "/etc/passwd",
+                    .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
+                    .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
+                    .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
+                }},
       .data = {std::byte{0x10},
                std::byte{0x20},
                std::byte{0x30},
@@ -301,10 +295,9 @@ TEST(CodegenMessage, FixReservedIdentifiers) {
   // make sure that name conflicts with the codegen internals are properly
   // prevented.
   std::ignore = Function::Message{
-      .description =
-          Function::Message_::Message{
-              .content = "multiplication (mod 5)",
-          },
+      .description = Function::Message_::Message{
+          .content = "multiplication (mod 5)",
+      },
       .domain_field = Function::Fields_::INTEGERS_MOD_5,
       .codomain_field = Function::Fields_::INTEGERS_MOD_5,
   };
@@ -475,13 +468,12 @@ TEST(CodegenMessage, CopyAndDiscardCallbacks) {
       .proto = {.bin = Proto::Binary::OFF,
                 .pigweed_pigweed_bin = Pigweed::Pigweed::Binary::ZERO,
                 .pigweed_protobuf_bin = Pigweed::Protobuf::Binary::ZERO,
-                .meta =
-                    {
-                        .file_name = "/etc/passwd",
-                        .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
-                        .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
-                        .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
-                    }},
+                .meta = {
+                    .file_name = "/etc/passwd",
+                    .status = Pigweed::Protobuf::Compiler::Status::FUBAR,
+                    .protobuf_bin = Pigweed::Protobuf::Binary::ONE,
+                    .pigweed_bin = Pigweed::Pigweed::Binary::ONE,
+                }},
       .data = {std::byte{0x10},
                std::byte{0x20},
                std::byte{0x30},

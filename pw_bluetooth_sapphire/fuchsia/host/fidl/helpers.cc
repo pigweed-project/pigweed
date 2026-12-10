@@ -3161,16 +3161,15 @@ std::optional<bt::iso::CigCisParams> FidlToCigCisParams(
   }
 
   return bt::iso::CigCisParams{
-      .config =
-          bt::iso::CisConfigParams{
-              .cis_id = params.cis_id(),
-              .max_sdu_c_to_p = params.has_max_sdu_size_outgoing()
-                                    ? params.max_sdu_size_outgoing()
-                                    : static_cast<uint16_t>(0),
-              .max_sdu_p_to_c = params.has_max_sdu_size_incoming()
-                                    ? params.max_sdu_size_incoming()
-                                    : static_cast<uint16_t>(0),
-          },
+      .config = bt::iso::CisConfigParams{
+          .cis_id = params.cis_id(),
+          .max_sdu_c_to_p = params.has_max_sdu_size_outgoing()
+                                ? params.max_sdu_size_outgoing()
+                                : static_cast<uint16_t>(0),
+          .max_sdu_p_to_c = params.has_max_sdu_size_incoming()
+                                ? params.max_sdu_size_incoming()
+                                : static_cast<uint16_t>(0),
+      },
       .on_established_cb = std::move(callback),
   };
 }

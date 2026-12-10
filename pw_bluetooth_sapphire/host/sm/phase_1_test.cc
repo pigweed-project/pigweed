@@ -881,15 +881,14 @@ TEST_F(Phase1Test, FeatureExchangeResponderBothSupportSCFeaturesHaveSC) {
                        KeyDistGen::kEncKey  // responder keys
       );
 
-  Phase1Args args{.preq =
-                      PairingRequestParams{
-                          .io_capability = IOCapability::kNoInputNoOutput,
-                          .oob_data_flag = OOBDataFlag::kNotPresent,
-                          .auth_req = AuthReq::kBondingFlag | AuthReq::kSC,
-                          .max_encryption_key_size = 0x10,  // 16, default max
-                          .initiator_key_dist_gen = 0x00,
-                          .responder_key_dist_gen = 0x01  // enc key
-                      },
+  Phase1Args args{.preq = PairingRequestParams{
+                      .io_capability = IOCapability::kNoInputNoOutput,
+                      .oob_data_flag = OOBDataFlag::kNotPresent,
+                      .auth_req = AuthReq::kBondingFlag | AuthReq::kSC,
+                      .max_encryption_key_size = 0x10,  // 16, default max
+                      .initiator_key_dist_gen = 0x00,
+                      .responder_key_dist_gen = 0x01  // enc key
+                  },
                   .sc_supported = true};
   NewPhase1(Role::kResponder, args);
   EXPECT_PACKET_OUT(kResponse);
@@ -916,17 +915,15 @@ TEST_F(Phase1Test, FeatureExchangeResponderLocalSCPeerNoSCFeaturesNoSC) {
                        KeyDistGen::kEncKey  // responder keys
       );
 
-  Phase1Args args{
-      .preq =
-          PairingRequestParams{
-              .io_capability = IOCapability::kNoInputNoOutput,
-              .oob_data_flag = OOBDataFlag::kNotPresent,
-              .auth_req = AuthReq::kBondingFlag,
-              .max_encryption_key_size = 0x10,  // 16, default max
-              .initiator_key_dist_gen = 0x00,
-              .responder_key_dist_gen = KeyDistGen::kEncKey  // enc key
-          },
-      .sc_supported = true};
+  Phase1Args args{.preq = PairingRequestParams{
+                      .io_capability = IOCapability::kNoInputNoOutput,
+                      .oob_data_flag = OOBDataFlag::kNotPresent,
+                      .auth_req = AuthReq::kBondingFlag,
+                      .max_encryption_key_size = 0x10,  // 16, default max
+                      .initiator_key_dist_gen = 0x00,
+                      .responder_key_dist_gen = KeyDistGen::kEncKey  // enc key
+                  },
+                  .sc_supported = true};
   NewPhase1(Role::kResponder, args);
   EXPECT_PACKET_OUT(kResponse);
   phase_1()->Start();

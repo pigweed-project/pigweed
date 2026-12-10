@@ -28,22 +28,20 @@ const bt::iso::CisEstablishedParameters kCisParameters = {
     .cis_sync_delay = 2000000,
     .max_subevents = 5,
     .iso_interval = 15,
-    .c_to_p_params =
-        {
-            .transport_latency = 5000,
-            .phy = pw::bluetooth::emboss::IsoPhyType::LE_1M,
-            .burst_number = 3,
-            .flush_timeout = 100,
-            .max_pdu_size = 120,
-        },
-    .p_to_c_params =
-        {
-            .transport_latency = 6000,
-            .phy = pw::bluetooth::emboss::IsoPhyType::LE_CODED,
-            .burst_number = 4,
-            .flush_timeout = 60,
-            .max_pdu_size = 70,
-        },
+    .c_to_p_params = {
+        .transport_latency = 5000,
+        .phy = pw::bluetooth::emboss::IsoPhyType::LE_1M,
+        .burst_number = 3,
+        .flush_timeout = 100,
+        .max_pdu_size = 120,
+    },
+    .p_to_c_params = {
+        .transport_latency = 6000,
+        .phy = pw::bluetooth::emboss::IsoPhyType::LE_CODED,
+        .burst_number = 4,
+        .flush_timeout = 60,
+        .max_pdu_size = 70,
+    },
 };
 
 using TestingBase = bt::testing::TestLoopFixture;

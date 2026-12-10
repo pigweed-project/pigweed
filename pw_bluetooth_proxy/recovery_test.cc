@@ -866,12 +866,11 @@ TEST_F(AclRecoveryTest, RecombinedHostPduEmitsCreditMutation) {
           .local_cid = kLocalCid,
           .remote_cid = kRemoteCid,
           .transport = AclTransportType::kLe,
-          .payload_from_host_fn =
-              [](multibuf::MultiBuf&& buffer) {
-                // Return unhandled to trigger forwarding recombined PDU to
-                // controller.
-                return multibuf::MultiBuf(std::move(buffer));
-              },
+          .payload_from_host_fn = [](multibuf::MultiBuf&& buffer) {
+            // Return unhandled to trigger forwarding recombined PDU to
+            // controller.
+            return multibuf::MultiBuf(std::move(buffer));
+          },
       });
 
   constexpr size_t kFirstFragPayloadSize = 5;

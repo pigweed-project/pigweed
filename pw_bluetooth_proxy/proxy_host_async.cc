@@ -116,15 +116,14 @@ Result<L2capCoc> ProxyHost::AcquireL2capCoc(
                              std::move(event_fn));
   }
   ChannelRequest request{
-      .params =
-          ChannelRequest::L2capCocParams{
-              .rx_multibuf_allocator = &rx_multibuf_allocator,
-              .connection_handle = connection_handle,
-              .rx_config = rx_config,
-              .tx_config = tx_config,
-              .receive_fn = std::move(receive_fn),
-              .event_fn = std::move(event_fn),
-          },
+      .params = ChannelRequest::L2capCocParams{
+          .rx_multibuf_allocator = &rx_multibuf_allocator,
+          .connection_handle = connection_handle,
+          .rx_config = rx_config,
+          .tx_config = tx_config,
+          .receive_fn = std::move(receive_fn),
+          .event_fn = std::move(event_fn),
+      },
   };
   PW_TRY_ASSIGN(auto channel, impl_.ChannelSendAndReceive(std::move(request)));
   return Result<L2capCoc>(std::move(std::get<L2capCoc>(channel)));
@@ -150,18 +149,16 @@ Result<BasicL2capChannel> ProxyHost::AcquireBasicL2capChannel(
                                       std::move(event_fn));
   }
   ChannelRequest request{
-      .params =
-          ChannelRequest::BasicL2capParams{
-              .rx_multibuf_allocator = &rx_multibuf_allocator,
-              .connection_handle = connection_handle,
-              .local_cid = local_cid,
-              .remote_cid = remote_cid,
-              .transport = transport,
-              .payload_from_controller_fn =
-                  std::move(payload_from_controller_fn),
-              .payload_from_host_fn = std::move(payload_from_host_fn),
-              .event_fn = std::move(event_fn),
-          },
+      .params = ChannelRequest::BasicL2capParams{
+          .rx_multibuf_allocator = &rx_multibuf_allocator,
+          .connection_handle = connection_handle,
+          .local_cid = local_cid,
+          .remote_cid = remote_cid,
+          .transport = transport,
+          .payload_from_controller_fn = std::move(payload_from_controller_fn),
+          .payload_from_host_fn = std::move(payload_from_host_fn),
+          .event_fn = std::move(event_fn),
+      },
   };
   PW_TRY_ASSIGN(auto channel, impl_.ChannelSendAndReceive(std::move(request)));
   return Result<BasicL2capChannel>(
@@ -181,13 +178,11 @@ Result<UniquePtr<ChannelProxy>> ProxyHost::DoInterceptBasicModeChannel(
         std::move(event_fn));
   }
   ChannelRequest request{
-      .params =
-          ChannelRequest::BasicChannelProxyParams{
-              .config = config,
-              .payload_from_controller_fn =
-                  std::move(payload_from_controller_fn),
-              .payload_from_host_fn = std::move(payload_from_host_fn),
-              .event_fn = std::move(event_fn)},
+      .params = ChannelRequest::BasicChannelProxyParams{
+          .config = config,
+          .payload_from_controller_fn = std::move(payload_from_controller_fn),
+          .payload_from_host_fn = std::move(payload_from_host_fn),
+          .event_fn = std::move(event_fn)},
   };
   PW_TRY_ASSIGN(auto channel, impl_.ChannelSendAndReceive(std::move(request)));
   return Result<UniquePtr<ChannelProxy>>(
@@ -203,12 +198,11 @@ Result<GattNotifyChannel> ProxyHost::AcquireGattNotifyChannel(
         connection_handle, attribute_handle, std::move(event_fn));
   }
   ChannelRequest request{
-      .params =
-          ChannelRequest::GattNotifyParams{
-              .connection_handle = connection_handle,
-              .attribute_handle = attribute_handle,
-              .event_fn = std::move(event_fn),
-          },
+      .params = ChannelRequest::GattNotifyParams{
+          .connection_handle = connection_handle,
+          .attribute_handle = attribute_handle,
+          .event_fn = std::move(event_fn),
+      },
   };
   PW_TRY_ASSIGN(auto channel, impl_.ChannelSendAndReceive(std::move(request)));
   return Result<GattNotifyChannel>(

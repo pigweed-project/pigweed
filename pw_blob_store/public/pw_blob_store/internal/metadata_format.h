@@ -56,11 +56,10 @@ PW_PACKED(struct) BlobMetadataHeaderV2 {
 
   constexpr void reset() {
     *this = {
-        .v1_metadata =
-            {
-                .checksum = 0,
-                .data_size_bytes = 0,
-            },
+        .v1_metadata = {
+            .checksum = 0,
+            .data_size_bytes = 0,
+        },
         .version = MetadataVersion::kLatest,
         .file_name_length = 0,
     };

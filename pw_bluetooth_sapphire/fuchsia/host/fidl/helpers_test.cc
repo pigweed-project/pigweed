@@ -86,12 +86,11 @@ const bt::DeviceAddress kLePublicAddress(bt::DeviceAddress::Type::kLEPublic,
                                          {1, 0, 0, 0, 0, 0});
 
 const fsys::PeerKey kTestKeyFidl{
-    .security =
-        fsys::SecurityProperties{
-            .authenticated = true,
-            .secure_connections = true,
-            .encryption_key_size = 16,
-        },
+    .security = fsys::SecurityProperties{
+        .authenticated = true,
+        .secure_connections = true,
+        .encryption_key_size = 16,
+    },
     .data = fsys::Key{.value = kTestKeyValue},
 };
 const fsys::Ltk kTestLtkFidl{.key = kTestKeyFidl, .ediv = 0, .rand = 0};
@@ -3066,22 +3065,20 @@ TEST(HelpersTest, CisEstablishedParametersToFidl) {
       .cis_sync_delay = 0x005678,
       .max_subevents = 0x10,
       .iso_interval = 0x246,
-      .c_to_p_params =
-          {
-              .transport_latency = 0x55aa55,
-              .phy = pw::bluetooth::emboss::IsoPhyType::LE_2M,
-              .burst_number = 0x02,
-              .flush_timeout = 0x42,
-              .max_pdu_size = 0xa3,
-          },
-      .p_to_c_params =
-          {
-              .transport_latency = 0xabc123,
-              .phy = pw::bluetooth::emboss::IsoPhyType::LE_CODED,
-              .burst_number = 0x0F,
-              .flush_timeout = 0x53,
-              .max_pdu_size = 0x37,
-          },
+      .c_to_p_params = {
+          .transport_latency = 0x55aa55,
+          .phy = pw::bluetooth::emboss::IsoPhyType::LE_2M,
+          .burst_number = 0x02,
+          .flush_timeout = 0x42,
+          .max_pdu_size = 0xa3,
+      },
+      .p_to_c_params = {
+          .transport_latency = 0xabc123,
+          .phy = pw::bluetooth::emboss::IsoPhyType::LE_CODED,
+          .burst_number = 0x0F,
+          .flush_timeout = 0x53,
+          .max_pdu_size = 0x37,
+      },
   };
   ValidateCisEstablishedConversion(params2);
 

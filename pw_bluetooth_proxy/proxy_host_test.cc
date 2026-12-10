@@ -3247,11 +3247,10 @@ TEST_F(BasicL2capChannelTest, ReadPacketToController) {
           .local_cid = local_cid,
           .remote_cid = remote_cid,
           .transport = AclTransportType::kBrEdr,
-          .payload_from_host_fn =
-              [&capture](multibuf::MultiBuf&& buffer) {
-                ++capture.sends_called;
-                return multibuf::MultiBuf(std::move(buffer));
-              },
+          .payload_from_host_fn = [&capture](multibuf::MultiBuf&& buffer) {
+            ++capture.sends_called;
+            return multibuf::MultiBuf(std::move(buffer));
+          },
       });
 
   Result<emboss::AclDataFrameWriter> acl =
@@ -3329,21 +3328,20 @@ TEST_F(BasicL2capChannelTest, BasicModifyForwardToHost) {
           .local_cid = local_cid,
           .remote_cid = 0x123,
           .transport = AclTransportType::kLe,
-          .payload_from_controller_fn =
-              [&capture](multibuf::MultiBuf&& buffer) {
-                ++capture.from_controller_called;
-                PW_ASSERT(!buffer.empty());
-                // Forward to host.
-                ByteSpan payload = buffer.ContiguousSpan().value();
-                ConstByteSpan modified_bytes =
-                    as_bytes(span(capture.expected_payload_to_host.data(),
-                                  capture.expected_payload_to_host.size()));
+          .payload_from_controller_fn = [&capture](
+                                            multibuf::MultiBuf&& buffer) {
+            ++capture.from_controller_called;
+            PW_ASSERT(!buffer.empty());
+            // Forward to host.
+            ByteSpan payload = buffer.ContiguousSpan().value();
+            ConstByteSpan modified_bytes =
+                as_bytes(span(capture.expected_payload_to_host.data(),
+                              capture.expected_payload_to_host.size()));
 
-                std::copy(modified_bytes.begin(),
-                          modified_bytes.end(),
-                          payload.begin());
-                return multibuf::MultiBuf(std::move(buffer));
-              },
+            std::copy(
+                modified_bytes.begin(), modified_bytes.end(), payload.begin());
+            return multibuf::MultiBuf(std::move(buffer));
+          },
       });
 
   Result<emboss::AclDataFrameWriter> acl =
@@ -3421,21 +3419,19 @@ TEST_F(BasicL2capChannelTest, BasicModifyForwardToController) {
           .local_cid = local_cid,
           .remote_cid = 0x123,
           .transport = AclTransportType::kLe,
-          .payload_from_host_fn =
-              [&capture](multibuf::MultiBuf&& buffer) {
-                ++capture.from_host_called;
-                PW_ASSERT(!buffer.empty());
-                // Forward to host.
-                ByteSpan payload = buffer.ContiguousSpan().value();
-                ConstByteSpan modified_bytes = as_bytes(
-                    span(capture.expected_payload_to_controller.data(),
-                         capture.expected_payload_to_controller.size()));
+          .payload_from_host_fn = [&capture](multibuf::MultiBuf&& buffer) {
+            ++capture.from_host_called;
+            PW_ASSERT(!buffer.empty());
+            // Forward to host.
+            ByteSpan payload = buffer.ContiguousSpan().value();
+            ConstByteSpan modified_bytes =
+                as_bytes(span(capture.expected_payload_to_controller.data(),
+                              capture.expected_payload_to_controller.size()));
 
-                std::copy(modified_bytes.begin(),
-                          modified_bytes.end(),
-                          payload.begin());
-                return multibuf::MultiBuf(std::move(buffer));
-              },
+            std::copy(
+                modified_bytes.begin(), modified_bytes.end(), payload.begin());
+            return multibuf::MultiBuf(std::move(buffer));
+          },
       });
 
   Result<emboss::AclDataFrameWriter> acl =
@@ -5280,11 +5276,10 @@ class AclFragTest : public ProxyHostTest {
             .local_cid = kLocalCid,
             .remote_cid = 0x123,
             .transport = AclTransportType::kLe,
-            .payload_from_controller_fn =
-                [this](multibuf::MultiBuf&& buffer) {
-                  payloads_from_controller_.emplace_back(std::move(buffer));
-                  return std::nullopt;  // Consume
-                },
+            .payload_from_controller_fn = [this](multibuf::MultiBuf&& buffer) {
+              payloads_from_controller_.emplace_back(std::move(buffer));
+              return std::nullopt;  // Consume
+            },
         });
   }
 
@@ -7064,12 +7059,11 @@ TEST_F(AsyncClientChannelDisconnectTest,
       {.handle = kConnectionHandle,
        .local_cid = kCid,
        .remote_cid = kCid,
-       .payload_from_controller_fn =
-           [this](multibuf::MultiBuf&&) {
-             BlockInCallback();
-             callbacks_.fetch_add(1);
-             return std::nullopt;
-           },
+       .payload_from_controller_fn = [this](multibuf::MultiBuf&&) {
+         BlockInCallback();
+         callbacks_.fetch_add(1);
+         return std::nullopt;
+       },
        .event_fn = [this](L2capChannelEvent) { callbacks_.fetch_add(1); }});
 
   DisconnectWhileCallbackBlocked([this] { SendRxPdu(); },
@@ -7092,25 +7086,24 @@ TEST_F(AsyncClientChannelDisconnectTest,
       {.handle = kConnectionHandle,
        .local_cid = kCid,
        .remote_cid = kCid,
-       .payload_from_controller_fn =
-           [this](multibuf::MultiBuf&&) {
-             BlockInCallback();
-             callbacks_.fetch_add(1);
-             return std::nullopt;
-           },
+       .payload_from_controller_fn = [this](multibuf::MultiBuf&&) {
+         BlockInCallback();
+         callbacks_.fetch_add(1);
+         return std::nullopt;
+       },
        .event_fn = [this](L2capChannelEvent) { callbacks_.fetch_add(1); }});
   replacement_ = BuildBasicL2capChannel(
       proxy_,
       {.handle = kConnectionHandle,
        .local_cid = kReplacementCid,
        .remote_cid = kReplacementCid,
-       .payload_from_controller_fn =
-           [this](multibuf::MultiBuf&&) {
-             replacement_callbacks_.fetch_add(1);
-             return std::nullopt;
-           },
-       .event_fn =
-           [this](L2capChannelEvent) { replacement_callbacks_.fetch_add(1); }});
+       .payload_from_controller_fn = [this](multibuf::MultiBuf&&) {
+         replacement_callbacks_.fetch_add(1);
+         return std::nullopt;
+       },
+       .event_fn = [this](L2capChannelEvent) {
+         replacement_callbacks_.fetch_add(1);
+       }});
 
   DisconnectWhileCallbackBlocked(
       [this] { SendRxPdu(); },
@@ -7135,13 +7128,12 @@ TEST_F(AsyncClientChannelDisconnectTest,
       {.handle = kConnectionHandle,
        .local_cid = kCid,
        .remote_cid = kCid,
-       .payload_from_controller_fn =
-           [this](multibuf::MultiBuf&&) {
-             callbacks_.fetch_add(1);
-             // Must not wait for this callback, which is still running.
-             channel_.reset();
-             return std::nullopt;
-           },
+       .payload_from_controller_fn = [this](multibuf::MultiBuf&&) {
+         callbacks_.fetch_add(1);
+         // Must not wait for this callback, which is still running.
+         channel_.reset();
+         return std::nullopt;
+       },
        .event_fn = [this](L2capChannelEvent) { callbacks_.fetch_add(1); }});
 
   // The first PDU's callback destroys the channel, so the second PDU and the
@@ -7327,24 +7319,23 @@ class ClientChannelDisconnectTest : public ProxyHostTest {
 
   void InitChannel(Function<void()> on_event = nullptr) {
     on_event_ = std::move(on_event);
-    channel_ = BuildBasicL2capChannel(proxy_,
-                                      {.handle = kConnectionHandle,
-                                       .local_cid = kCid,
-                                       .remote_cid = kCid,
-                                       .payload_from_controller_fn =
-                                           [this](multibuf::MultiBuf&&) {
-                                             callbacks_.fetch_add(1);
-                                             callback_entered_.release();
-                                             release_callback_.acquire();
-                                             return std::nullopt;
-                                           },
-                                       .event_fn =
-                                           [this](L2capChannelEvent) {
-                                             callbacks_.fetch_add(1);
-                                             if (on_event_) {
-                                               on_event_();
-                                             }
-                                           }});
+    channel_ = BuildBasicL2capChannel(
+        proxy_,
+        {.handle = kConnectionHandle,
+         .local_cid = kCid,
+         .remote_cid = kCid,
+         .payload_from_controller_fn = [this](multibuf::MultiBuf&&) {
+           callbacks_.fetch_add(1);
+           callback_entered_.release();
+           release_callback_.acquire();
+           return std::nullopt;
+         },
+         .event_fn = [this](L2capChannelEvent) {
+           callbacks_.fetch_add(1);
+           if (on_event_) {
+             on_event_();
+           }
+         }});
   }
 
   // Blocks an Rx callback of `channel_` on one thread, then runs `disconnect`

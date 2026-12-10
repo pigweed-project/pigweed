@@ -187,36 +187,19 @@ fsys::BondingData MakeTestBond(bt::PeerId id, fbt::Address address) {
 // and a valid LE bond structure with LTK.
 fsys::BondingData MakeTestBondWithLtk(bt::PeerId id, fbt::Address address) {
   fsys::BondingData bond = MakeTestBond(id, address);
-  auto ltk = fsys::Ltk{.key =
-                           fsys::PeerKey{
-                               .security =
-                                   fsys::SecurityProperties{
-                                       .authenticated = true,
-                                       .secure_connections = true,
-                                       .encryption_key_size = 16,
-                                   },
-                               .data =
-                                   fsys::Key{
-                                       .value = {1,
-                                                 2,
-                                                 3,
-                                                 4,
-                                                 5,
-                                                 6,
-                                                 7,
-                                                 8,
-                                                 9,
-                                                 10,
-                                                 11,
-                                                 12,
-                                                 13,
-                                                 14,
-                                                 15,
-                                                 16},
-                                   },
-                           },
-                       .ediv = 0,
-                       .rand = 0};
+  auto ltk = fsys::Ltk{
+      .key = fsys::PeerKey{
+          .security = fsys::SecurityProperties{
+              .authenticated = true,
+              .secure_connections = true,
+              .encryption_key_size = 16,
+          },
+          .data = fsys::Key{
+              .value = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+          },
+      },
+      .ediv = 0,
+      .rand = 0};
   fsys::LeBondData le;
   le.set_peer_ltk(ltk);
   le.set_local_ltk(ltk);
@@ -1511,16 +1494,14 @@ TEST_F(HostServerTest, RestoreBondsBredrOnlySuccess) {
 
   fsys::BredrBondData bredr;
   bredr.set_link_key(fsys::PeerKey{
-      .security =
-          fsys::SecurityProperties{
-              .authenticated = true,
-              .secure_connections = true,
-              .encryption_key_size = 16,
-          },
-      .data =
-          fsys::Key{
-              .value = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
-          },
+      .security = fsys::SecurityProperties{
+          .authenticated = true,
+          .secure_connections = true,
+          .encryption_key_size = 16,
+      },
+      .data = fsys::Key{
+          .value = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+      },
   });
   constexpr bt::UUID kServiceId = bt::sdp::profile::kAudioSink;
   bredr.set_services({fidl_helpers::UuidToFidl(kServiceId)});
@@ -1540,16 +1521,14 @@ TEST_F(HostServerTest, RestoreBondsBredrOnlySuccess) {
 TEST_F(HostServerTest, RestoreBondsDualModeSuccess) {
   fsys::BondingData bond = MakeTestBond(kTestId, kTestFidlAddrPublic);
   auto key = fsys::PeerKey{
-      .security =
-          fsys::SecurityProperties{
-              .authenticated = true,
-              .secure_connections = true,
-              .encryption_key_size = 16,
-          },
-      .data =
-          fsys::Key{
-              .value = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
-          },
+      .security = fsys::SecurityProperties{
+          .authenticated = true,
+          .secure_connections = true,
+          .encryption_key_size = 16,
+      },
+      .data = fsys::Key{
+          .value = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+      },
   };
   auto ltk = fsys::Ltk{.key = key, .ediv = 0, .rand = 0};
   fsys::LeBondData le;
@@ -1583,16 +1562,14 @@ TEST_F(HostServerTest, RestoreBondsDeviceClass) {
 
   fsys::BredrBondData bredr;
   bredr.set_link_key(fsys::PeerKey{
-      .security =
-          fsys::SecurityProperties{
-              .authenticated = true,
-              .secure_connections = true,
-              .encryption_key_size = 16,
-          },
-      .data =
-          fsys::Key{
-              .value = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
-          },
+      .security = fsys::SecurityProperties{
+          .authenticated = true,
+          .secure_connections = true,
+          .encryption_key_size = 16,
+      },
+      .data = fsys::Key{
+          .value = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+      },
   });
   bond.set_bredr_bond(std::move(bredr));
 
@@ -1720,12 +1697,11 @@ TEST_F(HostServerTest, OnNewBondingData) {
   const bt::sm::LTK kTestLtk(kTestSecurity,
                              bt::hci_spec::LinkKey(kTestKeyValue, 0, 0));
   const fsys::PeerKey kTestKeyFidl{
-      .security =
-          fsys::SecurityProperties{
-              .authenticated = true,
-              .secure_connections = true,
-              .encryption_key_size = 16,
-          },
+      .security = fsys::SecurityProperties{
+          .authenticated = true,
+          .secure_connections = true,
+          .encryption_key_size = 16,
+      },
       .data = fsys::Key{.value = kTestKeyValue},
   };
   const fsys::Ltk kTestLtkFidl{.key = kTestKeyFidl, .ediv = 0, .rand = 0};

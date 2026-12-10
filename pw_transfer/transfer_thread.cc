@@ -433,13 +433,12 @@ void TransferThread::HandleEvent(const internal::Event& event) {
       for (ServerContext& server_context : server_transfers_) {
         server_context.HandleEvent(Event{
             .type = EventType::kServerEndTransfer,
-            .end_transfer =
-                EndTransferEvent{
-                    .id_type = IdentifierType::Session,
-                    .id = server_context.session_id(),
-                    .status = Status::Aborted().code(),
-                    .send_status_chunk = false,
-                },
+            .end_transfer = EndTransferEvent{
+                .id_type = IdentifierType::Session,
+                .id = server_context.session_id(),
+                .status = Status::Aborted().code(),
+                .send_status_chunk = false,
+            },
         });
       }
 
@@ -447,13 +446,12 @@ void TransferThread::HandleEvent(const internal::Event& event) {
       for (ClientContext& client_context : client_transfers_) {
         client_context.HandleEvent(Event{
             .type = EventType::kClientEndTransfer,
-            .end_transfer =
-                EndTransferEvent{
-                    .id_type = IdentifierType::Session,
-                    .id = client_context.session_id(),
-                    .status = Status::Aborted().code(),
-                    .send_status_chunk = false,
-                },
+            .end_transfer = EndTransferEvent{
+                .id_type = IdentifierType::Session,
+                .id = client_context.session_id(),
+                .status = Status::Aborted().code(),
+                .send_status_chunk = false,
+            },
         });
       }
 
@@ -477,13 +475,12 @@ void TransferThread::HandleEvent(const internal::Event& event) {
         if (server_context.handler() == event.remove_transfer_handler) {
           server_context.HandleEvent(Event{
               .type = EventType::kServerEndTransfer,
-              .end_transfer =
-                  EndTransferEvent{
-                      .id_type = IdentifierType::Session,
-                      .id = server_context.session_id(),
-                      .status = Status::Aborted().code(),
-                      .send_status_chunk = false,
-                  },
+              .end_transfer = EndTransferEvent{
+                  .id_type = IdentifierType::Session,
+                  .id = server_context.session_id(),
+                  .status = Status::Aborted().code(),
+                  .send_status_chunk = false,
+              },
           });
         }
       }

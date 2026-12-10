@@ -196,17 +196,16 @@ ServerSettingsFrame MakeServerSettingsFrame() {
           .flags = 0,
           .stream_id = 0,
       }),
-      .settings =
+      .settings = {
           {
-              {
-                  .id = ToNetworkOrder(SETTINGS_HEADER_TABLE_SIZE),
-                  .value = ToNetworkOrder(kHpackDynamicHeaderTableSize),
-              },
-              {
-                  .id = ToNetworkOrder(SETTINGS_MAX_CONCURRENT_STREAMS),
-                  .value = ToNetworkOrder(kMaxConcurrentStreams),
-              },
+              .id = ToNetworkOrder(SETTINGS_HEADER_TABLE_SIZE),
+              .value = ToNetworkOrder(kHpackDynamicHeaderTableSize),
           },
+          {
+              .id = ToNetworkOrder(SETTINGS_MAX_CONCURRENT_STREAMS),
+              .value = ToNetworkOrder(kMaxConcurrentStreams),
+          },
+      },
   };
 }
 

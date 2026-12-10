@@ -58,10 +58,10 @@ class ComponentTest : public ::testing::Test {
         .source = component_testing::ParentRef(),
         .targets = {component_testing::ChildRef{kChildName}}});
     builder.AddRoute(component_testing::Route{
-        .capabilities = {component_testing::Service{fhb::EmulatorService::Name},
-                         component_testing::Service{fhb::Service::Name},
-                         component_testing::Service{
-                             fhb::VirtualControllerService::Name}},
+        .capabilities = {
+            component_testing::Service{fhb::EmulatorService::Name},
+            component_testing::Service{fhb::Service::Name},
+            component_testing::Service{fhb::VirtualControllerService::Name}},
         .source = component_testing::ChildRef{kChildName},
         .targets = {component_testing::ParentRef()}});
     realm_.emplace(builder.Build(loop_.dispatcher()));

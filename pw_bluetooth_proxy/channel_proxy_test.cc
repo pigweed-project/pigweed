@@ -80,25 +80,22 @@ class ChannelProxyTest : public ProxyHostTest {
             {.handle = connection_handle,
              .local_cid = 201,
              .remote_cid = 301,
-             .event_fn =
-                 [&shared_event_fn](L2capChannelEvent event) {
-                   shared_event_fn(event);
-                 }}),
+             .event_fn = [&shared_event_fn](L2capChannelEvent event) {
+               shared_event_fn(event);
+             }}),
         BuildCoc(proxy,
                  {.handle = connection_handle,
                   .local_cid = 202,
                   .remote_cid = 302,
-                  .event_fn =
-                      [&shared_event_fn](L2capChannelEvent event) {
-                        shared_event_fn(event);
-                      }}),
+                  .event_fn = [&shared_event_fn](L2capChannelEvent event) {
+                    shared_event_fn(event);
+                  }}),
         BuildGattNotifyChannel(
             proxy,
             {.handle = connection_handle,
-             .event_fn =
-                 [&shared_event_fn](L2capChannelEvent event) {
-                   shared_event_fn(event);
-                 }}),
+             .event_fn = [&shared_event_fn](L2capChannelEvent event) {
+               shared_event_fn(event);
+             }}),
         BuildBasicModeChannelProxy(
             proxy,
             {.connection_handle = ConnectionHandle{connection_handle},

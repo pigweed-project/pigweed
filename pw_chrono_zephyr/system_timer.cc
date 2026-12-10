@@ -56,11 +56,10 @@ void HandleTimerWork(k_work* item) {
 }
 
 SystemTimer::SystemTimer(ExpiryCallback&& callback)
-    : native_type_{.work_wrapper =
-                       {
-                           .work = {},
-                           .owner = nullptr,
-                       },
+    : native_type_{.work_wrapper = {
+                       .work = {},
+                       .owner = nullptr,
+                   },
                    .mutex = {},
                    .expiry_deadline = SystemClock::time_point::max(),
                    .user_callback = std::move(callback)} {
