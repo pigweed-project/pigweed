@@ -15,9 +15,8 @@
 
 #include <stdint.h>
 
-#define configSUPPORT_DYNAMIC_ALLOCATION 1
+#define configSUPPORT_DYNAMIC_ALLOCATION 0
 #define configSUPPORT_STATIC_ALLOCATION 1
-#define configTOTAL_HEAP_SIZE ((size_t)(24 * 1024))
 
 #define configUSE_16_BIT_TICKS 0
 #define configUSE_CO_ROUTINES 0
@@ -30,7 +29,7 @@
 #define configUSE_TICK_HOOK 0
 #define configUSE_TIMERS 1
 #define configUSE_TRACE_FACILITY 1
-#define configUSE_MALLOC_FAILED_HOOK 1
+#define configUSE_MALLOC_FAILED_HOOK 0
 
 #define configCHECK_FOR_STACK_OVERFLOW 2
 #define configCPU_CLOCK_HZ (12000000UL)

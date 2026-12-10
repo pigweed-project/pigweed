@@ -178,7 +178,6 @@ platform(
         "//pw_interrupt_cortex_m:compatible",
         ":freertos_config_cv",
         "@freertos//:port_ARM_CM3",
-        "@freertos//:malloc_heap_4",
         "@freertos//:disable_task_statics",
     ],
     flags = flags_from_dict(FREERTOS_FLAGS | {
