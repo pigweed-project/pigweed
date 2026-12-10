@@ -19,11 +19,57 @@ import logging
 import os
 import pathlib
 import shutil
+import subprocess
 from typing import Sequence
 
 from pw_env_setup import config_file
 
 _LOG: logging.Logger = logging.getLogger(__name__)
+
+
+def ensure_go_in_env(package_root: pathlib.Path) -> dict[str, str]:
+    """Ensures a Go toolchain is on PATH, installing from CIPD if needed."""
+    env = os.environ.copy()
+    if shutil.which('go', path=env.get('PATH')):
+        return env
+
+    go_root = package_root / 'go'
+    go_bin_dirs = (go_root / 'bin', go_root)
+    if not any(
+        shutil.which('go', path=str(d)) for d in go_bin_dirs if d.is_dir()
+    ):
+        cipd = shutil.which('cipd', path=env.get('PATH'))
+        if not cipd and 'PW_CIPD_INSTALL_DIR' in env:
+            cipd = shutil.which('cipd', path=env['PW_CIPD_INSTALL_DIR'])
+        if not cipd:
+            raise FileNotFoundError(
+                'Neither "go" nor "cipd" was found on PATH; cannot install Go.'
+            )
+        go_root.mkdir(parents=True, exist_ok=True)
+        service_account = env.get('PW_CIPD_SERVICE_ACCOUNT_JSON')
+        extra_args = (
+            ['-service-account-json', service_account]
+            if service_account
+            else []
+        )
+        subprocess.check_call([cipd, 'init', '-force', str(go_root)])
+        subprocess.check_call(
+            [
+                cipd,
+                'install',
+                'infra/3pp/tools/go/${platform}',
+                '-root',
+                str(go_root),
+                '-force',
+                *extra_args,
+            ]
+        )
+
+    path_entries = [str(d) for d in go_bin_dirs if d.is_dir()]
+    if env.get('PATH'):
+        path_entries.append(env['PATH'])
+    env['PATH'] = os.pathsep.join(path_entries)
+    return env
 
 
 class Package:

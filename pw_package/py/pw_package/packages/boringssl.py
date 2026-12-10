@@ -16,6 +16,7 @@
 import os
 import pathlib
 import subprocess
+import sys
 from typing import Sequence
 import pw_package.git_repo
 import pw_package.package_manager
@@ -61,7 +62,13 @@ class BoringSSL(pw_package.package_manager.Package):
         script = repo_path / 'util' / 'generate_build_files.py'
         if not os.path.exists(script):
             raise FileNotFoundError('Fail to find generate_build_files.py')
-        subprocess.run(['python', script, 'gn'], cwd=path)
+        env = pw_package.package_manager.ensure_go_in_env(path.parent.resolve())
+        subprocess.run(
+            [sys.executable, script, 'gn'],
+            cwd=path,
+            env=env,
+            check=True,
+        )
 
         # TODO(zyecheng): Add install logic for chromium certificate verifier.
 

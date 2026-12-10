@@ -164,7 +164,6 @@ class TestCipdSetupUpdate(unittest.TestCase):
             Path('python311.json'),
             Path('doxygen.json'),
             Path('flatc.json'),
-            Path('go.json'),
             Path('host_tools.json'),
             Path('kythe.json'),
             Path('luci.json'),

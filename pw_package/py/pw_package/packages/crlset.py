@@ -62,10 +62,12 @@ class CRLSet(pw_package.package_manager.Package):
         self._crlset_tools.install(crlset_tools_repo_path(path))
 
         # Build the go tool
+        env = pw_package.package_manager.ensure_go_in_env(path.parent.resolve())
         subprocess.run(
             ['go', 'build', '-o', crlset_exec_path(path), 'crlset.go'],
             check=True,
             cwd=crlset_tools_repo_path(path),
+            env=env,
         )
 
         crlset_tools_exec = crlset_exec_path(path)

@@ -62,3 +62,9 @@ pw_py_test(
     srcs = ["git_repo_test.py"],
     deps = [":pw_package"],
 )
+
+pw_py_test(
+    name = "package_manager_test",
+    srcs = ["package_manager_test.py"],
+    deps = [":pw_package"],
+)
