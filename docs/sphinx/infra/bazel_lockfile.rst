@@ -74,42 +74,31 @@ Bazel is running on.
 
 Automated Tryjobs
 =================
-Fortunately, we have tryjob builders to help with the platform-specific
-updates, though they are not run automatically. You must manually trigger them
-through the Gerrit UI.
+The ``pigweed-linux-bazel-lockfile`` and ``pigweed-mac-arm-bazel-lockfile``
+tryjobs run automatically in CQ to verify that all checked-in lockfiles are
+up to date across host platforms.
 
-#. Upload your change to Gerrit.
-#. Use the **Choose Tryjobs** link to add the lockfile tryjobs.
+#. Upload your change to Gerrit and run CQ (``Commit-Queue+1``).
 
-   * ``pigweed-linux-bazel-lockfile``
-   * ``pigweed-mac-arm-bazel-lockfile``
-
-   .. image:: https://www.gstatic.com/pigweed/gerrit_choose_tryjobs.png
-      :width: 800
-      :alt: Choose Tryjobs link in Gerrit
-
-#. If any jobs fail, the post-failure **logs** step will contain a
-   **git_diff.txt** file with the patch that is needed.
-
-   You can easily apply the patch locally by running the command just below,
-   updating the ``$BBID`` value to the BuildBucket ID for your failure:
+#. If either tryjob fails, its **lockfile_check** step writes the needed patch
+   to **git_diff.txt** under **logs**. Apply it locally by setting ``$BBID`` to
+   the BuildBucket ID of the failing build:
 
    .. code-block:: console
 
       $ curl https://logs.chromium.org/logs/pigweed/buildbucket/cr-buildbucket/$BBID/+/u/lockfile_check/logs/git_diff.txt/git_diff.txt?format=raw | git apply
 
    .. tip::
-      Here is an example of constraints tryjob failure:
+      Here is an example of a lockfile tryjob failure:
 
       * https://ci.chromium.org/b/8690767152267268145
 
       The ``8690767152267268145`` in the URL is the BuildBucket ID.
 
-   You can then upload a new patchset to Gerrit with the updates from the
-   failing builds. Note that failures from each of the tryjobs may result in
-   overlapping changes to the ``MODULE.bazel.lockfile``. You may want to only
-   apply the changes from one of the targets, then re-run to get any additional
-   changes needed from the remaining targets.
+   Upload a new patchset with the updated ``MODULE.bazel.lock`` files. If both
+   tryjobs fail, their diffs may touch overlapping sections of the same
+   lockfile—apply one diff first, upload, and re-run CQ to pick up any
+   remaining platform updates cleanly.
 
-#. If the job passes, the lockfile is already up to date on this host platform
-   and no patching is necessary!
+#. Once both jobs pass, all checked-in lockfiles are up to date for both host
+   platforms.
