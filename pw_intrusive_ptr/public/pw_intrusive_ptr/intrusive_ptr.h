@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "pw_intrusive_ptr/recyclable.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -38,7 +39,7 @@ namespace pw {
 // is a subclass from `RefCounted` - it is guaranteed to have atomic reference
 // counter operations.
 template <typename T>
-class IntrusivePtr final {
+class PW_ATTRIBUTE_OWNER IntrusivePtr final {
  public:
   using element_type = T;
 
@@ -111,13 +112,13 @@ class IntrusivePtr final {
 
   void swap(IntrusivePtr& other) { std::swap(ptr_, other.ptr_); }
 
-  T* get() const { return ptr_; }
+  T* get() const PW_ATTRIBUTE_LIFETIME_BOUND { return ptr_; }
 
   int32_t use_count() const { return ptr_ ? ptr_->ref_count() : 0; }
 
-  T& operator*() const { return *ptr_; }
+  T& operator*() const PW_ATTRIBUTE_LIFETIME_BOUND { return *ptr_; }
 
-  T* operator->() const { return ptr_; }
+  T* operator->() const PW_ATTRIBUTE_LIFETIME_BOUND { return ptr_; }
 
   explicit operator bool() const { return ptr_; }
 

@@ -32,7 +32,10 @@ pw_source_set("pw_intrusive_ptr") {
   ]
   sources = [ "ref_counted_base.cc" ]
   deps = [ "$dir_pw_assert" ]
-  public_deps = [ ":pw_recyclable" ]
+  public_deps = [
+    ":pw_recyclable",
+    dir_pw_preprocessor,
+  ]
 }
 
 pw_source_set("pw_recyclable") {
@@ -46,7 +49,11 @@ pw_test_group("tests") {
 
 pw_test("intrusive_ptr_test") {
   sources = [ "intrusive_ptr_test.cc" ]
-  deps = [ ":pw_intrusive_ptr" ]
+  deps = [
+    ":pw_intrusive_ptr",
+    dir_pw_preprocessor,
+  ]
+  negative_compilation_tests = true
 
   # TODO: b/260624583 - Fix this for //targets/rp2040
   enable_if = pw_build_EXECUTABLE_TARGET_TYPE != "pico_executable"

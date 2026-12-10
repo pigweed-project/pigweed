@@ -35,7 +35,10 @@ cc_library(
     ],
     implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
-    deps = [":pw_recyclable"],
+    deps = [
+        ":pw_recyclable",
+        "//pw_preprocessor",
+    ],
 )
 
 cc_library(
@@ -52,12 +55,16 @@ pw_cc_test(
         "intrusive_ptr_test.cc",
     ],
     features = ["-ctad_warnings"],
+    has_nc_test = True,
     # TODO: b/260624583 - Fix this for rp2040
     target_compatible_with = select({
         "//pw_build/constraints/chipset:rp2040": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
-    deps = [":pw_intrusive_ptr"],
+    deps = [
+        ":pw_intrusive_ptr",
+        "//pw_preprocessor",
+    ],
 )
 
 pw_cc_test(

@@ -17,7 +17,9 @@
 #include <cstdint>
 #include <utility>
 
+#include "pw_compilation_testing/negative_compilation.h"
 #include "pw_intrusive_ptr/ref_counted.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_unit_test/framework.h"
 
 namespace pw {
@@ -454,6 +456,47 @@ TEST_F(IntrusivePtrTest, UseCountForNullPtr) {
   ptr = nullptr;
   EXPECT_EQ(ptr.use_count(), 0);
 }
+
+#if PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
+#if PW_NC_TEST(ReturnDanglingGet)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] TestItem* ReturnDanglingGet() {
+  IntrusivePtr<TestItem> ptr(new TestItem());
+  return ptr.get();
+}
+#elif PW_NC_TEST(ReturnDanglingDeref)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] TestItem& ReturnDanglingDeref() {
+  IntrusivePtr<TestItem> ptr(new TestItem());
+  return *ptr;
+}
+#elif PW_NC_TEST(ReturnDanglingArrow)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] TestItem* ReturnDanglingArrow() {
+  IntrusivePtr<TestItem> ptr(new TestItem());
+  return ptr.operator->();
+}
+#endif  // PW_NC_TEST
+
+#if defined(__clang__) && defined(__has_warning)
+#if __has_warning("-Wlifetime-safety")
+PW_MODIFY_DIAGNOSTICS_PUSH();
+PW_MODIFY_DIAGNOSTIC_CLANG(error, "-Wlifetime-safety");
+#if PW_NC_TEST(UseAfterScopeIntrusivePtr)
+PW_NC_EXPECT_CLANG("Wlifetime-safety-use-after-scope");
+[[maybe_unused]] int32_t UseAfterScopeIntrusivePtr() {
+  TestItem* raw = nullptr;
+  {
+    IntrusivePtr<TestItem> ptr(new TestItem(7));
+    raw = ptr.get();
+  }
+  return raw->first;
+}
+#endif  // PW_NC_TEST
+PW_MODIFY_DIAGNOSTICS_POP();
+#endif  // __has_warning("-Wlifetime-safety")
+#endif  // defined(__clang__) && defined(__has_warning)
+#endif  // PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
 
 }  // namespace
 }  // namespace pw

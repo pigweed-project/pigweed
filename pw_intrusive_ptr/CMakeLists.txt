@@ -24,6 +24,7 @@ pw_add_library(pw_intrusive_ptr STATIC
     public
   PUBLIC_DEPS
     pw_assert
+    pw_preprocessor
   SOURCES
     ref_counted_base.cc
 )
@@ -32,7 +33,9 @@ pw_add_test(pw_intrusive_ptr.intrusive_ptr_test
   SOURCES
     intrusive_ptr_test.cc
   PRIVATE_DEPS
+    pw_compilation_testing._pigweed_only_negative_compilation
     pw_intrusive_ptr
+    pw_preprocessor
   GROUPS
     modules
     pw_intrusive_ptr
