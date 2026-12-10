@@ -54,6 +54,15 @@ if (dir_pw_third_party_freertos == "") {
       "-Wno-int-in-bool-context",
       "-Wno-redundant-decls",
     ]
+    if (defined(pw_toolchain_SCOPE.cc) &&
+        get_path_info(pw_toolchain_SCOPE.cc, "file") == "clang") {
+      cflags += [
+        # TODO: b/595302570 - Remove -Wno-unknown-warning-option after the
+        # Clang toolchain roll lands.
+        "-Wno-unknown-warning-option",
+        "-Wno-unsequenced-volatile",
+      ]
+    }
     visibility = [ ":*" ]
   }
 

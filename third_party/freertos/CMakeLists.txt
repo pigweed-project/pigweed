@@ -28,6 +28,10 @@ pw_add_library(pw_third_party.freertos.disable_warnings INTERFACE
   PUBLIC_COMPILE_OPTIONS
     -Wno-unused-parameter
     -Wno-cast-qual
+    # TODO: b/595302570 - Remove -Wno-unknown-warning-option after the Clang
+    # toolchain roll lands.
+    $<$<C_COMPILER_ID:Clang>:-Wno-unknown-warning-option>
+    $<$<C_COMPILER_ID:Clang>:-Wno-unsequenced-volatile>
 )
 
 # If FreeRTOS is not configured, a script that displays an error message is used
