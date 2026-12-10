@@ -128,7 +128,8 @@ class DmaUartMcuxpresso final : public Uart {
       std::optional<chrono::SystemClock::duration> timeout) override
       PW_LOCKS_EXCLUDED(interrupt_lock_);
   size_t DoConservativeReadAvailable() override;
-  Status DoClearPendingReceiveBytes() override;
+  Status DoClearPendingReceiveBytes() override
+      PW_LOCKS_EXCLUDED(interrupt_lock_);
   Status DoFlushOutput() override;
 
   // Helper functions
@@ -138,6 +139,8 @@ class DmaUartMcuxpresso final : public Uart {
   void TriggerReadDma() PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
   void TriggerWriteDma() PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
 
+  size_t GetInFlightReceiveBytesLockHeld()
+      PW_EXCLUSIVE_LOCKS_REQUIRED(interrupt_lock_);
   StatusWithSize TransferGetReceiveDMACount()
       PW_LOCKS_EXCLUDED(interrupt_lock_);
   StatusWithSize TransferGetReceiveDMACountLockHeld()

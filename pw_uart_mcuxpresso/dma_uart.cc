@@ -279,16 +279,32 @@ void DmaUartMcuxpresso::TxRxCompletionCallback(USART_Type* /* base */,
   }
 }
 
+size_t DmaUartMcuxpresso::GetInFlightReceiveBytesLockHeld() {
+  uint32_t count = 0;
+  status_t status = USART_TransferGetReceiveCountDMA(
+      config_.usart_base, &uart_dma_handle_, &count);
+  size_t in_flight_bytes = count;
+  if (status == kStatus_NoTransferInProgress ||
+      in_flight_bytes > rx_data_.transfer.dataSize) {
+    // On SMP systems, the RX completion ISR may mark the handle idle before it
+    // acquires interrupt_lock_. Also, DMA_GetRemainingBytes() reads ACTIVE and
+    // XFERCFG separately and can return DMA_MAX_TRANSFER_COUNT if the transfer
+    // completes between those reads, which underflows count. In both cases the
+    // transfer completed, so all transfer.dataSize bytes are in flight.
+    in_flight_bytes = rx_data_.transfer.dataSize;
+  }
+  return in_flight_bytes;
+}
+
 // Get the amount of bytes that have been received, but haven't been copied yet
 //
 // Note: The caller must ensure that the interrupt handler cannot execute.
 StatusWithSize DmaUartMcuxpresso::TransferGetReceiveDMACountLockHeld() {
-  uint32_t count = 0;
+  if (!initialized_) {
+    return StatusWithSize(0);
+  }
 
-  // If no in-flight transfer is in progress, there is no pending data
-  // available. We have initialized count to 0 to account for that.
-  (void)USART_TransferGetReceiveCountDMA(
-      config_.usart_base, &uart_dma_handle_, &count);
+  size_t count = GetInFlightReceiveBytesLockHeld();
 
   // We must be executing with the interrupt_lock_ held, so that the interrupt
   // handler cannot change data_received.
@@ -716,14 +732,25 @@ Status DmaUartMcuxpresso::DoClearPendingReceiveBytes() {
   if (was_busy) {
     return Status::FailedPrecondition();
   }
-  size_t bytes_pending = rx_data_.data_received - rx_data_.data_copied;
-  if (rx_data_.ring_buffer_read_idx + bytes_pending >=
-      rx_data_.ring_buffer.size_bytes()) {
-    rx_data_.ring_buffer_read_idx -= rx_data_.ring_buffer.size_bytes();
-  }
-  rx_data_.ring_buffer_read_idx += bytes_pending;
 
-  rx_data_.data_copied = rx_data_.data_received;
+  if (!initialized_) {
+    rx_data_.busy.store(false);
+    return OkStatus();
+  }
+
+  {
+    std::lock_guard lock(interrupt_lock_);
+    size_t in_flight_bytes = GetInFlightReceiveBytesLockHeld();
+    rx_data_.ring_buffer_read_idx =
+        rx_data_.ring_buffer_write_idx + in_flight_bytes;
+    PW_DCHECK_UINT_LE(rx_data_.ring_buffer_read_idx,
+                      rx_data_.ring_buffer.size_bytes());
+    if (rx_data_.ring_buffer_read_idx == rx_data_.ring_buffer.size_bytes()) {
+      rx_data_.ring_buffer_read_idx = 0;
+    }
+    rx_data_.data_copied = rx_data_.data_received + in_flight_bytes;
+  }
+
   rx_data_.busy.store(false);
 
   return OkStatus();
