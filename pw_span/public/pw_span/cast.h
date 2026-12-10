@@ -14,6 +14,7 @@
 #pragma once
 
 #include "pw_bytes/alignment.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/internal/config.h"
 #include "pw_span/span.h"
 
@@ -54,7 +55,7 @@ using SpanFromBytes = span<ResultT,
 ///                              provided.
 template <class ResultT, size_t kSourceExtentBytes>
 internal::SpanFromBytes<ResultT, kSourceExtentBytes> span_cast(
-    span<std::byte, kSourceExtentBytes> bytes) {
+    span<std::byte, kSourceExtentBytes> bytes PW_ATTRIBUTE_LIFETIME_BOUND) {
   static_assert(sizeof(ResultT) == 1);
 
   ResultT* const ptr = reinterpret_cast<ResultT*>(bytes.data());
@@ -94,7 +95,8 @@ internal::SpanFromBytes<ResultT, kSourceExtentBytes> span_cast(
 ///                              provided.
 template <class ResultT, size_t kSourceExtentBytes>
 internal::SpanFromBytes<const ResultT, kSourceExtentBytes> span_cast(
-    span<const std::byte, kSourceExtentBytes> bytes) {
+    span<const std::byte, kSourceExtentBytes> bytes
+    PW_ATTRIBUTE_LIFETIME_BOUND) {
   static_assert(sizeof(ResultT) == 1);
 
   const ResultT* const ptr = reinterpret_cast<const ResultT*>(bytes.data());

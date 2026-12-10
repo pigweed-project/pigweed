@@ -69,7 +69,10 @@ pw_source_set("span_asserts") {
 pw_source_set("pw_span") {
   public_configs = [ ":public_config" ]
   public = [ "public/pw_span/span.h" ]
-  public_deps = [ ":config" ]
+  public_deps = [
+    ":config",
+    dir_pw_preprocessor,
+  ]
 
   # Polyfill <cstddef> (std::byte) and <iterator> (std::size(), std::data) if
   # C++17 is not supported.
@@ -95,6 +98,7 @@ pw_source_set("cast") {
     ":config",
     ":pw_span",
     "$dir_pw_bytes:alignment",
+    dir_pw_preprocessor,
   ]
 
   # Only add a dependency on pw_assert if the flag is explicitly enabled.
@@ -108,6 +112,7 @@ pw_test_group("tests") {
     ":pw_span_test",
     ":cast_test",
     ":compatibility_test",
+    ":lifetime_test",
   ]
 }
 
@@ -134,4 +139,14 @@ pw_test("compatibility_test") {
     dir_pw_polyfill,
   ]
   sources = [ "compatibility_test.cc" ]
+}
+
+pw_test("lifetime_test") {
+  deps = [
+    ":cast",
+    ":pw_span",
+    dir_pw_preprocessor,
+  ]
+  sources = [ "lifetime_test.cc" ]
+  negative_compilation_tests = true
 }

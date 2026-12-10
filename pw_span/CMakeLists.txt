@@ -25,6 +25,7 @@ pw_add_library(pw_span INTERFACE
   PUBLIC_DEPS
     pw_assert
     pw_polyfill._standard_library
+    pw_preprocessor
   PRIVATE_DEPS
     pw_span.private_config
 )
@@ -36,6 +37,7 @@ pw_add_library(pw_span.cast INTERFACE
     public
   PUBLIC_DEPS
     pw_bytes.alignment
+    pw_preprocessor
     pw_span
   PRIVATE_DEPS
     pw_span.private_config
@@ -65,6 +67,19 @@ pw_add_test(pw_span.cast_test
   SOURCES
     cast_test.cc
   PRIVATE_DEPS
+    pw_span
+    pw_span.cast
+  GROUPS
+    modules
+    pw_span
+)
+
+pw_add_test(pw_span.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_preprocessor
     pw_span
     pw_span.cast
   GROUPS

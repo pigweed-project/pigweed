@@ -42,6 +42,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/internal/config.h"
 
 // IWYU pragma: private, include "pw_span/span.h"
@@ -52,7 +53,7 @@ namespace pw {
 inline constexpr size_t dynamic_extent = std::numeric_limits<size_t>::max();
 
 template <typename T, size_t Extent = dynamic_extent>
-class span;
+class PW_ATTRIBUTE_VIEW span;
 
 namespace pw_span_internal {
 
@@ -232,7 +233,7 @@ struct ExtentStorage<dynamic_extent> {
 /// lack of exceptions in Chromium.
 // [span], class template span
 template <typename T, size_t Extent>
-class span : public pw_span_internal::ExtentStorage<Extent> {
+class PW_ATTRIBUTE_VIEW span : public pw_span_internal::ExtentStorage<Extent> {
  private:
   using ExtentStorage = pw_span_internal::ExtentStorage<Extent>;
 
@@ -252,7 +253,7 @@ class span : public pw_span_internal::ExtentStorage<Extent> {
     static_assert(Extent == dynamic_extent || Extent == 0, "Invalid Extent");
   }
 
-  constexpr span(T* data, size_t size) noexcept
+  constexpr span(T* data PW_ATTRIBUTE_LIFETIME_BOUND, size_t size) noexcept
       : ExtentStorage(size), data_(data) {
     _PW_SPAN_ASSERT(Extent == dynamic_extent || Extent == size);
   }
@@ -262,7 +263,7 @@ class span : public pw_span_internal::ExtentStorage<Extent> {
 
   // Artificially templatized to break ambiguity for span(ptr, 0).
   template <typename = void>
-  constexpr span(T* begin, T* end) noexcept
+  constexpr span(T* begin PW_ATTRIBUTE_LIFETIME_BOUND, T* end) noexcept
       : span(begin, static_cast<size_t>(end - begin)) {
     // Note: CHECK_LE is not constexpr, hence regular CHECK must be used.
     _PW_SPAN_ASSERT(begin <= end);
@@ -272,20 +273,22 @@ class span : public pw_span_internal::ExtentStorage<Extent> {
       size_t N,
       typename =
           pw_span_internal::EnableIfSpanCompatibleArray<T (&)[N], T, Extent>>
-  constexpr span(T (&array)[N]) noexcept : span(std::data(array), N) {}
+  constexpr span(PW_ATTRIBUTE_LIFETIME_BOUND T (&array)[N]) noexcept
+      : span(std::data(array), N) {}
 
   template <typename U,
             size_t N,
             typename = pw_span_internal::
                 EnableIfSpanCompatibleArray<std::array<U, N>&, T, Extent>>
-  constexpr span(std::array<U, N>& array) noexcept
+  constexpr span(std::array<U, N>& array PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : span(std::data(array), N) {}
 
   template <typename U,
             size_t N,
             typename = pw_span_internal::
                 EnableIfSpanCompatibleArray<const std::array<U, N>&, T, Extent>>
-  constexpr span(const std::array<U, N>& array) noexcept
+  constexpr span(const std::array<U, N>& array
+                 PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : span(std::data(array), N) {}
 
   // Conversion from a container that has compatible std::data() and integral
@@ -426,7 +429,7 @@ class span : public pw_span_internal::ExtentStorage<Extent> {
 // [span.objectrep], views of object representation
 template <typename T, size_t X>
 span<const std::byte, (X == dynamic_extent ? dynamic_extent : sizeof(T) * X)>
-as_bytes(span<T, X> s) noexcept {
+as_bytes(span<T, X> s PW_ATTRIBUTE_LIFETIME_BOUND) noexcept {
   return {reinterpret_cast<const std::byte*>(s.data()), s.size_bytes()};
 }
 
@@ -434,7 +437,7 @@ template <typename T,
           size_t X,
           typename = std::enable_if_t<!std::is_const<T>::value>>
 span<std::byte, (X == dynamic_extent ? dynamic_extent : sizeof(T) * X)>
-as_writable_bytes(span<T, X> s) noexcept {
+as_writable_bytes(span<T, X> s PW_ATTRIBUTE_LIFETIME_BOUND) noexcept {
   return {reinterpret_cast<std::byte*>(s.data()), s.size_bytes()};
 }
 

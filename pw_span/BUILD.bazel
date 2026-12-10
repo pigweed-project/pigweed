@@ -30,6 +30,7 @@ cc_library(
     strip_include_prefix = "public",
     deps = [
         ":config",
+        "//pw_preprocessor",
     ],
 )
 
@@ -43,6 +44,7 @@ cc_library(
         ":config",
         ":pw_span",
         "//pw_bytes:alignment",
+        "//pw_preprocessor",
     ],
 )
 
@@ -84,6 +86,17 @@ pw_cc_test(
         ":cast",
         ":pw_span",
         "//pw_bytes",
+    ],
+)
+
+pw_cc_test(
+    name = "lifetime_test",
+    srcs = ["lifetime_test.cc"],
+    has_nc_test = True,
+    deps = [
+        ":cast",
+        ":pw_span",
+        "//pw_preprocessor",
     ],
 )
 
