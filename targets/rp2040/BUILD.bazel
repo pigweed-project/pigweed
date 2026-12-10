@@ -62,6 +62,7 @@ platform(
         "@pico-sdk//bazel/constraint:rp2040",
         # For toolchain selection.
         "@platforms//cpu:armv6-m",
+        "//pw_atomic:uniprocessor_compatible",
         "//pw_build/constraints/arm:cortex-m0plus",
     ],
     flags = flags_from_dict({
@@ -202,6 +203,7 @@ cc_library(
         # increasing the size of test fixtures such as some in
         # pw_bluetooth_proxy which use it by that amount.
         "PW_UNIT_TEST_CONFIG_MEMORY_POOL_SIZE=49152",
+        "PW_ATOMIC_CONFIG_SMP=0",
         # LINT.ThenChange(//targets/rp2040/config/pigweed_module_config.h)
     ],
 )

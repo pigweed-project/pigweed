@@ -14,11 +14,44 @@
 
 import("//build_overrides/pigweed.gni")
 
+import("$dir_pw_build/module_config.gni")
+import("$dir_pw_build/target_types.gni")
 import("$dir_pw_unit_test/test.gni")
 
+declare_args() {
+  # The build target that overrides the default configuration options for this
+  # module. This should point to a source set that provides defines through a
+  # public config (which may -include a file or add defines directly).
+  pw_atomic_CONFIG = pw_build_DEFAULT_MODULE_CONFIG
+}
+
+pw_source_set("config") {
+  public = [ "pw_atomic_private/config.h" ]
+  public_deps = [ pw_atomic_CONFIG ]
+  visibility = [ ":*" ]
+}
+
+# Uniprocessor-only software `__atomic_*` library using local `PRIMASK`
+# interrupt masking (not SMP-safe). Intended for single-core ARMv6-M targets
+# (`cortex-m0` / `cortex-m0plus`) that lack hardware `LDREX`/`STREX`
+# instructions. Requires defining `PW_ATOMIC_CONFIG_SMP=0`.
+pw_source_set("atomic_cortex_m_single_core") {
+  deps = [
+    ":config",
+    dir_pw_preprocessor,
+  ]
+  sources = [ "atomic_cortex_m_single_core.c" ]
+}
+
+# TODO: b/595365818 - Remove deprecated target once downstream consumers migrate
+# to `:atomic_cortex_m_single_core` and define `PW_ATOMIC_CONFIG_SMP=0`.
 pw_source_set("atomic_cortex_m") {
-  deps = [ dir_pw_preprocessor ]
-  sources = [ "atomic_cortex_m.c" ]
+  deps = [
+    ":config",
+    dir_pw_preprocessor,
+  ]
+  defines = [ "_PW_ATOMIC_ALLOW_UNCONFIGURED_DEPRECATED_ALIAS=1" ]
+  sources = [ "atomic_cortex_m_single_core.c" ]
 }
 
 pw_test_group("tests") {

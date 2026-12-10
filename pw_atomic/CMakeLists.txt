@@ -14,11 +14,40 @@
 
 include($ENV{PW_ROOT}/pw_build/pigweed.cmake)
 
-pw_add_library(pw_atomic.atomic_cortex_m STATIC
+pw_add_module_config(pw_atomic_CONFIG)
+
+pw_add_library(pw_atomic.config INTERFACE
+  HEADERS
+    pw_atomic_private/config.h
+  PUBLIC_INCLUDES
+    .
+  PUBLIC_DEPS
+    ${pw_atomic_CONFIG}
+)
+
+# Uniprocessor-only software `__atomic_*` library using local `PRIMASK`
+# interrupt masking (not SMP-safe). Intended for single-core ARMv6-M targets
+# (`cortex-m0` / `cortex-m0plus`) that lack hardware `LDREX`/`STREX`
+# instructions. Requires defining `PW_ATOMIC_CONFIG_SMP=0`.
+pw_add_library(pw_atomic.atomic_cortex_m_single_core STATIC
   PRIVATE_DEPS
+    pw_atomic.config
     pw_preprocessor
   SOURCES
-    atomic_cortex_m.c
+    atomic_cortex_m_single_core.c
+)
+
+# TODO: b/595365818 - Remove deprecated target once downstream consumers migrate
+# to `pw_atomic.atomic_cortex_m_single_core` and define
+# `PW_ATOMIC_CONFIG_SMP=0`.
+pw_add_library(pw_atomic.atomic_cortex_m STATIC
+  PRIVATE_DEFINES
+    _PW_ATOMIC_ALLOW_UNCONFIGURED_DEPRECATED_ALIAS=1
+  PRIVATE_DEPS
+    pw_atomic.config
+    pw_preprocessor
+  SOURCES
+    atomic_cortex_m_single_core.c
 )
 
 # CMake does not yet support building docs.

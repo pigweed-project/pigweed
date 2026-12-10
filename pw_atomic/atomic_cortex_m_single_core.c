@@ -17,7 +17,29 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "pw_atomic_private/config.h"
 #include "pw_preprocessor/compiler.h"
+
+// This implementation achieves atomicity by masking interrupts on the local
+// core via PRIMASK (`cpsid i`). It is ONLY safe on uniprocessor
+// (single-core) systems and MUST NOT be used on multi-core (SMP) systems
+// where another core can concurrently access the same atomic object.
+#if !defined(PW_ATOMIC_CONFIG_SMP)
+#error \
+    "Define PW_ATOMIC_CONFIG_SMP=0 (via pw_atomic_CONFIG or //pw_atomic:config_override) to confirm single-core usage."
+#elif PW_ATOMIC_CONFIG_SMP != 0
+#error \
+    "pw_atomic/atomic_cortex_m_single_core.c uses local PRIMASK masking and is not SMP-safe."
+#endif
+
+// Cross-check against Zephyr's force-included autoconf.h when building under
+// Zephyr.
+// TODO: b/595366662 - Move OS-specific checks and locking into a
+// facade+backend architecture (Zephyr, FreeRTOS, bare-metal).
+#if defined(__ZEPHYR__) && defined(CONFIG_SMP) && CONFIG_SMP
+#error \
+    "pw_atomic/atomic_cortex_m_single_core.c uses local PRIMASK masking and is not SMP-safe."
+#endif
 
 #ifndef __unused
 #define __unused __attribute__((unused))
@@ -45,11 +67,18 @@ static inline void pw_RestoreInterrupts(uint32_t status) {
 
 static inline uint32_t atomic_lock(__unused const volatile void* ptr) {
   uint32_t save = pw_SaveAndDisableInterrupts();
+  // Full-system barrier (`dmb sy`, supported on ARMv6-M through ARMv8-M)
+  // orders prior memory accesses before the atomic operation
+  // (release/seq_cst) for other system observers such as DMA controllers.
+  __asm__ volatile("dmb sy" ::: "memory");
   return save;
 }
 
 static inline void atomic_unlock(__unused const volatile void* ptr,
                                  uint32_t save) {
+  // Order the atomic operation before subsequent memory accesses
+  // (acquire/seq_cst) before re-enabling interrupts.
+  __asm__ volatile("dmb sy" ::: "memory");
   pw_RestoreInterrupts(save);
 }
 
@@ -84,7 +113,7 @@ _Bool __atomic_test_and_set_c(volatile void* mem, __unused int model) {
 // Whether atomic operations for the given size (and alignment) are lock-free.
 bool __atomic_is_lock_free_c(__unused size_t size,
                              __unused const volatile void* ptr) {
-#if !__ARM_ARCH_6M__
+#if !defined(__ARM_ARCH_6M__) || !__ARM_ARCH_6M__
   if (size == 1 || size == 2 || size == 4) {
     size_t align = size - 1;
     return (((uintptr_t)ptr) & align) == 0;
@@ -110,9 +139,9 @@ void __atomic_store_c(unsigned int size,
                       volatile void* dest,
                       void* src,
                       __unused int model) {
-  uint32_t save = atomic_lock(src);
+  uint32_t save = atomic_lock(dest);
   memcpy((void*)dest, src, size);
-  atomic_unlock(src, save);
+  atomic_unlock(dest, save);
 }
 
 // Atomic compare and exchange operation.  If the value at *ptr is identical
@@ -150,7 +179,7 @@ void __atomic_exchange_c(unsigned int size,
   atomic_unlock(ptr, save);
 }
 
-#if __ARM_ARCH_6M__
+#if defined(__ARM_ARCH_6M__) && __ARM_ARCH_6M__
 #define ATOMIC_OPTIMIZED_CASES           \
   ATOMIC_OPTIMIZED_CASE(1, uint8_t)      \
   ATOMIC_OPTIMIZED_CASE(2, uint16_t)     \

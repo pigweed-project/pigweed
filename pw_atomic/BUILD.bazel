@@ -14,21 +14,65 @@
 
 load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
-load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
+load("//pw_build:compatibility.bzl", "boolean_constraint_value", "incompatible_with_mcu")
 
 package(default_visibility = ["//visibility:public"])
 
 licenses(["notice"])
 
+# Platform constraint confirming single-core (uniprocessor) execution.
+boolean_constraint_value(
+    name = "uniprocessor_compatible",
+)
+
+cc_library(
+    name = "config",
+    hdrs = ["pw_atomic_private/config.h"],
+    visibility = ["//visibility:private"],
+    deps = [":config_override"],
+)
+
+label_flag(
+    name = "config_override",
+    build_setting_default = "//pw_build:default_module_config",
+)
+
+# Uniprocessor-only software `__atomic_*` library using local `PRIMASK`
+# interrupt masking (not SMP-safe). Restricted to ARMv6-M (`cortex-m0` /
+# `cortex-m0plus`), which lacks hardware `LDREX`/`STREX` instructions, on
+# platforms declaring `//pw_atomic:uniprocessor_compatible`.
+cc_library(
+    name = "atomic_cortex_m_single_core",
+    srcs = ["atomic_cortex_m_single_core.c"],
+    local_defines = ["_PW_ATOMIC_BAZEL_UNIPROCESSOR_COMPATIBLE=1"],
+    target_compatible_with = [":uniprocessor_compatible"] + select({
+        "//pw_build/constraints/arm:cortex-m0": [],
+        "//pw_build/constraints/arm:cortex-m0plus": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":config",
+        "//pw_preprocessor",
+    ],
+)
+
+# TODO: b/595365818 - Remove deprecated target once downstream consumers migrate
+# to `:atomic_cortex_m_single_core` and declare
+# `//pw_atomic:uniprocessor_compatible`.
 cc_library(
     name = "atomic_cortex_m",
-    srcs = ["atomic_cortex_m.c"],
+    srcs = ["atomic_cortex_m_single_core.c"],
+    deprecation = "Use //pw_atomic:atomic_cortex_m_single_core instead.",
+    local_defines = ["_PW_ATOMIC_ALLOW_UNCONFIGURED_DEPRECATED_ALIAS=1"],
     target_compatible_with = select({
         "//pw_build/constraints/arm:cortex-m0": [],
         "//pw_build/constraints/arm:cortex-m0plus": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    deps = ["//pw_preprocessor"],
+    deps = [
+        ":config",
+        "//pw_preprocessor",
+    ],
 )
 
 sphinx_docs_library(

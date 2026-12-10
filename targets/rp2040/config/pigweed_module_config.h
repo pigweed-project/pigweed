@@ -26,4 +26,7 @@
 // the size of test fixtures such as some in pw_bluetooth_proxy which use it by
 // that amount.
 #define PW_UNIT_TEST_CONFIG_MEMORY_POOL_SIZE 49152
+
+// Confirm single-core execution for pw_atomic uniprocessor helpers.
+#define PW_ATOMIC_CONFIG_SMP 0
 // LINT.ThenChange(//targets/rp2040/BUILD.bazel)
