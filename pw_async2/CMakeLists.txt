@@ -38,6 +38,8 @@ pw_add_test(pw_async2.poll_test
   PRIVATE_DEPS
     pw_async2
     pw_async2.testing
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_preprocessor
 )
 
 pw_add_library(pw_async2 STATIC
@@ -308,6 +310,7 @@ pw_add_library(pw_async2.box INTERFACE
   PUBLIC_DEPS
     pw_allocator
     pw_async2
+    pw_preprocessor
   PUBLIC_INCLUDES
     public
 )

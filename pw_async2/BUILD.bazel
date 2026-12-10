@@ -31,8 +31,10 @@ licenses(["notice"])
 pw_cc_test(
     name = "poll_test",
     srcs = ["poll_test.cc"],
+    has_nc_test = True,
     deps = [
         ":pw_async2",
+        "//pw_preprocessor",
         "//pw_result",
     ],
 )
@@ -565,6 +567,7 @@ cc_library(
     deps = [
         ":pw_async2",
         "//pw_allocator",
+        "//pw_preprocessor",
     ],
 )
 

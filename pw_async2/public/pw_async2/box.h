@@ -20,6 +20,8 @@
 #include "pw_assert/assert.h"
 #include "pw_async2/poll.h"
 #include "pw_async2/task.h"
+#include "pw_preprocessor/compiler.h"
+
 namespace pw::async2 {
 
 namespace internal {
@@ -62,7 +64,7 @@ class BoxedFutureImpl final : public BoxedFutureBase<T> {
 /// `pw::Allocator`. This hides the concrete type of the future, which is
 /// useful when storing or returning futures of different concrete types.
 template <typename T>
-class BoxedFuture final {
+class PW_ATTRIBUTE_OWNER BoxedFuture final {
  public:
   using value_type = T;
 

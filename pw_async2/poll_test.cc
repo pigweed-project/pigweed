@@ -20,6 +20,8 @@
 #include <utility>
 
 #include "pw_async2/try.h"
+#include "pw_compilation_testing/negative_compilation.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_unit_test/framework.h"
 
@@ -406,6 +408,47 @@ TEST(TryReadyAssign, MoveOnlyIsPending) {
   auto poll = TryReadyAssignMoveOnly(kDoPend);
   ASSERT_TRUE(poll.IsPending());
 }
+
+#if PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
+#if PW_NC_TEST(ReturnDanglingPollValue)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] int& ReturnDanglingPollValue() {
+  Poll<int> p = Ready(42);
+  return p.value();
+}
+#elif PW_NC_TEST(ReturnDanglingPollVoidValue)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] ReadyType& ReturnDanglingPollVoidValue() {
+  Poll<> p = Ready();
+  return p.value();
+}
+#elif PW_NC_TEST(ReturnDanglingPollVoidArrow)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] ReadyType* ReturnDanglingPollVoidArrow() {
+  Poll<> p = Ready();
+  return p.operator->();
+}
+#endif  // PW_NC_TEST
+
+#if defined(__clang__) && defined(__has_warning)
+#if __has_warning("-Wlifetime-safety")
+PW_MODIFY_DIAGNOSTICS_PUSH();
+PW_MODIFY_DIAGNOSTIC_CLANG(error, "-Wlifetime-safety");
+#if PW_NC_TEST(UseAfterScopePollValue)
+PW_NC_EXPECT_CLANG("Wlifetime-safety-use-after-scope");
+[[maybe_unused]] int UseAfterScopePollValue() {
+  const int* ptr = nullptr;
+  {
+    Poll<int> p = Ready(42);
+    ptr = &p.value();
+  }
+  return *ptr;
+}
+#endif  // PW_NC_TEST
+PW_MODIFY_DIAGNOSTICS_POP();
+#endif  // __has_warning("-Wlifetime-safety")
+#endif  // defined(__clang__) && defined(__has_warning)
+#endif  // PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
 
 }  // namespace
 }  // namespace pw::async2

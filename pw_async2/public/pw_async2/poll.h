@@ -62,7 +62,7 @@ class PW_ASYNC2_POLL_NODISCARD Poll;
 /// `Poll` instantiations offer a `value()` that returns an instantiable,
 /// referencable type.
 template <>
-class PW_ASYNC2_POLL_NODISCARD Poll<void> {
+class PW_ASYNC2_POLL_NODISCARD PW_ATTRIBUTE_OWNER Poll<void> {
  public:
   using value_type = void;
 
@@ -94,19 +94,34 @@ class PW_ASYNC2_POLL_NODISCARD Poll<void> {
   constexpr Poll Readiness() const noexcept { return *this; }
 
   /// Returns a `ReadyType` for compatibility with non-`void` `Poll`.
-  constexpr ReadyType& value() noexcept { return value_; }
+  constexpr ReadyType& value() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return value_;
+  }
   /// @copydoc value
-  constexpr const ReadyType& value() const noexcept { return value_; }
+  constexpr const ReadyType& value() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return value_;
+  }
 
   /// @copydoc value
-  constexpr const ReadyType* operator->() const noexcept { return &value_; }
+  constexpr const ReadyType* operator->() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return &value_;
+  }
   /// @copydoc value
-  constexpr ReadyType* operator->() noexcept { return &value_; }
+  constexpr ReadyType* operator->() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return &value_;
+  }
 
   /// @copydoc value
-  constexpr const ReadyType& operator*() const noexcept { return value_; }
+  constexpr const ReadyType& operator*() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return value_;
+  }
   /// @copydoc value
-  constexpr ReadyType& operator*() noexcept { return value_; }
+  constexpr ReadyType& operator*() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return value_;
+  }
 
   constexpr void IgnorePoll() const {}
 
@@ -135,7 +150,7 @@ class PW_ASYNC2_POLL_NODISCARD Poll<void> {
 /// status of an operation, the caller must invoke the `Poll<T>` returning
 /// function again and examine the newly returned `Poll<T>`.
 template <typename T>
-class PW_ASYNC2_POLL_NODISCARD Poll {
+class PW_ASYNC2_POLL_NODISCARD PW_ATTRIBUTE_OWNER Poll {
  public:
   using value_type = T;
 
@@ -225,28 +240,49 @@ class PW_ASYNC2_POLL_NODISCARD Poll {
   /// Returns the inner value.
   ///
   /// This must only be called if `IsReady()` returned `true`.
-  constexpr value_type& value() & noexcept { return *value_; }
-  constexpr const value_type& value() const& noexcept { return *value_; }
-  constexpr value_type&& value() && noexcept { return std::move(*value_); }
-  constexpr const value_type&& value() const&& noexcept {
+  constexpr value_type& value() & noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *value_;
+  }
+  constexpr const value_type& value() const& noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *value_;
+  }
+  constexpr value_type&& value() && noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return std::move(*value_);
+  }
+  constexpr const value_type&& value() const&& noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::move(*value_);
   }
 
   /// Accesses the inner value.
   ///
   /// This must only be called if `IsReady()` returned `true`.
-  constexpr const value_type* operator->() const noexcept { return &*value_; }
-  constexpr value_type* operator->() noexcept { return &*value_; }
+  constexpr const value_type* operator->() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return &*value_;
+  }
+  constexpr value_type* operator->() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return &*value_;
+  }
 
   /// Returns the inner value.
   ///
   /// This must only be called if `IsReady()` returned `true`.
-  constexpr const value_type& operator*() const& noexcept { return *value_; }
-  constexpr value_type& operator*() & noexcept { return *value_; }
-  constexpr const value_type&& operator*() const&& noexcept {
+  constexpr const value_type& operator*() const& noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *value_;
+  }
+  constexpr value_type& operator*() & noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *value_;
+  }
+  constexpr const value_type&& operator*() const&& noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::move(*value_);
   }
-  constexpr value_type&& operator*() && noexcept { return std::move(*value_); }
+  constexpr value_type&& operator*() && noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return std::move(*value_);
+  }
 
   /// Ignores the `Poll` value.
   ///

@@ -50,8 +50,10 @@ pw_test("poll_test") {
   deps = [
     ":pw_async2",
     "$dir_pw_result",
+    dir_pw_preprocessor,
   ]
   sources = [ "poll_test.cc" ]
+  negative_compilation_tests = true
   enable_if = pw_chrono_SYSTEM_CLOCK_BACKEND != ""
 }
 
@@ -316,6 +318,7 @@ pw_source_set("box") {
   public_deps = [
     ":pw_async2",
     dir_pw_allocator,
+    dir_pw_preprocessor,
   ]
 }
 
