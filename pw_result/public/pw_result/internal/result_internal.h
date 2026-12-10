@@ -46,7 +46,7 @@ namespace pw {
 class [[nodiscard]] HasValue;
 
 template <typename T, typename StatusType = Status>
-class [[nodiscard]] Result;
+class [[nodiscard]] PW_ATTRIBUTE_OWNER Result;
 
 namespace internal_result {
 

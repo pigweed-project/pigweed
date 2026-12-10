@@ -35,6 +35,7 @@
 #include "pw_compilation_testing/negative_compilation.h"
 #include "pw_containers/internal/test_helpers.h"
 #include "pw_polyfill/language_feature_macros.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/internal/result_internal.h"
 #include "pw_result_private/test_helpers.h"
 #include "pw_status/status.h"
@@ -3474,6 +3475,35 @@ void OrElseRequiresConvertibleReturn() {
       Result<int>(Status::NotFound()).or_else([]() { return "bad"; }));
 }
 #endif  // PW_NC_TEST
+
+#if PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
+#if PW_NC_TEST(EmplaceReturnDanglingRef)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] int& EmplaceReturnDanglingRef() {
+  Result<int> r(Status::NotFound());
+  return r.emplace(42);
+}
+#endif  // PW_NC_TEST
+
+#if defined(__clang__) && defined(__has_warning)
+#if __has_warning("-Wlifetime-safety")
+PW_MODIFY_DIAGNOSTICS_PUSH();
+PW_MODIFY_DIAGNOSTIC_CLANG(error, "-Wlifetime-safety");
+#if PW_NC_TEST(UseAfterScopeResultValue)
+PW_NC_EXPECT_CLANG("Wlifetime-safety-use-after-scope");
+[[maybe_unused]] int UseAfterScopeResultValue() {
+  const int* p = nullptr;
+  {
+    Result<int> r(42);
+    p = &r.value();
+  }
+  return *p;
+}
+#endif  // PW_NC_TEST
+PW_MODIFY_DIAGNOSTICS_POP();
+#endif  // __has_warning("-Wlifetime-safety")
+#endif  // defined(__clang__) && defined(__has_warning)
+#endif  // PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
 
 }  // namespace
 }  // namespace pw

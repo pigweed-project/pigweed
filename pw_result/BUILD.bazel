@@ -78,6 +78,7 @@ pw_cc_test(
         "//pw_assert:assert",
         "//pw_containers:test_helpers",
         "//pw_polyfill",
+        "//pw_preprocessor",
         "//pw_status",
         "//pw_unit_test:constexpr",
     ],

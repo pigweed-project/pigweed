@@ -209,8 +209,8 @@ using Optional = Result<T, HasValue>;
 /// @tparam StatusType Status type that represents the error. Defaults to
 ///   `pw::Status`. Must be derived from `pw::StatusBase` and use an enum code.
 template <typename T, typename StatusType>
-class PW_ATTRIBUTE_PREFERRED_NAME(Optional<T>) [[nodiscard]] Result final
-    : private internal_result::ResultData<T, StatusType> {
+class PW_ATTRIBUTE_PREFERRED_NAME(Optional<T>) [[nodiscard]] PW_ATTRIBUTE_OWNER
+Result final : private internal_result::ResultData<T, StatusType> {
   template <typename U, typename>
   friend class Result;
 
@@ -824,7 +824,7 @@ class PW_ATTRIBUTE_PREFERRED_NAME(Optional<T>) [[nodiscard]] Result final
   /// @returns A reference to the reconstructed `T`.
   template <typename... Args,
             std::enable_if_t<std::is_constructible_v<T, Args...>, int> = 0>
-  constexpr T& emplace(Args&&... args) noexcept {
+  constexpr T& emplace(Args&&... args) noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     this->Destroy();
     this->MakeValue(std::forward<Args>(args)...);
     Base::status = status_type();
@@ -837,8 +837,8 @@ class PW_ATTRIBUTE_PREFERRED_NAME(Optional<T>) [[nodiscard]] Result final
             std::enable_if_t<
                 std::is_constructible_v<T, std::initializer_list<U>&, Args...>,
                 int> = 0>
-  constexpr T& emplace(std::initializer_list<U> ilist,
-                       Args&&... args) noexcept {
+  constexpr T& emplace(std::initializer_list<U> ilist, Args&&... args) noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     this->Destroy();
     this->MakeValue(ilist, std::forward<Args>(args)...);
     Base::status = status_type();
@@ -1124,7 +1124,7 @@ class PW_ATTRIBUTE_PREFERRED_NAME(Optional<T>) [[nodiscard]] Result final
 /// @tparam StatusType Status type that represents the error. Defaults to
 ///   `pw::Status`.
 template <typename StatusType>
-class [[nodiscard]] Result<void, StatusType> final {
+class [[nodiscard]] PW_ATTRIBUTE_OWNER Result<void, StatusType> final {
   template <typename U, typename>
   friend class Result;
 

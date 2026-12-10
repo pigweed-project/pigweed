@@ -69,6 +69,7 @@ pw_test("result_test") {
     "$dir_pw_polyfill",
     "$dir_pw_preprocessor",
     "$dir_pw_unit_test:constexpr",
+    dir_pw_preprocessor,
     dir_pw_status,
   ]
   sources = [
