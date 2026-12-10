@@ -445,6 +445,10 @@ class LowEnergyConnection final : public sm::Delegate {
   // parameters were obtained).
   bool preferred_conn_params_read_complete_ = false;
 
+  // True if the local controller supports the Connection Parameters Request
+  // Link Layer Control Procedure.
+  const bool local_supports_ll_conn_param_req_;
+
   // LowEnergyConnectionManager is responsible for making sure that these
   // pointers are always valid.
   using ConnectionHandleSet = std::unordered_set<LowEnergyConnectionHandle*>;

@@ -250,6 +250,63 @@ class LowEnergyConnectionManagerTest : public TestingBase {
     return service_client;
   }
 
+  // Simulates an incoming peripheral connection with the given local and peer
+  // LE feature masks and verifies that the connection parameter update is sent
+  // over L2CAP rather than HCI after kLEConnectionPausePeripheral.
+  void ExpectPeripheralSendsL2capConnParamUpdate(
+      hci_spec::LESupportedFeatures local_features,
+      hci_spec::LESupportedFeatures peer_features) {
+    const hci_spec::LEPreferredConnectionParameters kConnParams(
+        hci_spec::defaults::kLEConnectionIntervalMin,
+        hci_spec::defaults::kLEConnectionIntervalMax,
+        /*max_latency=*/0,
+        hci_spec::defaults::kLESupervisionTimeout);
+
+    adapter_state().low_energy_state.set_supported_features(local_features);
+
+    auto peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+    peer->set_le_features(peer_features);
+    test_device()->AddPeer(std::move(peer));
+
+    // First create a fake incoming connection as peripheral.
+    test_device()->ConnectLowEnergy(
+        kAddress0, pw::bluetooth::emboss::ConnectionRole::PERIPHERAL);
+
+    RunUntilIdle();
+
+    auto link = MoveLastRemoteInitiated();
+    ASSERT_TRUE(link);
+
+    std::unique_ptr<LowEnergyConnectionHandle> conn_handle;
+    conn_mgr()->RegisterRemoteInitiatedLink(
+        std::move(link), BondableMode::Bondable, [&](auto reg_result) {
+          ASSERT_EQ(fit::ok(), reg_result);
+          conn_handle = std::move(reg_result).value();
+        });
+
+    size_t l2cap_conn_param_update_count = 0;
+    fake_l2cap()->set_connection_parameter_update_request_responder(
+        [&](auto, auto params) {
+          EXPECT_EQ(kConnParams, params);
+          l2cap_conn_param_update_count++;
+          return true;
+        });
+
+    size_t hci_update_conn_param_count = 0;
+    test_device()->set_le_connection_parameters_callback(
+        [&](auto, auto) { hci_update_conn_param_count++; });
+
+    RunUntilIdle();
+    ASSERT_TRUE(conn_handle);
+    EXPECT_TRUE(conn_handle->active());
+    EXPECT_EQ(0u, l2cap_conn_param_update_count);
+    EXPECT_EQ(0u, hci_update_conn_param_count);
+
+    RunFor(kLEConnectionPausePeripheral);
+    EXPECT_EQ(1u, l2cap_conn_param_update_count);
+    EXPECT_EQ(0u, hci_update_conn_param_count);
+  }
+
  private:
   // Called by |connector_| when a new remote initiated connection is received.
   void OnIncomingConnection(
@@ -4564,55 +4621,24 @@ TEST_F(LowEnergyConnectionManagerTest,
 
 TEST_F(LowEnergyConnectionManagerTest,
        L2capRequestConnParamUpdateAfterInterrogation) {
-  const hci_spec::LEPreferredConnectionParameters kConnParams(
-      hci_spec::defaults::kLEConnectionIntervalMin,
-      hci_spec::defaults::kLEConnectionIntervalMax,
-      /*max_latency=*/0,
-      hci_spec::defaults::kLESupervisionTimeout);
+  ExpectPeripheralSendsL2capConnParamUpdate(/*local_features=*/0,
+                                            /*peer_features=*/0);
+}
 
-  // Connection Parameter Update procedure NOT supported.
-  constexpr hci_spec::LESupportedFeatures kLEFeatures{0};
-  auto peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
-  peer->set_le_features(kLEFeatures);
-  test_device()->AddPeer(std::move(peer));
+TEST_F(LowEnergyConnectionManagerTest,
+       PeripheralSendsL2capConnParamReqWhenOnlyPeerSupportsLlProcedure) {
+  constexpr hci_spec::LESupportedFeatures kLEFeatures{static_cast<uint64_t>(
+      hci_spec::LESupportedFeature::kConnectionParametersRequestProcedure)};
+  ExpectPeripheralSendsL2capConnParamUpdate(/*local_features=*/0,
+                                            /*peer_features=*/kLEFeatures);
+}
 
-  // First create a fake incoming connection as peripheral.
-  test_device()->ConnectLowEnergy(
-      kAddress0, pw::bluetooth::emboss::ConnectionRole::PERIPHERAL);
-
-  RunUntilIdle();
-
-  auto link = MoveLastRemoteInitiated();
-  ASSERT_TRUE(link);
-
-  std::unique_ptr<LowEnergyConnectionHandle> conn_handle;
-  conn_mgr()->RegisterRemoteInitiatedLink(
-      std::move(link), BondableMode::Bondable, [&](auto reg_result) {
-        ASSERT_EQ(fit::ok(), reg_result);
-        conn_handle = std::move(reg_result).value();
-      });
-
-  size_t l2cap_conn_param_update_count = 0;
-  fake_l2cap()->set_connection_parameter_update_request_responder(
-      [&](auto, auto params) {
-        EXPECT_EQ(kConnParams, params);
-        l2cap_conn_param_update_count++;
-        return true;
-      });
-
-  size_t hci_update_conn_param_count = 0;
-  test_device()->set_le_connection_parameters_callback(
-      [&](auto, auto) { hci_update_conn_param_count++; });
-
-  RunUntilIdle();
-  ASSERT_TRUE(conn_handle);
-  EXPECT_TRUE(conn_handle->active());
-  EXPECT_EQ(0u, l2cap_conn_param_update_count);
-  EXPECT_EQ(0u, hci_update_conn_param_count);
-
-  RunFor(kLEConnectionPausePeripheral);
-  EXPECT_EQ(1u, l2cap_conn_param_update_count);
-  EXPECT_EQ(0u, hci_update_conn_param_count);
+TEST_F(LowEnergyConnectionManagerTest,
+       PeripheralSendsL2capConnParamReqWhenOnlyLocalSupportsLlProcedure) {
+  constexpr hci_spec::LESupportedFeatures kLEFeatures{static_cast<uint64_t>(
+      hci_spec::LESupportedFeature::kConnectionParametersRequestProcedure)};
+  ExpectPeripheralSendsL2capConnParamUpdate(/*local_features=*/kLEFeatures,
+                                            /*peer_features=*/0);
 }
 
 // Based on PTS L2CAP/LE/CPU/BV-01-C, in which the LE feature mask indicates
@@ -4627,9 +4653,10 @@ TEST_F(LowEnergyConnectionManagerTest,
   auto peer0 = std::make_unique<FakePeer>(kAddress0, dispatcher());
   auto peer1 = std::make_unique<FakePeer>(kAddress1, dispatcher());
 
-  // Connection Parameter Update procedure supported by controller.
+  // Connection Parameter Update procedure supported by both controllers.
   constexpr hci_spec::LESupportedFeatures kLEFeatures{static_cast<uint64_t>(
       hci_spec::LESupportedFeature::kConnectionParametersRequestProcedure)};
+  adapter_state().low_energy_state.set_supported_features(kLEFeatures);
 
   peer0->set_le_features(kLEFeatures);
   peer1->set_le_features(kLEFeatures);
@@ -4739,9 +4766,10 @@ TEST_F(
     PeripheralSendsL2capConnParamReqAfterConnUpdateCommandStatusUnsupportedRemoteFeature) {
   auto peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
 
-  // Connection Parameter Update procedure supported by controller.
+  // Connection Parameter Update procedure supported by both controllers.
   constexpr hci_spec::LESupportedFeatures kLEFeatures{static_cast<uint64_t>(
       hci_spec::LESupportedFeature::kConnectionParametersRequestProcedure)};
+  adapter_state().low_energy_state.set_supported_features(kLEFeatures);
   peer->set_le_features(kLEFeatures);
   test_device()->AddPeer(std::move(peer));
 
@@ -4802,9 +4830,10 @@ TEST_F(
     PeripheralDoesNotSendL2capConnParamReqAfterConnUpdateCommandStatusError) {
   auto peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
 
-  // Connection Parameter Update procedure supported by controller.
+  // Connection Parameter Update procedure supported by both controllers.
   constexpr hci_spec::LESupportedFeatures kLEFeatures{static_cast<uint64_t>(
       hci_spec::LESupportedFeature::kConnectionParametersRequestProcedure)};
+  adapter_state().low_energy_state.set_supported_features(kLEFeatures);
   peer->set_le_features(kLEFeatures);
   test_device()->AddPeer(std::move(peer));
 
@@ -4862,6 +4891,7 @@ TEST_F(
 TEST_F(LowEnergyConnectionManagerTest, HciUpdateConnParamsAfterInterrogation) {
   constexpr hci_spec::LESupportedFeatures kLEFeatures{static_cast<uint64_t>(
       hci_spec::LESupportedFeature::kConnectionParametersRequestProcedure)};
+  adapter_state().low_energy_state.set_supported_features(kLEFeatures);
 
   auto peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
   peer->set_le_features(kLEFeatures);
@@ -4918,6 +4948,9 @@ TEST_F(LowEnergyConnectionManagerTest, HciUpdateConnParamsAfterInterrogation) {
 
 TEST_F(LowEnergyConnectionManagerTest,
        CentralUpdatesConnectionParametersToDefaultsAfterInitialization) {
+  ASSERT_FALSE(adapter_state().low_energy_state.IsFeatureSupported(
+      hci_spec::LESupportedFeature::kConnectionParametersRequestProcedure));
+
   // Set up a connection.
   auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
   ASSERT_TRUE(peer->le());

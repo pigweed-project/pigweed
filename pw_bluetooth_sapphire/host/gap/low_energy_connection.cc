@@ -114,6 +114,8 @@ LowEnergyConnection::LowEnergyConnection(
       peer_disconnect_callback_(std::move(peer_disconnect_cb)),
       error_callback_(std::move(error_cb)),
       create_time_(dispatcher.now()),
+      local_supports_ll_conn_param_req_(low_energy_state.IsFeatureSupported(
+          hci_spec::LESupportedFeature::kConnectionParametersRequestProcedure)),
       refs_(/*convert=*/[](const auto& refs) {
         return static_cast<int64_t>(refs.size());
       }),
@@ -522,19 +524,21 @@ void LowEnergyConnection::RequestConnectionParameterUpdate(
   // Ensure interrogation has completed.
   PW_CHECK(peer_->le()->feature_interrogation_complete());
 
-  // TODO(fxbug.dev/42126713): check local controller support for LL Connection
-  // Parameters Request procedure (mask is currently in Adapter le state,
-  // consider propagating down)
-  bool ll_connection_parameters_req_supported =
+  bool peer_supports_ll_conn_param_req =
       peer_->le()->features().has_value() &&
       (peer_->le()->features().value() &
        static_cast<uint64_t>(hci_spec::LESupportedFeature::
                                  kConnectionParametersRequestProcedure));
+  bool ll_connection_parameters_req_supported =
+      local_supports_ll_conn_param_req_ && peer_supports_ll_conn_param_req;
 
   bt_log(TRACE,
          "gap-le",
-         "ll connection parameters req procedure supported: %s",
-         ll_connection_parameters_req_supported ? "true" : "false");
+         "ll connection parameters req procedure supported: %s "
+         "(local: %s, peer: %s)",
+         ll_connection_parameters_req_supported ? "true" : "false",
+         local_supports_ll_conn_param_req_ ? "true" : "false",
+         peer_supports_ll_conn_param_req ? "true" : "false");
 
   if (ll_connection_parameters_req_supported) {
     auto self = weak_self_.GetWeakPtr();
