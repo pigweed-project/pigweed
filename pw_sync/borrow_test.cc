@@ -14,8 +14,11 @@
 
 #include "pw_sync/borrow.h"
 
+#include "pw_compilation_testing/negative_compilation.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_sync/test/lock_testing.h"
 #include "pw_sync/test/timed_borrow_testing.h"
+#include "pw_sync/timed_borrow.h"
 #include "pw_unit_test/framework.h"
 
 using namespace std::chrono_literals;
@@ -133,5 +136,57 @@ TEST_F(FakeTimedLockableBorrowTest, TryAcquireUntilSuccess) {
 TEST_F(FakeTimedLockableBorrowTest, TryAcquireUntilFailure) {
   TestTryAcquireUntilFailure(kRoundedArbitraryDuration);
 }
+
+#if PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
+#if PW_NC_TEST(ReturnDanglingBorrowedPointerDeref)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] int& ReturnDanglingBorrowedPointerDeref(
+    Borrowable<int, FakeBasicLockable>& b) {
+  auto borrowed = b.acquire();
+  return *borrowed;
+}
+#elif PW_NC_TEST(ReturnDanglingBorrowedPointerArrow)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] BaseObj* ReturnDanglingBorrowedPointerArrow(
+    Borrowable<BaseObj, FakeBasicLockable>& b) {
+  auto borrowed = b.acquire();
+  return borrowed.operator->();
+}
+#elif PW_NC_TEST(ReturnBorrowableToLocalObject)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] Borrowable<int, FakeBasicLockable>
+ReturnBorrowableToLocalObject(FakeBasicLockable& lock) {
+  int local = 0;
+  return Borrowable<int, FakeBasicLockable>(local, lock);
+}
+#elif PW_NC_TEST(ReturnTimedBorrowableToLocalLock)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] pw::sync::TimedBorrowable<int, FakeTimedLockable>
+ReturnTimedBorrowableToLocalLock(int& value) {
+  FakeTimedLockable local_lock;
+  return pw::sync::TimedBorrowable<int, FakeTimedLockable>(value, local_lock);
+}
+#endif  // PW_NC_TEST
+
+#if defined(__clang__) && defined(__has_warning)
+#if __has_warning("-Wlifetime-safety")
+PW_MODIFY_DIAGNOSTICS_PUSH();
+PW_MODIFY_DIAGNOSTIC_CLANG(error, "-Wlifetime-safety");
+#if PW_NC_TEST(UseAfterScopeBorrowedPointer)
+PW_NC_EXPECT_CLANG("Wlifetime-safety-use-after-scope");
+[[maybe_unused]] int UseAfterScopeBorrowedPointer(
+    Borrowable<int, FakeBasicLockable>& b) {
+  int* leaked = nullptr;
+  {
+    auto borrowed = b.acquire();
+    leaked = &(*borrowed);
+  }
+  return *leaked;
+}
+#endif  // PW_NC_TEST
+PW_MODIFY_DIAGNOSTICS_POP();
+#endif  // __has_warning("-Wlifetime-safety")
+#endif  // defined(__clang__) && defined(__has_warning)
+#endif  // PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
 
 }  // namespace

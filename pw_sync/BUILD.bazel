@@ -120,6 +120,7 @@ cc_library(
         ":lock_traits",
         ":virtual_basic_lockable",
         "//pw_assert:assert",
+        "//pw_preprocessor",
     ],
 )
 
@@ -135,6 +136,7 @@ cc_library(
         ":lock_traits",
         ":virtual_basic_lockable",
         "//pw_chrono:system_clock",
+        "//pw_preprocessor",
     ],
 )
 
@@ -147,8 +149,10 @@ cc_library(
     strip_include_prefix = "public",
     deps = [
         ":borrow",
+        ":lock_traits",
         ":mutex",
         ":virtual_basic_lockable",
+        "//pw_preprocessor",
     ],
 )
 
@@ -512,10 +516,13 @@ pw_cc_test(
 pw_cc_test(
     name = "borrow_test",
     srcs = ["borrow_test.cc"],
+    has_nc_test = True,
     deps = [
         ":borrow",
         ":lock_testing",
+        ":timed_borrow",
         ":timed_borrow_testing",
+        "//pw_preprocessor",
     ],
 )
 
@@ -524,11 +531,13 @@ pw_cc_test(
     srcs = [
         "inline_borrowable_test.cc",
     ],
+    has_nc_test = True,
     deps = [
         ":inline_borrowable",
         ":interrupt_spin_lock",
         ":lock_annotations",
         ":mutex",
+        "//pw_preprocessor",
     ],
 )
 

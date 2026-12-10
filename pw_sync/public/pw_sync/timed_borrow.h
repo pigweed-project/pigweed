@@ -17,6 +17,7 @@
 #include <type_traits>
 
 #include "pw_chrono/system_clock.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_sync/borrow.h"
 #include "pw_sync/lock_annotations.h"
 #include "pw_sync/lock_traits.h"
@@ -31,7 +32,8 @@ namespace pw::sync {
 /// requirement.
 template <typename GuardedType,
           typename LockType = pw::sync::VirtualBasicLockable>
-class TimedBorrowable : public Borrowable<GuardedType, LockType> {
+class PW_ATTRIBUTE_VIEW TimedBorrowable
+    : public Borrowable<GuardedType, LockType> {
  private:
   using Base = Borrowable<GuardedType, LockType>;
 
@@ -39,7 +41,8 @@ class TimedBorrowable : public Borrowable<GuardedType, LockType> {
   static_assert(is_lockable_until_v<LockType, chrono::SystemClock::time_point>);
 
  public:
-  constexpr TimedBorrowable(GuardedType& object, LockType& lock) noexcept
+  constexpr TimedBorrowable(GuardedType& object PW_ATTRIBUTE_LIFETIME_BOUND,
+                            LockType& lock PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Base(object, lock) {}
 
   template <typename U>

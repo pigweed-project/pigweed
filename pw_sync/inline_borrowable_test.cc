@@ -18,6 +18,8 @@
 #include <chrono>
 #include <tuple>
 
+#include "pw_compilation_testing/negative_compilation.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_sync/interrupt_spin_lock.h"
 #include "pw_sync/lock_annotations.h"
 #include "pw_sync/mutex.h"
@@ -223,5 +225,43 @@ TEST_F(InlineBorrowableReferenceTypesTest, TestFromFactory) {
       [&] { return ReferenceTypes(input_, output_, borrowable_.acquire()); });
   Validate(references.acquire());
 }
+
+#if PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
+#if PW_NC_TEST(ReturnDanglingInlineBorrowableAcquire)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] BorrowedPointer<int, pw::sync::VirtualMutex>
+ReturnDanglingInlineBorrowableAcquire() {
+  InlineBorrowable<int> ib(std::in_place, 42);
+  return ib.acquire();
+}
+#elif PW_NC_TEST(ReturnDanglingInlineBorrowableTryAcquire)
+PW_NC_EXPECT_CLANG("Wreturn-stack-address|Wlifetime-safety");
+[[maybe_unused]] std::optional<BorrowedPointer<int, pw::sync::VirtualMutex> >
+ReturnDanglingInlineBorrowableTryAcquire() {
+  InlineBorrowable<int, pw::sync::VirtualMutex> ib(std::in_place, 42);
+  return ib.try_acquire();
+}
+#endif  // PW_NC_TEST
+
+#if defined(__clang__) && defined(__has_warning)
+#if __has_warning("-Wlifetime-safety")
+PW_MODIFY_DIAGNOSTICS_PUSH();
+PW_MODIFY_DIAGNOSTIC_CLANG(error, "-Wlifetime-safety");
+#if PW_NC_TEST(UseAfterScopeInlineBorrowableDeref)
+PW_NC_EXPECT_CLANG("Wlifetime-safety-use-after-scope");
+[[maybe_unused]] int UseAfterScopeInlineBorrowableDeref() {
+  int* leaked = nullptr;
+  {
+    InlineBorrowable<int> ib(std::in_place, 42);
+    auto borrowed = ib.acquire();
+    leaked = &(*borrowed);
+  }
+  return *leaked;
+}
+#endif  // PW_NC_TEST
+PW_MODIFY_DIAGNOSTICS_POP();
+#endif  // __has_warning("-Wlifetime-safety")
+#endif  // defined(__clang__) && defined(__has_warning)
+#endif  // PW_HAVE_CPP_ATTRIBUTE(clang::lifetimebound)
 
 }  // namespace

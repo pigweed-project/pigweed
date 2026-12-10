@@ -78,6 +78,7 @@ pw_source_set("borrow") {
     ":lock_traits",
     ":virtual_basic_lockable",
     dir_pw_assert,
+    dir_pw_preprocessor,
   ]
 }
 
@@ -90,6 +91,7 @@ pw_source_set("timed_borrow") {
     ":lock_traits",
     ":virtual_basic_lockable",
     "$dir_pw_chrono:system_clock",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -100,8 +102,10 @@ pw_source_set("inline_borrowable") {
   ]
   public_deps = [
     ":borrow",
+    ":lock_traits",
     ":mutex",
     ":virtual_basic_lockable",
+    dir_pw_preprocessor,
   ]
   public_configs = [ ":public_include_path" ]
 }
@@ -340,8 +344,11 @@ pw_test("borrow_test") {
   deps = [
     ":borrow",
     ":lock_testing",
+    ":timed_borrow",
     ":timed_borrow_testing",
+    dir_pw_preprocessor,
   ]
+  negative_compilation_tests = true
 }
 
 pw_test("inline_borrowable_test") {
@@ -351,7 +358,9 @@ pw_test("inline_borrowable_test") {
     ":interrupt_spin_lock",
     ":lock_annotations",
     ":mutex",
+    dir_pw_preprocessor,
   ]
+  negative_compilation_tests = true
 }
 
 pw_test("binary_semaphore_facade_test") {

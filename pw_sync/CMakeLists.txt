@@ -75,6 +75,7 @@ pw_add_library(pw_sync.borrow INTERFACE
     public
   PUBLIC_DEPS
     pw_assert
+    pw_preprocessor
     pw_sync.lock_annotations
     pw_sync.lock_traits
     pw_sync.virtual_basic_lockable
@@ -87,6 +88,7 @@ pw_add_library(pw_sync.timed_borrow INTERFACE
     public
   PUBLIC_DEPS
     pw_chrono.system_clock
+    pw_preprocessor
     pw_sync.borrow
     pw_sync.lock_annotations
     pw_sync.lock_traits
@@ -100,7 +102,9 @@ pw_add_library(pw_sync.inline_borrowable INTERFACE
   PUBLIC_INCLUDES
     public
   PUBLIC_DEPS
+    pw_preprocessor
     pw_sync.borrow
+    pw_sync.lock_traits
     pw_sync.mutex
     pw_sync.virtual_basic_lockable
 )
@@ -337,7 +341,10 @@ if(NOT "${pw_chrono.system_clock_BACKEND}" STREQUAL "")
     SOURCES
       borrow_test.cc
     PRIVATE_DEPS
+      pw_compilation_testing._pigweed_only_negative_compilation
+      pw_preprocessor
       pw_sync.borrow
+      pw_sync.timed_borrow
       pw_sync.timed_borrow_testing
       pw_sync.lock_testing
     GROUPS
@@ -350,6 +357,8 @@ pw_add_test(pw_sync.inline_borrowable_test
   SOURCES
     inline_borrowable_test.cc
   PRIVATE_DEPS
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_preprocessor
     pw_sync.inline_borrowable
     pw_sync.interrupt_spin_lock
     pw_sync.lock_annotations

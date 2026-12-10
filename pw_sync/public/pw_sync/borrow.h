@@ -17,6 +17,7 @@
 #include <type_traits>
 
 #include "pw_assert/assert.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_sync/lock_annotations.h"
 #include "pw_sync/lock_traits.h"
 #include "pw_sync/virtual_basic_lockable.h"
@@ -30,7 +31,7 @@ namespace pw::sync {
 /// the lock is released.
 template <typename GuardedType,
           typename LockType = pw::sync::VirtualBasicLockable>
-class BorrowedPointer {
+class PW_ATTRIBUTE_OWNER BorrowedPointer {
  public:
   /// Release the lock on destruction.
   ~BorrowedPointer() {
@@ -92,13 +93,13 @@ class BorrowedPointer {
   BorrowedPointer& operator=(const BorrowedPointer&) = delete;
 
   /// Provides access to the borrowed object's members.
-  GuardedType* operator->() {
+  GuardedType* operator->() PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(object_ != nullptr);  // Ensure this isn't a stale moved instance.
     return object_;
   }
 
   /// Const overload
-  const GuardedType* operator->() const {
+  const GuardedType* operator->() const PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(object_ != nullptr);  // Ensure this isn't a stale moved instance.
     return object_;
   }
@@ -110,13 +111,13 @@ class BorrowedPointer {
   /// this is sometimes necessary.
   ///
   /// @warning Be careful not to leak references to the borrowed object!
-  GuardedType& operator*() {
+  GuardedType& operator*() PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(object_ != nullptr);  // Ensure this isn't a stale moved instance.
     return *object_;
   }
 
   /// Const overload
-  const GuardedType& operator*() const {
+  const GuardedType& operator*() const PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(object_ != nullptr);  // Ensure this isn't a stale moved instance.
     return *object_;
   }
@@ -161,12 +162,13 @@ class BorrowedPointer {
 // clang-format on
 template <typename GuardedType,
           typename LockType = pw::sync::VirtualBasicLockable>
-class Borrowable {
+class PW_ATTRIBUTE_VIEW Borrowable {
  public:
   static_assert(is_basic_lockable_v<LockType>,
                 "lock type must satisfy BasicLockable");
 
-  constexpr Borrowable(GuardedType& object, LockType& lock) noexcept
+  constexpr Borrowable(GuardedType& object PW_ATTRIBUTE_LIFETIME_BOUND,
+                       LockType& lock PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : lock_(&lock), object_(&object) {}
 
   template <typename U>

@@ -13,11 +13,15 @@
 // the License.
 #pragma once
 
+#include <optional>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
+#include "pw_preprocessor/compiler.h"
 #include "pw_sync/borrow.h"
 #include "pw_sync/internal/borrowable_storage.h"
+#include "pw_sync/lock_traits.h"
 #include "pw_sync/mutex.h"
 #include "pw_sync/virtual_basic_lockable.h"
 
@@ -29,13 +33,20 @@ namespace pw::sync {
 /// access to the object. It should be used when an object should be guarded for
 /// its entire lifecycle by a single lock.
 ///
-/// This object should be shared with other componetns as a reference of type
+/// This object should be shared with other components as a reference of type
 /// `Borrowable<GuardedType, LockInterface>`.
+///
+/// @note Because `InlineBorrowable` publicly inherits from `Borrowable` (a
+/// non-owning view), direct `acquire()` / `try_acquire()` calls are lifetime-
+/// bound to `*this`, but slicing or copying into a `Borrowable` /
+/// `TimedBorrowable` does not carry compile-time lifetime bounds; callers must
+/// ensure the `InlineBorrowable` outlives any copied `Borrowable` handles.
 template <typename GuardedType,
           typename Lock = pw::sync::VirtualMutex,
           typename LockInterface = Lock>
-class InlineBorrowable : private internal::BorrowableStorage<GuardedType, Lock>,
-                         public Borrowable<GuardedType, LockInterface> {
+class PW_ATTRIBUTE_OWNER InlineBorrowable
+    : private internal::BorrowableStorage<GuardedType, Lock>,
+      public Borrowable<GuardedType, LockInterface> {
   using Storage = internal::BorrowableStorage<GuardedType, Lock>;
   using Base = Borrowable<GuardedType, LockInterface>;
 
@@ -144,6 +155,21 @@ class InlineBorrowable : private internal::BorrowableStorage<GuardedType, Lock>,
                                       LockConstructor& lock_ctor)
       : Storage(object_ctor, lock_ctor),
         Base(Storage::object_, Storage::lock_) {}
+
+  /// @copydoc Borrowable::acquire
+  BorrowedPointer<GuardedType, LockInterface> acquire() const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return Base::acquire();
+  }
+
+  /// @copydoc Borrowable::try_acquire
+  template <int&... ExplicitArgumentBarrier,
+            typename T = LockInterface,
+            typename = std::enable_if_t<is_lockable_v<T>>>
+  std::optional<BorrowedPointer<GuardedType, LockInterface>> try_acquire() const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return Base::try_acquire();
+  }
 };
 
 /// @}
