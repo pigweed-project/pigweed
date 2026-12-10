@@ -207,43 +207,64 @@ backend.
 
 64-bit atomics and toolchain support
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-To support 64-bit metrics (``uint64_t``), the target architecture and toolchain
-must support 64-bit atomic operations.
+To support 64-bit metrics (``uint64_t``, ``int64_t``, and ``double``), the
+target architecture and toolchain must support 64-bit atomic operations.
 
-Some 32-bit ARM Cortex-M targets (specifically Cortex-M0, M0+, M3, and M4) do
-not support 64-bit atomic operations in hardware (Cortex-M0 and M0+ lack
-atomic hardware instructions entirely, while Cortex-M3 and M4 lack double-word
-exclusive instructions like ``LDREXD``/``STREXD``).
-When compiling for these targets, the GNU Arm Embedded Toolchain
-(``arm-none-eabi-gcc``) will generate calls to runtime helper functions (e.g.,
-``__atomic_load_8``, ``__atomic_store_8``, etc.), which are not provided by the
-compiler's default runtime libraries (``libgcc``).
+No 32-bit ARM Cortex-M architecture (ARMv6-M, ARMv7-M, ARMv7E-M, or ARMv8-M —
+including Cortex-M0, M0+, M3, M4, M7, M23, M33, M55, and M85) supports 64-bit
+hardware exclusive instructions (``LDREXD``/``STREXD``):
 
-Opting-in to 64-bit metrics
+* **ARMv6-M (Cortex-M0 / M0+)**: Lacks hardware exclusive instructions
+  altogether.
+* **ARMv7-M, ARMv7E-M, and ARMv8-M (Cortex-M3 through M85)**: Support lock-free
+  hardware atomics for 8-, 16-, and 32-bit values only.
+
+When compiling 64-bit ``std::atomic`` operations for any 32-bit Cortex-M target,
+compilers (both GCC and Clang) emit calls to runtime helper functions (e.g.,
+``__atomic_load_8``, ``__atomic_store_8``, ``__atomic_compare_exchange_8``),
+which are not provided by default bare-metal runtime libraries (``libgcc`` /
+``compiler-rt``).
+
+Opting in to 64-bit metrics
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
-By default, 64-bit metrics are **disabled on target platforms** to prevent
-compilation and linker failures on architectures without native 64-bit atomic
-instructions. On host platforms (like x86_64 and aarch64), they are enabled
-by default.
+By default, 64-bit metrics are **disabled on 32-bit target platforms** to
+prevent linker failures for missing 64-bit atomic helpers. On 64-bit host
+platforms (like x86_64 and AArch64), they are enabled by default. Where 32-bit
+metrics suffice, prefer them on 32-bit targets (see
+:ref:`docs-embedded-cpp-atomics`).
 
-To opt-in to 64-bit metrics on a target platform:
+To opt in to 64-bit metrics on a 32-bit target platform:
 
-1.  **Define the configuration macro**: Define
-    ``PW_METRIC_CONFIG_ENABLE_64BIT=1`` (:cc:`PW_METRIC_CONFIG_ENABLE_64BIT`) in
-    your compiler options or configuration header.
-2.  **Link the atomic helper library**: Link the ``cortex_m_64bit_atomics``
-    library provided by Pigweed (see below).
-3.  **Include the 64-bit header**: Include ``pw_metric/metric_64bit.h`` in
-    source files that define or use 64-bit metrics.
+1. **Define the configuration macro**: Define
+   ``PW_METRIC_CONFIG_ENABLE_64BIT=1`` (:cc:`PW_METRIC_CONFIG_ENABLE_64BIT`) in
+   your compiler options or module configuration header. The 64-bit
+   :cc:`TypedMetric <pw::metric::TypedMetric>` specializations are then exposed
+   directly from ``pw_metric/metric.h``.
+2. **Link an atomic runtime library**: Ensure the target links an
+   implementation of the compiler's 64-bit ``__atomic_*`` runtime helpers
+   appropriate for your concurrency model (see below).
 
-Linking the atomic helpers
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-* **GN**: Add ``$dir_pw_atomic:cortex_m_64bit_atomics`` to your
-  target's link dependencies.
-* **Bazel**: Add ``@pigweed//pw_atomic:cortex_m_64bit_atomics`` to your
-  binary target's ``deps``.
-* **CMake**: Link the ``pw_atomic.cortex_m_64bit_atomics`` library to
-  your binary target.
+Linking atomic helpers
+~~~~~~~~~~~~~~~~~~~~~~
+* **Uniprocessor (single-core) ARMv6-M (Cortex-M0 / M0+)**: You can link
+  :ref:`module-pw_atomic`'s ``atomic_cortex_m_single_core`` target (passing
+  ``PW_ATOMIC_CONFIG_SMP=0`` via ``pw_atomic_CONFIG`` in GN/CMake or
+  ``@pigweed//pw_atomic:uniprocessor_compatible`` on the Bazel platform):
+
+  * **GN**: ``$dir_pw_atomic:atomic_cortex_m_single_core``
+  * **Bazel**: ``@pigweed//pw_atomic:atomic_cortex_m_single_core``
+  * **CMake**: ``pw_atomic.atomic_cortex_m_single_core``
+
+  .. warning::
+
+     ``atomic_cortex_m_single_core`` uses local ``PRIMASK`` interrupt masking, is
+     **not** safe on multi-core (SMP) systems, and is restricted in Bazel to
+     ``cortex-m0`` and ``cortex-m0plus`` platforms declaring
+     ``@pigweed//pw_atomic:uniprocessor_compatible``.
+
+* **Multi-core (SMP) or other 32-bit Cortex-M targets**: Link a platform- or
+  toolchain-provided SMP-safe atomic runtime (such as ``pico_atomic`` from
+  ``pico-sdk`` on dual-core RP2040/RP2350, or ``libatomic`` where available).
 
 Token and type encoding
 ^^^^^^^^^^^^^^^^^^^^^^^

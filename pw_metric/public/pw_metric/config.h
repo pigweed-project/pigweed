@@ -30,8 +30,11 @@
 /// for atomic libcalls (`__atomic_load_8`).
 ///
 /// Downstream projects targeting 32-bit platforms can opt-in to 64-bit metrics
-/// by defining `PW_METRIC_CONFIG_ENABLE_64BIT=1` and linking the appropriate
-/// atomic helper library (e.g. `@pigweed//pw_atomic:cortex_m_64bit_atomics`).
+/// by defining `PW_METRIC_CONFIG_ENABLE_64BIT=1` and linking an atomic helper
+/// library appropriate for their concurrency model (e.g.
+/// `@pigweed//pw_atomic:atomic_cortex_m_single_core` for uniprocessor
+/// Cortex-M0/M0+, or an SMP-safe platform/toolchain runtime such as
+/// `pico_atomic`).
 #ifndef PW_METRIC_CONFIG_ENABLE_64BIT
 #if (defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ >= 8) || \
     defined(_WIN64) || defined(__LP64__) || defined(_LP64) ||   \
