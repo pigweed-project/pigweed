@@ -204,7 +204,10 @@ PREDEFINED             = __cplusplus=202002L \
                          PW_ATTRIBUTE_CORO_LIFETIME_BOUND= \
                          PW_ATTRIBUTE_CORO_RETURN_TYPE= \
                          PW_ATTRIBUTE_CORO_WRAPPER= \
+                         PW_ATTRIBUTE_LIFETIME_BOUND= \
+                         PW_ATTRIBUTE_OWNER= \
                          PW_ATTRIBUTE_PREFERRED_NAME(...)= \
+                         PW_ATTRIBUTE_VIEW= \
                          PW_LOCKABLE= \
                          PW_PRINTF_FORMAT(...)= \
                          PW_CONSTEXPR_CPP20= \

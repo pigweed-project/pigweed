@@ -13,6 +13,10 @@
 # the License.
 
 BasedOnStyle: Google
+AttributeMacros:
+  - PW_ATTRIBUTE_LIFETIME_BOUND
+  - PW_ATTRIBUTE_OWNER
+  - PW_ATTRIBUTE_VIEW
 BinPackArguments: false
 BinPackParameters: false
 DerivePointerAlignment: false

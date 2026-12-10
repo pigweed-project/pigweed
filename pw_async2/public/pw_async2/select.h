@@ -105,8 +105,8 @@ class InPlaceSelectFuture {
 
   constexpr InPlaceSelectFuture() = default;
 
-  explicit constexpr InPlaceSelectFuture(
-      Futures&... futures PW_ATTRIBUTE_LIFETIME_BOUND)
+  explicit constexpr InPlaceSelectFuture(Futures&... futures
+                                         PW_ATTRIBUTE_LIFETIME_BOUND)
       : futures_(&futures...), state_(FutureState::kPending) {}
 
   InPlaceSelectFuture(InPlaceSelectFuture&&) = default;
