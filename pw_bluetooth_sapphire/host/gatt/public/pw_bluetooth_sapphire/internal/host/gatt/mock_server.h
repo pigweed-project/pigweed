@@ -35,7 +35,7 @@ class MockServer : public Server {
   }
 
   using WeakPtr = WeakSelf<MockServer>::WeakPtr;
-  MockServer::WeakPtr AsMockWeakPtr() { return weak_self_.GetWeakPtr(); }
+  MockServer::WeakPtr GetWeakPtr() { return weak_self_.GetWeakPtr(); }
 
   bool was_shut_down() const { return was_shut_down_; }
 

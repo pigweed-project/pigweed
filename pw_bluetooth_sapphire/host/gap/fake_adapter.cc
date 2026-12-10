@@ -71,7 +71,8 @@ void FakeAdapter::FakeBrEdr::OpenL2capChannel(PeerId,
       /*handle=*/1,
       bt::LinkType::kACL,
       info);
-  l2cap::testing::FakeChannel::WeakPtr weak_fake_channel = channel->AsWeakPtr();
+  l2cap::testing::FakeChannel::WeakPtr weak_fake_channel =
+      channel->GetWeakPtr();
   l2cap::Channel::WeakPtr weak_channel = channel->GetWeakPtr();
   channels_.emplace(local_id, std::move(channel));
   if (channel_cb_) {

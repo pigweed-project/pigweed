@@ -64,7 +64,7 @@ class FakeChannel : public Channel {
   void Close();
 
   using WeakPtr = WeakSelf<FakeChannel>::WeakPtr;
-  FakeChannel::WeakPtr AsWeakPtr() { return weak_fake_chan_.GetWeakPtr(); }
+  FakeChannel::WeakPtr GetWeakPtr() { return weak_fake_chan_.GetWeakPtr(); }
 
   // Activating always fails if true.
   void set_activate_fails(bool value) { activate_fails_ = value; }

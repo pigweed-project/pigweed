@@ -68,7 +68,7 @@ class ScStage1JustWorksNumericComparisonTest
         },
         dispatcher());
     stage_1_ = std::make_unique<ScStage1JustWorksNumericComparison>(
-        listener_->as_weak_ptr(),
+        listener_->GetWeakPtr(),
         args.role,
         args.local_pub_key_x,
         args.peer_pub_key_x,

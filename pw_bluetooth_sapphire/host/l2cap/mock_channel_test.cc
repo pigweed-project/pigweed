@@ -61,7 +61,7 @@ FakeChannel::WeakPtr MockChannelTest::CreateFakeChannel(
       ChannelInfo::MakeBasicMode(options.mtu, options.mtu));
   fake_chan_->SetSendCallback(
       fit::bind_member<&MockChannelTest::OnPacketSent>(this));
-  return fake_chan_->AsWeakPtr();
+  return fake_chan_->GetWeakPtr();
 }
 
 void MockChannelTest::OnPacketSent(std::unique_ptr<ByteBuffer> packet) {

@@ -78,14 +78,14 @@ class Phase1Test : public l2cap::testing::MockChannelTest {
     };
     if (role == Role::kInitiator) {
       phase_1_ = Phase1::CreatePhase1Initiator(sm_chan_->GetWeakPtr(),
-                                               listener_->as_weak_ptr(),
+                                               listener_->GetWeakPtr(),
                                                phase_args.io_capability,
                                                phase_args.bondable_mode,
                                                phase_args.level,
                                                std::move(complete_cb));
     } else {
       phase_1_ = Phase1::CreatePhase1Responder(sm_chan_->GetWeakPtr(),
-                                               listener_->as_weak_ptr(),
+                                               listener_->GetWeakPtr(),
                                                phase_args.preq,
                                                phase_args.io_capability,
                                                phase_args.bondable_mode,

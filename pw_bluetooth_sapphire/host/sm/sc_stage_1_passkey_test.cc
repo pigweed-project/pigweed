@@ -66,7 +66,7 @@ class ScStage1PasskeyTest : public l2cap::testing::FakeChannelTest {
         },
         dispatcher());
     stage_1_ = std::make_unique<ScStage1Passkey>(
-        listener_->as_weak_ptr(),
+        listener_->GetWeakPtr(),
         args.role,
         args.local_pub_key_x,
         args.peer_pub_key_x,

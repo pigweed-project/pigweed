@@ -19,7 +19,7 @@ namespace bt::fidl::testing {
 FakeGattFixture::FakeGattFixture()
     : gatt_(std::make_unique<bt::gatt::testing::FakeLayer>(pw_dispatcher_)),
       weak_gatt_(gatt_->GetWeakPtr()),
-      weak_fake_layer_(gatt_->GetFakePtr()) {}
+      weak_fake_layer_(gatt_->GetWeakPtr()) {}
 
 void FakeGattFixture::TearDown() { RunLoopUntilIdle(); }
 

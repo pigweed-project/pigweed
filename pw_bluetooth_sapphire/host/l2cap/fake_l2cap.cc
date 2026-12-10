@@ -331,7 +331,7 @@ FakeChannel::WeakPtr FakeL2cap::OpenFakeChannel(LinkData* link,
     if (link->security.has_value()) {
       channel->set_security(*link->security);
     }
-    chan = channel->AsWeakPtr();
+    chan = channel->GetWeakPtr();
     channel->SetLinkErrorCallback(
         [this, handle = link->handle] { TriggerLinkError(handle); });
     link->channels_.emplace(id, std::move(channel));

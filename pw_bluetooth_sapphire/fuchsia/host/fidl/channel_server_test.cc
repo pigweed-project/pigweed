@@ -49,7 +49,7 @@ class ChannelServerChannelActivatedTest : public ChannelServerTest {
     fidl::InterfaceHandle<Channel> handle;
     auto closed_cb = [this]() { server_closed_ = true; };
     server_ = ChannelServer::Create(handle.NewRequest(),
-                                    fake_chan().AsWeakPtr(),
+                                    fake_chan().GetWeakPtr(),
                                     lease_provider_,
                                     std::move(closed_cb));
     ASSERT_TRUE(server_);
@@ -237,7 +237,7 @@ TEST_F(ChannelServerTest, ActivateFails) {
   pw::bluetooth_sapphire::testing::FakeLeaseProvider lease_provider;
   std::unique_ptr<ChannelServer> server =
       ChannelServer::Create(handle.NewRequest(),
-                            fake_chan().AsWeakPtr(),
+                            fake_chan().GetWeakPtr(),
                             lease_provider,
                             std::move(closed_cb));
   EXPECT_FALSE(server);

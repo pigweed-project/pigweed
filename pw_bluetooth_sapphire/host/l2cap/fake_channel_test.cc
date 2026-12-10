@@ -29,7 +29,7 @@ std::unique_ptr<FakeChannel> FakeChannelTest::CreateFakeChannel(
       options.conn_handle,
       options.link_type,
       ChannelInfo::MakeBasicMode(options.mtu, options.mtu));
-  fake_chan_ = fake_chan->AsWeakPtr();
+  fake_chan_ = fake_chan->GetWeakPtr();
   return fake_chan;
 }
 

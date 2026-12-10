@@ -109,7 +109,7 @@ class FakeDynamicChannel {
 
   // Return a WeakPtr instance of this FakeDynamicChannel
   using WeakPtr = WeakSelf<FakeDynamicChannel>::WeakPtr;
-  FakeDynamicChannel::WeakPtr AsWeakPtr() { return weak_self_.GetWeakPtr(); }
+  FakeDynamicChannel::WeakPtr GetWeakPtr() { return weak_self_.GetWeakPtr(); }
 
  private:
   // ConnectionHandle associated with what

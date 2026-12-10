@@ -109,7 +109,7 @@ class Phase2SecureConnectionsTest : public l2cap::testing::FakeChannelTest {
     listener_ = std::make_unique<FakeListener>();
     phase_2_sc_ =
         std::make_unique<Phase2SecureConnections>(sm_chan_->GetWeakPtr(),
-                                                  listener_->as_weak_ptr(),
+                                                  listener_->GetWeakPtr(),
                                                   local_role,
                                                   features_,
                                                   preq_,

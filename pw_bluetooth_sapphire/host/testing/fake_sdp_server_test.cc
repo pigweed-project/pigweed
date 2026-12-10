@@ -133,7 +133,7 @@ TEST_F(FakeSdpServerTest, SuccessfulSearch) {
       UINT32_AS_BE_BYTES(spp_handle),
       0x00  // No continuation state
   );
-  sdp_server.HandleSdu(channel.AsWeakPtr(), kL2capSearch);
+  sdp_server.HandleSdu(channel.GetWeakPtr(), kL2capSearch);
   EXPECT_TRUE(ContainersEqual(kL2capSearchResponse, *sent_packet));
 }
 
@@ -156,7 +156,7 @@ TEST_F(FakeSdpServerTest, ErrorIfTooSmall) {
   );
   const auto kRspTooSmall =
       SdpErrorResponse(0x1001, sdp::ErrorCode::kInvalidSize);
-  sdp_server.HandleSdu(channel.AsWeakPtr(), kTooSmall);
+  sdp_server.HandleSdu(channel.GetWeakPtr(), kTooSmall);
   EXPECT_TRUE(ContainersEqual(kRspTooSmall, *sent_packet));
 }
 

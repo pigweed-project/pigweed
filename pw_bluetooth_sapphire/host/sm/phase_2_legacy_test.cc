@@ -110,7 +110,7 @@ class Phase2LegacyTest : public l2cap::testing::FakeChannelTest {
     pres.WriteObj(phase_args.pres);
     phase_2_legacy_ =
         std::make_unique<Phase2Legacy>(sm_chan_->GetWeakPtr(),
-                                       listener_->as_weak_ptr(),
+                                       listener_->GetWeakPtr(),
                                        role,
                                        phase_args.features,
                                        preq,

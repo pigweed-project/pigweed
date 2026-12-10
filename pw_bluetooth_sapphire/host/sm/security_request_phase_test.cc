@@ -62,7 +62,7 @@ class SecurityRequestPhaseTest : public l2cap::testing::FakeChannelTest {
     fake_listener_ = std::make_unique<FakeListener>();
     security_request_phase_ = std::make_unique<SecurityRequestPhase>(
         sm_chan_->GetWeakPtr(),
-        fake_listener_->as_weak_ptr(),
+        fake_listener_->GetWeakPtr(),
         opts.requested_level,
         opts.bondable,
         [this](PairingRequestParams preq) { last_pairing_req_ = preq; });

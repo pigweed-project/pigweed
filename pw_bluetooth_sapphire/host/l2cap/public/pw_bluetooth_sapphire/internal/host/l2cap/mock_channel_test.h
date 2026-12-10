@@ -113,7 +113,7 @@ class MockChannelTest : public pw::async::test::FakeDispatcherFixture {
 
   bool AllExpectedPacketsSent() const { return transactions_.empty(); }
 
-  FakeChannel::WeakPtr fake_chan() const { return fake_chan_->AsWeakPtr(); }
+  FakeChannel::WeakPtr fake_chan() const { return fake_chan_->GetWeakPtr(); }
 
  private:
   void OnPacketSent(std::unique_ptr<ByteBuffer> packet);

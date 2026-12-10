@@ -459,7 +459,7 @@ TEST_F(GattTest, ServiceDiscoveryFailureShutsDownConnection) {
                                  LocalServiceManager::WeakPtr local_services) {
     auto unique_mock_server = std::make_unique<testing::MockServer>(
         peer_id, std::move(local_services));
-    mock_server = unique_mock_server->AsMockWeakPtr();
+    mock_server = unique_mock_server->GetWeakPtr();
     return unique_mock_server;
   };
   fake_client()->set_discover_services_callback([](ServiceKind) {
@@ -494,7 +494,7 @@ TEST_F(GattTest,
                                  LocalServiceManager::WeakPtr local_services) {
     auto unique_mock_server = std::make_unique<testing::MockServer>(
         peer_id, std::move(local_services));
-    mock_server = unique_mock_server->AsMockWeakPtr();
+    mock_server = unique_mock_server->GetWeakPtr();
     return unique_mock_server;
   };
   gatt()->AddConnection(kPeerId, take_client(), std::move(mock_server_factory));
@@ -557,7 +557,7 @@ TEST_F(GattTest, ServiceChangedExceedingMaxRemoteServicesShutsDownConnection) {
                                  LocalServiceManager::WeakPtr local_services) {
     auto unique_mock_server = std::make_unique<testing::MockServer>(
         peer_id, std::move(local_services));
-    mock_server = unique_mock_server->AsMockWeakPtr();
+    mock_server = unique_mock_server->GetWeakPtr();
     return unique_mock_server;
   };
   gatt()->AddConnection(kPeerId, take_client(), std::move(mock_server_factory));
@@ -648,7 +648,7 @@ TEST_P(GattTestBoolParam, SendIndicationReceiveResponse) {
                                  LocalServiceManager::WeakPtr local_services) {
     auto unique_mock_server = std::make_unique<testing::MockServer>(
         peer_id, std::move(local_services));
-    mock_server = unique_mock_server->AsMockWeakPtr();
+    mock_server = unique_mock_server->GetWeakPtr();
     return unique_mock_server;
   };
   gatt()->AddConnection(kPeerId, take_client(), std::move(mock_server_factory));
@@ -714,7 +714,7 @@ TEST_F(GattTest, NotifyConnectedPeerWithConnectionDoesntCrash) {
                                  LocalServiceManager::WeakPtr local_services) {
     auto unique_mock_server = std::make_unique<testing::MockServer>(
         peer_id, std::move(local_services));
-    mock_server = unique_mock_server->AsMockWeakPtr();
+    mock_server = unique_mock_server->GetWeakPtr();
     return unique_mock_server;
   };
   gatt()->AddConnection(kPeerId, take_client(), std::move(mock_server_factory));
@@ -851,7 +851,7 @@ TEST_F(GattTest, MtuExchangeFailsListenersNotNotifiedConnectionShutdown) {
                                  LocalServiceManager::WeakPtr local_services) {
     auto unique_mock_server = std::make_unique<testing::MockServer>(
         peer_id, std::move(local_services));
-    mock_server = unique_mock_server->AsMockWeakPtr();
+    mock_server = unique_mock_server->GetWeakPtr();
     return unique_mock_server;
   };
 
@@ -909,7 +909,7 @@ class GattIndicateMultipleConnectedPeersTest : public GattTest {
         [&](PeerId peer_id, LocalServiceManager::WeakPtr local_services) {
           auto unique_mock_server = std::make_unique<testing::MockServer>(
               peer_id, std::move(local_services));
-          mock_server_0_ = unique_mock_server->AsMockWeakPtr();
+          mock_server_0_ = unique_mock_server->GetWeakPtr();
           return unique_mock_server;
         };
     gatt()->AddConnection(kPeerId0,
@@ -922,7 +922,7 @@ class GattIndicateMultipleConnectedPeersTest : public GattTest {
         [&](PeerId peer_id, LocalServiceManager::WeakPtr local_services) {
           auto unique_mock_server = std::make_unique<testing::MockServer>(
               peer_id, std::move(local_services));
-          mock_server_1_ = unique_mock_server->AsMockWeakPtr();
+          mock_server_1_ = unique_mock_server->GetWeakPtr();
           return unique_mock_server;
         };
     gatt()->AddConnection(kPeerId1,

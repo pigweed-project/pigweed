@@ -88,7 +88,7 @@ class PairingPhaseTest : public l2cap::testing::FakeChannelTest {
     fake_chan_ = CreateFakeChannel(options);
     sm_chan_ = std::make_unique<PairingChannel>(fake_chan_->GetWeakPtr());
     pairing_phase_ = std::make_unique<ConcretePairingPhase>(
-        sm_chan_->GetWeakPtr(), listener_->as_weak_ptr(), role);
+        sm_chan_->GetWeakPtr(), listener_->GetWeakPtr(), role);
   }
 
   l2cap::testing::FakeChannel* fake_chan() const { return fake_chan_.get(); }

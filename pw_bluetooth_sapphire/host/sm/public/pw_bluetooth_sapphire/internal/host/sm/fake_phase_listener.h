@@ -72,7 +72,7 @@ class FakeListener : public PairingPhase::Listener {
     return bredr_ctkd_allowed_;
   }
 
-  PairingPhase::Listener::WeakPtr as_weak_ptr() {
+  PairingPhase::Listener::WeakPtr GetWeakPtr() {
     return weak_self_.GetWeakPtr();
   }
 

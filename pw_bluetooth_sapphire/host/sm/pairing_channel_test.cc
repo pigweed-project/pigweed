@@ -43,7 +43,7 @@ class FakeChannelHandler : public PairingChannel::Handler {
 
   int frames_received() const { return frames_received_; }
   int channel_closed_count() const { return channel_closed_count_; }
-  PairingChannel::Handler::WeakPtr as_weak_handler() {
+  PairingChannel::Handler::WeakPtr GetWeakPtr() {
     return weak_self_.GetWeakPtr();
   }
 
@@ -137,7 +137,7 @@ TEST_F(PairingChannelTest, SetHandlerReceivesData) {
   const StaticByteBuffer kSmPacket2(kPairingFailed,
                                     ErrorCode::kConfirmValueFailed);
   FakeChannelHandler handler;
-  sm_chan()->SetChannelHandler(handler.as_weak_handler());
+  sm_chan()->SetChannelHandler(handler.GetWeakPtr());
   ASSERT_EQ(handler.last_rx_data(), nullptr);
   ASSERT_EQ(handler.frames_received(), 0);
 
@@ -165,7 +165,7 @@ TEST_F(PairingChannelTest, ChangeHandlerNewHandlerReceivesData) {
   const StaticByteBuffer kSmPacket2(kPairingFailed,
                                     ErrorCode::kConfirmValueFailed);
   FakeChannelHandler handler;
-  sm_chan()->SetChannelHandler(handler.as_weak_handler());
+  sm_chan()->SetChannelHandler(handler.GetWeakPtr());
   ASSERT_EQ(handler.last_rx_data(), nullptr);
   ASSERT_EQ(handler.frames_received(), 0);
 
@@ -177,7 +177,7 @@ TEST_F(PairingChannelTest, ChangeHandlerNewHandlerReceivesData) {
 
   FakeChannelHandler new_handler;
   ASSERT_EQ(new_handler.last_rx_data(), nullptr);
-  sm_chan()->SetChannelHandler(new_handler.as_weak_handler());
+  sm_chan()->SetChannelHandler(new_handler.GetWeakPtr());
   fake_chan()->Receive(kSmPacket2);
   RunUntilIdle();
   ASSERT_NE(new_handler.last_rx_data(), nullptr);

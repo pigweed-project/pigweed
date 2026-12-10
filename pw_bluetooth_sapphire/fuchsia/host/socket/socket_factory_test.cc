@@ -51,7 +51,7 @@ class SocketFactoryTest : public testing::TestLoopFixture {
  protected:
   l2cap::Channel::WeakPtr channel() { return channel_->GetWeakPtr(); }
   l2cap::testing::FakeChannel::WeakPtr fake_channel() {
-    return channel_->AsWeakPtr();
+    return channel_->GetWeakPtr();
   }
 
  private:

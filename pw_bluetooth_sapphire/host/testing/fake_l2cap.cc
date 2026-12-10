@@ -181,7 +181,7 @@ FakeDynamicChannel::WeakPtr FakeL2cap::FindDynamicChannelByLocalId(
   if (channel == channel_map->second.end()) {
     return FakeDynamicChannel::WeakPtr();
   }
-  return channel->second->AsWeakPtr();
+  return channel->second->GetWeakPtr();
 }
 
 FakeDynamicChannel::WeakPtr FakeL2cap::FindDynamicChannelByRemoteId(
@@ -192,7 +192,7 @@ FakeDynamicChannel::WeakPtr FakeL2cap::FindDynamicChannelByRemoteId(
   }
   for (auto& [id, channel_ptr] : channel_map->second) {
     if (channel_ptr->remote_cid() == remote_cid) {
-      return channel_ptr->AsWeakPtr();
+      return channel_ptr->GetWeakPtr();
     }
   }
   return FakeDynamicChannel::WeakPtr();

@@ -149,7 +149,7 @@ class FakeLayer final : public GATT {
                                      IdType service_id) override;
 
   using WeakPtr = WeakSelf<FakeLayer>::WeakPtr;
-  FakeLayer::WeakPtr GetFakePtr() { return weak_fake_.GetWeakPtr(); }
+  FakeLayer::WeakPtr GetWeakPtr() { return weak_fake_.GetWeakPtr(); }
 
   void AttachInspect(inspect::Node& /*parent*/, std::string /*name*/) override {
   }

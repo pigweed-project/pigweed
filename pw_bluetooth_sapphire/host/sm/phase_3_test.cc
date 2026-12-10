@@ -93,7 +93,7 @@ class Phase3Test : public l2cap::testing::FakeChannelTest {
     auto role =
         phase_args.features.initiator ? Role::kInitiator : Role::kResponder;
     phase_3_ = std::make_unique<Phase3>(sm_chan_->GetWeakPtr(),
-                                        listener_->as_weak_ptr(),
+                                        listener_->GetWeakPtr(),
                                         role,
                                         phase_args.features,
                                         phase_args.le_props,
