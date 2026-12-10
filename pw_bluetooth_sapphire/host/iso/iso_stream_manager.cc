@@ -37,7 +37,7 @@ IsoStreamManager::IsoStreamManager(
       wake_lease_provider_(wake_lease_provider),
       weak_self_(this) {
   PW_CHECK(hci_.is_alive());
-  cmd_ = hci_->command_channel()->AsWeakPtr();
+  cmd_ = hci_->command_channel()->GetWeakPtr();
   PW_CHECK(cmd_.is_alive());
 
   auto weak_self = GetWeakPtr();

@@ -57,7 +57,7 @@ BrEdrConnection::BrEdrConnection(
                                                       transport,
                                                       dispatcher)),
       interrogator_(new BrEdrInterrogator(
-          peer_, link_->handle(), transport->command_channel()->AsWeakPtr())),
+          peer_, link_->handle(), transport->command_channel()->GetWeakPtr())),
       create_time_(dispatcher.now()),
       disconnect_cb_(std::move(disconnect_cb)),
       peer_init_token_(request_->take_peer_init_token()),

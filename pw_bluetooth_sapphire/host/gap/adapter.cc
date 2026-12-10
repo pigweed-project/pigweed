@@ -847,7 +847,7 @@ bool AdapterImpl::Initialize(InitializeCallback callback,
       return;
     }
     self->init_seq_runner_ = std::make_unique<hci::SequentialCommandRunner>(
-        self->hci_->command_channel()->AsWeakPtr());
+        self->hci_->command_channel()->GetWeakPtr());
 
     self->InitializeStep1();
   });
@@ -1796,7 +1796,7 @@ void AdapterImpl::InitializeStep4() {
   le_address_manager_ = std::make_unique<LowEnergyAddressManager>(
       adapter_identity,
       fit::bind_member<&AdapterImpl::IsLeRandomAddressChangeAllowed>(this),
-      hci_->command_channel()->AsWeakPtr(),
+      hci_->command_channel()->GetWeakPtr(),
       dispatcher_);
 
   // Initialize the HCI adapters. Note: feature support for extended
@@ -1915,7 +1915,7 @@ void AdapterImpl::InitializeStep4() {
     }
 
     bredr_discovery_manager_ = std::make_unique<BrEdrDiscoveryManager>(
-        dispatcher_, hci_->command_channel()->AsWeakPtr(), mode, &peer_cache_);
+        dispatcher_, hci_->command_channel()->GetWeakPtr(), mode, &peer_cache_);
     bredr_discovery_manager_->AttachInspect(
         adapter_node_, kInspectBrEdrDiscoveryManagerNodeName);
 

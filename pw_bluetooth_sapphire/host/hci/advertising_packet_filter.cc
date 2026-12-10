@@ -37,7 +37,7 @@ AdvertisingPacketFilter::AdvertisingPacketFilter(
          packet_filter_config.max_filters());
 
   hci_cmd_runner_ = std::make_unique<SequentialCommandRunner>(
-      hci_->command_channel()->AsWeakPtr());
+      hci_->command_channel()->GetWeakPtr());
 
   ResetFilterState();
 }

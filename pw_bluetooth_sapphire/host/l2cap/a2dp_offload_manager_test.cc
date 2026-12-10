@@ -91,7 +91,7 @@ class A2dpOffloadTest : public TestingBase {
     TestingBase::SetUp();
 
     offload_mgr_ =
-        std::make_unique<A2dpOffloadManager>(cmd_channel()->AsWeakPtr());
+        std::make_unique<A2dpOffloadManager>(cmd_channel()->GetWeakPtr());
   }
 
   void TearDown() override { TestingBase::TearDown(); }

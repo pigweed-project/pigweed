@@ -31,7 +31,7 @@ LowEnergyInterrogator::LowEnergyInterrogator(
     : peer_(std::move(peer)),
       peer_id_(peer_->identifier()),
       handle_(handle),
-      cmd_runner_(cmd_channel->AsWeakPtr()),
+      cmd_runner_(cmd_channel->GetWeakPtr()),
       controller_supports_sca_(sca_supported),
       weak_self_(this) {}
 

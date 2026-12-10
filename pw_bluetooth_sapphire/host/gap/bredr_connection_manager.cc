@@ -207,7 +207,7 @@ BrEdrConnectionManager::BrEdrConnectionManager(
   PW_DCHECK(l2cap_);
 
   hci_cmd_runner_ = std::make_unique<hci::SequentialCommandRunner>(
-      hci_->command_channel()->AsWeakPtr());
+      hci_->command_channel()->GetWeakPtr());
 
   // Register event handlers
   AddEventHandler(

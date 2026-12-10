@@ -75,7 +75,7 @@ LowEnergyConnector::LowEnergyConnector(
   PW_CHECK(hci_.is_alive());
   PW_CHECK(le_connection_manager_.is_alive());
 
-  cmd_ = hci_->command_channel()->AsWeakPtr();
+  cmd_ = hci_->command_channel()->GetWeakPtr();
   PW_CHECK(cmd_.is_alive());
 
   auto peer = peer_cache_->FindById(peer_id_);

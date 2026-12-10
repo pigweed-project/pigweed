@@ -98,7 +98,7 @@ LowEnergyScanner::LowEnergyScanner(
   PW_DCHECK(hci_.is_alive());
 
   hci_cmd_runner_ = std::make_unique<SequentialCommandRunner>(
-      hci_->command_channel()->AsWeakPtr());
+      hci_->command_channel()->GetWeakPtr());
 
   scan_timeout_task_.set_function(
       [this](pw::async::Context /*ctx*/, pw::Status status) {

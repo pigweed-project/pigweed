@@ -215,7 +215,7 @@ Channel::WeakPtr LogicalLink::OpenFixedChannel(ChannelId id) {
       ChannelImpl::CreateFixedChannel(pw_dispatcher_,
                                       id,
                                       GetWeakPtr(),
-                                      cmd_channel_->AsWeakPtr(),
+                                      cmd_channel_->GetWeakPtr(),
                                       max_acl_payload_size_,
                                       a2dp_offload_manager_,
                                       wake_lease_provider_);
@@ -753,7 +753,7 @@ void LogicalLink::CompleteDynamicOpen(const DynamicChannel* dyn_chan,
                                         remote_cid,
                                         GetWeakPtr(),
                                         chan_info,
-                                        cmd_channel_->AsWeakPtr(),
+                                        cmd_channel_->GetWeakPtr(),
                                         max_acl_payload_size_,
                                         a2dp_offload_manager_,
                                         wake_lease_provider_);

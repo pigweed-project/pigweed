@@ -129,7 +129,7 @@ LowEnergyConnection::LowEnergyConnection(
   PW_CHECK(hci_.is_alive());
   PW_CHECK(peer_disconnect_callback_);
   PW_CHECK(error_callback_);
-  cmd_ = hci_->command_channel()->AsWeakPtr();
+  cmd_ = hci_->command_channel()->GetWeakPtr();
   PW_CHECK(cmd_.is_alive());
 
   // Only create an IsoStreamManager if the controller supports Isochronous

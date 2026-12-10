@@ -117,7 +117,7 @@ class LowEnergyInterrogatorTest : public TestingBase {
     interrogator_ =
         std::make_unique<LowEnergyInterrogator>(peer_->GetWeakPtr(),
                                                 kConnectionHandle,
-                                                cmd_channel()->AsWeakPtr(),
+                                                cmd_channel()->GetWeakPtr(),
                                                 supports_sca);
   }
 

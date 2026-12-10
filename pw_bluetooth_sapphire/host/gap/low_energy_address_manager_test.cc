@@ -42,7 +42,7 @@ class LowEnergyAddressManagerTest : public TestingBase {
     addr_mgr_ = std::make_unique<LowEnergyAddressManager>(
         kPublic,
         [this] { return IsRandomAddressChangeAllowed(); },
-        cmd_channel()->AsWeakPtr(),
+        cmd_channel()->GetWeakPtr(),
         dispatcher());
     ASSERT_EQ(kPublic, addr_mgr()->identity_address());
     ASSERT_FALSE(addr_mgr()->irk());

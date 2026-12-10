@@ -70,7 +70,7 @@ class LogicalLinkTest : public TestingBase {
           [](bt::LinkType, Psm) { return std::nullopt; }) {
     const size_t kMaxPayload = kDefaultMTU;
     a2dp_offload_manager_ = std::make_unique<A2dpOffloadManager>(
-        transport()->command_channel()->AsWeakPtr());
+        transport()->command_channel()->GetWeakPtr());
     link_ = std::make_unique<LogicalLink>(
         kConnHandle,
         type,

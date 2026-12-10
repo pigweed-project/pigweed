@@ -86,7 +86,7 @@ class BrEdrDiscoveryManagerTest : public TestingBase {
 
     discovery_manager_ = std::make_unique<BrEdrDiscoveryManager>(
         dispatcher(),
-        transport()->command_channel()->AsWeakPtr(),
+        transport()->command_channel()->GetWeakPtr(),
         mode,
         &peer_cache_);
 

@@ -270,7 +270,7 @@ class CommandChannel final {
                      const std::string& name = kInspectNodeName);
 
   using WeakPtr = WeakSelf<CommandChannel>::WeakPtr;
-  WeakPtr AsWeakPtr() { return weak_ptr_factory_.GetWeakPtr(); }
+  WeakPtr GetWeakPtr() { return weak_ptr_factory_.GetWeakPtr(); }
 
  private:
   pw::Result<TransactionId> SendExclusiveCommandInternal(

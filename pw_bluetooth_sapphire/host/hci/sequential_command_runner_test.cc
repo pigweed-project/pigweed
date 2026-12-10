@@ -117,7 +117,7 @@ TEST_F(SequentialCommandRunnerTest, SequentialCommandRunner) {
   auto cb = [&](const EventPacket&) { cb_called++; };
 
   // Sequence 1 (test)
-  SequentialCommandRunner cmd_runner(cmd_channel()->AsWeakPtr());
+  SequentialCommandRunner cmd_runner(cmd_channel()->GetWeakPtr());
   EXPECT_FALSE(cmd_runner.HasQueuedCommands());
 
   cmd_runner.QueueCommand(
@@ -277,7 +277,7 @@ TEST_F(SequentialCommandRunnerTest, SequentialCommandRunnerCancel) {
   auto cb = [&](const EventPacket&) { cb_called++; };
 
   // Sequence 1: Sequence will be cancelled after the first command.
-  SequentialCommandRunner cmd_runner(cmd_channel()->AsWeakPtr());
+  SequentialCommandRunner cmd_runner(cmd_channel()->GetWeakPtr());
   cmd_runner.QueueCommand(
       CommandPacket::New<pw::bluetooth::emboss::CommandHeaderView>(kTestOpCode),
       cb);
@@ -468,7 +468,7 @@ TEST_F(SequentialCommandRunnerTest, ParallelCommands) {
     status_cb_called++;
   };
 
-  SequentialCommandRunner cmd_runner(cmd_channel()->AsWeakPtr());
+  SequentialCommandRunner cmd_runner(cmd_channel()->GetWeakPtr());
 
   cmd_runner.QueueCommand(
       CommandPacket::New<pw::bluetooth::emboss::CommandHeaderView>(kTestOpCode),
@@ -580,7 +580,7 @@ TEST_F(SequentialCommandRunnerTest, CommandCompletesOnStatusEvent) {
   int cb_called = 0;
   auto cb = [&](const EventPacket&) { cb_called++; };
 
-  SequentialCommandRunner cmd_runner(cmd_channel()->AsWeakPtr());
+  SequentialCommandRunner cmd_runner(cmd_channel()->GetWeakPtr());
   EXPECT_FALSE(cmd_runner.HasQueuedCommands());
 
   EXPECT_CMD_PACKET_OUT(test_device(), command, &command0_status_event);
@@ -643,7 +643,7 @@ TEST_F(SequentialCommandRunnerTest, AsyncCommands) {
   int cb_called = 0;
   auto cb = [&](const EventPacket&) { cb_called++; };
 
-  SequentialCommandRunner cmd_runner(cmd_channel()->AsWeakPtr());
+  SequentialCommandRunner cmd_runner(cmd_channel()->GetWeakPtr());
   EXPECT_FALSE(cmd_runner.HasQueuedCommands());
 
   EXPECT_CMD_PACKET_OUT(test_device(), command, &command0_status_event);
@@ -718,7 +718,7 @@ TEST_F(SequentialCommandRunnerTest, ExclusiveAsyncCommands) {
   int cb_called = 0;
   auto cb = [&](const EventPacket&) { cb_called++; };
 
-  SequentialCommandRunner cmd_runner(cmd_channel()->AsWeakPtr());
+  SequentialCommandRunner cmd_runner(cmd_channel()->GetWeakPtr());
   EXPECT_FALSE(cmd_runner.HasQueuedCommands());
 
   EXPECT_CMD_PACKET_OUT(test_device(), command, &command0_status_event);
@@ -777,7 +777,7 @@ TEST_F(SequentialCommandRunnerTest,
       /*conn=*/0x0000, hci_spec::LESupportedFeatures{0});
 
   std::optional<SequentialCommandRunner> cmd_runner;
-  cmd_runner.emplace(cmd_channel()->AsWeakPtr());
+  cmd_runner.emplace(cmd_channel()->GetWeakPtr());
 
   Result<> status = fit::ok();
   int status_cb_called = 0;
@@ -828,7 +828,7 @@ TEST_F(SequentialCommandRunnerTest,
 TEST_F(SequentialCommandRunnerTest,
        SequentialCommandRunnerDestroyedInCancelStatusCallbackDoesNotCrash) {
   std::optional<SequentialCommandRunner> cmd_runner;
-  cmd_runner.emplace(cmd_channel()->AsWeakPtr());
+  cmd_runner.emplace(cmd_channel()->GetWeakPtr());
 
   Result<> status = fit::ok();
   int status_cb_called = 0;
@@ -880,7 +880,7 @@ TEST_F(SequentialCommandRunnerTest, QueueCommandsWhileAlreadyRunning) {
   auto command2_cmpl_event =
       bt::testing::ReadRemoteVersionInfoCompletePacket(/*conn=*/0x0000);
 
-  SequentialCommandRunner cmd_runner(cmd_channel()->AsWeakPtr());
+  SequentialCommandRunner cmd_runner(cmd_channel()->GetWeakPtr());
 
   Result<> status = fit::ok();
   int status_cb_called = 0;
@@ -942,7 +942,7 @@ TEST_F(SequentialCommandRunnerTest, QueueCommandsWhileAlreadyRunning) {
 }
 
 TEST_F(SequentialCommandRunnerTest, EmbossEventHandler) {
-  SequentialCommandRunner cmd_runner(cmd_channel()->AsWeakPtr());
+  SequentialCommandRunner cmd_runner(cmd_channel()->GetWeakPtr());
   EXPECT_FALSE(cmd_runner.HasQueuedCommands());
 
   // HCI command with custom opcode FFFF.

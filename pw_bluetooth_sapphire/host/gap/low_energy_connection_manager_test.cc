@@ -117,7 +117,7 @@ class LowEnergyConnectionManagerTest : public TestingBase {
     peer_cache_ = std::make_unique<PeerCache>(dispatcher());
     l2cap_ = std::make_unique<l2cap::testing::FakeL2cap>(dispatcher());
 
-    const hci::CommandChannel::WeakPtr cmd_weak = cmd_channel()->AsWeakPtr();
+    const hci::CommandChannel::WeakPtr cmd_weak = cmd_channel()->GetWeakPtr();
 
     connector_ = std::make_unique<hci::LowEnergyConnector>(
         transport()->GetWeakPtr(),

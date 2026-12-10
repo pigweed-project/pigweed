@@ -96,7 +96,7 @@ class BrEdrInterrogatorTest : public TestingBase {
     EXPECT_EQ(0u, peer_->features().last_page_number());
 
     interrogator_ = std::make_unique<BrEdrInterrogator>(
-        peer_->GetWeakPtr(), kConnectionHandle, cmd_channel()->AsWeakPtr());
+        peer_->GetWeakPtr(), kConnectionHandle, cmd_channel()->GetWeakPtr());
   }
 
   void TearDown() override {

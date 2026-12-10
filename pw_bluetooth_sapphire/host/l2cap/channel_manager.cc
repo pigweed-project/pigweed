@@ -226,7 +226,7 @@ ChannelManagerImpl::ChannelManagerImpl(
       acl_data_channel_(acl_data_channel),
       cmd_channel_(cmd_channel),
       a2dp_offload_manager_(
-          std::make_unique<A2dpOffloadManager>(cmd_channel_->AsWeakPtr())),
+          std::make_unique<A2dpOffloadManager>(cmd_channel_->GetWeakPtr())),
       random_channel_ids_(random_channel_ids),
       weak_self_(this) {
   PW_CHECK(acl_data_channel_);

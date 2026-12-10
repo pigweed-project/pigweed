@@ -27,7 +27,7 @@ LowEnergyAdvertiser::LowEnergyAdvertiser(hci::Transport::WeakPtr hci,
     : hci_(std::move(hci)),
       dispatcher_(dispatcher),
       hci_cmd_runner_(std::make_unique<SequentialCommandRunner>(
-          hci_->command_channel()->AsWeakPtr())),
+          hci_->command_channel()->GetWeakPtr())),
       max_advertising_data_length_(max_advertising_data_length) {}
 
 size_t LowEnergyAdvertiser::GetSizeLimit(
