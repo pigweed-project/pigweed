@@ -29,16 +29,18 @@ namespace pw::async2 {
 /// The provided `func` may be any callable object (function, lambda, or class
 /// with `operator()`) that accepts a `Context&` and returns a `Poll<>`.
 ///
-/// The resulting `Task` implements `Pend` by invoking `func`.
+/// The resulting `Task` implements `DoPend` by invoking `func`.
 ///
 /// `FuncTask` supports class template argument deduction. Constructing
 /// `FuncTask` with a function `F` deduces `FuncTask<std::decay_t<F>>`. To wrap
 /// a function object reference, manually specify the template parameter (e.g.
 /// `FuncTask<decltype(func)&> func_task(func)`).
+///
+/// A `FuncTask` deregisters itself when it is destroyed.
 template <typename Func = Function<Poll<>(Context&)>>
 class FuncTask final : public Task {
  public:
-  /// Creates a new `Task` that delegates `Pend` to `func`.
+  /// Creates a new `Task` that delegates `DoPend` to `func`.
   template <typename F>
   explicit constexpr FuncTask(F&& func) : func_(std::forward<F>(func)) {}
 
@@ -60,7 +62,8 @@ template <typename Func>
 FuncTask(Func&&) -> FuncTask<std::decay_t<Func>>;
 
 /// Runs a function once in a task. The task calls the function then returns
-/// `Ready`. The task may be posted again after it is joined.
+/// `Ready`. The task may be posted again after it completes. It deregisters
+/// itself when it is destroyed.
 ///
 /// The function's return value is stored and can be accessed through the
 /// `value` member after joining, or by calling `Wait`. A `void`-returning
@@ -98,20 +101,23 @@ class RunOnceTask final : public Task {
 
   ~RunOnceTask() override { Deregister(); }
 
-  /// Returns whether the task ran and set that `value` to the function's return
-  /// value.
+  /// Returns `true` if the task has run and stored a return value.
   bool has_value() const { return return_value_.has_value(); }
 
   /// The return value from the function.
   ///
-  /// @pre The task must have completed. Call `BlockingJoin` to ensure it
-  /// finished.
+  /// @pre `has_value()` must be `true`. If the dispatcher runs on another
+  /// thread, call `BlockingJoin()` or `Wait()` first.
   value_type& value() { return return_value_.value(); }
 
   /// @copydoc value
   const value_type& value() const { return return_value_.value(); }
 
-  /// Blocks until the task completes and returns a reference its return value.
+  /// Blocks until the task completes and returns a reference to its value.
+  ///
+  /// @pre The task must have been posted, and must not be deregistered before
+  /// it completes. If the task has not completed, its dispatcher must run on
+  /// another thread.
   value_type& Wait() {
     Task::BlockingJoin();
     return *return_value_;
@@ -133,7 +139,8 @@ class RunOnceTask final : public Task {
 };
 
 /// Runs a function once in a task. The task calls the function then returns
-/// `Ready`. The task may be posted again after it is joined.
+/// `Ready`. The task may be posted again after it completes. It deregisters
+/// itself when it is destroyed.
 ///
 /// This is a `RunOnceTask` specialization that discards the return value, which
 /// is the default for `void`-returning functions.

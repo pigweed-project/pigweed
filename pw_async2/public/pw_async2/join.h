@@ -49,6 +49,8 @@ struct JoinFutureTraits<false, Futures...> {
 
 /// @submodule{pw_async2,combinators}
 
+/// Future returned from `Join`. Completes when all of its futures have
+/// completed, and resolves to a `std::tuple` of their results.
 template <typename... Futures>
 class [[nodiscard]] JoinFuture {
  private:
@@ -103,8 +105,8 @@ class [[nodiscard]] JoinFuture {
     return state_.is_complete();
   }
 
-  /// Attempts to complete all of the futures, returning ``Ready``
-  /// with their results if all are complete.
+  /// Attempts to complete all of the futures, returning `Ready` with their
+  /// results if all are complete.
   Poll<value_type> Pend(Context& cx) {
     PW_ASSERT(is_pendable());
     if constexpr (kValidFutures) {
@@ -124,7 +126,7 @@ class [[nodiscard]] JoinFuture {
       std::make_index_sequence<sizeof...(Futures)>();
   using TupleOfOutputValues = typename Traits::value_type;
 
-  /// Pends all non-completed futures at indices ``Is...`.
+  /// Pends all non-completed futures at indices `Is...`.
   ///
   /// Returns whether or not all futures have completed.
   template <size_t... Is>
@@ -133,8 +135,8 @@ class [[nodiscard]] JoinFuture {
     return (std::get<Is>(outputs_).IsReady() && ...);
   }
 
-  /// For future at `TupleIndex`, if it has not already returned a ``Ready``
-  /// result, attempts to complete it and store the result in ``outputs_``.
+  /// For future at `kTupleIndex`, if it has not already returned a `Ready`
+  /// result, attempts to complete it and store the result in `outputs_`.
   template <size_t kTupleIndex>
   void PendElement(Context& cx) {
     auto& output = std::get<kTupleIndex>(outputs_);
@@ -143,13 +145,13 @@ class [[nodiscard]] JoinFuture {
     }
   }
 
-  /// Takes the results of all futures at indices ``Is...`.
+  /// Takes the results of all futures at indices `Is...`.
   template <size_t... Is>
   Poll<TupleOfOutputValues> TakeOutputs(std::index_sequence<Is...>) {
     return Poll<TupleOfOutputValues>(TupleOfOutputValues(TakeOutput<Is>()...));
   }
 
-  /// Takes the result of the future at index ``kTupleIndex``.
+  /// Takes the result of the future at index `kTupleIndex`.
   template <size_t kTupleIndex>
   FutureValue<
       typename std::tuple_element<kTupleIndex, typename Traits::Tuple>::type>&&
@@ -174,6 +176,17 @@ JoinFuture(std::in_place_t, Fns&&...)
 ///
 /// When ready, the resulting future returns a tuple containing each future's
 /// output in the order the futures were provided.
+///
+/// The output of a future that produces `void` is a `ReadyType`.
+///
+/// `Join` takes ownership of its futures, so pass them as rvalues.
+///
+/// @code{.cpp}
+///   join_ = pw::async2::Join(sensor_a_.Read(), sensor_b_.Read());
+///   // ...
+///   PW_AWAIT(auto results, join_, cx);
+///   auto& [a, b] = results;
+/// @endcode
 template <typename... Futures>
 constexpr auto Join(Futures&&... futures) {
   static_assert(sizeof...(Futures) > 0u, "Cannot join an empty set of futures");

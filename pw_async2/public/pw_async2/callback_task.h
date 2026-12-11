@@ -34,10 +34,14 @@ using CallbackType =
 /// @submodule{pw_async2,tasks}
 
 /// A `Task` which pends a future and invokes a provided callback
-/// with its output when it returns `Ready`.
+/// with its output when it returns `Ready`. The callback runs on the thread
+/// that runs the dispatcher.
 ///
 /// A `CallbackTask` terminates after the underlying future returns
-/// `Ready` and can be cleaned up afterwards.
+/// `Ready`. It deregisters itself when it is destroyed.
+///
+/// Prefer to pend a future from a task or from another future. Use a
+/// `CallbackTask` to pass the result of a future to code that uses callbacks.
 template <typename FutureType,
           typename Func = internal::CallbackType<FutureType>>
 class CallbackTask final : public Task {

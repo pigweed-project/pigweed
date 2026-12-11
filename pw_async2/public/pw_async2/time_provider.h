@@ -43,7 +43,7 @@ inline pw::sync::InterruptSpinLock& time_lock() {
   return *lock;
 }
 
-// `Timer` objects must not outlive their `TimeProvider`.
+// `TimeFuture` objects must not outlive their `TimeProvider`.
 void AssertTimeFutureObjectsAllGone(bool empty);
 
 // Stores a waker for `TimeFuture` outside the `Clock` class template so
@@ -62,16 +62,27 @@ class TimeFuture;
 /// A factory for time and timers.
 ///
 /// This extends the `VirtualClock` interface with the ability to create async
-/// timers.
+/// timers. A task waits for time to pass by pending the `TimeFuture` returned
+/// from `WaitFor` or `WaitUntil`.
+///
+/// @code{.cpp}
+///   if (!timer_.is_pendable()) {
+///     timer_ = time_.WaitFor(
+///         pw::chrono::SystemClock::for_at_least(std::chrono::seconds(1)));
+///   }
+///   PW_AWAIT(timer_, cx);
+/// @endcode
 ///
 /// `TimeProvider` is designed to be dependency-injection friendly so that
 /// code that uses time and timers is not bound to real wall-clock time.
 /// This is particularly helpful for testing timing-sensitive code without
 /// adding manual delays to tests (which often results in flakiness and
-/// long-running tests).
+/// long-running tests). Code that needs timers should accept a
+/// `TimeProvider<Clock>&`. Pass it `GetSystemTimeProvider()` in production and
+/// a `SimulatedTimeProvider` in tests.
 ///
-/// Note that `Timer` objects must not outlive the `TimeProvider` from which
-/// they were created.
+/// A `TimeFuture` must not outlive the `TimeProvider` that created it.
+/// Destroying a `TimeProvider` that still has unexpired futures crashes.
 template <typename Clock>
 class TimeProvider : public chrono::VirtualClock<Clock> {
   static_assert(std::is_integral_v<typename Clock::rep>,
@@ -85,6 +96,8 @@ class TimeProvider : public chrono::VirtualClock<Clock> {
   typename Clock::time_point now() override = 0;
 
   /// Returns a `TimeFuture` that completes after at least `delay` has elapsed.
+  /// The delay is measured from when `WaitFor` is called, not from when the
+  /// future is first pended.
   ///
   /// A single clock tick is added to `now() + delay` to account for partial
   /// ticks, ensuring a duration of at least 1 tick waits `[1, 2]` ticks rather
@@ -109,7 +122,9 @@ class TimeProvider : public chrono::VirtualClock<Clock> {
     return WaitUntil(TimePoint(Duration(deadline_ticks)));
   }
 
-  /// Returns a `TimeFuture` that completes at or after `timestamp`.
+  /// Returns a `TimeFuture` that completes at or after `timestamp`. If
+  /// `timestamp` has already passed, the future completes the first time it is
+  /// pended.
   ///
   /// This method is thread-safe, but may not be interrupt-safe on all
   /// platforms.
@@ -119,10 +134,11 @@ class TimeProvider : public chrono::VirtualClock<Clock> {
   }
 
  protected:
-  /// Run all expired timers with the current (provided) `time_point`.
+  /// Wakes the tasks waiting on all futures that expire at or before the
+  /// provided `time_point`, which should be the current time.
   ///
-  /// This method should be invoked by subclasses when `DoInvokeAt`'s timer
-  /// expires.
+  /// This method should be invoked by subclasses when the timer scheduled by
+  /// `DoInvokeAt` expires.
   void RunExpired(typename Clock::time_point now)
       PW_LOCKS_EXCLUDED(internal::time_lock());
 
@@ -142,10 +158,20 @@ class TimeProvider : public chrono::VirtualClock<Clock> {
       PW_GUARDED_BY(internal::time_lock());
 };
 
-/// A timer which can asynchronously wait for time to pass.
+/// A future that waits for a point in time. `TimeProvider::WaitFor` and
+/// `TimeProvider::WaitUntil` return a `TimeFuture`.
 ///
-/// This timer uses a `TimeProvider` to control its execution and so can be
-/// used with any `TimeProvider` with a compatible `Clock` type.
+/// @warning A `TimeFuture` starts its timer when it is created, not when it is
+/// first pended. This does not follow the pw_async2 contract, and will change.
+/// Do not rely on a timer that has not been pended.
+/// See https://pwbug.dev/596046408 for details.
+///
+/// The deadline is set when the future is created. It does not change if the
+/// future is moved, or if the future is not pended right away. When the future
+/// completes, `Pend` returns the deadline, not the current time.
+///
+/// Destroying a `TimeFuture` cancels its timer. To give another future a
+/// deadline, see `Timeout`.
 template <typename Clock>
 class [[nodiscard]] TimeFuture
     : public IntrusiveForwardList<TimeFuture<Clock>>::Item {
@@ -184,7 +210,7 @@ class [[nodiscard]] TimeFuture
     return *this;
   }
 
-  /// Destructs `timer`.
+  /// Destroys the future, cancelling its timer if it has not completed.
   ///
   /// Destruction is thread-safe, but not necessarily interrupt-safe.
   ~TimeFuture() { Unlist(); }
@@ -215,27 +241,28 @@ class [[nodiscard]] TimeFuture
     return Pending();
   }
 
-  // Returns the provider associated with this timer.
-  //
-  // NOTE: this method must not be called before initializing the timer.
+  /// Returns the provider associated with this future.
+  ///
+  /// @pre The future must be pendable. An empty or complete future has no
+  /// provider.
   TimeProvider<Clock>& provider() PW_NO_LOCK_SAFETY_ANALYSIS {
-    // A lock is not required because this value is only mutated in
-    // constructors.
+    // A lock is not required because this value is only mutated in constructors
+    // and on the owning task thread.
     return *provider_;
   }
 
-  // Returns the provider associated with this timer.
-  //
-  // NOTE: this method must not be called before initializing the timer.
+  /// Returns the deadline at which this future completes or completed, or the
+  /// clock's epoch if the future is empty.
   typename Clock::time_point expiration() PW_NO_LOCK_SAFETY_ANALYSIS {
-    // A lock is not required because this is only mutated in  constructors.
+    // A lock is not required because this value is only mutated in constructors
+    // and move assignment on the owning task thread.
     return expiration_;
   }
 
  private:
   friend class TimeProvider<Clock>;
 
-  /// Constructs a `Timer` from a `TimeProvider` and a `time_point`.
+  /// Constructs a `TimeFuture` from a `TimeProvider` and a `time_point`.
   TimeFuture(TimeProvider<Clock>& provider,
              typename Clock::time_point expiration)
       : waker_(),
@@ -271,9 +298,9 @@ class [[nodiscard]] TimeFuture
     }
   }
 
-  // Removes this timer from the `TimeProvider`'s list (if listed).
+  // Removes this future from the `TimeProvider`'s list (if listed).
   //
-  // If this timer was previously the `head` element of the `TimeProvider`'s
+  // If this future was previously the `head` element of the `TimeProvider`'s
   // list, the `TimeProvider` will be rescheduled to wake up based on the
   // new `head`'s expiration time.
   void Unlist() PW_LOCKS_EXCLUDED(internal::time_lock()) {
@@ -308,17 +335,16 @@ class [[nodiscard]] TimeFuture
   }
 
   Waker waker_;
-  // NOTE: the lock is only required when
-  //  (1) modifying these fields or
-  //  (2) reading these fields via the TimeProvider.
-  //
-  // Reading these fields when nonmodification is guaranteed (such as in an
-  // accessor like ``provider`` or ``expiration`` above) does not require
-  // holding the lock.
+  // Only the task that owns the future changes these fields, and it holds
+  // `time_lock()` when it does. That task may read them without the lock, as
+  // `provider`, `expiration`, `is_pendable`, and `is_complete` do. The
+  // `TimeProvider` holds the lock when it reads them.
   TimeProvider<Clock>* provider_ PW_GUARDED_BY(internal::time_lock());
   FutureState state_;
   typename Clock::time_point expiration_ PW_GUARDED_BY(internal::time_lock());
 };
+
+/// @endsubmodule
 
 template <typename Clock>
 void TimeProvider<Clock>::RunExpired(typename Clock::time_point now) {
@@ -347,7 +373,5 @@ void TimeProvider<Clock>::RunExpired(typename Clock::time_point now) {
     waker_to_wake.Wake();
   }
 }
-
-/// @endsubmodule
 
 }  // namespace pw::async2

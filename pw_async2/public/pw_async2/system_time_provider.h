@@ -21,6 +21,13 @@ namespace pw::async2 {
 /// @submodule{pw_async2,time}
 
 /// Returns a `TimeProvider` using the "real" `SystemClock` and `SystemTimer`.
+///
+/// The returned `TimeProvider` is a global object that is never destroyed. It
+/// may be used from any thread, and by tasks on any dispatcher.
+///
+/// Prefer to pass a `TimeProvider<chrono::SystemClock>&` to code that needs
+/// timers rather than calling `GetSystemTimeProvider()` from within it. This
+/// allows tests to use a `SimulatedTimeProvider` instead.
 TimeProvider<chrono::SystemClock>& GetSystemTimeProvider();
 
 /// @endsubmodule

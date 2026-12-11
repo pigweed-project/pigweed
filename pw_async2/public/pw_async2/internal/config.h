@@ -18,13 +18,13 @@
 /// @submodule{pw_async2,config}
 
 /// Controls how the `wait_reason_string` argument to `PW_ASYNC_STORE_WAKER` and
-/// `PW_ASYNC_CLONE_WAKER` is used.  If enabled, wait reasons are stored within
+/// `PW_ASYNC_CLONE_WAKER` is used. If enabled, wait reasons are stored within
 /// their wakers, allowing easier debugging of sleeping tasks.
 ///
 /// Enabled by default.
 ///
-/// Note: The module dependencies of `pw_async2` vary based on on the value of
-/// `PW_ASYNC2_DEBUG_WAIT_REASON`.  When building pw_async2 with Bazel, you
+/// Note: The module dependencies of `pw_async2` vary based on the value of
+/// `PW_ASYNC2_DEBUG_WAIT_REASON`. When building pw_async2 with Bazel, you
 /// should NOT set this module config value directly. Instead, tell the build
 /// system which value you wish to select by adding one of the following
 /// constraint_values to the target platform:

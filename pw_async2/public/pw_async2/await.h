@@ -22,51 +22,52 @@
 ///
 /// `PW_AWAIT` polls the provided future, returning `Pending` from the current
 /// function if the future is not yet ready. When the future completes,
-/// `PW_AWAIT` evaluates to the result of the future. This macro is convenient
-/// for writing `DoPend` implementations that need to wait on other futures.
+/// `PW_AWAIT` assigns its result to `variable_declaration`, if one is given.
+/// This macro is convenient for writing `DoPend` implementations that need to
+/// wait on other futures.
+///
+/// Use `PW_AWAIT` only in a function that returns a `Poll`, such as
+/// `Task::DoPend` or the `Pend` function of a composite future. The function
+/// returns when the future is pending and starts again from the top when the
+/// task is woken, so local variables do not keep their values across a
+/// `PW_AWAIT`. Store the future, and any state that must survive, in member
+/// variables.
 ///
 /// @warning
 /// `PW_AWAIT` does not extend the lifetime of the future. The future must
 /// remain valid until it completes. Do not use `PW_AWAIT` with temporary
 /// futures unless you are certain they will complete immediately.
 ///
+/// @warning
+/// `variable_declaration` must not contain a comma outside parentheses. Use
+/// `auto` for a type that has one.
+///
 /// Parameters:
 /// * `variable_declaration` - (Optional) The variable declaration to which
 ///   the future's result will be assigned. For example: `auto result` or
-///   `int value`.
+///   `int value`. An existing variable also works.
 /// * `future` - The `pw::async2::Future` to poll.
 /// * `context` - The `pw::async2::Context&` with which to poll the future.
 ///
-/// **Usage:**
-///
-/// `PW_AWAIT(future, context)`:
-///   Waits for `future` to complete. Use this for futures that return `void`.
-///
-/// `PW_AWAIT(variable_declaration, future, context)`:
-///   Waits for `future` to complete and assigns the result to
-///   `variable_declaration`.
-///
-/// **Examples:**
+/// `PW_AWAIT` has two forms. `PW_AWAIT(future, context)` waits for `future`
+/// to complete. Use it for futures that return `void`.
+/// `PW_AWAIT(variable_declaration, future, context)` waits for `future` to
+/// complete and assigns the result to `variable_declaration`.
 ///
 /// @code{.cpp}
-///   // Wait for a void future to complete:
-///   PW_AWAIT(async_work_future_, cx);
+///   // Wait for a void future:
+///   PW_AWAIT(void_future_, cx);
 ///
-///   // Wait for a value and assign it:
-///   PW_AWAIT(auto result, async_value_future_, cx);
+///   // Wait for a value and declare a local or assign to an existing variable:
+///   PW_AWAIT(auto result, value_future_, cx);
+///   PW_AWAIT(member_value_, int_future_, cx);
 ///
-///   // Wait for a value and assign it to an existing variable:
-///   int value;
-///   PW_AWAIT(value, async_int_future_, cx);
-///
-///   // If the future needs to be created or has completed, restart it:
-///   if (!my_future_.is_pendable()) {
-///     my_future_ = StartAsyncWork();
+///   // Create the future, unless one is already in progress.
+///   if (!future_.is_pendable()) {
+///     future_ = sensor_.Read();
 ///   }
-///   PW_AWAIT(auto result, my_future_, cx);
+///   PW_AWAIT(auto reading, future_, cx);
 /// @endcode
-///
-/// **Expansion:**
 ///
 /// `PW_AWAIT` expands to code that pends the future, checks for readiness, and
 /// returns `Pending` or unwraps the value.

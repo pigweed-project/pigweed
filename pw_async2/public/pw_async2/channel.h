@@ -42,6 +42,18 @@
 
 namespace pw::async2 {
 
+/// Channels are the primary mechanism for communicating between asynchronous
+/// tasks in `pw_async2`. They can be used between tasks on the same
+/// dispatcher, between tasks on different dispatchers, and between tasks and
+/// code that is not async, such as another thread or an interrupt handler.
+///
+/// A channel is a fixed-capacity queue that supports multiple senders and
+/// multiple receivers. A static channel uses storage that the user manages.
+/// A dynamic channel is allocated and manages its own lifetime.
+///
+/// @submodule{pw_async2,channels}
+/// @endsubmodule
+
 template <typename T>
 class Receiver;
 
@@ -681,12 +693,15 @@ class BaseChannelHandle {
 
   ~BaseChannelHandle() PW_LOCKS_EXCLUDED(channel_) { Release(); }
 
+  /// Returns `true` if this handle is connected to an open channel.
   [[nodiscard]] bool is_open() const PW_LOCKS_EXCLUDED(channel_) {
     return channel_ != nullptr && channel_->is_open();
   }
 
   /// Forces the channel to close, even if there are still active senders or
   /// receivers.
+  ///
+  /// Receivers can still receive the values that are already in the channel.
   void Close() PW_LOCKS_EXCLUDED(channel_);
 
   /// Drops the handle to the channel, preventing creation of new senders and
@@ -695,6 +710,8 @@ class BaseChannelHandle {
   /// This function should always be called when the handle is no longer
   /// needed. Holding onto an unreleased handle can prevent the channel from
   /// being closed (and deallocated if the channel is dynamic).
+  ///
+  /// Destroying the handle releases it as well.
   void Release() PW_LOCKS_EXCLUDED(channel_);
 
  protected:
@@ -726,6 +743,11 @@ class BaseChannelHandle {
 /// @submodule{pw_async2,channels}
 
 /// Channel handle for a particular type `T`.
+///
+/// `ChannelHandle` is the base class of the concrete handle types, such as
+/// `MpscChannelHandle`. Each concrete type makes `CreateSender` or
+/// `CreateReceiver` public if its channel allows more than one sender or
+/// receiver.
 template <typename T>
 class ChannelHandle : public internal::BaseChannelHandle {
  public:
@@ -930,6 +952,11 @@ class McChannelHandle final : public ChannelHandle<T> {
 /// producers and multiple consumers.
 ///
 /// `ChannelStorage` must outlive the channel in which it is used.
+///
+/// A `ChannelStorage` must not be destroyed while a handle, sender, receiver,
+/// reservation, or future still refers to its channel. Doing so crashes. Once
+/// `active()` returns `false`, the storage can be destroyed or used for a new
+/// channel.
 template <typename T, uint16_t kCapacity>
 class ChannelStorage final
     : private internal::BaseChannelStorage<T, kCapacity> {
@@ -959,9 +986,17 @@ class ChannelStorage final
     return this->active_locked();
   }
 
+  /// Returns the number of values that the storage can hold.
   constexpr uint16_t capacity() const { return kCapacity; }
 };
 
+/// Future returned from `Receiver::Receive`. Resolves to a `std::optional<T>`
+/// that contains the next value from the channel, or `std::nullopt` if the
+/// channel is closed and all of its buffered values have been received.
+///
+/// A value is removed from the channel when the future is pended and returns
+/// `Ready`. Destroying the future before then cancels the receive without
+/// removing a value.
 template <typename T>
 class [[nodiscard]] ReceiveFuture final
     : public internal::ChannelFuture<ReceiveFuture<T>, T, std::optional<T>> {
@@ -1019,6 +1054,9 @@ class [[nodiscard]] ReceiveFuture final
   }
 };
 
+/// Future returned from `Receiver::Receive` for a notification channel.
+/// Resolves to `true` when a notification is received, or `false` if the
+/// channel is closed and all of its notifications have been received.
 template <>
 class [[nodiscard]] ReceiveFuture<void> final
     : public internal::ChannelFuture<ReceiveFuture<void>, void, bool> {
@@ -1075,6 +1113,30 @@ class [[nodiscard]] ReceiveFuture<void> final
 };
 
 /// A receiver which reads values from an asynchronous channel.
+///
+/// Receivers are created with the channel (single-consumer channels) or from
+/// its handle (multi-consumer channels). A default-constructed or moved-from
+/// `Receiver` is not connected to a channel, and behaves as though its channel
+/// is closed.
+///
+/// Destroying a receiver disconnects it. When a channel's last receiver
+/// disconnects and no handles remain, the channel closes and any values still
+/// buffered in it are lost.
+///
+/// Tasks receive values by pending the future returned from `Receive()`:
+///
+/// @code{.cpp}
+///   if (!future_.is_pendable()) {
+///     future_ = receiver_.Receive();
+///   }
+///   PW_AWAIT(std::optional<int> value, future_, cx);
+///   if (!value.has_value()) {
+///     // The channel is closed and empty.
+///   }
+/// @endcode
+///
+/// Code that is not running in a task, such as an interrupt handler, can use
+/// `TryReceive`, which never blocks. Threads can also use `BlockingReceive`.
 template <typename T>
 class Receiver {
  public:
@@ -1107,11 +1169,17 @@ class Receiver {
   ///
   /// @returns
   /// * @OK: A value was successfully read from the channel.
-  /// * @FAILED_PRECONDITION: The channel is closed.
+  /// * @FAILED_PRECONDITION: The channel is closed and empty.
   /// * @DEADLINE_EXCEEDED: The operation timed out.
   ///
   /// This operation blocks the running thread until it is complete. It must
   /// not be called from an async context, or it will likely deadlock.
+  ///
+  /// @param[in] dispatcher A dispatcher that runs on a different thread. If no
+  ///     value is available, `BlockingReceive` posts a task to it to wait for
+  ///     one.
+  /// @param[in] timeout How long to wait for a value. The default is to wait
+  ///     forever.
   std::conditional_t<std::is_void_v<T>, Status, Result<T>> BlockingReceive(
       Dispatcher& dispatcher,
       chrono::SystemClock::duration timeout =
@@ -1174,10 +1242,8 @@ class Receiver {
     }
   }
 
-  /// Reads a value from the channel, blocking until it is available.
-  ///
-  /// Returns a `Future<std::optional<T>>` which resolves to a `T` value if
-  /// the read is successful, or `std::nullopt` if the channel is closed.
+  /// Returns a future that resolves to the next value from the channel, or to
+  /// `std::nullopt` if the channel is closed and empty.
   ///
   /// If there are multiple receivers for a channel, each of them compete for
   /// exclusive values.
@@ -1187,9 +1253,12 @@ class Receiver {
 
   /// Reads a value from the channel if one is available.
   ///
+  /// This operation is thread-safe and interrupt-safe, and may be called from
+  /// outside of an async context.
+  ///
   /// @returns
   /// * @OK: A value was successfully read from the channel.
-  /// * @FAILED_PRECONDITION: The channel is closed.
+  /// * @FAILED_PRECONDITION: The channel is closed and empty.
   /// * @UNAVAILABLE: The channel is empty.
   std::conditional_t<std::is_void_v<T>, Status, Result<T>> TryReceive() const {
     if (channel_ == nullptr) {
@@ -1244,6 +1313,12 @@ class Receiver {
   internal::Channel<T>* channel_;
 };
 
+/// Future returned from `Sender::Send`. Resolves to `true` when the value has
+/// been added to the channel, or `false` if the channel is closed.
+///
+/// The future holds the value until there is space for it in the channel.
+/// Destroying the future before it completes cancels the send, and the value
+/// is not sent.
 template <typename T>
 class [[nodiscard]] SendFuture final
     : public internal::ChannelFuture<SendFuture<T>, T, bool> {
@@ -1309,6 +1384,9 @@ class [[nodiscard]] SendFuture final
   std::optional<T> value_;
 };
 
+/// Future returned from `Sender::Send` for a notification channel. Resolves to
+/// `true` when the notification has been added to the channel, or `false` if
+/// the channel is closed.
 template <>
 class [[nodiscard]] SendFuture<void> final
     : public internal::ChannelFuture<SendFuture<void>, void, bool> {
@@ -1368,11 +1446,15 @@ class [[nodiscard]] SendFuture<void> final
 };
 
 /// A reservation for sending values to a channel, returned from a
-/// `ReserveSendFuture` once space is available in the channel.
+/// `ReserveSendFuture` once space is available in the channel, or from
+/// `Sender::TryReserveSend`.
 ///
 /// The `SendReservation` must be used immediately once its future resolves.
 /// If the reservation object is dropped, its reservation is released and the
 /// space is made available for other senders.
+///
+/// A reservation can be committed or cancelled from any context, including
+/// an interrupt handler.
 template <typename T>
 class SendReservation {
  public:
@@ -1393,7 +1475,10 @@ class SendReservation {
 
   ~SendReservation() { Cancel(); }
 
-  /// Commits a value to a reserved slot.
+  /// Commits a value to a reserved slot, constructing it in place from `args`.
+  /// If the channel has closed, the value is discarded.
+  ///
+  /// @pre The reservation must not have been committed or cancelled already.
   template <typename... Args>
   void Commit(Args&&... args) {
     PW_ASSERT(channel_ != nullptr);
@@ -1401,6 +1486,7 @@ class SendReservation {
     channel_ = nullptr;
   }
 
+  /// Commits a notification to a reserved slot.
   void CommitNotification() {
     static_assert(std::is_void_v<T>,
                   "CommitNotification() is for notification channels only.");
@@ -1410,6 +1496,7 @@ class SendReservation {
   }
 
   /// Releases the reservation, making the space available for other senders.
+  /// Does nothing if the reservation was already committed or cancelled.
   void Cancel() {
     if (channel_ != nullptr) {
       channel_->DropReservationAndRemoveRef();
@@ -1434,6 +1521,9 @@ class SendReservation {
   internal::Channel<T>* channel_;
 };
 
+/// Future returned from `Sender::ReserveSend`. Resolves to a `SendReservation`
+/// when there is space in the channel, or `std::nullopt` if the channel is
+/// closed.
 template <typename T>
 class [[nodiscard]] ReserveSendFuture final
     : public internal::ChannelFuture<ReserveSendFuture<T>,
@@ -1496,6 +1586,30 @@ class [[nodiscard]] ReserveSendFuture final
 };
 
 /// A sender which writes values to an asynchronous channel.
+///
+/// Senders are created with the channel (single-producer channels) or from its
+/// handle (multi-producer channels). A default-constructed or moved-from
+/// `Sender` is not connected to a channel, and behaves as though its channel is
+/// closed.
+///
+/// Destroying a sender disconnects it. When a channel's last sender
+/// disconnects and no handles remain, the channel closes. Receivers can still
+/// receive the values that were already sent.
+///
+/// Tasks send values by pending the future returned from `Send`:
+///
+/// @code{.cpp}
+///   if (!future_.is_pendable()) {
+///     future_ = sender_.Send(value);
+///   }
+///   PW_AWAIT(bool sent, future_, cx);
+///   if (!sent) {
+///     // The channel is closed.
+///   }
+/// @endcode
+///
+/// Code that is not running in a task, such as an interrupt handler, can use
+/// `TrySend`, which never blocks. Threads can also use `BlockingSend`.
 template <typename T>
 class Sender {
  public:
@@ -1524,10 +1638,9 @@ class Sender {
     }
   }
 
-  /// Sends `value` through the channel, blocking until there is space.
-  ///
-  /// Returns a `Future<bool>` which resolves to `true` if the value was
-  /// successfully sent to the channel, or `false` if the channel is closed.
+  /// Returns a future that sends `value` when there is space in the channel.
+  /// The future resolves to `true` if the value was sent, or `false` if the
+  /// channel is closed.
   ///
   /// Note that a value being sent successfully does not guarantee that it
   /// will be read. If all corresponding receivers disconnect, any values
@@ -1537,6 +1650,8 @@ class Sender {
     return SendFuture<T>(channel_, std::forward<U>(value));
   }
 
+  /// Returns a future that sends a notification when there is space in the
+  /// channel.
   SendFuture<T> Send() const {
     static_assert(std::is_void_v<T>,
                   "Send() with no arguments is for notification channels only");
@@ -1554,8 +1669,8 @@ class Sender {
 
   /// Synchronously attempts to reserve a slot in the channel.
   ///
-  /// This operation is thread-safe and may be called from outside of an async
-  /// context.
+  /// This operation is thread-safe and interrupt-safe, and may be called from
+  /// outside of an async context.
   ///
   /// @returns
   /// * @OK: A `SendReservation` was successfully created.
@@ -1570,8 +1685,8 @@ class Sender {
 
   /// Synchronously attempts to send `value` if there is space in the channel.
   ///
-  /// This operation is thread-safe and may be called from outside of an async
-  /// context.
+  /// This operation is thread-safe and interrupt-safe, and may be called from
+  /// outside of an async context.
   ///
   /// @returns
   /// * @OK: The value was successfully sent to the channel.
@@ -1601,11 +1716,11 @@ class Sender {
   /// Synchronously attempts to send a notification if there is space in the
   /// channel.
   ///
-  /// This operation is thread-safe and may be called from outside of an async
-  /// context.
+  /// This operation is thread-safe and interrupt-safe, and may be called from
+  /// outside of an async context.
   ///
   /// @returns
-  /// * @OK: The value was successfully sent to the channel.
+  /// * @OK: The notification was successfully sent to the channel.
   /// * @FAILED_PRECONDITION: The channel is closed.
   /// * @UNAVAILABLE: The channel is full.
   Status TrySend() const {
@@ -1623,6 +1738,11 @@ class Sender {
   ///
   /// This operation blocks the running thread until it is complete. It must
   /// not be called from an async context, or it will likely deadlock.
+  ///
+  /// @param[in] dispatcher A dispatcher that runs on a different thread. If the
+  ///     channel is full, `BlockingSend` posts a task to it to wait for space.
+  /// @param[in] timeout How long to wait for space. The default is to wait
+  ///     forever.
   ///
   /// @returns
   /// * @OK: The value was successfully sent to the channel.
@@ -1658,8 +1778,13 @@ class Sender {
   /// This operation blocks the running thread until it is complete. It must
   /// not be called from an async context, or it will likely deadlock.
   ///
+  /// @param[in] dispatcher A dispatcher that runs on a different thread. If the
+  ///     channel is full, `BlockingSend` posts a task to it to wait for space.
+  /// @param[in] timeout How long to wait for space. The default is to wait
+  ///     forever.
+  ///
   /// @returns
-  /// * @OK: The value was successfully sent to the channel.
+  /// * @OK: The notification was successfully sent to the channel.
   /// * @FAILED_PRECONDITION: The channel is closed.
   /// * @DEADLINE_EXCEEDED: The operation timed out.
   Status BlockingSend(Dispatcher& dispatcher,
@@ -1786,7 +1911,8 @@ class Sender {
 };
 
 /// Creates a dynamically allocated multi-producer, multi-consumer channel
-/// with a fixed storage capacity.
+/// with a fixed storage capacity. Specify the value type explicitly, as in
+/// `CreateMpmcChannel<int>(allocator, 8)`.
 ///
 /// Returns a handle to the channel which may be used to create senders and
 /// receivers. After all desired senders and receivers are created, the handle
@@ -1794,7 +1920,7 @@ class Sender {
 ///
 /// All allocation occurs during the creation of the channel. After this
 /// function returns, usage of the channel is guaranteed not to allocate.
-/// If allocation fails, returns `std::nullopt`.
+/// Returns `std::nullopt` if allocation fails or `capacity` is 0.
 ///
 /// The channel remains open as long as at least either a handle, or at least
 /// one sender and one receiver exist.
@@ -1820,6 +1946,8 @@ std::optional<MpmcChannelHandle<T>> CreateMpmcChannel(Allocator& alloc,
 /// one sender and one receiver exist.
 ///
 /// The provided storage must outlive the channel.
+///
+/// @pre `storage.active()` must be `false`.
 template <typename T, uint16_t kCapacity>
 MpmcChannelHandle<T> CreateMpmcChannel(ChannelStorage<T, kCapacity>& storage) {
   std::lock_guard lock(static_cast<internal::Channel<T>&>(storage));
@@ -1829,15 +1957,16 @@ MpmcChannelHandle<T> CreateMpmcChannel(ChannelStorage<T, kCapacity>& storage) {
 }
 
 /// Creates a dynamically allocated multi-producer, single-consumer channel
-/// with a fixed storage capacity.
+/// with a fixed storage capacity. Specify the value type explicitly, as in
+/// `CreateMpscChannel<int>(allocator, 8)`.
 ///
-/// Returns a handle to the channel which may be used to create senders. After
-/// all desired senders are created, the handle can be dropped without
-/// affecting the channel.
+/// Returns a handle to the channel alongside the receiver. The handle may be
+/// used to create senders. After all desired senders are created, the handle
+/// can be dropped without affecting the channel.
 ///
 /// All allocation occurs during the creation of the channel. After this
 /// function returns, usage of the channel is guaranteed not to allocate.
-/// If allocation fails, returns `std::nullopt`.
+/// Returns `std::nullopt` if allocation fails or `capacity` is 0.
 ///
 /// The channel remains open as long as at least either a handle, or at least
 /// one sender and one receiver exist.
@@ -1855,14 +1984,16 @@ std::optional<std::tuple<MpscChannelHandle<T>, Receiver<T>>> CreateMpscChannel(
 /// Creates a multi-producer, single-consumer channel with provided static
 /// storage.
 ///
-/// Returns a handle to the channel which may be used to create senders. After
-/// all desired senders are created, the handle can be dropped without
-/// affecting the channel.
+/// Returns a handle to the channel alongside the receiver. The handle may be
+/// used to create senders. After all desired senders are created, the handle
+/// can be dropped without affecting the channel.
 ///
 /// The channel remains open as long as at least either a handle, or at least
 /// one sender and one receiver exist.
 ///
 /// The provided storage must outlive the channel.
+///
+/// @pre `storage.active()` must be `false`.
 template <typename T, uint16_t kCapacity>
 std::tuple<MpscChannelHandle<T>, Receiver<T>> CreateMpscChannel(
     ChannelStorage<T, kCapacity>& storage) {
@@ -1873,15 +2004,16 @@ std::tuple<MpscChannelHandle<T>, Receiver<T>> CreateMpscChannel(
 }
 
 /// Creates a dynamically allocated single-producer, multi-consumer channel
-/// with a fixed storage capacity.
+/// with a fixed storage capacity. Specify the value type explicitly, as in
+/// `CreateSpmcChannel<int>(allocator, 8)`.
 ///
-/// Returns a handle to the channel which may be used to create receivers.
-/// After all desired receivers are created, the handle can be dropped without
-/// affecting the channel.
+/// Returns a handle to the channel alongside the sender. The handle may be
+/// used to create receivers. After all desired receivers are created, the
+/// handle can be dropped without affecting the channel.
 ///
 /// All allocation occurs during the creation of the channel. After this
 /// function returns, usage of the channel is guaranteed not to allocate.
-/// If allocation fails, returns `std::nullopt`.
+/// Returns `std::nullopt` if allocation fails or `capacity` is 0.
 ///
 /// The channel remains open as long as at least either a handle, or at least
 /// one sender and one receiver exist.
@@ -1899,14 +2031,16 @@ std::optional<std::tuple<SpmcChannelHandle<T>, Sender<T>>> CreateSpmcChannel(
 /// Creates a single-producer, multi-consumer channel with provided static
 /// storage.
 ///
-/// Returns a handle to the channel which may be used to create receivers.
-/// After all desired receivers are created, the handle can be dropped without
-/// affecting the channel.
+/// Returns a handle to the channel alongside the sender. The handle may be
+/// used to create receivers. After all desired receivers are created, the
+/// handle can be dropped without affecting the channel.
 ///
 /// The channel remains open as long as at least either a handle, or at least
 /// one sender and one receiver exist.
 ///
 /// The provided storage must outlive the channel.
+///
+/// @pre `storage.active()` must be `false`.
 template <typename T, uint16_t kCapacity>
 std::tuple<SpmcChannelHandle<T>, Sender<T>> CreateSpmcChannel(
     ChannelStorage<T, kCapacity>& storage) {
@@ -1917,7 +2051,8 @@ std::tuple<SpmcChannelHandle<T>, Sender<T>> CreateSpmcChannel(
 }
 
 /// Creates a dynamically allocated single-producer, single-consumer channel
-/// with a fixed storage capacity.
+/// with a fixed storage capacity. Specify the value type explicitly, as in
+/// `CreateSpscChannel<int>(allocator, 8)`.
 ///
 /// Returns a handle to the channel alongside the sender and receiver. The
 /// handle can be used to forcefully close the channel. If that is not
@@ -1925,7 +2060,7 @@ std::tuple<SpmcChannelHandle<T>, Sender<T>> CreateSpmcChannel(
 ///
 /// All allocation occurs during the creation of the channel. After this
 /// function returns, usage of the channel is guaranteed not to allocate.
-/// If allocation fails, returns `std::nullopt`.
+/// Returns `std::nullopt` if allocation fails or `capacity` is 0.
 ///
 /// The channel remains open as long as at least either a handle, or at least
 /// one sender and one receiver exist.
@@ -1953,6 +2088,8 @@ CreateSpscChannel(Allocator& alloc, uint16_t capacity) {
 /// one sender and one receiver exist.
 ///
 /// The provided storage must outlive the channel.
+///
+/// @pre `storage.active()` must be `false`.
 template <typename T, uint16_t kCapacity>
 std::tuple<SpscChannelHandle<T>, Sender<T>, Receiver<T>> CreateSpscChannel(
     ChannelStorage<T, kCapacity>& storage) {

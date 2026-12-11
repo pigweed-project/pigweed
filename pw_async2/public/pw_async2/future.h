@@ -44,37 +44,117 @@ namespace pw::async2 {
 
 /// @concept pw::async2::Future
 ///
-/// A `Future` is an abstract handle to an asynchronous operation that is polled
-/// to completion. On completion, futures may return a value representing the
-/// result of the operation.
+/// A future is an object that represents the value of an asynchronous
+/// operation which may not yet be complete. Upon completion, the future
+/// produces the result of that operation.
 ///
-/// The `Future` concept describes the future API. All future implementations
-/// must satisfy this concept.
+/// Futures are the core interface to `pw_async2` asynchronous APIs. Each
+/// future is a unique concrete type, which all share a common interface.
+/// You can verify that a type is a valid future using
+/// `static_assert(pw::async2::Future<MyFuture>);`.
+///
+/// # Future API
+/// A future exposes the following API:
+///
+/// - A default constructor that initializes the future to an empty state. An
+///   empty future does not represent an asynchronous operation and is neither
+///   pendable nor complete.
+/// - A destructor that cancels the future's asynchronous operation.
+/// - A move constructor and move assignment operator. Moving a future
+///   transfers its asynchronous operation to the destination. The moved-from
+///   future is left empty and detached from the operation.
+/// - `value_type`: Type alias for the value produced by the future. It is
+///   `void` if the future produces no value.
+/// - `Poll<value_type> Pend(Context& cx)`: Advances the asynchronous operation
+///   until no further progress is possible.
+/// - `bool is_pendable() const`: Returns whether the future represents an
+///   active asynchronous operation which can be pended.
+/// - `bool is_complete() const`: Returns whether the future has already
+///   completed and had its result consumed.
+///
+/// # Ownership and lifetime
+/// Futures are owned by the caller of an asynchronous operation. The task that
+/// receives the future is responsible for storing and polling it.
+///
+/// Destroying a future cancels its operation, as does overwriting it with
+/// move assignment. Cancellation must complete synchronously, before the
+/// destructor or move assignment operator returns.
+///
+/// A future may only be pended by one task at a time, and is not thread-safe
+/// unless documented otherwise.
+///
+/// # Polling
+/// Futures are lazy and do nothing on their own. Creating a future must not
+/// start its operation. The task owning a future must poll it to drive it to
+/// completion. Calling a future's `Pend` function advances its operation and
+/// returns one of two values:
+///
+/// - `Pending()`: The asynchronous operation has not yet finished. The future
+///   must make sure that the task polling it is woken when the future can make
+///   additional progress.
+/// - `Ready(value)`: The operation has completed, and the value is now
+///   available.
+///
+/// Once a future returns `Ready`, it is complete and its state is final. It is
+/// an error to poll it again. Its owner must be free to destroy the future
+/// immediately following a `Ready` return without invalidating its result, so
+/// the value must not contain references to the future or its internal state.
+///
+/// A task typically stores a future as a member, creates it when it is needed,
+/// and polls it with `PW_AWAIT`:
+///
+/// @code{.cpp}
+///   if (!future_.is_pendable()) {
+///     future_ = sensor_.Read();
+///   }
+///   PW_AWAIT(auto reading, future_, cx);
+/// @endcode
+///
+/// # Composability
+/// Futures can be classified into two categories: leaf futures and composite
+/// futures.
+///
+/// A leaf future is woken directly by an external event or provider. It holds
+/// a `Waker`, which it stores from the `Context` before it returns `Pending`.
+///
+/// A composite future is built from one or more child futures. It holds no
+/// `Waker`. It passes its `Context` to its children when it polls them, and
+/// they wake the task. A composite future must follow these rules:
+///
+/// - Before returning `Pending`, it must poll every child that it is waiting
+///   on.
+/// - Before it returns `Pending`, it must re-poll or destroy every child that
+///   it polled earlier and that is still pendable.
+/// - When it returns `Ready`, it must destroy every child that has not
+///   returned `Ready`.
 ///
 /// @example{pw_async2/examples/futures.cc,pw_async2-future-click}
+///
+/// See [Futures](../../pw_async2/futures.html) and the
+/// [async2 contract](../../pw_async2/contract.html) for more information.
 template <typename T>
 concept Future = requires {
-  /// `value_type` is the type produced by the future, which may be `void`.
-  /// `pw::async2::FutureValue` maps `void` to `ReadyType`, to simplify working
-  /// with futures generically.
+  // Result type produced on completion (may be `void`; `FutureValue<T>` maps
+  // `void` to `ReadyType` for generic code).
   typename T::value_type;
 
-  /// `bool is_pendable() const` returns whether `Pend` can be called.
+  // Returns whether `Pend` may be called.
   static_cast<bool (T::*)() const>(&T::is_pendable);
 
-  /// `bool is_complete() const` returns whether the future completed.
+  // Returns whether `Pend` has returned `Ready`.
   static_cast<bool (T::*)() const>(&T::is_complete);
 
-  /// `Poll<value_type> Pend(Context&)` advances the future. Returns `Ready`
-  /// when the operation completes. Uses the `Context` to store a waker and
-  /// returns `Pending` if there is more work to do.
-  ///
-  /// Following a `Ready` return, `Pend` must not be called again, and the
-  /// `Future` must be safe to destroy.
+  // Advances the future. Returns `Ready` when the operation completes.
+  // Otherwise, returns `Pending` and makes sure the task that is pending it is
+  // woken when the future can make progress. A leaf future does this by
+  // storing a waker from the `Context`. Any other future does it by passing
+  // the `Context` to the futures it waits on.
+  //
+  // After `Pend` returns `Ready`, it must not be called again, and the future
+  // must be safe to destroy.
   static_cast<Poll<typename T::value_type> (T::*)(Context&)>(&T::Pend);
 
-  /// Futures must have a default constructor that initializes them to an empty
-  /// state, and a destructor that cancels them.
+  // Must default-construct to empty, cancel on destruction, and be movable.
 } && std::default_initializable<T> && std::destructible<T> && std::movable<T>;
 
 #else  // C++17 version
@@ -121,6 +201,9 @@ using FutureValue = std::conditional_t<std::is_void_v<typename T::value_type>,
 
 /// Standard pw_async2 future states. Used by `FutureCore` and may be used by
 /// custom future implementations.
+///
+/// A default-constructed `FutureState` is empty. Moving a `FutureState`
+/// leaves the moved-from object empty.
 class FutureState {
  public:
   /// Tag for constructing an active future, for which `Pend` may be called.
@@ -138,8 +221,9 @@ class FutureState {
   constexpr FutureState(Pending) : pend_state_(PendState::kPending) {}
 
   /// Represents a future that is guaranteed to return `Ready` from the next
-  /// `Pend` call. Use of the `ReadyForCompletion" state is optional---future
-  /// implementations may skip from `Pending` to `Complete` if desired.
+  /// `Pend` call. Use of the `ReadyForCompletion` state is optional. Future
+  /// implementations may skip from `Pending` to `Complete` if desired. Use it
+  /// for a future whose result is already known when it is created.
   constexpr FutureState(ReadyForCompletion)
       : pend_state_(PendState::kPending), ready_(true) {}
 
@@ -218,23 +302,31 @@ class FutureState {
   bool ready_ = false;
 };
 
-/// `FutureCore` provides common functionality for futures that need to be
+/// `FutureCore` provides common functionality for leaf futures that need to be
 /// wakeable and stored in a list.
 ///
 /// This class provides the core mechanism for:
 /// - Storing a `Waker` to be woken up.
 /// - Tracking future state.
-/// - Being part of an `IntrusiveList`.
+/// - Being part of an intrusive `FutureList`.
+///
+/// `FutureCore` is an optional helper. A leaf future may store its `Waker` and
+/// track its state in any other way. A composite future does not need
+/// `FutureCore`, because it holds no `Waker`. It can track its state with a
+/// `FutureState`.
 ///
 /// It is designed to be used as a member of a concrete future class
 /// (composition) rather than a base class, to simplify move semantics,
 /// object lifetime, and thread safety.
 ///
-/// Pertaining to thread safety, the list storing futures typically needs to be
-/// guarded by a lock. A `FutureCore` data member can be easily annotated with
-/// PW_GUARDED_BY to ensure accesses to the storage list are done while holding
-/// the appropriate lock. Implementing futures with a base class does not enable
-/// comparable thread safety ergonomics.
+/// `FutureCore` does not remove itself from its list when it is destroyed, and
+/// destroying a `FutureCore` that is still in a list crashes. A future must
+/// call `Unlist()` or `Reset()` in its destructor.
+///
+/// A list of futures usually needs a lock. Annotate the `FutureCore` member
+/// with `PW_GUARDED_BY` so that the compiler checks that code holds the lock
+/// when it uses the `FutureCore`. The future's destructor and move operations
+/// must hold the lock too.
 ///
 /// @example{pw_async2/examples/custom_future.cc,pw_async2-examples-custom-future}
 class FutureCore : public IntrusiveForwardList<FutureCore>::Item {
@@ -291,7 +383,7 @@ class FutureCore : public IntrusiveForwardList<FutureCore>::Item {
   void Wake() { waker_.Wake(); }
 
   /// Wakes the task pending the future and sets `is_ready` to `true`. Only call
-  /// this if the next call to to the future's `Pend()` will return `Ready`.
+  /// this if the next call to the future's `Pend()` will return `Ready`.
   ///
   /// @pre The future must be ready to complete and only accessible by the task
   /// pending it.
@@ -334,8 +426,13 @@ class FutureCore : public IntrusiveForwardList<FutureCore>::Item {
   /// `DoPend(Context&)` function. `FutureCore::DoPend` does the following:
   ///
   /// - Asserts that the future is pendable.
-  /// - If the future's `DoPend` returns `Pending`, stores a waker.
+  /// - If the future's `DoPend` returns `Pending`, stores a waker with
+  ///   `FutureType::kWaitReason` as its wait reason.
   /// - If the future's `DoPend` returns `Ready`, marks the future as complete.
+  ///
+  /// The future type must define `DoPend(Context&)` and a
+  /// `static constexpr const char kWaitReason[]`. If they are private, the
+  /// future type must declare `FutureCore` as a friend.
   ///
   /// It is recommended for `Pend` to use `FutureCore::DoPend`, but not
   /// required. Custom `Pend` implementations must enforce the same semantics.
@@ -393,27 +490,39 @@ class BaseFutureList {
 
   FutureCore& front() { return list_.front(); }
 
+  /// Adds `future` to the back of the list. This takes linear time.
   void Push(FutureCore& future) { containers::PushBackSlow(list_, future); }
 
+  /// Adds `future` to the list. Crashes if the list is not empty.
   void PushRequireEmpty(FutureCore& future);
 
+  /// Adds `future` to the list if the list is empty. Returns `false` if it is
+  /// not.
   bool PushIfEmpty(FutureCore& future);
 
+  /// Removes and returns the first future, or returns `nullptr` if the list is
+  /// empty.
   FutureCore* PopIfAvailable() { return list_.empty() ? nullptr : &Pop(); }
 
+  /// Removes and returns the first future.
+  ///
+  /// @pre The list must not be empty.
   FutureCore& Pop() {
     FutureCore& future = list_.front();
     list_.pop_front();
     return future;
   }
 
-  /// Pops the next future fromt the list and calls `WakeAndMarkReady()`.
-  /// Crashes if there are no futures in the list.
+  /// Pops the next future from the list and calls `WakeAndMarkReady()`.
+  ///
+  /// @pre The list must not be empty.
   void ResolveOne() {
     list_.front().WakeAndMarkReady();
     list_.pop_front();
   }
 
+  /// Pops the next future from the list, if there is one, and calls
+  /// `WakeAndMarkReady()`.
   void ResolveOneIfAvailable() {
     if (!list_.empty()) {
       ResolveOne();
@@ -493,6 +602,7 @@ class CustomFutureList : public BaseFutureList {
     return nullptr;
   }
 
+  /// Pops every future, in order, and calls `resolver` with each one.
   template <typename Resolver>
   void ResolveAllWith(Resolver&& resolver) {
     while (!list().empty()) {
@@ -500,6 +610,7 @@ class CustomFutureList : public BaseFutureList {
     }
   }
 
+  /// Pops the first future, if there is one, and calls `resolver` with it.
   template <typename Resolver>
   void ResolveOneWith(Resolver&& resolver) {
     if (!list().empty()) {

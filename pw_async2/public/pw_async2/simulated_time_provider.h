@@ -25,23 +25,47 @@ namespace pw::async2 {
 
 /// @submodule{pw_async2,time}
 
-/// A simulated `TimeProvider` suitable for testing APIs which use `Timer`.
+/// A simulated `TimeProvider` suitable for testing APIs which use
+/// `TimeFuture`.
+///
+/// Simulated time only advances when the test calls `AdvanceTime`,
+/// `AdvanceUntilNextExpiration`, or `SetTime`. Advancing the time wakes the
+/// tasks whose timers expired, but does not run them. Run the dispatcher
+/// afterwards.
+///
+/// @code{.cpp}
+///   pw::async2::SimulatedTimeProvider<pw::chrono::SystemClock> time;
+///   MyTask task(time);
+///   pw::async2::DispatcherForTest dispatcher;
+///   dispatcher.Post(task);
+///
+///   dispatcher.RunUntilStalled();       // Task creates a timer and waits.
+///   time.AdvanceUntilNextExpiration();  // The timer wakes the task.
+///   dispatcher.RunUntilStalled();       // Task continues.
+/// @endcode
 template <typename Clock>
 class SimulatedTimeProvider final : public TimeProvider<Clock> {
  public:
+  /// Creates a `SimulatedTimeProvider` whose time starts at `timestamp`.
   SimulatedTimeProvider(
       typename Clock::time_point timestamp =
           typename Clock::time_point(typename Clock::duration(0)))
       : now_(timestamp) {}
 
-  /// Advances the simulated time and runs any newly-expired timers.
+  /// Advances the simulated time by `duration` and wakes the tasks whose
+  /// timers expired.
+  ///
+  /// `TimeProvider::WaitFor(delay)` waits for one clock tick more than `delay`,
+  /// so `AdvanceTime(delay)` does not expire its future. Call
+  /// `AdvanceUntilNextExpiration()` instead, or advance by at least
+  /// `delay + Clock::duration(1)`.
   void AdvanceTime(typename Clock::duration duration) {
     lock_.lock();
     SetTimeUnlockAndRun(now_ + duration);
   }
 
   /// Advances the simulated time until the next point at which a timer
-  /// would fire.
+  /// would fire, and wakes the tasks whose timers expired.
   ///
   /// Returns whether any timers were waiting to be run.
   bool AdvanceUntilNextExpiration() {
@@ -54,7 +78,8 @@ class SimulatedTimeProvider final : public TimeProvider<Clock> {
     return true;
   }
 
-  /// Modifies the simulated time and runs any newly-expired timers.
+  /// Sets the simulated time to `new_now` and wakes the tasks whose timers
+  /// expired.
   ///
   /// WARNING: Use of this function with a timestamp older than the current
   /// `now()` will violate the is_monotonic clock attribute. We don't like it
@@ -64,13 +89,9 @@ class SimulatedTimeProvider final : public TimeProvider<Clock> {
     SetTimeUnlockAndRun(new_now);
   }
 
-  /// Explicitly run expired timers.
+  /// Wakes the tasks waiting on timers that have already expired.
   ///
-  /// Calls to this function are not usually necessary, as `AdvanceTime` and
-  /// `SetTime` will trigger expired timers to run. However, if a timer is set
-  /// for a time in the past and neither `AdvanceTime` nor `SetTime` are
-  /// subsequently invoked, the timer will not have a chance to run until
-  /// one of `AdvanceTime`, `SetTime`, or `RunExpiredTimers` has been called.
+  /// This is rarely needed, because `AdvanceTime` and `SetTime` do it.
   void RunExpiredTimers() { RunExpired(now()); }
 
   typename Clock::time_point now() final {
@@ -78,11 +99,15 @@ class SimulatedTimeProvider final : public TimeProvider<Clock> {
     return now_;
   }
 
+  /// Returns the earliest pending timer expiration, or `std::nullopt` if none
+  /// are pending.
   std::optional<typename Clock::time_point> NextExpiration() {
     std::lock_guard lock(lock_);
     return next_wake_time_;
   }
 
+  /// Returns the duration until `NextExpiration()`, or `std::nullopt` if no
+  /// timers are pending.
   std::optional<typename Clock::duration> TimeUntilNextExpiration() {
     std::lock_guard lock(lock_);
     if (next_wake_time_ == std::nullopt) {
@@ -109,13 +134,12 @@ class SimulatedTimeProvider final : public TimeProvider<Clock> {
     std::lock_guard lock(lock_);
     next_wake_time_ = wake_time;
 
-    // We don't need to actually schedule anything here since calls to
-    // `RunExpired` are triggered directly by user calls to
-    // `AdvanceTime`/`SetTime`.
+    // We don't need to schedule anything here since `RunExpired` is triggered
+    // directly by user calls to `AdvanceTime` / `SetTime`.
     //
-    // Note: we cannot run the timer here even if it was in the past because
-    // we might be *inside* the current callback due to a nested invocation of
-    // `InvokeAfter`/`InvokeAt`.
+    // Note: we cannot run the timer here even if `wake_time` is in the past
+    // because we might be *inside* an active callback due to a nested timer
+    // invocation.
   }
 
   void DoCancel() final PW_LOCKS_EXCLUDED(internal::time_lock()) {

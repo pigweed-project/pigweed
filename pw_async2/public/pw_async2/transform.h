@@ -60,11 +60,17 @@ struct MapInvokeResult<Func, void> {
 
 }  // namespace internal
 
+/// Returns an adapter that applies `f` to the output of a future. Combine it
+/// with a future using `|`, as in `future | Map(f)`, to get a `MapFuture`.
+///
+/// @warning This API is experimental and may change without notice.
 template <typename Func>
 constexpr internal::MapOp<Func> Map(Func&& f) {
   return internal::MapOp<Func>{std::forward<Func>(f)};
 }
 
+/// The future that `future | Map(f)` returns. It completes with the result of
+/// `f` when the wrapped future completes.
 template <typename InnerFuture, typename Func>
 class MapFuture {
  public:
@@ -113,11 +119,19 @@ class MapFuture {
   std::optional<Func> func_;
 };
 
+/// Returns an adapter that starts a second future when a first one completes.
+/// `f` takes the output of the first future and returns the second future.
+/// Combine the adapter with a future using `|`, as in `future | Then(f)`, to
+/// get a `ThenFuture`.
+///
+/// @warning This API is experimental and may change without notice.
 template <typename Func>
 constexpr internal::ThenOp<Func> Then(Func&& f) {
   return internal::ThenOp<Func>{std::forward<Func>(f)};
 }
 
+/// The future that `future | Then(f)` returns. It completes with the output of
+/// the second future.
 template <typename FirstFuture, typename Func>
 class ThenFuture {
  public:

@@ -20,10 +20,20 @@ namespace pw::async2 {
 
 /// @submodule{pw_async2,dispatchers}
 
-/// Simple `RunnableDispatcher` implementation that uses a
-/// `pw::sync::ThreadNotification` to wait for tasks to wake.
+/// `RunnableDispatcher` implementation that uses a
+/// `pw::sync::ThreadNotification` provided by the caller to wait for tasks to
+/// wake.
+///
+/// `NotifiedDispatcher` works like `BasicDispatcher`, except that it does not
+/// own its thread notification. The dispatcher releases the notification when
+/// it has tasks ready to run. A thread can therefore wait on one notification
+/// for both tasks and other events. Such a thread waits on the notification
+/// itself, and calls `RunUntilStalled` when the notification is released. If
+/// the thread only runs tasks, use a `BasicDispatcher`.
 ///
 /// The thread notification must be valid for the lifetime of this object.
+/// Destroying a `NotifiedDispatcher` deregisters any tasks that are still
+/// registered with it.
 class NotifiedDispatcher : public RunnableDispatcher {
  public:
   constexpr explicit NotifiedDispatcher(sync::ThreadNotification& notify)
@@ -31,6 +41,8 @@ class NotifiedDispatcher : public RunnableDispatcher {
 
   ~NotifiedDispatcher() override { Terminate(); }
 
+  /// Returns the notification that the dispatcher releases when tasks are
+  /// woken.
   sync::ThreadNotification& notification() const { return notify_; }
 
  private:

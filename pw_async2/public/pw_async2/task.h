@@ -46,8 +46,8 @@ enum class ReturnValuePolicy : bool { kKeep, kDiscard };
 ///
 /// `Context` objects are provided when a task is run by a `Dispatcher`. The
 /// `Context&` is passed to `Task::Pend`, and can be passed to futures, other
-/// tasks, or other async operations. `Context`'s primary purpose is to allow
-/// async code to store wakers.
+/// tasks, or other async operations. The primary purpose of a `Context` is to
+/// allow async code to store wakers with `PW_ASYNC_STORE_WAKER`.
 class Context {
  public:
   Context(const Context&) = delete;
@@ -57,7 +57,7 @@ class Context {
   Context& operator=(Context&&) = delete;
 
   /// Queues the current `Task::Pend` to run again in the future, possibly after
-  /// other work is performed.
+  /// other work is performed. Return `Pending()` after calling it.
   ///
   /// This may be used by `Task` implementations that wish to provide additional
   /// fairness by yielding to the dispatch loop rather than perform too much
@@ -74,8 +74,8 @@ class Context {
 
   /// Indicates that the task has not completed, but that it also does not need
   /// to register a waker and go to sleep. This results in the task being
-  /// removed from the dispatcher, requiring it to be manually re-posted to run
-  /// again.
+  /// removed from the dispatcher, requiring it to be manually re-posted with
+  /// `Dispatcher::Post` to run again. Use it as `return cx.Unschedule();`.
   PendingType Unschedule();
 
   /// Returns whether the provided dispatcher is the dispatcher running the
@@ -127,23 +127,34 @@ enum class RunTaskResult {
 /// does not imply a separately-allocated stack: `Task` state is most commonly
 /// stored in fields of the `Task` subclass.
 ///
+/// Tasks are the top level of an async system. A task is posted directly to a
+/// `Dispatcher`, and it is heavier than a future because it holds lists and
+/// other dispatcher metadata.
+///
 /// Once defined by a user, `Task`s may be run by passing them to a `Dispatcher`
 /// via `Dispatcher::Post`. The `Dispatcher` will then `Pend` the `Task` every
 /// time that the `Task` indicates it is able to make progress.
 ///
+/// A task usually stores its futures as members, because they must persist
+/// between calls to `DoPend`. Create each future inside `DoPend`, when
+/// `is_pendable()` returns `false`, and not in the constructor.
+///
 /// @example{pw_async2/examples/channel.cc,pw_async2-task-receive-and-print}
 ///
-/// Note that `Task` objects *must not* be destroyed while they are actively
-/// being `Pend`'d by a `Dispatcher`. To protect against this, be sure to do one
-/// of the following:
+/// # Lifetime
+/// A `Task` must not be destroyed while it is registered with a `Dispatcher`.
+/// A task is registered from when it is posted until it completes or is
+/// deregistered. To make sure that a task is not registered when it is
+/// destroyed, do one of the following:
 ///
-/// - Create `Task` objects whose stack-based lifetimes outlive their associated
-///   `Dispatcher`.
-/// - Call `Deregister` on the `Task` prior to its destruction. NOTE that
-///   `Deregister` may not be called from inside the `Task`'s own `Pend` method.
-/// - Use dynamic task lifetimes. Tasks may be allocated and posted with
-///   @ref Dispatcher::Post "Dispatcher::Post(allocator_, ...)" overloads. Or, a
-///   `SharedPtr<Task>` can be posted with `Dispatcher::PostShared`.
+/// - Wait for the task to complete. From another thread, call `BlockingJoin`.
+/// - Call `Deregister` before the task is destroyed, typically in the
+///   destructor of a `final` subclass. Never call `Deregister` from inside the
+///   task's own `DoPend`, or while holding a lock that `DoPend` acquires.
+/// - Make sure that the task outlives its `Dispatcher`.
+/// - Use dynamic task lifetimes. Allocate and post a task with the
+///   @ref Dispatcher::Post "Dispatcher::Post(allocator, ...)" overloads, or
+///   post a `SharedPtr<Task>` with `Dispatcher::PostShared`.
 class Task : public containers::future::IntrusiveList<Task>::Item,
              private Context {
  public:
@@ -152,6 +163,7 @@ class Task : public containers::future::IntrusiveList<Task>::Item,
   ///
   /// @code{.cpp}
   /// class MyTask : public pw::async2::Task {
+  ///  public:
   ///   MyTask() : pw::async2::Task(PW_ASYNC_TASK_NAME("MyTask")) {}
   /// };
   /// @endcode
@@ -163,9 +175,13 @@ class Task : public containers::future::IntrusiveList<Task>::Item,
   Task& operator=(Task&&) = delete;
 
   /// The task must not be registered with a `Dispatcher` upon destruction.
-  /// Tasks are deregistered automatically upon completion or `Dispatcher`
-  /// destruction. This is necessary to ensure that neither the `Dispatcher` nor
-  /// `Waker` reference the `Task` object after destruction.
+  /// Tasks are deregistered automatically upon completion or when
+  /// `Dispatcher::Terminate()` is called. The dispatchers that `pw_async2`
+  /// provides call it in their destructors. This is necessary to ensure that
+  /// neither the `Dispatcher` nor `Waker` reference the `Task` object after
+  /// destruction.
+  ///
+  /// Destroying a registered task fails an assertion in debug builds.
   ///
   /// The `Task` destructor cannot perform this deregistration. Other threads
   /// may be polling the task, and since the subclass destructor runs first,
@@ -176,12 +192,12 @@ class Task : public containers::future::IntrusiveList<Task>::Item,
   /// A public interface for `DoPend`.
   ///
   /// `DoPend` is normally invoked by a `Dispatcher` after a `Task` has been
-  /// `Post` ed.
+  /// `Post`ed.
   ///
-  /// This wrapper should only be called by `Task` s delegating to other `Task`
-  /// s.  For example, a `class MainTask` might have separate fields for
+  /// This wrapper should only be called by `Task`s delegating to other
+  /// `Task`s. For example, a `class MainTask` might have separate fields for
   /// `TaskA` and `TaskB`, and could invoke `Pend` on these types within its own
-  /// `DoPend` implementation.
+  /// `DoPend` implementation. Prefer to compose futures instead.
   Poll<> Pend(Context& cx) { return DoPend(cx); }
 
   /// Whether or not the `Task` is registered with a `Dispatcher`.
@@ -190,17 +206,20 @@ class Task : public containers::future::IntrusiveList<Task>::Item,
   /// of the following occurs:
   ///
   /// - This `Task` returns `Ready` from its `Pend` method.
+  /// - This `Task` returns `Context::Unschedule()` from `DoPend`.
   /// - `Task::Deregister` is called.
-  /// - The associated `Dispatcher` is destroyed.
+  /// - The associated `Dispatcher` is terminated or destroyed.
   bool IsRegistered() const;
 
   /// Deregisters this `Task` from the linked `Dispatcher` and any associated
-  /// `Waker` values.
+  /// `Waker` values. Does nothing if the task is not registered.
   ///
-  /// This must not be invoked from inside this task's `Pend` function, as this
-  /// will result in a deadlock.
+  /// This must not be invoked from inside this task's `DoPend` function, or
+  /// while holding a lock that `DoPend` acquires, as this will result in a
+  /// deadlock.
   ///
-  /// Deregister will *not* destroy the underlying `Task`.
+  /// Deregister will *not* destroy the underlying `Task`. The task can be
+  /// posted again.
   ///
   /// @note If this task's `Pend` method is currently being run on the
   /// dispatcher, this method will block until `Pend` completes.
@@ -210,10 +229,12 @@ class Task : public containers::future::IntrusiveList<Task>::Item,
   /// of the dispatcher associated with this `Task`.
   void Deregister() PW_LOCKS_EXCLUDED(internal::lock());
 
-  /// Blocks this thread until the task finishes running.
+  /// Blocks this thread until the task finishes running or is deregistered.
+  /// Returns immediately if the task is not registered.
   ///
   /// @pre The task must be posted to a `Dispatcher` that runs in a different
-  /// thread.
+  /// thread. Calling `BlockingJoin` from the thread that runs the dispatcher
+  /// deadlocks.
   void BlockingJoin() PW_LOCKS_EXCLUDED(internal::lock());
 
  protected:
@@ -239,9 +260,9 @@ class Task : public containers::future::IntrusiveList<Task>::Item,
   /// Attempts to advance this `Task` to completion.
   ///
   /// This method should not perform synchronous waiting, as doing so may block
-  /// the main `Dispatcher` loop and prevent other `Task` s from
-  /// progressing. Because of this, `Task` s should not invoke blocking
-  /// `Dispatcher` methods such as `RunUntilComplete`.
+  /// the main `Dispatcher` loop and prevent other `Task`s from
+  /// progressing. Because of this, `Task`s should not invoke blocking
+  /// `Dispatcher` methods such as `RunToCompletion`.
   ///
   /// `Task`s should also avoid invoking `RunUntilStalled` on their own
   /// `Dispatcher`.
@@ -253,6 +274,11 @@ class Task : public containers::future::IntrusiveList<Task>::Item,
   /// it is able to make progress. To do this, `Task::Pend` must arrange for
   /// `Waker::Wake` to be called, either by storing a copy of the `Waker`
   /// away to be awoken by another system (such as an interrupt handler).
+  ///
+  /// The dispatcher crashes if `DoPend` returns `Pending` and the task has no
+  /// stored waker. A common cause is creating a future and returning `Pending`
+  /// without pending it. To return without a waker, use `Context::ReEnqueue`
+  /// or `Context::Unschedule`.
   virtual Poll<> DoPend(Context&) = 0;
 
   // Sets this task to use the provided dispatcher.

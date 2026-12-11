@@ -73,7 +73,7 @@ struct ReadyFunctionResultResolution {
 /// `FutureWithTimeout` wrapper to return `Ready(constant)` when there is a
 /// timeout.
 ///
-/// The constant value is stored when in this type when constructed, and
+/// The constant value is stored in this type when constructed, and
 /// adds to the total size of the `FutureWithTimeout`, so prefer to use
 /// this when the type is reasonably small. If it is larger, or you want
 /// on-demand construction, consider using `ReadyFunctionResultResolution`
@@ -113,7 +113,7 @@ struct ReadyConstantValueResolution<T, std::nullopt_t, CastType> {
 
 /// When used as the `TimeoutResolution` type parameter, causes the
 /// `FutureWithTimeout` wrapper to return a `Status.DeadlineExceeded()` value
-/// when there is a timeout. Usually this is is used in a way that modifies
+/// when there is a timeout. Usually this is used in a way that modifies
 /// the `Poll<U>` type to instead use `Poll<Result<T>>`, so that the error state
 /// is distinct from a non-timeout value.
 template <typename T>
@@ -194,6 +194,9 @@ struct TimeoutOrClosedTraits<ReserveSendFuture<T>> {
 /// If the primary future is `Pending`, then the secondary timeout future is
 /// checked. If that is `Ready`, then the `TimeoutResolution` policy class type
 /// argument is used to decide what value should be returned.
+///
+/// When either future completes, `FutureWithTimeout` resets the other one,
+/// which cancels it.
 template <
     typename T,
     typename PrimaryFuture,
@@ -384,7 +387,7 @@ class [[nodiscard]] FutureWithTimeout {
   FutureState state_;
 };
 
-/// Helper class to construct a `FutureWithTimeout` instance given the value
+/// Helper function to construct a `FutureWithTimeout` instance given the value
 /// type `T` along with the types and values which are the components for that
 /// future.
 ///
@@ -446,11 +449,32 @@ constexpr auto CreateFutureWithTimeout(std::in_place_t,
 ///
 /// If the given future completes before the timeout, the Result-wrapped value
 /// is returned. If however the timeout occurs, the returned status matches
-/// `status.IsDeadlineExceed()`.
+/// `status.IsDeadlineExceeded()`.
 ///
 /// The timeout is based on the given time provider, using whatever clock
 /// source backs it. The timeout period begins when this call is made, and ends
 /// when the time provider decides that the given delay has passed.
+///
+/// `Timeout` takes ownership of the future, so pass it as an rvalue. A future
+/// that produces `void` resolves to a `Result<ReadyType>`.
+///
+/// If the future already produces a `Status` or a `Result`, use `TimeoutOr`
+/// with `Status::DeadlineExceeded()` as the timeout value instead. That
+/// avoids a `Result` inside a `Result`.
+///
+/// To store the returned future in a member, use an alias such as
+/// `ValueFutureWithTimeout<T>`, `ReceiveFutureWithTimeout<T>`, or
+/// `CustomFutureWithTimeout<MyFuture>`.
+///
+/// @code{.cpp}
+///   // `future_` is declared as pw::async2::ReceiveFutureWithTimeout<int>.
+///   future_ = pw::async2::Timeout(receiver_.Receive(), time_, 1s);
+///   // ...
+///   PW_AWAIT(pw::Result<std::optional<int>> result, future_, cx);
+///   if (result.status().IsDeadlineExceeded()) {
+///     // Timed out.
+///   }
+/// @endcode
 template <
     typename PrimaryFuture,
     typename TimeProvider,
@@ -506,12 +530,15 @@ auto Timeout(std::in_place_t,
 ///
 /// If the given future completes before the timeout, the Result-wrapped value
 /// is returned. If however the timeout occurs, the returned status matches
-/// `status.IsDeadlineExceed()`.
+/// `status.IsDeadlineExceeded()`.
 ///
 /// This overload uses `GetSystemTimeProvider()` to get the system clock time
 /// provider for the timeouts. The timeout period begins when this call is
 /// made, and ends when the given amount of time has passed according to the
 /// system clock.
+///
+/// To test code that uses timeouts with a `SimulatedTimeProvider`, pass a
+/// `TimeProvider&` instead.
 template <
     typename PrimaryFuture,
     int&... kExplicitGuard,
@@ -543,23 +570,14 @@ auto Timeout(std::in_place_t,
                  delay);
 }
 
-/// Constructs a `FutureWithTimeout` for a `ValueFuture<void>` as the primary
-/// future, a timeout future obtained from a `TimeProvider<Clock>` instance,
-/// and the timeout delay.
-///
-/// On timeout, `Ready()` is returned from the composed future's `Pend()`.
-///
-/// Note however that this is indistinguishable from the `Ready()` returned
-/// from the `ValueFuture<void>` when it resolves without there being a timeout.
-///
-/// Strongly prefer instead to use `TimeoutFutureWithDeadlineExceededAfter`, as
-/// that gives you a `Status.DeadlineExceeded()` result instead.
 template <typename Clock>
 void TimeoutOr([[maybe_unused]] ValueFuture<void>&& future,
                [[maybe_unused]] TimeProvider<Clock>& time_provider,
                [[maybe_unused]] typename Clock::duration delay) {
   static_assert(!std::is_same_v<decltype(future), ValueFuture<void>&&>,
-                "ValueFuture<void> cannot be used with TimeoutOr");
+                "ValueFuture<void> cannot be used with TimeoutOr, because a "
+                "timeout would be indistinguishable from completion. Use "
+                "Timeout instead.");
 }
 
 template <
@@ -574,12 +592,14 @@ void TimeoutOr(std::in_place_t,
                [[maybe_unused]] typename Clock::duration delay) {
   static_assert(
       !std::is_same_v<std::invoke_result_t<PrimaryFn&&>, ValueFuture<void>>,
-      "ValueFuture<void> cannot be used with TimeoutOr");
+      "ValueFuture<void> cannot be used with TimeoutOr, because a timeout "
+      "would be indistinguishable from completion. Use Timeout instead.");
 }
 
-/// Constructs a `FutureWithTimeout` for a `ValueFuture<T>` as the primary
-/// future, a timeout future obtained from a `TimeProvider<Clock>` instance,
-/// and the timeout delay.
+/// Constructs a `FutureWithTimeout` from a primary future that produces a
+/// value of type `T`, a timeout future obtained from a `TimeProvider<Clock>`
+/// instance, and the timeout delay. The primary future must not produce
+/// `void`.
 ///
 /// On timeout, the `value_or_fn_on_timeout` function is used to obtain a
 /// sentinel value to return as the `Ready(T)` from the composed future's
@@ -641,7 +661,9 @@ auto TimeoutOr(std::in_place_t,
     using value_type = typename PrimaryFuture::value_type;
 
     static_assert(!std::is_void_v<value_type>,
-                  "Void futures cannot be used with TimeoutOr");
+                  "Void futures cannot be used with TimeoutOr, because a "
+                  "timeout would be indistinguishable from completion. Use "
+                  "Timeout instead.");
     static_assert(
         std::is_invocable_v<U> || std::is_convertible_v<U, value_type>,
         "value_or_fn_on_timeout (U) must be callable, or convert to the "
@@ -688,6 +710,9 @@ auto TimeoutOr(std::in_place_t,
 /// `GetSystemTimeProvider()`, and forwards it as the time provider along with
 /// the other arguments to the other overloads. See those other overloads to
 /// understand what type of future you will construct.
+///
+/// To test code that uses timeouts with a `SimulatedTimeProvider`, pass a
+/// `TimeProvider&` instead.
 template <
     typename PrimaryFuture,
     typename... Args,
@@ -728,7 +753,7 @@ auto TimeoutOr(std::in_place_t,
 /// future, a timeout future obtained from a `TimeProvider<Clock>` instance,
 /// and the timeout delay.
 ///
-/// On timeout, the an empty `std::optional<T>` value is returned as the
+/// On timeout, an empty `std::optional<T>` value is returned as the
 /// `Ready(T)` from the composed future's `Pend()`.
 ///
 /// Note that this return value means that the timeout return value is not
@@ -769,7 +794,7 @@ auto TimeoutOrClosed(SendFuture<T>&& future,
 /// future, a timeout future obtained from a `TimeProvider<Clock>` instance,
 /// and the timeout delay.
 ///
-/// On timeout, the an empty `optional<SendReservation<T>>` value is returned
+/// On timeout, an empty `optional<SendReservation<T>>` value is returned
 /// as the `Ready(T)` from the composed future's `Pend()`.
 ///
 /// Note that this return value means that the timeout return value is not
@@ -827,6 +852,9 @@ auto TimeoutOrClosed(std::in_place_t,
 /// `GetSystemTimeProvider()`, and forwards it as the time provider along with
 /// the other arguments to the other overloads. See those other overloads to
 /// understand what type of future you will construct.
+///
+/// To test code that uses timeouts with a `SimulatedTimeProvider`, pass a
+/// `TimeProvider&` instead.
 template <
     typename PrimaryFuture,
     int&... kExplicitGuard,
@@ -891,7 +919,8 @@ using OptionalValueFutureWithTimeout =
 /// to add a timeout to.
 ///
 /// `U` is either the sentinel value type if you specify a constant value, or
-/// `Function<T()>` if you use a function to generate the sentinel value.
+/// `Function<std::optional<T>()>` if you use a function to generate the
+/// sentinel value.
 template <typename T, typename U, typename Clock = chrono::SystemClock>
 using OptionalValueFutureWithTimeoutOr =
     decltype(TimeoutOr(std::declval<OptionalValueFuture<T>&&>(),
@@ -966,7 +995,8 @@ using CustomFutureWithTimeout =
 /// composite future with a timeout.
 ///
 /// `U` is either the sentinel value type if you specify a constant value, or
-/// `Function<T()>` if you use a function to generate the sentinel value.
+/// `Function<typename FutureType::value_type()>` if you use a function to
+/// generate the sentinel value.
 template <typename FutureType, typename U, typename Clock = chrono::SystemClock>
 using CustomFutureWithTimeoutOr =
     decltype(TimeoutOr(std::declval<FutureType&&>(),

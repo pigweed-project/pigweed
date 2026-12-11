@@ -20,24 +20,37 @@ namespace pw::async2 {
 
 /// `Dispatcher` that supports being run in a user-determined thread. Not all
 /// `Dispatcher` implementations can be used in this way.
+///
+/// The `Run` functions run tasks on the thread that calls them. Only one
+/// thread may run a dispatcher at a time, and the `Run` functions must not be
+/// called from within a task.
+///
+/// - `RunForever` is for a thread that only runs tasks.
+/// - `RunToCompletion` runs a set of tasks that are expected to finish.
+/// - `RunUntilStalled` runs tasks without blocking. Use it in a thread that
+///   has other work to do, and in tests.
 class RunnableDispatcher : public Dispatcher {
  public:
-  /// Runs tasks until no further progress can be made.
+  /// Runs tasks until no further progress can be made. At that point, every
+  /// task has either completed or is waiting to be woken. This function does
+  /// not block.
   ///
   /// @retval true There are still sleeping tasks in the dispatcher.
   /// @retval false All tasks ran to completion.
   bool RunUntilStalled() { return DoRunUntilStalled(); }
 
   /// Runs tasks on the dispatcher until all tasks are completed, blocking the
-  /// thread as needed.
+  /// thread as needed. If any task never completes, `RunToCompletion` never
+  /// returns.
   ///
   /// @note `RunToCompletion` returns when there are no tasks on the dispatcher,
-  /// but new tasks could be posted to `RunToCompletion` from another thread
-  /// before the function even returns.
+  /// but new tasks could be posted to the dispatcher from another thread before
+  /// the function even returns.
   void RunToCompletion();
 
   /// Runs the dispatcher on this thread indefinitely, sleeping when there is no
-  /// work to perform.
+  /// work to perform. Unlike `RunToCompletion`, it keeps waiting when no tasks
+  /// are registered.
   [[noreturn]] void RunForever();
 
  private:

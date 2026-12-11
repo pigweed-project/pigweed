@@ -22,8 +22,14 @@
 
 namespace pw::async2 {
 
-/// A wrapper around a ``Task`` that allows it to be gracefully cancelled.
-/// The base task (``TaskType``) must have a non-private, non-final ``DoPend``.
+/// @submodule{pw_async2,tasks}
+
+/// A wrapper around a `Task` that allows it to be gracefully cancelled.
+/// The base task (`TaskType`) must have a non-private, non-final `DoPend`.
+///
+/// `Cancel()` does not deregister the task. Before destroying a
+/// `CancellableTask` that was posted, wait until it is no longer registered,
+/// or call `Deregister()`.
 template <typename TaskType>
 class CancellableTask final : public TaskType {
  public:
@@ -33,9 +39,14 @@ class CancellableTask final : public TaskType {
   ///
   /// This operation does not immediately remove the task from the dispatcher.
   /// Instead, it wakes the task and arranges for it to complete gracefully.
-  /// To confirm when the task has terminated, check ``IsRegistered()``.
+  /// The task completes the next time the dispatcher runs it. To wait for that
+  /// from another thread, call `BlockingJoin()`. To check whether it has
+  /// happened, call `IsRegistered()`.
   ///
   /// If the task has already completed, this is a no-op.
+  ///
+  /// This function is not thread-safe. Call it from the thread that runs the
+  /// dispatcher.
   void Cancel() {
     cancelled_ = true;
     cancel_waker_.Wake();
@@ -61,5 +72,7 @@ class CancellableTask final : public TaskType {
   Waker cancel_waker_;
   bool cancelled_ = false;
 };
+
+/// @endsubmodule
 
 }  // namespace pw::async2

@@ -19,6 +19,35 @@ namespace pw::async2 {
 /// @submodule{pw_async2,futures}
 
 /// A notification that multiple futures can wait on.
+///
+/// @warning `Wait()` returns a `VoidFuture`, which is a `ValueFuture`.
+/// `ValueFuture` will be replaced, and the API of `Notification` may change
+/// when it is. If your API returns a future from `Wait()`, alias it so that
+/// your API does not change when this one does.
+/// See https://pwbug.dev/596046408 for details.
+///
+/// Tasks often need to wait for a single event to occur. A task calls `Wait()`
+/// to obtain a future that resolves once the notifier calls `Notify()`. The
+/// future does not resolve to a value. Multiple tasks can wait on the same
+/// notification, and `Notify()` wakes all of them. Call `Notify()` from any
+/// context, including an interrupt handler.
+///
+/// @code{.cpp}
+///   if (!notified_.is_pendable()) {
+///     notified_ = notification_.Wait();
+///   }
+///   PW_AWAIT(notified_, cx);
+/// @endcode
+///
+/// `Notify()` resolves every future that exists when it is called, whether or
+/// not a task has pended it yet. A `Notification` does not remember that
+/// `Notify()` was called. If no futures exist, `Notify()` does nothing, and a
+/// future from a later `Wait()` waits for the next `Notify()`. To observe
+/// every event, use a channel of `void` instead, which counts the
+/// notifications sent to it.
+///
+/// A `Notification` must outlive its futures. Destroying a `Notification` that
+/// still has unresolved futures crashes. Destroy or reset those futures first.
 class Notification {
  public:
   constexpr Notification() = default;
@@ -28,12 +57,15 @@ class Notification {
   Notification(const Notification&) = delete;
   Notification& operator=(const Notification&) = delete;
 
-  /// Returns a future that will resolve when `Notify()` is called.
+  /// Returns a future that resolves the next time `Notify()` is called.
   ///
   /// Multiple futures can be obtained and will all resolve at once.
   VoidFuture Wait() { return provider_.Get(); }
 
-  /// Wakes all waiting tasks.
+  /// Resolves every future that exists and wakes the tasks waiting on them.
+  /// Does nothing if there are none.
+  ///
+  /// This function is thread-safe and interrupt-safe.
   void Notify() { provider_.Resolve(); }
 
  private:

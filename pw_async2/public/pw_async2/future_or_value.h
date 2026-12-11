@@ -36,10 +36,13 @@ namespace pw::async2 {
 ///
 /// @warning `FutureOrValue` should _only_ be used in manual polling contexts,
 /// stored directly as a member within the final consumer of the future. It
-/// should never be used as a general purpose container, as it breaks async
-/// composability. `FutureOrValue` should never be used if the result of a
-/// future is consumed immediately. It only provides value when the result needs
-/// to persist across subsequent suspension points before it is used.
+/// should never be returned from an API or used as a general purpose container,
+/// as it breaks async composability. `FutureOrValue` should never be used if
+/// the result of a future is consumed immediately. It only provides value when
+/// the result needs to persist across subsequent suspension points before it is
+/// used.
+///
+/// @example{pw_async2/examples/futures.cc,pw_async2-examples-futures-future-or-value}
 template <typename FutureType, typename Enable = void>
 class FutureOrValue {
  public:
@@ -131,6 +134,8 @@ class FutureOrValue<
   /// If the value is already available, returns `true` immediately.
   /// Otherwise, polls the future. If the future resolves, stores the value and
   /// returns `true`. If the future is pending, returns `false`.
+  ///
+  /// @pre The `FutureOrValue` must not be empty.
   bool Advance(Context& cx) {
     if (std::holds_alternative<value_type>(state_)) {
       return true;
@@ -206,7 +211,7 @@ class FutureOrValue<
   std::variant<std::monostate, FutureType, value_type> state_;
 };
 
-// Specialization for futures that don't produce a value.
+/// Specialization of `FutureOrValue` for `void` futures.
 template <typename FutureType>
 class FutureOrValue<
     FutureType,
@@ -236,6 +241,8 @@ class FutureOrValue<
 
   ~FutureOrValue() = default;
 
+  /// Assigns a new future, cancelling any existing future and clearing any
+  /// completion state.
   FutureOrValue& operator=(FutureType&& future) {
     state_.template emplace<FutureType>(std::move(future));
     return *this;
@@ -265,6 +272,10 @@ class FutureOrValue<
         internal::InvokeConstruct(std::forward<Fn>(make_future)));
   }
 
+  /// Advances the stored future, returning `true` once complete or `false` if
+  /// still pending.
+  ///
+  /// @pre The `FutureOrValue` must not be empty.
   bool Advance(Context& cx) {
     if (std::holds_alternative<ReadyType>(state_)) {
       return true;
@@ -283,7 +294,7 @@ class FutureOrValue<
   /// Returns true if neither a future nor its result is held.
   bool empty() const { return std::holds_alternative<std::monostate>(state_); }
 
-  /// Returns whether the value is available.
+  /// Returns whether the future has completed.
   bool has_value() const { return std::holds_alternative<ReadyType>(state_); }
 
   /// Returns whether an active future is stored and pending.
@@ -292,11 +303,15 @@ class FutureOrValue<
            std::get<FutureType>(state_).is_pendable();
   }
 
+  /// Resets a completed `FutureOrValue` to empty.
+  ///
+  /// @pre `has_value()` is `true`.
   void Take() {
     PW_ASSERT(has_value());
     state_.template emplace<std::monostate>();
   }
 
+  /// Cancels any pending future and resets to empty.
   void Reset() { state_.template emplace<std::monostate>(); }
 
  private:
@@ -314,6 +329,8 @@ template <typename Fn, std::enable_if_t<!std::is_invocable_v<Fn&&>, int> = 0>
 FutureOrValue(std::in_place_t, Fn&&)
     -> FutureOrValue<internal::InvalidInPlaceFactory<Fn>>;
 
+/// @endsubmodule
+
 namespace internal {
 
 template <typename... Ts>
@@ -323,15 +340,24 @@ bool AdvanceAll(Context& cx, Ts&... ts) {
 
 }  // namespace internal
 
+/// @submodule{pw_async2,futures}
+
 /// @brief Macro to poll multiple `FutureOrValue` objects.
 ///
 /// Returns `Pending()` if any of the provided slots are not ready.
 /// Ensures that all provided futures are polled.
+///
+/// @pre Every slot must be non-empty.
+///
+/// @param[in] cx The `pw::async2::Context&` with which to poll the futures.
+/// @param[in] ... One or more non-empty `FutureOrValue` lvalues to advance.
 #define PW_FOV_TRY_ADVANCE(cx, ...)                               \
   do {                                                            \
     if (!::pw::async2::internal::AdvanceAll((cx), __VA_ARGS__)) { \
       return ::pw::async2::Pending();                             \
     }                                                             \
   } while (0)
+
+/// @endsubmodule
 
 }  // namespace pw::async2

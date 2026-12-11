@@ -15,7 +15,11 @@
 
 /// @submodule{pw_async2,poll}
 
-/// Returns `Poll::Pending()` if `expr` is `Poll::Pending()`.
+/// Returns `Pending()` from the enclosing function if `expr` is pending.
+///
+/// To poll a future, use `PW_AWAIT` instead.
+///
+/// @param[in] expr An expression that evaluates to a `pw::async2::Poll<T>`.
 #define PW_TRY_READY(expr)            \
   do {                                \
     if ((expr).IsPending()) {         \
@@ -23,8 +27,15 @@
     }                                 \
   } while (0)
 
-/// Returns `Poll::Pending()` if `expr` is `Poll::Pending()`. If expression
-/// is `Poll::Ready()`, assigns the inner value to `lhs`.
+/// Returns `Pending()` from the enclosing function if `expression` is pending.
+/// Otherwise, assigns its inner value to `lhs`.
+///
+/// To poll a future, use `PW_AWAIT` instead.
+///
+/// @param[out] lhs A variable declaration, such as `auto result`, or an
+///     assignable lvalue. It receives the inner value.
+/// @param[in] expression An expression that evaluates to a
+///     `pw::async2::Poll<T>`.
 #define PW_TRY_READY_ASSIGN(lhs, expression) \
   _PW_TRY_READY_ASSIGN(_PW_TRY_READY_UNIQUE(__LINE__), lhs, expression)
 

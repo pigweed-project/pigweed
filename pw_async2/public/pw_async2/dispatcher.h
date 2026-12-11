@@ -65,6 +65,30 @@ constexpr decltype(auto) DereferenceIfNeeded(Receiver&& receiver) {
 
 /// A single-threaded cooperatively scheduled runtime for async tasks.
 ///
+/// A `Dispatcher` keeps track of a set of `Task` objects and runs them to
+/// completion. Tasks posted to a dispatcher run one at a time, on the thread
+/// that runs the dispatcher.
+///
+/// `Dispatcher` is the interface for posting tasks. To run tasks, use a
+/// dispatcher implementation such as `BasicDispatcher`, or implement your own.
+///
+/// @code{.cpp}
+///   MyTask task;
+///   pw::async2::BasicDispatcher dispatcher;
+///   dispatcher.Post(task);
+///   dispatcher.RunToCompletion();
+/// @endcode
+///
+/// The base `Dispatcher` performs no allocations internally. `Dispatcher`
+/// offers `Post` overloads that allocate a task with the provided allocator,
+/// but their use is optional. C++20 coroutines can be posted to a `Dispatcher`
+/// with `Post` if C++20 is supported and the build target depends on
+/// `//pw_async2:coro`.
+///
+/// # Implementing a dispatcher
+/// A product can implement its own dispatcher by deriving from `Dispatcher`,
+/// for example to run tasks on a thread that it shares with other work.
+///
 /// Dispatcher implementations must pop and run tasks with one of the following:
 ///
 /// - `PopAndRunAllReadyTasks()` – Runs tasks until no progress can be made.
@@ -80,13 +104,7 @@ constexpr decltype(auto) DereferenceIfNeeded(Receiver&& receiver) {
 ///   result in one potentially redundant `DoWake()` call, so `PopTaskToRun`
 ///   should be used when multiple tasks are executed.
 ///
-/// The base `Dispatcher` performs no allocations internally. `Dispatcher`
-/// offers `Post` overloads that allocate a task with the provided allocator,
-/// but their use is optional. C++20 coroutines can be posted to a `Dispatcher`
-/// with `Post` if C++20 is supported and the build target depends on
-/// `//pw_async2:coro`.
-///
-/// **Destruction:**
+/// # Destruction
 /// There cannot be any tasks registered when the `Dispatcher` goes out of
 /// scope. Call `Terminate()` to ensure this. The base destructor can't call
 /// `Terminate()` because the class is already partially destroyed at that
@@ -111,24 +129,37 @@ class Dispatcher {
   /// be destroyed. It is illegal to post tasks to or otherwise access the
   /// dispatcher after `Terminate()` has been called, just as it would be to
   /// access a dispatcher after its destructor has been called.
+  ///
+  /// `Terminate()` blocks until any `DoWake()` call that is in progress
+  /// returns. Call it after the dispatcher has stopped running tasks, because
+  /// it does not deregister a task that is running.
   void Terminate() PW_LOCKS_EXCLUDED(internal::lock());
 
-  /// Tells the `Dispatcher` to run `Task` to completion. This method does not
+  /// Tells the `Dispatcher` to run `task` to completion. This method does not
   /// block.
   ///
-  /// After `Post` is called, `Task::Pend` will be invoked once. If `Task::Pend`
-  /// does not complete, the `Dispatcher` will wait until the `Task` is
-  /// "awoken", at which point it will call `Pend` again until the `Task`
+  /// `Post` does not run the task. It queues the task and wakes the dispatcher.
+  /// The dispatcher then calls the task's `DoPend` on the thread that runs the
+  /// dispatcher. If the task does not complete, the dispatcher waits until the
+  /// task is woken, then calls `DoPend` again. This repeats until the task
   /// completes.
   ///
-  /// This method is thread-safe and interrupt-safe.
+  /// The dispatcher refers to `task` and does not own it. `task` must remain
+  /// valid until it completes or is deregistered.
+  ///
+  /// This method is thread-safe. It is interrupt-safe if the dispatcher's
+  /// `DoWake()` is.
+  ///
+  /// @pre `task` must not be registered with a `Dispatcher`. A task that has
+  /// completed or been deregistered may be posted again.
   void Post(Task& task) PW_LOCKS_EXCLUDED(internal::lock());
 
   /// Posts a dynamically allocated task to the dispatcher. Functions the same
-  /// as `Post`, except the dispatcher takes shared reference to the task, which
-  /// it frees when the task completes.
+  /// as `Post`, except the dispatcher takes a shared reference to the task,
+  /// which it releases when the task completes or is deregistered.
   ///
-  /// @pre `task` must NOT be `nullptr`.
+  /// @pre `task` must NOT be `nullptr`, and must not be registered with a
+  /// `Dispatcher`.
   template <typename T>
   void PostShared(const SharedPtr<T>& task)
       PW_LOCKS_EXCLUDED(internal::lock()) {
@@ -151,13 +182,13 @@ class Dispatcher {
     return task;
   }
 
-  /// Allocates a `Task` defined by the provided function and posts it as with
-  /// `PostShared`. The function must take a `pw::async2::Context` as its only
-  /// argument and return a `Poll<T>`.
+  /// Allocates a `FuncTask` defined by the provided function and posts it as
+  /// with `PostShared`. The function must take a `pw::async2::Context&` as its
+  /// only argument and return a `Poll<>`.
   ///
   /// This function supports both explicitly and implicitly specified function
   /// types. If `Func` is explicitly specified, it is used as-is. If `Func` is
-  /// not specified, it is deduced as `std::decay_t<Func>`.
+  /// not specified, it is deduced as `std::decay_t<Arg>`.
   ///
   /// @returns A `SharedPtr` to the posted task if allocation succeeded, or a
   ///     null `SharedPtr` if allocation failed.
@@ -184,6 +215,9 @@ class Dispatcher {
   /// be used as a work queue. Overuse of `RunOnceTask` forfeits the benefits of
   /// `pw_async2`, scattering logic across a mess of callbacks instead of
   /// organizing it linearly in a task.
+  ///
+  /// @returns A `SharedPtr` to the posted task if allocation succeeded, or a
+  ///     null `SharedPtr` if allocation failed.
   template <typename Func>
   [[nodiscard]] SharedPtr<RunOnceTask<Func>> RunOnce(Allocator& allocator,
                                                      Func&& func) {
@@ -191,6 +225,9 @@ class Dispatcher {
   }
 
   /// Allocates and posts a `FutureTask` that runs a future to completion.
+  ///
+  /// Use `FutureTask` to declare a task that runs a future without dynamic
+  /// allocation.
   ///
   /// @warning `PostFuture` is intended for test and occasional production use.
   /// A `FutureTask` does not contain logic, and relying too much on
@@ -210,11 +247,13 @@ class Dispatcher {
   /// Allocates and posts a `FutureTask` that runs the provided coroutine to
   /// completion.
   ///
-  /// Returns `nullptr` if the coroutine or `FutureTask` failed to allocate.
-  /// Crashes if subsequent coroutine allocations fail.
+  /// Returns `nullptr` if the coroutine is empty, or if the coroutine or
+  /// `FutureTask` failed to allocate. Crashes if subsequent coroutine
+  /// allocations fail. To handle those failures instead, use
+  /// `Coro::MakeFallible`.
   ///
-  /// @returns A `SharedPtr` to the posted task if allocation succeeded, or a
-  ///     null `SharedPtr` if allocation failed.
+  /// @returns A `SharedPtr` to the posted task, or a null `SharedPtr` if the
+  ///     task was not posted.
   template <typename T>
   [[nodiscard]] SharedPtr<FutureTask<Coro<T>>> Post(Allocator& allocator,
                                                     Coro<T>&& coro) {
@@ -227,12 +266,12 @@ class Dispatcher {
   /// Allocates and posts a `FutureTask` that runs the provided fallible
   /// coroutine to completion.
   ///
-  /// Returns `nullptr` if the `FutureTask` failed to allocate. If coroutine
-  /// allocation fails, the `FallibleCoro`'s error handler is invoked when the
-  /// task runs.
+  /// Returns `nullptr` if the coroutine is empty or complete, or if the
+  /// `FutureTask` failed to allocate. If coroutine allocation fails, the error
+  /// handler of the `FallibleCoro` is invoked when the task runs.
   ///
-  /// @returns A `SharedPtr` to the posted task if allocation succeeded, or a
-  ///     null `SharedPtr` if allocation failed.
+  /// @returns A `SharedPtr` to the posted task, or a null `SharedPtr` if the
+  ///     task was not posted.
   template <typename T, typename Handler>
   [[nodiscard]] SharedPtr<FutureTask<FallibleCoro<T, Handler>>> Post(
       Allocator& allocator, FallibleCoro<T, Handler>&& coro) {
@@ -247,7 +286,8 @@ class Dispatcher {
   ///
   /// The coroutine function is invoked with the provided arguments. The
   /// allocator from the `CoroContext` (the first argument) is used to allocate
-  /// the task.
+  /// the task. For a member function, pass the object as the first argument
+  /// after the `CoroContext`, by reference or by pointer.
   ///
   /// Returns `nullptr` if the coroutine or `FutureTask` failed to allocate.
   /// Crashes if subsequent coroutine allocations fail.
@@ -267,7 +307,8 @@ class Dispatcher {
 #endif  // defined(__cpp_impl_coroutine) && __has_include("pw_async2/coro.h")
 
   /// Outputs log statements about the tasks currently registered with this
-  /// dispatcher.
+  /// dispatcher. The logs include each waker's wait reason if
+  /// `PW_ASYNC2_DEBUG_WAIT_REASON` is enabled.
   void LogRegisteredTasks() PW_LOCKS_EXCLUDED(internal::lock());
 
  protected:
@@ -285,14 +326,14 @@ class Dispatcher {
 
   /// Pops a task and marks it as running. The task must be passed to `RunTask`.
   ///
-  /// `PopTaskToRun` MUST be called repeatedly until it returns `nullptr`, at
-  /// which point the dispatcher will request a wake.
+  /// `PopTaskToRun` MUST be called repeatedly until it returns `nullptr`. After
+  /// that, the dispatcher calls `DoWake()` the next time a task becomes ready.
   Task* PopTaskToRun() PW_LOCKS_EXCLUDED(internal::lock()) {
     std::lock_guard lock(internal::lock());
     return PopTaskToRunLocked();
   }
 
-  /// `PopTaskToRun` overload that optionally reports the whether the
+  /// `PopTaskToRun` overload that optionally reports whether the
   /// `Dispatcher` has registered tasks. This allows callers to distinguish
   /// between there being no woken tasks and no posted tasks at all.
   ///
@@ -321,13 +362,14 @@ class Dispatcher {
     return PopTaskToRunLocked();
   }
 
-  /// Runs the task that was returned from `PopTaskToRun`.
+  /// Runs a task that was returned from `PopTaskToRun` or
+  /// `PopSingleTaskForThisWake`.
   ///
   /// @warning Do NOT access the `Task` object after `RunTask` returns! The task
-  /// could have destroyed, either by the dispatcher or another thread, even if
-  /// `RunTask` returns `kActive`. It is only safe to access a popped task
-  /// before calling `RunTask`, since it is marked as running and will not be
-  /// destroyed until after it runs.
+  /// could have been destroyed, either by the dispatcher or another thread,
+  /// even if `RunTask` returns `kActive`. It is only safe to access a popped
+  /// task before calling `RunTask`, since it is marked as running and will not
+  /// be destroyed until after it runs.
   RunTaskResult RunTask(Task& task) PW_LOCKS_EXCLUDED(internal::lock()) {
     return task.RunInDispatcher();
   }
@@ -351,9 +393,11 @@ class Dispatcher {
   /// - `PopTaskToRun()` returns `nullptr`, or
   /// - `PopSingleTaskForThisWake()` is called.
   ///
-  /// @note The `internal::lock()` may or may not be held here, so it
-  /// must not be acquired by `DoWake`, nor may `DoWake` assume that it has been
-  /// acquired.
+  /// `DoWake()` is called from whichever thread posts or wakes a task, so it
+  /// must be thread-safe. It must also be interrupt-safe if tasks are posted or
+  /// woken from interrupt handlers.
+  ///
+  /// @note `internal::lock()` is not held when `DoWake` is called.
   virtual void DoWake() PW_LOCKS_EXCLUDED(internal::lock()) = 0;
 
   void Wake(Task* task_to_release = nullptr)

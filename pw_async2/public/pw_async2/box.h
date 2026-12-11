@@ -58,11 +58,18 @@ class BoxedFutureImpl final : public BoxedFutureBase<T> {
 
 }  // namespace internal
 
+/// @submodule{pw_async2,futures}
+
 /// A type-erased future that produces a value of type `T`.
 ///
 /// `BoxedFuture` wraps another future, storing it dynamically via a
 /// `pw::Allocator`. This hides the concrete type of the future, which is
-/// useful when storing or returning futures of different concrete types.
+/// useful when storing or returning futures of different concrete types, such
+/// as from a `virtual` function. If you do not need to hide the type, return
+/// the future by value instead, which does not allocate.
+///
+/// The allocator must remain valid until the `BoxedFuture` completes or is
+/// destroyed.
 template <typename T>
 class PW_ATTRIBUTE_OWNER BoxedFuture final {
  public:
@@ -148,6 +155,9 @@ class PW_ATTRIBUTE_OWNER BoxedFuture final {
 /// Type-erases a future, wrapping it in a `BoxedFuture` allocated using the
 /// specified allocator.
 ///
+/// Returns an empty `BoxedFuture` if allocation fails. Check `is_pendable()`
+/// before pending it.
+///
 /// Example:
 /// @code{.cpp}
 ///   BoxedFuture<int> future =
@@ -171,5 +181,7 @@ BoxedFuture<typename std::decay_t<FutureType>::value_type> BoxFuture(
   }
   return BoxedFuture<ValueType>(ptr, &alloc);
 }
+
+/// @endsubmodule
 
 }  // namespace pw::async2

@@ -50,19 +50,40 @@ class BroadcastValueProvider;
 template <typename T, typename FutureType = ValueFuture<T>>
 class ValueListProvider;
 
+/// @submodule{pw_async2,futures}
+
+/// Alias for a `ValueListProvider` that vends a custom `ValueFuture` subclass.
 template <typename DerivedFuture>
 using DerivedValueListProvider =
     ValueListProvider<typename DerivedFuture::value_type, DerivedFuture>;
 
-/// @submodule{pw_async2,futures}
-
-/// A future that holds a single value.
+/// A future that waits for a provider to resolve it with a value.
 ///
-/// A `ValueFuture` is a concrete `Future` implementation that is vended by a
-/// `ValueProvider` or a `BroadcastValueProvider`. It waits until the provider
-/// resolves it with a value.
+/// @warning `ValueFuture` and its providers do not satisfy all of the rules in
+/// the pw_async2 contract, and will be replaced. If your API returns a
+/// `ValueFuture`, alias it so that the API does not change when its
+/// implementation does.
+/// See https://pwbug.dev/596046408 for details.
+///
+/// @code{.cpp}
+///   using ReadFuture = pw::async2::ValueFuture<pw::Result<int>>;
+///
+///   ReadFuture Read();
+/// @endcode
+///
+/// `ValueFuture` and its providers exist to make asynchronous APIs easy to
+/// implement. Give the class that implements the API a provider. In the API's
+/// functions, return futures from the provider's `Get()` function. When the
+/// value is available, call the provider's `Resolve()` function, which you can
+/// do from any thread or interrupt handler.
 ///
 /// @example{pw_async2/examples/futures.cc,pw_async2-value-future-button}
+///
+/// A provider only resolves the futures that exist when you call `Resolve()`.
+/// It does not keep the value for futures that you create later.
+///
+/// A resolved `ValueFuture` no longer refers to its provider and may outlive
+/// it. Destroying an unresolved `ValueFuture` removes it from its provider.
 template <typename T>
 class ValueFuture {
  public:
@@ -254,6 +275,7 @@ class ValueFuture<void> {
     return core_.is_complete();
   }
 
+  /// Creates a `ValueFuture<void>` that is already resolved.
   static ValueFuture Resolved() {
     return ValueFuture(FutureState::kReadyForCompletion);
   }
@@ -329,9 +351,10 @@ using OptionalValueFuture = ValueFuture<std::optional<T>>;
 /// This provider is multi-shot: after `Resolve` is called, new futures can
 /// be retrieved with `Get` to wait for the next `Resolve` event.
 ///
-/// `BroadcastValueProvider` must resolve all futures it has vended before it is
-/// destroyed. `OptionalBroadcastValueProvider`, in contrast, supports
-/// cancelling its futures.
+/// A `BroadcastValueProvider` must not have any pending futures when it is
+/// destroyed or move-assigned to. Otherwise, it crashes. Resolve or destroy
+/// the futures first. `OptionalBroadcastValueProvider`, in contrast, cancels
+/// its pending futures when it is destroyed.
 ///
 /// @tparam T The type of value to provide.
 template <typename T>
@@ -373,6 +396,8 @@ class BroadcastValueProvider {
   }
 
   /// Resolves every pending `ValueFuture` with a copy of the provided value.
+  /// Does nothing if there are no pending futures. The value is not saved for
+  /// futures created later.
   template <typename U = T, std::enable_if_t<!std::is_void_v<U>, int> = 0>
   void Resolve(const U& value) {
     std::lock_guard lock(internal::ValueProviderLock());
@@ -381,7 +406,8 @@ class BroadcastValueProvider {
             PW_NO_LOCK_SAFETY_ANALYSIS { future.ResolveLocked(value); });
   }
 
-  /// Resolves every pending `ValueFuture`.
+  /// Resolves every pending `ValueFuture`. Does nothing if there are no
+  /// pending futures.
   template <typename U = T, std::enable_if_t<std::is_void_v<U>, int> = 0>
   void Resolve() {
     std::lock_guard lock(internal::ValueProviderLock());
@@ -395,13 +421,15 @@ class BroadcastValueProvider {
 
 /// A one-to-one provider for a single value.
 ///
-/// An `ValueProvider` can only vend one `ValueFuture` at a time.
+/// A `ValueProvider` can only vend one `ValueFuture` at a time.
 ///
 /// This provider is multi-shot: after `Resolve` is called, a new future can
 /// be retrieved with `Get` to wait for the next `Resolve` event.
 ///
-/// `ValueProvider` must resolve its future, if any, before it is destroyed.
-/// `OptionalValueProvider`, in contrast, supports cancelling its future.
+/// A `ValueProvider` must not have a pending future when it is destroyed or
+/// move-assigned to. Otherwise, it crashes. Resolve or destroy the future
+/// first. `OptionalValueProvider`, in contrast, cancels its pending future
+/// when it is destroyed.
 ///
 /// @tparam T The type of value to provide.
 template <typename T>
@@ -464,7 +492,8 @@ class ValueProvider {
   }
 
   /// Resolves the pending `ValueFuture`, if any, by constructing its value
-  /// in-place.
+  /// in-place. Does nothing if there is no pending future. The value is not
+  /// saved for a future created later.
   template <typename... Args,
             typename U = T,
             std::enable_if_t<!std::is_void_v<U>, int> = 0>
@@ -475,7 +504,8 @@ class ValueProvider {
     };
   }
 
-  /// Resolves the pending `ValueFuture`.
+  /// Resolves the pending `ValueFuture`. Does nothing if there is no pending
+  /// future.
   template <typename U = T, std::enable_if_t<std::is_void_v<U>, int> = 0>
   void Resolve() {
     std::lock_guard lock(internal::ValueProviderLock());
@@ -493,6 +523,13 @@ class ValueProvider {
 /// using a class derived from `ValueFuture`. This enables the provider to
 /// inspect the parameters (e.g., requested size) and conditionally fulfill
 /// requests via `ResolveIf`.
+///
+/// Like `ValueProvider`, a `DerivedValueProvider` vends one future at a time.
+/// `Get()` crashes if a future is already pending, and the provider crashes
+/// if a future is still pending when it is destroyed.
+///
+/// A derived future must call `Cancel()` in its destructor and `MoveFrom()`
+/// in its move constructor and move assignment operator.
 ///
 /// @tparam DerivedFuture The user-defined future type. It must inherit from
 ///                       `ValueFuture<T>` and provide a constructor that
@@ -548,6 +585,10 @@ class DerivedValueProvider final
   /// - For void futures, the callback should return `bool`. Returning `false`
   ///   leaves the future pending.
   ///
+  /// @warning `callback` runs while a global interrupt spin lock is held. It
+  /// must not block, and it must not call any function of a `ValueProvider`, a
+  /// `ValueFuture`, or a `Notification`, because they take the same lock.
+  ///
   /// @param callback A callable (lambda, function pointer, etc.) invoked with
   ///                 a reference to the `DerivedFuture`.
   /// @returns `true` if the future was resolved, `false` otherwise.
@@ -583,7 +624,8 @@ class DerivedValueProvider final
 /// A `ValueProvider` that may or may not produce a value.
 ///
 /// Adds a `Cancel()` function that resolves the pending future with
-/// `std::nullopt`.
+/// `std::nullopt`. The provider also cancels its pending future when it is
+/// destroyed.
 template <typename T>
 class OptionalValueProvider {
  public:
@@ -631,7 +673,8 @@ class OptionalValueProvider {
 /// A `BroadcastValueProvider` that may or may not produce a value.
 ///
 /// Adds a `Cancel()` function that resolves all pending futures with
-/// `std::nullopt`.
+/// `std::nullopt`. The provider also cancels its pending futures when it is
+/// destroyed.
 template <typename T>
 class OptionalBroadcastValueProvider {
  public:
@@ -674,9 +717,21 @@ class OptionalBroadcastValueProvider {
 /// can inspect, conditionally resolve, or bulk-abort pending futures from
 /// anywhere in the list.
 ///
+/// A `ValueListProvider` must not have any pending futures when it is
+/// destroyed or move-assigned to. Otherwise, it crashes. Resolve or destroy
+/// the futures first.
+///
+/// @warning The callbacks passed to `ResolveFirstMatching`,
+/// `ResolveAllMatching`, and `ResolveAll` run while a global interrupt spin
+/// lock is held. They must not block, and they must not call any function of
+/// a `ValueProvider`, a `ValueFuture`, or a `Notification`, because they take
+/// the same lock.
+///
 /// @tparam T The type of value provided by the futures.
 /// @tparam FutureType The type of future vended, defaulting to
-/// `ValueFuture<T>`.
+/// `ValueFuture<T>`. A custom future type must inherit from `ValueFuture<T>`
+/// and provide a constructor that accepts `ValueFuture<T>&&` as its first
+/// argument.
 template <typename T, typename FutureType>
 class ValueListProvider {
  public:
@@ -727,7 +782,8 @@ class ValueListProvider {
     return list_.size();
   }
 
-  /// Resolves the first (oldest) pending future in the list.
+  /// Resolves the first (oldest) pending future in the list. Does nothing if
+  /// the list is empty.
   template <typename... Args,
             typename U = T,
             std::enable_if_t<!std::is_void_v<U>, int> = 0>
@@ -738,7 +794,8 @@ class ValueListProvider {
     }
   }
 
-  /// Resolves the first (oldest) pending future in the list.
+  /// Resolves the first (oldest) pending future in the list. Does nothing if
+  /// the list is empty.
   template <typename U = T, std::enable_if_t<std::is_void_v<U>, int> = 0>
   void ResolveFirst() {
     std::lock_guard lock(internal::ValueProviderLock());
@@ -822,7 +879,9 @@ class ValueListProvider {
     return count;
   }
 
-  /// Bulk-resolves all pending futures in the list.
+  /// Bulk-resolves all pending futures in the list. Calls `callback` with each
+  /// future and resolves the future with the value that it returns. If `T` is
+  /// `void`, the return value is ignored.
   template <typename F>
   void ResolveAll(F&& callback) {
     std::lock_guard lock(internal::ValueProviderLock());

@@ -156,7 +156,10 @@ class FutureTaskStorage<T&, true> {
 /// - Construct a future in place: `FutureTask<MyFuture> task(arg1, arg2)`
 /// - Construct in place from a factory:
 ///   `FutureTask task(std::in_place, factory)`
-/// - Refer to an existing future: `FutureTask<MyFuture&> task(future)`
+/// - Refer to an existing future: `FutureTask<MyFuture&> task(future)`. The
+///   future must outlive the task. Passing an lvalue without the template
+///   argument, as in `FutureTask task(future)`, also deduces
+///   `FutureTask<MyFuture&>`.
 ///
 /// A `FutureTask` that owns its future can be assigned a new future when the
 /// task is not registered with a `Dispatcher`:
@@ -172,6 +175,8 @@ class FutureTaskStorage<T&, true> {
 /// return value is discarded by default (`ReturnValuePolicy::kDiscard`). To
 /// discard the return value futures returning non-`void`, specify
 /// `ReturnValuePolicy::kDiscard`.
+///
+/// A `FutureTask` deregisters itself when it is destroyed.
 ///
 /// @warning `FutureTask` is intended for test and occasional production use. A
 /// `FutureTask` does not contain logic, and relying too much on `FutureTasks`
@@ -189,7 +194,7 @@ class FutureTask final : public internal::FutureTaskBase {
   /// The type of the future that is pended by this task.
   using future_type = std::remove_reference_t<T>;
 
-  /// The type produced by this tasks's future when it completes.
+  /// The type produced by this task's future when it completes.
   using value_type = typename internal::FutureTaskTraits<T>::value_type;
 
   /// Creates a `FutureTask` with a default-constructed future.
@@ -339,7 +344,8 @@ class FutureTask final : public internal::FutureTaskBase {
 
   /// Returns the value produced by the future.
   ///
-  /// @pre The task MUST have been @ref Task::BlockingJoin "joined" first.
+  /// @pre `has_value()` must be `true`. If the dispatcher runs on another
+  /// thread, call `BlockingJoin()` or `Wait()` first.
   typename internal::FutureTaskTraits<T>::output_type& value() & {
     return output_.value();
   }
@@ -356,8 +362,11 @@ class FutureTask final : public internal::FutureTaskBase {
     return std::move(output_).value();
   }
 
-  /// Joins that task, blocking until the future completes, then returns a
-  /// reference its value.
+  /// Blocks until the task completes and returns a reference to its value.
+  ///
+  /// @pre The task must have been posted, and must not be deregistered before
+  /// it completes. If the task has not completed, its dispatcher must run on
+  /// another thread.
   typename internal::FutureTaskTraits<T>::output_type& Wait() {
     Task::BlockingJoin();
     return *output_;
@@ -407,7 +416,7 @@ class FutureTask<T, ReturnValuePolicy::kDiscard> final
   /// The type of the future that is pended by this task.
   using future_type = std::remove_reference_t<T>;
 
-  /// The type produced by this tasks's future when it completes.
+  /// The type produced by this task's future when it completes.
   using value_type = typename internal::FutureTaskTraits<T>::value_type;
 
   /// @copydoc FutureTask::FutureTask()

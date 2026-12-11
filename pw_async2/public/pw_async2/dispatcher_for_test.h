@@ -33,11 +33,9 @@ namespace pw::async2 {
 /// `DispatcherForTestFacade` defines the interface for `DispatcherForTest`.
 /// Backends must provide:
 ///
-/// - A ``pw_async2_backend/native_dispatcher_for_test.h`` header.
-/// - A class or alias named ``pw::async2::backend::NativeDispatcherForTest``
-///   that:
-///   - Implements `RunnableDispatcher`.
-///   - Is default constructible.
+/// - A `pw_async2_backend/native_dispatcher_for_test.h` header.
+/// - A class or alias named `pw::async2::backend::NativeDispatcherForTest`
+///   that implements `RunnableDispatcher` and is default constructible.
 template <typename Native>
 class DispatcherForTestFacade final : public RunnableDispatcher {
  public:
@@ -52,11 +50,24 @@ class DispatcherForTestFacade final : public RunnableDispatcher {
 
   ~DispatcherForTestFacade() override;
 
-  /// Whether to allow the dispatcher to block by calling `DoWaitForWake`.
-  /// `RunToCompletion` may block the thread if there are no tasks ready to run.
+  /// Allows the dispatcher to block the thread while it waits for tasks to
+  /// wake.
+  ///
+  /// By default, a `DispatcherForTest` crashes if it would block, because a
+  /// single-threaded test would then hang forever. Call `AllowBlocking()` if
+  /// another thread or an interrupt wakes the tasks. A single-threaded test
+  /// should use `RunUntilStalled()` instead.
   void AllowBlocking() { blocking_is_allowed_ = true; }
 
-  /// Runs a future in a `FutureTask` until no progress can be made.
+  /// Runs a future in a `FutureTask` until no progress can be made, then
+  /// deregisters the task.
+  ///
+  /// If this returns `Pending()`, trigger the event that the future is waiting
+  /// for, then call `RunInTaskUntilStalled(future)` again. `RunUntilStalled()`
+  /// would not run the future, because its task is no longer registered.
+  ///
+  /// @param[in,out] future The future to poll. It must be an lvalue.
+  /// @returns `Ready` with the future's result if it completed, or `Pending`.
   template <typename T>
   auto RunInTaskUntilStalled(T& future) PW_LOCKS_EXCLUDED(internal::lock()) {
     FutureTask<T&, ReturnValuePolicy::kKeep> task(future);
@@ -76,19 +87,19 @@ class DispatcherForTestFacade final : public RunnableDispatcher {
   /// Runs the dispatcher until all tasks have completed and
   /// `DispatcherForTest::Release` has been called. This allows a test to wait
   /// until a series of steps complete, independent of the tasks registered at a
-  /// particular time.
+  /// particular time. Implicitly allows blocking for the duration of the call.
   ///
   /// `Release()` must be called exactly once per `RunToCompletionUntilReleased`
-  /// call on a different thread.
+  /// call from a different thread.
   void RunToCompletionUntilReleased();
 
-  /// `Release()` allows a `RunToCompletionUntilReleased` call in a different
-  /// thread to complete. `Release()` must be called exactly once per
-  /// `RunToCompletionUntilReleased` call.
+  /// Allows a `RunToCompletionUntilReleased` call in a different thread to
+  /// complete once all other tasks finish. `Release()` must be called exactly
+  /// once per `RunToCompletionUntilReleased` call.
   void Release();
 
   /// Returns the total number of times the dispatcher has called a task's
-  /// ``Pend()`` method.
+  /// `DoPend()` method.
   uint32_t tasks_polled() const {
     return tasks_polled_.load(std::memory_order_relaxed);
   }
@@ -161,6 +172,22 @@ namespace pw::async2 {
 
 /// `DispatcherForTest` is a `RunnableDispatcher` implementation to use in unit
 /// tests. See `DispatcherForTestFacade` for details.
+///
+/// A single-threaded test typically alternates between `RunUntilStalled()` and
+/// triggering the events that its tasks are waiting for.
+///
+/// @code{.cpp}
+///   MyTask task;
+///   pw::async2::DispatcherForTest dispatcher;
+///   dispatcher.Post(task);
+///   EXPECT_TRUE(dispatcher.RunUntilStalled());   // The task is waiting.
+///   TriggerTheEventTheTaskIsWaitingFor();
+///   EXPECT_FALSE(dispatcher.RunUntilStalled());  // The task completed.
+/// @endcode
+///
+/// Destroying a `DispatcherForTest` deregisters any tasks that are still
+/// registered with it. To poll a future without writing a task, use
+/// `RunInTaskUntilStalled`.
 using DispatcherForTest =
     DispatcherForTestFacade<backend::NativeDispatcherForTest>;
 

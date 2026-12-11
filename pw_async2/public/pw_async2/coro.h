@@ -59,6 +59,14 @@ class [[nodiscard]] PW_ATTRIBUTE_CORO_RETURN_TYPE
 template <typename T, typename Handler>
 class FallibleCoro;
 
+/// For projects using C++20, `pw_async2` supports coroutines through `Coro`.
+/// A coroutine expresses asynchronous logic in a sequential style, so there is
+/// no explicit state machine to write. The `co_await` keyword suspends the
+/// coroutine until an asynchronous operation is ready.
+///
+/// A coroutine always dynamically allocates its frame. It uses the allocator
+/// in the `CoroContext` that it takes as its first parameter.
+///
 /// @submodule{pw_async2,coroutines}
 
 /// Context required for creating and executing coroutines.
@@ -68,6 +76,8 @@ class CoroContext {
   /// coroutine state. A `CoroContext` may be used to invoke other coroutines.
   ///
   /// Supports implicit conversion to simplify creating coroutines.
+  ///
+  /// The allocator must outlive every coroutine created with the `CoroContext`.
   constexpr CoroContext(Allocator& allocator) : allocator_(&allocator) {}
 
   constexpr CoroContext(const CoroContext&) = default;
@@ -705,7 +715,8 @@ class Awaitable final {
 /// `pw::Allocator`. The first argument to any coroutine function must be a
 /// `CoroContext` passed by value (`CoroContext` is implicitly constructible
 /// from `pw::Allocator&`). This allows the coroutine to allocate space for
-/// asynchronously-held stack variables using the `CoroContext`'s allocator.
+/// asynchronously-held stack variables using the allocator of the
+/// `CoroContext`.
 ///
 /// If initial coroutine frame allocation fails, the returned `Coro<T>` is
 /// invalid (`!coro.is_pendable()`). If a nested coroutine invoked via
@@ -730,17 +741,26 @@ class Awaitable final {
 /// # Creating a coroutine function
 /// To create a coroutine, a function must:
 /// - Have an annotated return type of `Coro<T>`, where `T` is the type that
-///   will be returned from within the coroutine.
+///   will be returned from within the coroutine. `T` may be `void`.
 /// - Use `co_return <value>` rather than `return <value>` for any
 ///   `return` statements. For `pw::Status` or `pw::Result`, use `PW_CO_TRY` and
-///   `PW_CO_TRY_ASSIGN` rather than `PW_TRY` and `PW_TRY_ASSIGN`.
-/// - Accept a `CoroContext` by value as its first argument. The `CoroContext`'s
-///   allocator is used to allocate storage for coroutine stack variables held
-///   across a `co_await` point.
+///   `PW_CO_TRY_ASSIGN` from `pw_status/try.h` rather than `PW_TRY` and
+///   `PW_TRY_ASSIGN`.
+/// - Accept a `CoroContext` by value as its first argument. For a member
+///   function, it is the first explicit parameter. The allocator of the
+///   `CoroContext` is used to allocate storage for coroutine stack variables
+///   held across a `co_await` point.
 ///
 /// # Using co_await
 /// Inside a coroutine function, `co_await <expr>` can be used for pw_async2
-/// futures or other coroutines. The result will be a value of type `T`.
+/// futures or other coroutines, as rvalues or lvalues. The result is the
+/// value that the future or coroutine produces. To wait for the first of
+/// several futures, use `PW_CO_SELECT`.
+///
+/// # Argument lifetimes
+/// A coroutine suspends before it runs its body, so it stores reference
+/// arguments as references in its frame. This includes `*this` for a member
+/// function. The objects they refer to must outlive the `Coro`.
 ///
 /// @example{pw_async2/examples/channel.cc,pw_async2-coro-read-and-send}
 template <typename T>
@@ -972,6 +992,9 @@ class [[nodiscard]] FallibleCoro final {
 
   ~FallibleCoro() = default;
 
+  /// Returns `true` if `Pend()` may be called. This is the case even if the
+  /// initial frame allocation failed, because `Pend()` then runs the failure
+  /// handler.
   [[nodiscard]] bool is_pendable() const {
     return coro_.is_pendable() || coro_.promise_handle_.allocation_failed();
   }
@@ -1042,6 +1065,9 @@ static_assert(Future<FallibleCoro<int, internal::ReturnValueHandler<int>>>);
 /// They implement a `Next()` method that returns a future, allowing them to be
 /// consumed in a `while` loop with `co_await`.
 ///
+/// Like a `Coro` function, a generator function must accept a `CoroContext` by
+/// value as its first argument.
+///
 /// @example{pw_async2/examples/futures.cc,pw_async2-coro-generator}
 template <typename T>
 class
@@ -1051,6 +1077,8 @@ class
   using promise_type = internal::GeneratorPromise<T>;
   using handle_type = internal::OwningCoroutineHandle<promise_type>;
 
+  /// Returns an empty `Generator`. Its `ok()` returns `false`, and its `Pend()`
+  /// returns `std::nullopt`.
   PW_ATTRIBUTE_CORO_WRAPPER static Generator Empty() {
     return Generator(handle_type{nullptr});
   }
@@ -1064,8 +1092,12 @@ class
   Generator(Generator&& other) noexcept = default;
   Generator& operator=(Generator&& other) noexcept = default;
 
+  /// Returns `false` if the generator is empty or `Pend()` has returned
+  /// `std::nullopt`.
   bool ok() const { return handle_.IsValid(); }
 
+  /// Resumes the generator. Returns the next value that it yields, or
+  /// `std::nullopt` if it finishes or an allocation fails.
   PollOptional<T> Pend(Context& cx) {
     if (!ok()) {
       return PollOptional<T>(std::nullopt);
@@ -1101,6 +1133,9 @@ class
     return Pending();
   }
 
+  /// Returns a future for the next value. The future completes with
+  /// `std::nullopt` when the generator finishes. The `Generator` must outlive
+  /// the future and must not be moved while the future exists.
   auto Next() PW_ATTRIBUTE_LIFETIME_BOUND {
     struct NextFuture {
       using value_type = std::optional<T>;

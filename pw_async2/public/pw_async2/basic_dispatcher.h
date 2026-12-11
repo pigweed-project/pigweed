@@ -22,6 +22,16 @@ namespace pw::async2 {
 
 /// Simple `RunnableDispatcher` implementation that uses a
 /// `pw::sync::ThreadNotification` to wait for tasks to wake.
+///
+/// `BasicDispatcher` suits a thread that only runs tasks. If your tasks share
+/// a thread with other work, you can implement your own dispatcher instead.
+/// See `Dispatcher`.
+///
+/// `Post` and `Waker::Wake` are thread-safe and interrupt-safe with a
+/// `BasicDispatcher`.
+///
+/// Destroying a `BasicDispatcher` deregisters any tasks that are still
+/// registered with it.
 class BasicDispatcher final : public RunnableDispatcher {
  public:
   BasicDispatcher() = default;

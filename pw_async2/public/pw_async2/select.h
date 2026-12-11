@@ -396,9 +396,21 @@ SelectFuture(std::in_place_t, Fns&&...)
 /// completion and the task running, `Select` returns a `Future<OptionalTuple>`
 /// which stores the results of all the sub-futures which managed to complete.
 ///
-/// `Select` takes ownership of its futures and destroys all of them once it
-/// completes, including those that did not complete. To wait on the same
-/// futures repeatedly, such as in a loop, use `PW_SELECT` or `PW_CO_SELECT`.
+/// `Select` takes ownership of its futures, so pass them as rvalues. It
+/// destroys all of them once it completes, which cancels those that did not
+/// complete. To wait on the same futures repeatedly, such as in a loop, use
+/// `PW_SELECT` or `PW_CO_SELECT`.
+///
+/// @code{.cpp}
+///   // Wait for a value, but give up after one second.
+///   select_ = pw::async2::Select(receiver_.Receive(), time_.WaitFor(1s));
+///   // ...
+///   PW_AWAIT(auto result, select_, cx);
+///   if (result.has_value<0>()) {
+///     std::optional<int>& received = result.value<0>();
+///     // ...
+///   }
+/// @endcode
 ///
 /// @param[in] futures The futures to take ownership of and poll concurrently.
 /// @returns A `SelectFuture` owning `futures`.
@@ -487,34 +499,24 @@ constexpr auto Select(std::in_place_t, Fns&&... make_futures) {
 ///   composite future using `PW_SELECT`. They are only referenced while
 ///   `PW_SELECT` runs, so their owner may be moved between polls.
 /// - Futures that are complete or were never armed are skipped, which disables
-///   their branch. At least one future must be pendable.
-/// - Check each element of the result with `has_value<I>()`. More than one
-///   future may complete at once.
+///   their branch. At least one future must be pendable, or `PW_SELECT`
+///   asserts.
+/// - Check each element of the result with `has_value<I>()`, where `I` is the
+///   position of the future in the argument list. Get its value with
+///   `value<I>()`. More than one future may complete at once. The element for
+///   a future that produces `void` is a `ReadyType`.
 /// - `PW_SELECT` is a statement, not a future, so it can't be stored, returned,
 ///   or passed to other combinators. Use `Select` when a future is needed, or
 ///   call `PW_SELECT` from the `Pend()` function of a composite future.
 ///
 /// For coroutines, use `PW_CO_SELECT`.
 ///
-/// @code{.cpp}
-///   Poll<> DoPend(Context& cx) override {
-///     while (true) {
-///       if (!coin_future_.is_pendable()) {
-///         coin_future_ = coin_slot_.GetCoins();
-///       }
-///       if (!key_future_.is_pendable()) {
-///         key_future_ = keypad_.WaitForKeyPress();
-///       }
-///       PW_SELECT(auto result, cx, coin_future_, key_future_);
-///       if (result.has_value<0>()) {
-///         coins_ += result.value<0>();
-///       }
-///       if (result.has_value<1>()) {
-///         HandleKeyPress(result.value<1>());
-///       }
-///     }
-///   }
-/// @endcode
+/// @param[out] lhs A variable declaration, such as `auto result`, or an
+///     assignable lvalue. It receives the `OptionalTuple` of completed outputs.
+/// @param[in] cx The `pw::async2::Context&` with which to poll the futures.
+/// @param[in] ... One or more non-const future lvalues to poll in place.
+///
+/// @example{pw_async2/examples/futures.cc,pw_async2-examples-futures-pw-select-task}
 #define PW_SELECT(lhs, cx, ...) \
   PW_TRY_READY_ASSIGN(lhs, ::pw::async2::internal::PendSelect(cx, __VA_ARGS__))
 
@@ -525,30 +527,19 @@ constexpr auto Select(std::in_place_t, Fns&&... make_futures) {
 /// future that completed to `lhs`. Futures that did not complete stay pending
 /// and can be selected again.
 ///
+/// Futures that are empty or complete are skipped. At least one future must be
+/// pendable, or `PW_CO_SELECT` asserts.
+///
 /// The futures are referenced while the coroutine is suspended. This is safe
 /// for local variables of the coroutine, since coroutine frames never move.
 /// Like `co_await` on an lvalue future, other futures must outlive the
 /// `PW_CO_SELECT` and must not move while it is suspended.
 ///
-/// @code{.cpp}
-///   Coro<Status> Relay(CoroContext,
-///                      Receiver<Msg>& rx,
-///                      TimeProvider<SystemClock>& time) {
-///     auto deadline = time.WaitFor(5s);  // One deadline for the whole loop.
-///     auto next_msg = rx.Receive();
-///     while (true) {
-///       PW_CO_SELECT(auto result, next_msg, deadline);
-///       if (result.has_value<1>()) {
-///         co_return Status::DeadlineExceeded();
-///       }
-///       if (!result.value<0>().has_value()) {
-///         co_return OkStatus();  // The channel closed.
-///       }
-///       Handle(*result.value<0>());
-///       next_msg = rx.Receive();  // Re-arm only the future that completed.
-///     }
-///   }
-/// @endcode
+/// @param[out] lhs A variable declaration, such as `auto result`, or an
+///     assignable lvalue. It receives the `OptionalTuple` of completed outputs.
+/// @param[in] ... One or more non-const future lvalues to await in place.
+///
+/// @example{pw_async2/examples/futures.cc,pw_async2-examples-futures-pw-select-coro}
 #define PW_CO_SELECT(lhs, ...) \
   lhs = co_await ::pw::async2::internal::InPlaceSelectFuture(__VA_ARGS__)
 

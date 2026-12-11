@@ -52,16 +52,20 @@ template <typename Callable>
 
 /// Attempts to store a waker associated with the current context into
 /// `waker_out`. Crashes if the waker cannot be stored into `waker_out` due to
-/// the target waker already referencing a task.
+/// the target waker already referencing a different task. Storing a waker for
+/// the same task again replaces the previous one.
 ///
 /// When the stored waker is later awoken with `pw::async2::Waker::Wake`, the
 /// `pw::async2::Task` will be awoken and its `DoPend` method will be invoked
 /// again.
 ///
-/// `wait_reason_string` is a human-readable description of why the task is
-/// blocked. If the module configuration option `PW_ASYNC2_DEBUG_WAIT_REASON`
-/// is set, this string will be stored with the waker and reported by
-/// `Dispatcher::LogRegisteredTasks` when its associated task is blocked.
+/// @param[in] context The `Context&` of the task that is running.
+/// @param[out] waker_out The `Waker` to store into.
+/// @param[in] wait_reason_string A human-readable description of why the task
+///     is blocked. It must be a string literal. If the module configuration
+///     option `PW_ASYNC2_DEBUG_WAIT_REASON` is set, this string will be stored
+///     with the waker and reported by `Dispatcher::LogRegisteredTasks` when
+///     its associated task is blocked.
 #define PW_ASYNC_STORE_WAKER(context, waker_out, wait_reason_string)      \
   do {                                                                    \
     bool waker_had_space =                                                \
@@ -71,17 +75,20 @@ template <typename Callable>
 
 /// Attempts to store a waker associated with the current context into
 /// `waker_out`. If the waker cannot be stored into `waker_out` due to the
-/// target waker already referencing a task, returns `false` and does not modify
-/// it.
+/// target waker already referencing a different task, returns `false` and
+/// does not modify it.
 ///
 /// When the stored waker is later awoken with `pw::async2::Waker::Wake`, the
 /// `pw::async2::Task` will be awoken and its `DoPend` method will be invoked
 /// again.
 ///
-/// `wait_reason_string` is a human-readable description of why the task is
-/// blocked. If the module configuration option `PW_ASYNC2_DEBUG_WAIT_REASON`
-/// is set, this string will be stored with the waker and reported by
-/// `Dispatcher::LogRegisteredTasks` when its associated task is blocked.
+/// @param[in] context The `Context&` of the task that is running.
+/// @param[out] waker_out The `Waker` to store into.
+/// @param[in] wait_reason_string A human-readable description of why the task
+///     is blocked. It must be a string literal. If the module configuration
+///     option `PW_ASYNC2_DEBUG_WAIT_REASON` is set, this string will be stored
+///     with the waker and reported by `Dispatcher::LogRegisteredTasks` when
+///     its associated task is blocked.
 #define PW_ASYNC_TRY_STORE_WAKER(context, waker_out, wait_reason_string) \
   _PW_ASYNC_TRY_GET_WAKER(::pw::async2::internal::StoreWaker,            \
                           context,                                       \
@@ -90,16 +97,20 @@ template <typename Callable>
 
 /// Attempts to store a waker associated with `waker_in` into `waker_out`.
 /// Crashes if the waker cannot be stored into `waker_out` due to the target
-/// waker already referencing a task.
+/// waker already referencing a different task. This includes the case where
+/// `waker_in` is empty and `waker_out` is not.
 ///
 /// When the stored waker is later awoken with `pw::async2::Waker::Wake`, the
 /// `pw::async2::Task` will be awoken and its `DoPend` method will be invoked
 /// again.
 ///
-/// `wait_reason_string` is a human-readable description of why the task is
-/// blocked. If the module configuration option `PW_ASYNC2_DEBUG_WAIT_REASON`
-/// is set, this string will be stored with the waker and reported by
-/// `Dispatcher::LogRegisteredTasks` when its associated task is blocked.
+/// @param[in] waker_in The `Waker` to copy the task from.
+/// @param[out] waker_out The `Waker` to store into.
+/// @param[in] wait_reason_string A human-readable description of why the task
+///     is blocked. It must be a string literal. If the module configuration
+///     option `PW_ASYNC2_DEBUG_WAIT_REASON` is set, this string will be stored
+///     with the waker and reported by `Dispatcher::LogRegisteredTasks` when
+///     its associated task is blocked.
 #define PW_ASYNC_CLONE_WAKER(waker_in, waker_out, wait_reason_string)      \
   do {                                                                     \
     bool waker_had_space =                                                 \
@@ -109,16 +120,20 @@ template <typename Callable>
 
 /// Attempts to store a waker associated with `waker_in` into `waker_out`. If
 /// the waker cannot be stored into `waker_out` due to the target waker already
-/// referencing a task, returns `false` and does not modify it.
+/// referencing a different task, returns `false` and does not modify it. This
+/// includes the case where `waker_in` is empty and `waker_out` is not.
 ///
 /// When the stored waker is later awoken with `pw::async2::Waker::Wake`, the
 /// `pw::async2::Task` will be awoken and its `DoPend` method will be invoked
 /// again.
 ///
-/// `wait_reason_string` is a human-readable description of why the task is
-/// blocked. If the module configuration option `PW_ASYNC2_DEBUG_WAIT_REASON`
-/// is set, this string will be stored with the waker and reported by
-/// `Dispatcher::LogRegisteredTasks` when its associated task is blocked.
+/// @param[in] waker_in The `Waker` to copy the task from.
+/// @param[out] waker_out The `Waker` to store into.
+/// @param[in] wait_reason_string A human-readable description of why the task
+///     is blocked. It must be a string literal. If the module configuration
+///     option `PW_ASYNC2_DEBUG_WAIT_REASON` is set, this string will be stored
+///     with the waker and reported by `Dispatcher::LogRegisteredTasks` when
+///     its associated task is blocked.
 #define PW_ASYNC_TRY_CLONE_WAKER(waker_in, waker_out, wait_reason_string) \
   _PW_ASYNC_TRY_GET_WAKER(::pw::async2::internal::CloneWaker,             \
                           waker_in,                                       \
@@ -140,19 +155,29 @@ template <typename Callable>
 
 /// @submodule{pw_async2,wakers}
 
-/// An object which can respond to asynchronous events by queueing work to be
-/// done in response, such as placing a `Task` on a `Dispatcher` loop.
+/// A `Waker` is a handle used to notify the dispatcher that a blocked `Task`
+/// may continue to make progress.
 ///
-/// `Waker`s are often held by I/O objects, custom concurrency primitives, or
-/// interrupt handlers. Once the thing the `Task` was waiting for is available,
-/// `Wake` should be called so that the `Task` is alerted and may process the
-/// event.
+/// `Waker` is a low-level primitive, and most async code should not use one
+/// directly. Tasks run async operations through `Future` objects, which
+/// internally store and manage wakers when they return `Pending()`, and are
+/// woken by future providers once they can proceed. Use a `Waker` (or
+/// preferably, `FutureCore`, which manages one) if you are implementing a
+/// custom leaf future, or in a manual low-level async API.
 ///
-/// `Waker`s may be held for any lifetime, and will be automatically nullified
-/// when the underlying `Dispatcher` or `Task` is deleted.
+/// To make a task wait, store a `Waker` for it with `PW_ASYNC_STORE_WAKER` and
+/// return `Pending()`. When the task can proceed, call `Wake()` on the `Waker`
+/// to schedule the task to run again. Before the task next returns
+/// `Pending()`, store the `Waker` again or clear it. Otherwise, the task
+/// crashes.
 ///
-/// `Waker`s are most commonly created by `Dispatcher`s, which pass them into
-/// `Task::Pend` via its `Context` argument.
+/// A `Waker` may outlive its `Task` and `Dispatcher`. A task clears all of its
+/// wakers when it completes or is deregistered, including when its dispatcher
+/// is terminated.
+///
+/// All `Waker` operations are thread-safe. `Wake()` is also interrupt-safe if
+/// `DoWake()` of the associated `Dispatcher` is interrupt-safe, as it is for
+/// `BasicDispatcher` and `NotifiedDispatcher`.
 class Waker : public pw::IntrusiveForwardList<Waker>::Item {
  public:
   constexpr Waker() = default;
@@ -161,37 +186,25 @@ class Waker : public pw::IntrusiveForwardList<Waker>::Item {
     *this = std::move(other);
   }
 
-  /// Replace this `Waker` with another.
-  ///
-  /// This operation is guaranteed to be thread-safe.
+  /// Replaces this `Waker` with `other`, leaving `other` empty.
   Waker& operator=(Waker&& other) noexcept PW_LOCKS_EXCLUDED(internal::lock());
 
   ~Waker() noexcept { Clear(); }
 
-  /// Wakes up the `Waker`'s creator, alerting it that an asynchronous event has
-  /// occurred that may allow it to make progress.
+  /// Schedules the associated `Task` (if any) to run again.
   ///
-  /// \note Wake() causes the waker to remove itself from the Task's waker list.
-  ///
-  /// This operation is guaranteed to be thread-safe.
+  /// Does nothing if empty, and repeated calls before the task runs are
+  /// idempotent.
   void Wake() PW_LOCKS_EXCLUDED(internal::lock());
 
-  /// Returns whether this `Waker` is empty.
+  /// Returns `true` if this `Waker` does not reference a `Task`.
   ///
-  /// Empty wakers are those that perform no action upon wake. These may be
-  /// created either via the default no-argument constructor or by calling
-  /// `Clear` or `std::move` on a `Waker`, after which the moved-from `Waker`
-  /// will be empty.
-  ///
-  /// This operation is guaranteed to be thread-safe.
+  /// A `Waker` is empty when default-constructed, moved from, cleared with
+  /// `Clear()`, or after its `Task` completes, is deregistered, or its
+  /// `Dispatcher` is terminated.
   [[nodiscard]] bool IsEmpty() const PW_LOCKS_EXCLUDED(internal::lock());
 
-  /// Clears this `Waker`.
-  ///
-  /// After this call, `Wake` will no longer perform any action, and `IsEmpty`
-  /// will return `true`.
-  ///
-  /// This operation is guaranteed to be thread-safe.
+  /// Clears this `Waker` without waking its `Task`, making `IsEmpty()` `true`.
   void Clear() PW_LOCKS_EXCLUDED(internal::lock());
 
  private:

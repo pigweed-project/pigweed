@@ -40,10 +40,14 @@ namespace async2 {
 /// `ReadyType` is instantiated with the `Ready()` function.
 struct ReadyType final {};
 
+/// @endsubmodule
+
 #define PW_ASYNC2_POLL_NODISCARD                                         \
   PW_NODISCARD_STR(                                                      \
       "`Poll`-returning functions may or may not have completed. Their " \
       "return value should be examined.")
+
+/// @submodule{pw_async2,poll}
 
 /// A type whose value indicates an operation was not yet able to complete.
 ///
@@ -61,7 +65,7 @@ class PW_ASYNC2_POLL_NODISCARD Poll;
 /// `Poll<void>` provides `value()` accessors that resolve to `ReadyType`
 /// instead of `void`. This simplifies templates that use `Poll`, since all
 /// `Poll` instantiations offer a `value()` that returns an instantiable,
-/// referencable type.
+/// referenceable type.
 template <>
 class PW_ASYNC2_POLL_NODISCARD PW_ATTRIBUTE_OWNER Poll<void> {
  public:
@@ -141,10 +145,10 @@ class PW_ASYNC2_POLL_NODISCARD PW_ATTRIBUTE_OWNER Poll<void> {
 
 /// A value that may or may not be ready yet.
 ///
-/// `Poll<T>` most commonly appears as the return type of an function that
+/// `Poll<T>` most commonly appears as the return type of a function that
 /// checks the current status of an asynchronous operation. If the operation has
 /// completed, it returns with `Ready(value)`. Otherwise, it returns `Pending`
-/// to indicate that the operations has not yet completed, and the caller should
+/// to indicate that the operation has not yet completed, and the caller should
 /// try again in the future.
 ///
 /// `Poll<T>` is just data and does not change on its own. To check the current
@@ -155,7 +159,6 @@ class PW_ASYNC2_POLL_NODISCARD PW_ATTRIBUTE_OWNER Poll {
  public:
   using value_type = T;
 
-  /// Basic constructors.
   Poll() = delete;
   constexpr Poll(const Poll&) = default;
   constexpr Poll& operator=(const Poll&) = default;
@@ -310,7 +313,7 @@ Poll(T value) -> Poll<T>;
 template <typename T>
 using PollResult = Poll<Result<T>>;
 
-/// Convenience alias for Poll<std::optional>.
+/// Convenience alias for `pw::async2::Poll<std::optional<T>>`.
 template <typename T>
 using PollOptional = Poll<std::optional<T>>;
 
@@ -318,7 +321,7 @@ using PollOptional = Poll<std::optional<T>>;
 ///
 /// Note that this comparison operator will return `true` if both values are
 /// currently `Pending`, even if the eventual results of each operation might
-/// differ.
+/// differ. If both values are `Ready`, their inner values are compared.
 template <typename T>
 constexpr bool operator==(const Poll<T>& lhs, const Poll<T>& rhs) {
   if (lhs.IsReady() && rhs.IsReady()) {
@@ -389,6 +392,7 @@ constexpr Poll<std::decay_t<T>> Ready(T&& value) {
 /// Returns a value indicating that an operation was not yet able to complete.
 inline constexpr PendingType Pending() { return PendingType(); }
 
+/// Type trait that extracts `T` from `Poll<T>`, or yields `T` unchanged.
 template <typename T>
 struct UnwrapPoll {
   using Type = T;
@@ -406,17 +410,19 @@ struct UnwrapPoll<Poll<T>> {
 
 // --- ToString implementations for `Poll` types ---
 
+/// Formats `ReadyType` as `"Ready"`.
 template <>
 inline StatusWithSize ToString(const async2::ReadyType&, span<char> buffer) {
   return ToString("Ready", buffer);
 }
 
+/// Formats `PendingType` as `"Pending"`.
 template <>
 inline StatusWithSize ToString(const async2::PendingType&, span<char> buffer) {
   return ToString("Pending", buffer);
 }
 
-// Implement `ToString` for `Poll<T>`.
+/// Formats `Poll<T>` as `"Ready(<value>)"` or `"Pending"`.
 template <typename T>
 inline StatusWithSize ToString(const async2::Poll<T>& poll, span<char> buffer) {
   if (poll.IsReady()) {
@@ -430,6 +436,7 @@ inline StatusWithSize ToString(const async2::Poll<T>& poll, span<char> buffer) {
   return ToString(async2::PendingType{}, buffer);
 }
 
+/// Formats `Poll<>` as `"Ready"` or `"Pending"`.
 template <>
 inline StatusWithSize ToString(const async2::Poll<>& poll, span<char> buffer) {
   if (poll.IsReady()) {
