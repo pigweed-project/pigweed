@@ -93,25 +93,38 @@ constexpr size_t MaxSafePayloadSize(
              : 0;
 }
 
+/// Interface that `pw_rpc` endpoints use to transmit outgoing RPC packets.
+///
+/// Systems that integrate `pw_rpc` must implement one or more `ChannelOutput`
+/// subclasses and associate them with channels.
 class ChannelOutput {
  public:
+  /// Internal representation of an unencoded RPC packet.
   using Packet = internal::Packet;
 
-  // Returned from MaximumTransmissionUnit() to indicate that this ChannelOutput
-  // imposes no limits on the MTU.
+  /// Value returned from `MaximumTransmissionUnit()` to indicate that this
+  /// `ChannelOutput` imposes no limit on the MTU.
   static constexpr size_t kUnlimited = std::numeric_limits<size_t>::max();
 
-  // Creates a channel output with the provided name. The name is used for
-  // logging only.
+  /// Creates a channel output with the provided name. The name is used for
+  /// logging only.
+  ///
+  /// @param[in] name Null-terminated name of this channel output.
   constexpr ChannelOutput(const char* name) : name_(name) {}
 
   virtual ~ChannelOutput() = default;
 
+  /// Returns the name of this channel output.
   constexpr const char* name() const { return name_; }
 
-  // Returns the maximum transmission unit that this ChannelOutput supports. If
-  // the ChannelOutput imposes no limit on the MTU, this function returns
-  // ChannelOutput::kUnlimited.
+  /// Returns the size in bytes of the largest packet this `ChannelOutput` can
+  /// send.
+  ///
+  /// Implementations should only override this method if they impose a limit on
+  /// the MTU. The default implementation returns `kUnlimited`, which indicates
+  /// that there is no MTU limit.
+  ///
+  /// @returns Maximum packet size in bytes, or `kUnlimited` if unrestricted.
   virtual size_t MaximumTransmissionUnit() { return kUnlimited; }
 
 #if PW_RPC_LOCKLESS_CHANNEL_SEND
@@ -121,52 +134,61 @@ class ChannelOutput {
   PW_EXCLUSIVE_LOCKS_REQUIRED(internal::rpc_lock())
 #endif
 
-  // Sends an encoded RPC packet. Returns OK if further packets may be sent,
-  // even if the current packet could not be sent. Returns any other status if
-  // the Channel is no longer able to send packets.
-  //
-  // By default, the RPC system’s internal lock is held while this function is
-  // called. Avoid long-running operations, since these will delay any other
-  // users of the RPC system.
-  //
-  // If PW_RPC_LOCKLESS_CHANNEL_SEND is enabled, the global lock is released
-  // before calling Send(). In this case, implementations should still avoid
-  // long-running operations as they will block channel modifications (adding,
-  // moving, or deleting channels).
-  //
-  // !!! DANGER !!!
-  //
-  // No pw_rpc APIs may be accessed in this function! Implementations MUST NOT
-  // access any RPC endpoints (pw::rpc::Client, pw::rpc::Server) or call objects
-  // (pw::rpc::ServerReaderWriter, pw::rpc::ClientReaderWriter, etc.) inside the
-  // Send() function or any descendent calls.
-  //
-  // When `PW_RPC_LOCKLESS_CHANNEL_SEND` is disabled, doing so will result in
-  // deadlock. Even when enabled, this is still a good rule to follow.
-  // RPC APIs may be used by other threads, just not within Send().
-  //
-  // The buffer provided in packet must NOT be accessed outside of this
-  // function. It must be sent immediately or copied elsewhere before the
-  // function returns.
+  /// Sends an encoded RPC packet.
+  ///
+  /// By default, the RPC system's internal lock is held while this function is
+  /// called. Avoid long-running operations, since they delay other users of the
+  /// RPC system.
+  ///
+  /// If `PW_RPC_LOCKLESS_CHANNEL_SEND` is enabled, the global lock is released
+  /// before calling `Send()`. In this case, implementations should still avoid
+  /// long-running operations as they block channel modifications (adding,
+  /// moving, or deleting channels).
+  ///
+  /// @warning No `pw_rpc` APIs may be accessed in this function!
+  /// Implementations MUST NOT access any RPC endpoints (`pw::rpc::Client`,
+  /// `pw::rpc::Server`) or call objects (`(Raw|Nanopb|Pwpb)ServerReaderWriter`,
+  /// `(Raw|Nanopb|Pwpb)ClientReaderWriter`, etc.) inside `Send()` or any
+  /// descendant calls. When `PW_RPC_LOCKLESS_CHANNEL_SEND` is disabled, doing
+  /// so results in deadlock; even when enabled, this rule should still be
+  /// followed. RPC APIs may be used by other threads, just not within `Send()`.
+  ///
+  /// @warning The buffer provided in `buffer` must NOT be accessed outside of
+  /// this function. It must be sent immediately or copied elsewhere before
+  /// `Send()` returns.
+  ///
+  /// @param[in] buffer Encoded RPC packet bytes to transmit.
+  ///
+  /// @returns
+  /// * @OK: Further packets may be sent (even if the current packet could not
+  ///   be sent).
+  /// * Any other status: The channel is no longer able to send packets.
   virtual Status Send(span<const std::byte> buffer)
       PW_RPC_CHANNEL_OUTPUT_SEND_LOCK_REQUIREMENT = 0;
 
-  // Returns whether this ChannelOutput implements SendPacket().
-  //
-  // If this returns true, pw_rpc will call SendPacket() instead of encoding
-  // the packet and calling Send(). This allows bypassing packet encoding if
-  // the channel output does not need it (e.g. for gRPC).
+  /// Returns whether this `ChannelOutput` implements `SendPacket()`.
+  ///
+  /// If this returns `true`, `pw_rpc` calls `SendPacket()` instead of encoding
+  /// the packet and calling `Send()`. This allows bypassing packet encoding if
+  /// the channel output does not need it (for example, for gRPC).
+  ///
+  /// @returns `true` if `SendPacket()` is supported, `false` otherwise.
   virtual bool SupportsSendPacket() const { return false; }
 
-  // Sends an unencoded RPC packet.
-  //
-  // This is only called if SupportsSendPacket() returns true.
-  //
-  // Override this to implement custom packet sending logic that avoids
-  // the overhead of encoding the packet into a buffer.
-  //
-  // The same lock requirements and safety rules as Send() apply to this
-  // function.
+  /// Sends an unencoded RPC packet.
+  ///
+  /// This is only called if `SupportsSendPacket()` returns `true`. Override
+  /// this to implement custom packet-sending logic that avoids the overhead of
+  /// encoding the packet into a buffer.
+  ///
+  /// The same lock requirements and safety rules as `Send()` apply to this
+  /// function.
+  ///
+  /// @returns
+  /// * @OK: Further packets may be sent.
+  /// * @UNIMPLEMENTED: The default implementation when `SendPacket()` is not
+  ///   overridden.
+  /// * Any other status: The channel is no longer able to send packets.
   virtual Status SendPacket(const Packet&)
       PW_RPC_CHANNEL_OUTPUT_SEND_LOCK_REQUIREMENT {
     return Status::Unimplemented();
@@ -176,7 +198,7 @@ class ChannelOutput {
   const char* name_;
 };
 
-/// @}
+/// @endsubmodule
 
 namespace internal {
 

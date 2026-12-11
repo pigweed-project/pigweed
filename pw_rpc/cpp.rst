@@ -1,5 +1,3 @@
-.. TODO: b/442244233 - Move API reference content to Doxygen comments
-
 .. _module-pw_rpc-cpp:
 
 ====================
@@ -274,8 +272,9 @@ associate with a channel ID.
 - The client core opens a socket (or similar feature) to connect to the server
   core.
 - The server core detects the inbound connection and allocates a new channel ID.
-  It creates a new channel by calling :cpp:func:`pw::rpc::Server::OpenChannel`
-  with the channel ID and a :cpp:class:`pw::rpc::ChannelOutput` associated with
+  It creates a new channel by calling
+  :cc:`Server::OpenChannel <pw::rpc::internal::Endpoint::OpenChannel>` with the
+  channel ID and a :cc:`ChannelOutput <pw::rpc::ChannelOutput>` associated with
   the new connection.
 - The server maintains a mapping between channel IDs and pw_rpc client
   connections.
@@ -284,10 +283,11 @@ associate with a channel ID.
   :cc:`ChangeEncodedChannelId <pw::rpc::ChangeEncodedChannelId>` on the encoded
   packet to replace the generic channel ID (``1``) with the server-side channel
   ID allocated when the client connected. The encoded packet is then passed to
-  :cpp:func:`pw::rpc::Server::ProcessPacket`.
-- When the server sends pw_rpc packets, the :cpp:class:`pw::rpc::ChannelOutput`
-  calls :cc:`ChangeEncodedChannelId <pw::rpc::ChangeEncodedChannelId>` to set
-  the channel ID back to the generic ``1``.
+  :cc:`Server::ProcessPacket <pw::rpc::Server::ProcessPacket>`.
+- When the server sends pw_rpc packets, the
+  :cc:`ChannelOutput <pw::rpc::ChannelOutput>` calls
+  :cc:`ChangeEncodedChannelId <pw::rpc::ChangeEncodedChannelId>` to set the
+  channel ID back to the generic ``1``.
 
 ------------------------------
 C++ payload sizing limitations
@@ -358,91 +358,62 @@ The public call types are as follows:
 
 Client call API
 ===============
-Client call objects provide a few common methods.
+Client call objects—``(Raw|Nanopb|Pwpb)UnaryReceiver`` (unary),
+``(Raw|Nanopb|Pwpb)ClientReader`` (server streaming),
+``(Raw|Nanopb|Pwpb)ClientWriter`` (client streaming), and
+``(Raw|Nanopb|Pwpb)ClientReaderWriter`` (bidirectional streaming)—provide a set
+of common methods:
 
-.. cpp:class:: pw::rpc::ClientCallType
+* ``bool active() const``: Returns ``true`` if the call is active.
+* ``uint32_t channel_id() const``: Returns the channel ID of this call, which is
+  ``0`` if the call is inactive.
+* ``uint32_t id() const``: Returns the call ID, a unique identifier for this
+  call.
+* ``pw::Status Write(RequestType)``: Only available on client and bidirectional
+  streaming calls. Sends a stream request. Returns a
+  :ref:`status code <module-pw_status-quickref>`:
 
-   The ``ClientCallType`` will be one of the following types:
+  * :c:enumerator:`OK`: The request was successfully sent.
+  * :c:enumerator:`FAILED_PRECONDITION`: The writer is closed.
+  * :c:enumerator:`INTERNAL`: ``pw_rpc`` was unable to encode the message; does
+    not apply to raw calls.
+  * Other errors: The :cc:`ChannelOutput <pw::rpc::ChannelOutput>` failed to
+    send the packet; the error codes are determined by the
+    :cc:`ChannelOutput <pw::rpc::ChannelOutput>` implementation.
 
-   - ``(Raw|Nanopb|Pwpb)UnaryReceiver`` for unary
-   - ``(Raw|Nanopb|Pwpb)ClientReader`` for server streaming
-   - ``(Raw|Nanopb|Pwpb)ClientWriter`` for client streaming
-   - ``(Raw|Nanopb|Pwpb)ClientReaderWriter`` for bidirectional streaming
+* ``pw::Status Write(const pw::Function<pw::StatusWithSize(pw::ByteSpan)>&)``:
+  Raw RPC only. Invokes the provided callback with the available RPC payload
+  buffer, allowing payloads to be encoded directly into it. Sends a stream
+  packet with the payload if the callback is successful.
 
-   .. cpp:function:: bool active() const
+  The buffer provided to the callback is only valid for the duration of the
+  callback. The callback should return an :c:enumerator:`OK` status with the
+  size of the encoded payload on success, or an error status on failure.
 
-      Returns true if the call is active.
-
-   .. cpp:function:: uint32_t channel_id() const
-
-      Returns the channel ID of this call, which is 0 if the call is inactive.
-
-   .. cpp:function:: uint32_t id() const
-
-      Returns the call ID, a unique identifier for this call.
-
-   .. cpp:function:: void Write(RequestType)
-
-      Only available on client and bidirectional streaming calls. Sends a stream
-      request. Returns:
-
-      - ``OK`` - the request was successfully sent
-      - ``FAILED_PRECONDITION`` - the writer is closed
-      - ``INTERNAL`` - pw_rpc was unable to encode message; does not apply to
-        raw calls
-      - other errors - the :cpp:class:`ChannelOutput` failed to send the packet;
-        the error codes are determined by the :cpp:class:`ChannelOutput`
-        implementation
-
-   .. cpp:function:: void WriteCallback(Function<StatusWithSize(ByteSpan)>)
-
-      Raw RPC only. Invokes the provided callback with the available RPC payload
-      buffer, allowing payloads to be encoded directly into it. Sends a stream
-      packet with the payload if the callback is successful.
-
-      The buffer provided to the callback is only valid for the duration of the
-      callback. The callback should return an OK status with the size of the
-      encoded payload on success, or an error status on failure.
-
-   .. cpp:function:: size_t MaxWriteSizeBytes() const
-
-      Returns the maximum encoded payload size for writes to this call or 0 if
-      the call is not active.
-
-   .. cpp:function:: pw::Status RequestCompletion()
-
-      Notifies the server that client has requested for call completion. On
-      client and bidirectional streaming calls no further client stream messages
-      will be sent.
-
-   .. cpp:function:: pw::Status Cancel()
-
-      Cancels this RPC. Closes the call and sends a ``CANCELLED`` error to the
-      server. Return statuses are the same as :cpp:func:`Write`.
-
-   .. cpp:function:: void Abandon()
-
-      Closes this RPC locally. Sends a ``CLIENT_REQUEST_COMPLETION``, but no cancellation
-      packet. Future packets for this RPC are dropped, and the client sends a
-      ``FAILED_PRECONDITION`` error in response because the call is not active.
-
-   .. cpp:function:: void CloseAndWaitForCallbacks()
-
-      Abandons this RPC and additionally blocks on completion of any running callbacks.
-
-   .. cpp:function:: void set_on_completed(pw::Function<void(ResponseTypeIfUnaryOnly, pw::Status)>)
-
-      Sets the callback that is called when the RPC completes normally. The
-      signature depends on whether the call has a unary or stream response.
-
-   .. cpp:function:: void set_on_error(pw::Function<void(pw::Status)>)
-
-      Sets the callback that is called when the RPC is terminated due to an error.
-
-   .. cpp:function:: void set_on_next(pw::Function<void(ResponseType)>)
-
-      Only available on server and bidirectional streaming calls. Sets the callback
-      that is called for each stream response.
+* ``size_t MaxWriteSizeBytes() const``: Returns the maximum encoded payload size
+  for writes to this call, or ``0`` if the call is not active.
+* ``pw::Status RequestCompletion()``: Notifies the server that the client has
+  requested call completion. On client and bidirectional streaming calls, no
+  further client stream messages will be sent.
+* ``pw::Status Cancel()``: Cancels this RPC. Closes the call and sends a
+  :c:enumerator:`CANCELLED` error to the server. Return statuses are the same as
+  ``Write()``.
+* ``void Abandon()``: Closes this RPC locally. Sends a
+  ``CLIENT_REQUEST_COMPLETION``, but no cancellation packet. Future packets for
+  this RPC are dropped, and the client sends a
+  :c:enumerator:`FAILED_PRECONDITION` error in response because the call is not
+  active.
+* ``void CloseAndWaitForCallbacks()``: Abandons this RPC and additionally blocks
+  on completion of any running callbacks.
+* ``void set_on_completed(pw::Function<void(ResponseTypeIfUnaryOnly,
+  pw::Status)>)``: Sets the callback that is called when the RPC completes
+  normally. The signature depends on whether the call has a unary or stream
+  response.
+* ``void set_on_error(pw::Function<void(pw::Status)>)``: Sets the callback that
+  is called when the RPC is terminated due to an error.
+* ``void set_on_next(pw::Function<void(ResponseType)>)``: Only available on
+  server and bidirectional streaming calls. Sets the callback that is called for
+  each stream response.
 
 Callbacks
 =========
@@ -1072,25 +1043,22 @@ timeout for the waiting part (default timeout is 100ms).
 Integration testing with ``pw_rpc``
 ===================================
 ``pw_rpc`` provides utilities to simplify writing integration tests for systems
-that communicate with ``pw_rpc``. The integration test utitilies set up a socket
+that communicate with ``pw_rpc``. The integration test utilities set up a socket
 to use for IPC between an RPC server and client process.
 
-The server binary uses the system RPC server facade defined
-``pw_rpc_system_server/rpc_server.h``. The client binary uses the functions
-defined in ``pw_rpc/integration_testing.h``:
+The server binary uses the system RPC server facade defined in
+``pw_rpc_system_server/rpc_server.h``. The client binary uses the utilities
+defined in ``pw_rpc/integration_testing.h`` (see
+:cc:`Benchmarking & testing <pw_rpc_test>`):
 
-.. cpp:var:: constexpr uint32_t kChannelId
-
-   The RPC channel for integration test RPCs.
-
-.. cpp:function:: pw::rpc::Client& pw::rpc::integration_test::Client()
-
-   Returns the global RPC client for integration test use.
-
-.. cpp:function:: pw::Status pw::rpc::integration_test::InitializeClient(int argc, char* argv[], const char* usage_args = "PORT")
-
-   Initializes logging and the global RPC client for integration testing. Starts
-   a background thread that processes incoming.
+* :cc:`integration_test::kChannelId <pw::rpc::integration_test::kChannelId>`:
+  The RPC channel ID for integration test RPCs.
+* :cc:`integration_test::client <pw::rpc::integration_test::client>`: Returns
+  the global RPC client for integration test use.
+* :cc:`integration_test::InitializeClient
+  <pw::rpc::integration_test::InitializeClient>`: Initializes logging and the
+  global RPC client for integration testing, and starts a background thread that
+  processes incoming packets.
 
 ---------------------
 Configuration options
@@ -1123,50 +1091,45 @@ outgoing packets. The size of the buffer is set with
 allocation is enabled, this size does not affect how large RPC messages can be,
 but it is still used for sizing buffers in test utilities.
 
-Users of ``pw_rpc`` must implement the :cpp:class:`pw::rpc::ChannelOutput`
-interface.
-
 .. _module-pw_rpc-ChannelOutput:
-.. cpp:class:: pw::rpc::ChannelOutput
 
-   ``pw_rpc`` endpoints use :cpp:class:`ChannelOutput` instances to send
-   packets.  Systems that integrate pw_rpc must use one or more
-   :cpp:class:`ChannelOutput` instances.
+``ChannelOutput``
+=================
+``pw_rpc`` endpoints use :cc:`ChannelOutput <pw::rpc::ChannelOutput>` instances
+to send packets. Systems that integrate ``pw_rpc`` must implement one or more
+:cc:`ChannelOutput <pw::rpc::ChannelOutput>` subclasses:
 
-   .. cpp:member:: static constexpr size_t kUnlimited = std::numeric_limits<size_t>::max()
+* :cc:`ChannelOutput::kUnlimited <pw::rpc::ChannelOutput::kUnlimited>`: Value
+  returned from
+  :cc:`ChannelOutput::MaximumTransmissionUnit
+  <pw::rpc::ChannelOutput::MaximumTransmissionUnit>` to indicate an unlimited
+  MTU.
+* :cc:`ChannelOutput::MaximumTransmissionUnit
+  <pw::rpc::ChannelOutput::MaximumTransmissionUnit>`: Returns the size of the
+  largest packet the :cc:`ChannelOutput <pw::rpc::ChannelOutput>` can send.
+  Implementations should only override this method if they impose a limit on the
+  MTU; the default returns
+  :cc:`ChannelOutput::kUnlimited <pw::rpc::ChannelOutput::kUnlimited>`.
+* :cc:`ChannelOutput::Send <pw::rpc::ChannelOutput::Send>`: Sends an encoded RPC
+  packet. Returns :c:enumerator:`OK` if further packets may be sent (even if the
+  current packet could not be sent), or any other status if the channel is no
+  longer able to send packets.
 
-      Value returned from :cpp:func:`MaximumTransmissionUnit` to indicate an
-      unlimited MTU.
+  By default, the RPC system's internal lock is held while
+  :cc:`ChannelOutput::Send <pw::rpc::ChannelOutput::Send>` is called. Avoid
+  long-running operations, since these delay other users of the RPC system.
 
-   .. cpp:function:: virtual size_t MaximumTransmissionUnit()
+  .. danger::
 
-      Returns the size of the largest packet the :cpp:class:`ChannelOutput` can
-      send. :cpp:class:`ChannelOutput` implementations should only override this
-      function if they impose a limit on the MTU. The default implementation
-      returns :cpp:member:`kUnlimited`, which indicates that there is no MTU
-      limit.
+     No ``pw_rpc`` APIs may be accessed in
+     :cc:`ChannelOutput::Send <pw::rpc::ChannelOutput::Send>`! Implementations
+     MUST NOT access any RPC endpoints (:cc:`Client <pw::rpc::Client>`,
+     :cc:`Server <pw::rpc::Server>`) or call objects
+     (``(Raw|Nanopb|Pwpb)ServerReaderWriter``,
+     ``(Raw|Nanopb|Pwpb)ClientReaderWriter``, etc.) inside ``Send()`` or any
+     descendant calls. Doing so will result in deadlock! RPC APIs may be used by
+     other threads, just not within ``Send()``.
 
-   .. cpp:function:: virtual pw::Status Send(span<std::byte> packet)
-
-      Sends an encoded RPC packet. Returns OK if further packets may be sent,
-      even if the current packet could not be sent. Returns any other status if
-      the Channel is no longer able to send packets.
-
-      The RPC system's internal lock is held while this function is
-      called. Avoid long-running operations, since these will delay any other
-      users of the RPC system.
-
-      .. danger::
-
-         No ``pw_rpc`` APIs may be accessed in this function! Implementations
-         MUST NOT access any RPC endpoints (:cc:`Client <pw::rpc::Client>`,
-         :cc:`Server <pw::rpc::Server>`) or call objects
-         (:cpp:class:`pw::rpc::ServerReaderWriter`
-         :cpp:class:`pw::rpc::ClientReaderWriter`, etc.) inside the
-         :cpp:func:`Send` function or any descendent calls. Doing so will result
-         in deadlock! RPC APIs may be used by other threads, just not within
-         :cpp:func:`Send`.
-
-         The buffer provided in ``packet`` must NOT be accessed outside of this
-         function. It must be sent immediately or copied elsewhere before the
-         function returns.
+     The buffer passed to ``Send()`` must NOT be accessed outside of this
+     function. It must be sent immediately or copied elsewhere before the
+     function returns.

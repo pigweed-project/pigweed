@@ -25,27 +25,34 @@ namespace pw::rpc {
 
 /// @module{pw_rpc}
 
+/// RPC client that sends requests to a server and manages ongoing RPC calls.
 class Client : public internal::Endpoint {
  public:
   // If dynamic allocation is supported, it is not necessary to preallocate a
   // channels list.
 #if PW_RPC_DYNAMIC_ALLOCATION
+  /// Creates a client with a dynamically allocated channel list.
   _PW_RPC_CONSTEXPR Client() = default;
 #endif  // PW_RPC_DYNAMIC_ALLOCATION
 
-  // Creates a client that uses a set of RPC channels. Channels can be shared
-  // between multiple clients and servers.
+  /// Creates a client that uses a set of RPC channels. A `Client` and a
+  /// `Server` on the same device can share the same `span<Channel>` (see
+  /// `ClientServer`), but multiple `Client` instances cannot share channels.
+  ///
+  /// @param[in] channels Span of channels used by this client.
   _PW_RPC_CONSTEXPR Client(span<Channel> channels) : Endpoint(channels) {}
 
-  // Processes an incoming RPC packet. The packet may be an RPC response or a
-  // control packet, the result of which is processed in this function. Returns
-  // whether the packet was able to be processed:
-  //
-  //   OK - The packet was processed by the client.
-  //   DATA_LOSS - Failed to decode the packet.
-  //   INVALID_ARGUMENT - The packet is intended for a server, not a client.
-  //   UNAVAILABLE - No RPC channel with the requested ID was found.
-  //
+  /// Processes an incoming RPC packet. The packet may contain an RPC response
+  /// or a control packet, and any call callbacks are invoked within this
+  /// function.
+  ///
+  /// @param[in] data Encoded RPC packet bytes.
+  ///
+  /// @returns
+  /// * @OK: The packet was processed by the client.
+  /// * @DATA_LOSS: Failed to decode the packet.
+  /// * @INVALID_ARGUMENT: The packet is intended for a server, not a client.
+  /// * @UNAVAILABLE: No RPC channel with the requested ID was found.
   Status ProcessPacket(ConstByteSpan data)
       PW_LOCKS_EXCLUDED(internal::rpc_lock());
 
@@ -57,6 +64,6 @@ class Client : public internal::Endpoint {
   using Endpoint::GetInternalChannel;
 };
 
-/// @}
+/// @endmodule
 
 }  // namespace pw::rpc

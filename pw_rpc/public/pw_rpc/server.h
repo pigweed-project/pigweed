@@ -33,25 +33,39 @@ namespace pw::rpc {
 
 /// @module{pw_rpc}
 
+/// RPC server that dispatches incoming requests to registered services over
+/// configured channels.
 class Server : public internal::Endpoint {
  public:
   // If dynamic allocation is supported, it is not necessary to preallocate a
   // channels list.
 #if PW_RPC_DYNAMIC_ALLOCATION
+  /// Creates a server with a dynamically allocated channel list.
   _PW_RPC_CONSTEXPR Server() = default;
 #endif  // PW_RPC_DYNAMIC_ALLOCATION
 
-  // Creates a client that uses a set of RPC channels. Channels can be shared
-  // between multiple clients and servers.
+  /// Creates a server that uses a set of RPC channels. A `Server` and a
+  /// `Client` on the same device can share the same `span<Channel>` (see
+  /// `ClientServer`), but multiple `Server` instances cannot share channels.
+  ///
+  /// @param[in] channels Span of channels used by this server.
   _PW_RPC_CONSTEXPR Server(span<Channel> channels) : Endpoint(channels) {}
 
-  // Registers one or more services with the server. This should not be called
-  // directly with a Service; instead, use a generated class which inherits
-  // from it.
-  //
-  // This function may be called with any number of services. Combining
-  // registration into fewer calls is preferred so the RPC mutex is only
-  // locked/unlocked once.
+  /// Registers one or more services with the server.
+  ///
+  /// Do not call this directly with a base `Service`; instead, pass instances
+  /// of generated service classes that inherit from `Service`. Combining
+  /// registration into fewer calls is preferred so the RPC mutex is only
+  /// locked and unlocked once.
+  ///
+  /// @pre None of the passed services are already registered with any server.
+  ///   Registered services must outlive this `Server` or be unregistered with
+  ///   `UnregisterService()` before they are destroyed.
+  ///
+  /// @tparam OtherServices Types of any additional service instances to
+  ///   register.
+  /// @param[in,out] service The first service to register.
+  /// @param[in,out] services Additional services to register.
   template <typename... OtherServices>
   void RegisterService(Service& service, OtherServices&... services)
       PW_LOCKS_EXCLUDED(internal::rpc_lock()) {
@@ -63,10 +77,14 @@ class Server : public internal::Endpoint {
     (services_.push_front(services), ...);
   }
 
-  // Returns whether a service is registered.
-  //
-  // Calling RegisterService with a registered service will assert. So depending
-  // on your logic you might want to check if a service is currently registered.
+  /// Returns whether a service is currently registered with this server.
+  ///
+  /// Calling `RegisterService()` with an already-registered service triggers an
+  /// assertion, so use this method to check registration status if needed.
+  ///
+  /// @param[in] service The service to check.
+  ///
+  /// @returns `true` if the service is registered, `false` otherwise.
   bool IsServiceRegistered(const Service& service) const
       PW_LOCKS_EXCLUDED(internal::rpc_lock()) {
     internal::RpcLockGuard lock;
@@ -80,6 +98,13 @@ class Server : public internal::Endpoint {
     return false;
   }
 
+  /// Unregisters one or more services from the server and aborts any active
+  /// calls on those services.
+  ///
+  /// @tparam OtherServices Types of any additional service instances to
+  ///   unregister.
+  /// @param[in,out] service The first service to unregister.
+  /// @param[in,out] services Additional services to unregister.
   template <typename... OtherServices>
   void UnregisterService(Service& service, OtherServices&... services)
       PW_LOCKS_EXCLUDED(internal::rpc_lock()) {
@@ -88,14 +113,16 @@ class Server : public internal::Endpoint {
     CleanUpCalls();
   }
 
-  // Processes an RPC packet. The packet may contain an RPC request or a control
-  // packet, the result of which is processed in this function. Returns whether
-  // the packet was able to be processed:
-  //
-  //   OK - The packet was processed by the server.
-  //   DATA_LOSS - Failed to decode the packet.
-  //   INVALID_ARGUMENT - The packet is intended for a client, not a server.
-  //   UNAVAILABLE - No RPC channel with the requested ID was found.
+  /// Processes an incoming RPC packet. The packet may contain an RPC request or
+  /// a control packet, which is dispatched to the matching registered service.
+  ///
+  /// @param[in] packet_data Encoded RPC packet bytes.
+  ///
+  /// @returns
+  /// * @OK: The packet was processed by the server.
+  /// * @DATA_LOSS: Failed to decode the packet.
+  /// * @INVALID_ARGUMENT: The packet is intended for a client, not a server.
+  /// * @UNAVAILABLE: No RPC channel with the requested ID was found.
   Status ProcessPacket(ConstByteSpan packet_data)
       PW_LOCKS_EXCLUDED(internal::rpc_lock());
 
@@ -255,6 +282,6 @@ class Server : public internal::Endpoint {
   IntrusiveList<Service> services_ PW_GUARDED_BY(internal::rpc_lock());
 };
 
-/// @}
+/// @endmodule
 
 }  // namespace pw::rpc

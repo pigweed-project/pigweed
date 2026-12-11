@@ -32,41 +32,52 @@ namespace pw::rpc::internal {
 
 class LockedEndpoint;
 
-// Manages a list of channels and a list of ongoing calls for either a server or
-// client.
-//
-// For clients, calls start when they send a REQUEST packet to a server. For
-// servers, calls start when the REQUEST packet is received. In either case,
-// calls add themselves to the Endpoint's list when they're started and
-// remove themselves when they complete. Calls do this through their associated
-// Server or Client object, which derive from Endpoint.
+/// Manages a list of channels and a list of ongoing calls for either a server
+/// or client.
+///
+/// For clients, calls start when they send a `REQUEST` packet to a server. For
+/// servers, calls start when the `REQUEST` packet is received. In either case,
+/// calls add themselves to the `Endpoint`'s list when they start and remove
+/// themselves when they complete, through their associated `Server` or `Client`
+/// object (which derive from `Endpoint`).
 class Endpoint {
  public:
-  // If an endpoint is deleted, all calls using it are closed without notifying
-  // the other endpoint.
+  /// Destroys the endpoint. All active calls using this endpoint are closed
+  /// without notifying the peer or invoking `on_error` callbacks.
   ~Endpoint() PW_LOCKS_EXCLUDED(rpc_lock()) { RemoveAllCalls(); }
 
   // Public functions
 
-  // Creates a channel with the provided ID and ChannelOutput, if a channel slot
-  // is available or can be allocated (if PW_RPC_DYNAMIC_ALLOCATION is enabled).
-  // Returns:
-  //
-  //   OK - the channel was opened successfully
-  //   ALREADY_EXISTS - a channel with this ID is already present; remove it
-  //       first
-  //   RESOURCE_EXHAUSTED - no unassigned channels are available and
-  //       PW_RPC_DYNAMIC_ALLOCATION is disabled
-  //
+  /// Creates a channel with the provided ID and `ChannelOutput`, if a channel
+  /// slot is available or can be allocated (if `PW_RPC_DYNAMIC_ALLOCATION` is
+  /// enabled).
+  ///
+  /// @param[in] id The unique channel ID to assign to the new channel.
+  /// @param[in,out] interface The `ChannelOutput` used to transmit packets on
+  ///   this channel.
+  ///
+  /// @returns
+  /// * @OK: The channel was opened successfully.
+  /// * @ALREADY_EXISTS: A channel with this ID is already present; close it
+  ///   first.
+  /// * @RESOURCE_EXHAUSTED: No unassigned channels are available and
+  ///   `PW_RPC_DYNAMIC_ALLOCATION` is disabled.
   Status OpenChannel(uint32_t id, ChannelOutput& interface)
       PW_LOCKS_EXCLUDED(rpc_lock()) {
     RpcLockGuard lock;
     return channels_.Add(id, interface);
   }
 
-  // Closes a channel and terminates any pending calls on that channel.
-  // If the calls are client requests, their on_error callback will be
-  // called with the ABORTED status.
+  /// Closes a channel and terminates any pending calls on that channel.
+  ///
+  /// Pending calls on the closed channel have their `on_error` callback invoked
+  /// with @ABORTED.
+  ///
+  /// @param[in] channel_id The ID of the channel to close.
+  ///
+  /// @returns
+  /// * @OK: The channel was closed and any pending calls were aborted.
+  /// * @NOT_FOUND: No channel with the requested ID was found.
   Status CloseChannel(uint32_t channel_id) PW_LOCKS_EXCLUDED(rpc_lock());
 
   // Internal functions, hidden by the Client and Server classes
@@ -105,9 +116,14 @@ class Endpoint {
   //
   void CleanUpCalls() PW_UNLOCK_FUNCTION(rpc_lock());
 
-  // Sets the default channel output.
-  //
-  // If a default channel output is already set, this will return AlreadyExists.
+  /// Registers a default `ChannelOutput` that handles packets with unrecognized
+  /// channel IDs.
+  ///
+  /// @param[in,out] output The `ChannelOutput` to use as the default output.
+  ///
+  /// @returns
+  /// * @OK: The default channel output was set.
+  /// * @ALREADY_EXISTS: A default channel output is already set.
   Status SetDefaultChannelOutput(ChannelOutput& output)
       PW_LOCKS_EXCLUDED(rpc_lock()) {
     RpcLockGuard lock;

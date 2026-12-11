@@ -905,6 +905,7 @@ filegroup(
         "public/pw_rpc/integration_test_socket_client.h",
         "public/pw_rpc/integration_testing.h",
         "public/pw_rpc/internal/config.h",
+        "public/pw_rpc/internal/endpoint.h",
         "public/pw_rpc/method_id.h",
         "public/pw_rpc/method_info.h",
         "public/pw_rpc/method_type.h",
