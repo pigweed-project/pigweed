@@ -96,9 +96,10 @@ with ``%s``, which leaves out the message and is logged as a string rather than
 a token by tokenizing backends.
 
 See the :ref:`pw_status logging guide <module-pw_status-logging>` for logging a
-:cc:`pw::Result`, custom status types, or only the status code. See
+:cc:`pw::Result`, custom status types, or only the status code,
 :ref:`PW_LOG_STATUS details <module-pw_log-tokenized-args-status>` for what is
-logged in each configuration.
+logged in each configuration, and :ref:`docs-error-handling` for the full
+end-to-end error-handling workflow.
 
 Layer diagram example: ``stm32f429i-disc1``
 ===========================================

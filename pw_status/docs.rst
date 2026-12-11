@@ -57,6 +57,10 @@ These codes are used extensively in Google projects including `Abseil
 and `gRPC <https://grpc.io>`_ (`doc/statuscodes.md
 <https://github.com/grpc/grpc/blob/HEAD/doc/statuscodes.md>`_).
 
+For an end-to-end guide showing how ``pw_status`` works together with
+:ref:`module-pw_enum`, :ref:`module-pw_result`, :ref:`module-pw_tokenizer`, and
+:ref:`module-pw_log`, see :ref:`docs-error-handling`.
+
 .. grid:: 2
 
    .. grid-item-card:: :octicon:`rocket` Get Started & Guides

@@ -89,7 +89,7 @@ Module index
    ":ref:`module-pw_doctor`", ":bdg-primary:`stable`", "", ""
    ":ref:`module-pw_elf`", ":bdg-warning:`experimental`", "ELF file support", "C++"
    ":ref:`module-pw_emu`", ":bdg-warning:`experimental`", "Flexible emulators frontend", "Python, CLI"
-   ":ref:`module-pw_enum`", ":bdg-secondary:`unstable`", "Rich enum support", "C++"
+   ":ref:`module-pw_enum`", ":bdg-secondary:`unstable`", "Rich enum support", "C++, Python"
    ":ref:`module-pw_env_setup`", ":bdg-primary:`stable`", "", ""
    ":ref:`module-pw_env_setup_zephyr`", ":bdg-warning:`experimental`", "Zephyr utilities", ""
    ":ref:`module-pw_file`", ":bdg-secondary:`unstable`", "", ""

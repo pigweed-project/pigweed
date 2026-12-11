@@ -52,6 +52,10 @@ See Abseil's `documentation
 <https://abseil.io/docs/cpp/guides/status#returning-a-status-or-a-value>`_ and
 `usage tips <https://abseil.io/tips/181>`_ for extra guidance.
 
+To see how ``pw_result`` combines with ``pw_enum``, ``pw_status``,
+``pw_tokenizer``, and ``pw_log`` for custom status types and 1-word tokenized
+error messages, see :ref:`docs-error-handling`.
+
 -----------
 Get started
 -----------
@@ -320,7 +324,7 @@ contains a value. Otherwise, it will invoke the provided function with
    Result<Image> GetCuteCat(const Image& image) {
      Result<Image> cropped = CropToCat(image);
      if (!cropped.ok()) {
-       PW_LOG_ERROR("Failed to crop cat: %d", cropped.status().code());
+       PW_LOG_ERROR("Failed to crop cat: " PW_STATUS_FMT, PW_LOG_STATUS(cropped));
        return cropped.status();
      }
      return cropped;
@@ -328,8 +332,9 @@ contains a value. Otherwise, it will invoke the provided function with
 
    // With or_else:
    Result<Image> GetCuteCat(const Image& image) {
-     return CropToCat(image).or_else(
-         [](Status s) { PW_LOG_ERROR("Failed to crop cat: %d", s.code()); });
+     return CropToCat(image).or_else([](Status s) {
+       PW_LOG_ERROR("Failed to crop cat: " PW_STATUS_FMT, PW_LOG_STATUS(s));
+     });
    }
 
 Another useful scenario for ``pw::Result<T>::or_else`` is providing a default
@@ -561,11 +566,12 @@ There are a few differences:
 
 .. inclusive-language: enable
 
-* ``pw::Result<T>`` objects represent their status code with a ``pw::Status``
-  member rather than an ``absl::Status``. The ``pw::Status`` objects are less
-  sophisticated but smaller than ``absl::Status`` objects. In particular,
-  ``pw::Status`` objects do not support string errors, and are limited to the
-  canonical error codes.
+* ``pw::Result<T, StatusType>`` objects represent their error with a
+  :cc:`pw::Status` (by default) or any custom enum-coded :cc:`pw::StatusBase`
+  type rather than an ``absl::Status``. Unlike ``absl::Status``, Pigweed
+  statuses never heap-allocate; optional compile-time error messages
+  (:cc:`PW_STATUS_MSG`) pack into the same 32-bit word when tokenized or
+  compile away completely when disabled. See :ref:`docs-error-handling`.
 * ``pw::Result<T>`` objects are usable in ``constexpr`` contexts in C++17 when
   ``T`` is trivially destructible, and support full ``constexpr`` construction,
   assignment, ``emplace()``, ``swap()``, and destruction in C++20 and later for

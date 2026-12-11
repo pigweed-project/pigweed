@@ -24,4 +24,5 @@ RSS feed: `https://pigweed.dev/rss.xml <https://pigweed.dev/rss.xml>`_
    #7: BazelCon 2024 <07-bazelcon-2024>
    #8: Migrating pigweed.dev to Bazel <08-bazel-docgen>
    #9: Satisfying Bazel's relative paths requirement in C++ toolchains <09-bazel-relative-toolchain-paths.rst>
+   #10: Rich error handling in 32 bits with zero flash strings <10-error-handling>
    RSS feed <https://pigweed.dev/rss.xml>

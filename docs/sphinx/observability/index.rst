@@ -3,6 +3,12 @@
 =============
 Observability
 =============
+Structured logging, tokenization, metrics, crash handling, and tracing for
+resource-constrained devices. For how :ref:`module-pw_log` and
+:ref:`module-pw_tokenizer` work with :ref:`module-pw_status`,
+:ref:`module-pw_result`, and :ref:`module-pw_enum` to log custom statuses and
+tokenized error messages, see :ref:`docs-error-handling`.
+
 .. categories-start
 .. +----------------------------------------------------------+
 .. | WARNING: AUTO-GENERATED SECTION. DO NOT MANUALLY EDIT!   |

@@ -14,7 +14,7 @@
 
 status = "unstable"
 tagline = "Rich enum support"
-languages = ["C++"]
+languages = ["C++", "Python"]
 
 [category]
 id = "core"

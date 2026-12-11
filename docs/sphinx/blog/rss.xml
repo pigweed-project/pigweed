@@ -8,8 +8,19 @@
       share ideas and projects related to Pigweed.
     </description>
     <language>en-us</language>
-    <pubDate>Wed, 5 Nov 2025 08:00:00 -0700</pubDate>
+    <pubDate>Fri, 4 Dec 2026 08:00:00 -0800</pubDate>
     <atom:link href="https://pigweed.dev/rss.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>Rich error handling in 32 bits with zero flash strings</title>
+      <link>https://pigweed.dev/blog/10-error-handling.html</link>
+      <description>
+        How pw_enum, pw_status, pw_result, pw_tokenizer, and pw_log combine for
+        domain-specific status types and 1-word tokenized error messages with
+        zero flash strings.
+      </description>
+      <pubDate>Fri, 4 Dec 2026 08:00:00 -0800</pubDate>
+      <guid>https://pigweed.dev/blog/10-error-handling.html</guid>
+    </item>
     <item>
       <title>Satisfying Bazel's relative paths requirement in C++ toolchains</title>
       <link>https://pigweed.dev/blog/09-bazel-relative-toolchain-paths.html</link>

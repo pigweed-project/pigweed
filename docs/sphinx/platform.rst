@@ -542,7 +542,7 @@ Learn more: :doc:`core/index`
    ":ref:`module-pw_result`", ":bdg-primary:`stable`", "Error propagation primitives: value-or-error", "C++"
    ":ref:`module-pw_containers`", ":bdg-primary:`stable`", "Generic collections of objects for embedded devices", "C++"
    ":ref:`module-pw_function`", ":bdg-primary:`stable`", "Embedded-friendly std::function", "C++"
-   ":ref:`module-pw_enum`", ":bdg-secondary:`unstable`", "Rich enum support", "C++"
+   ":ref:`module-pw_enum`", ":bdg-secondary:`unstable`", "Rich enum support", "C++, Python"
    ":ref:`module-pw_numeric`", ":bdg-primary:`stable`", "Efficient mathematical utilities for embedded", "C++"
    ":ref:`module-pw_span`", ":bdg-primary:`stable`", "std::span for C++17", "C++"
    ":ref:`module-pw_string`", ":bdg-primary:`stable`", "Efficient, easy, and safe string manipulation", "C++"

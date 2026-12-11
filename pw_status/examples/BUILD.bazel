@@ -1,0 +1,81 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+load("//pw_build:python.bzl", "pw_py_test")
+load("//pw_enum:pw_cc_enum_library.bzl", "pw_cc_enum_library")
+load("//pw_enum:pw_enum.bzl", "pw_enum")
+load("//pw_enum:pw_py_enum_library.bzl", "pw_py_enum_library")
+load("//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
+
+# DOCSTAG: [error-handling-bazel]
+pw_cc_enum_library(
+    name = "i2c_status",
+    enum_headers = ["private/error_handling/i2c_status.h"],
+    strip_include_prefix = "private",
+)
+
+pw_enum(
+    name = "sensor_status",
+    srcs = ["sensor_status.toml"],
+)
+
+pw_cc_enum_library(
+    name = "sensor_status_cc",
+    enums = [":sensor_status"],
+)
+
+pw_py_enum_library(
+    name = "sensor_status_py",
+    enums = [":sensor_status"],
+)
+# DOCSTAG: [error-handling-bazel]
+
+pw_cc_test(
+    name = "error_handling_test",
+    srcs = ["error_handling_test.cc"],
+    deps = [
+        ":i2c_status",
+        ":sensor_status_cc",
+        "//pw_enum",
+        "//pw_log",
+        "//pw_log:args",
+        "//pw_log:status",
+        "//pw_preprocessor",
+        "//pw_result",
+        "//pw_status",
+        "//pw_status:message",
+        "//pw_string:format",
+        "//pw_string:string",
+        "//pw_tokenizer",
+    ],
+)
+
+pw_py_test(
+    name = "sensor_status_py_test",
+    srcs = ["sensor_status_test.py"],
+    main = "sensor_status_test.py",
+    deps = [":sensor_status_py"],
+)
+
+filegroup(
+    name = "docs_sources",
+    srcs = [
+        "BUILD.bazel",
+        "error_handling_test.cc",
+        "private/error_handling/i2c_status.h",
+        "sensor_status.toml",
+        "sensor_status_test.py",
+    ],
+    visibility = ["//pw_status:__subpackages__"],
+)

@@ -200,6 +200,7 @@ sphinx_docs_library(
         "module.toml",
         "reference.rst",
         "status_base_test.cc",
+        "//pw_status/examples:docs_sources",
     ],
     prefix = "pw_status/",
     target_compatible_with = incompatible_with_mcu(),

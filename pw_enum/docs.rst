@@ -20,6 +20,9 @@ Why use ``pw_enum``?
   collisions as values change.
 * **Cross-language consistency**: Generates matching C++ and Python enums from
   a single TOML or JSON definition.
+* **Domain-specific status types**: Generates ``pw::StatusBase`` classes with
+  optional tokenized messages; see :ref:`docs-error-handling` for the full
+  end-to-end workflow.
 
 -----------------------------------------
 Automatic tokenized and stringified enums

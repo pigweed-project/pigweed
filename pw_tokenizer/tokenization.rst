@@ -278,7 +278,8 @@ Bit field tokens
 ----------------
 A nested token can hold two tokens from different domains in one 32-bit value,
 such as an enum value in the low bits and a masked token for a message in the
-high bits. Bit field tokens have the following format:
+high bits (the mechanism behind Pigweed's 1-word tokenized status messages; see
+:ref:`docs-error-handling`). Bit field tokens have the following format:
 
 .. code-block:: text
 
