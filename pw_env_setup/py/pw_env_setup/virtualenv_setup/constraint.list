@@ -57,7 +57,7 @@ platformdirs==4.3.6
 prompt-toolkit==3.0.43
 propcache==0.5.4
 # LINT.IfChange(protobuf)
-protobuf==7.36.2
+protobuf==7.37.0
 # LINT.ThenChange(//MODULE.bazel:protobuf,//pw_env_setup/py/pw_env_setup/cipd_setup/pigweed.json)
 proto-plus==1.28.2
 psutil==7.1.0
