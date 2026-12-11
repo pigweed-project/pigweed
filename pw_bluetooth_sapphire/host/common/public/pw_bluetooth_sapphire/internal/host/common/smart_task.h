@@ -25,12 +25,17 @@
 namespace bt {
 
 // SmartTask is a utility that wraps a pw::async::Task and adds features like
-// cancelation upon destruction and state tracking. It is not thread safe, and
-// should only be used on the same thread that the dispatcher is running on.
+// cancellation upon destruction, status checking, and state tracking. It is not
+// thread safe, and should only be used on the same thread that the dispatcher
+// is running on.
+//
+// The wrapped callback is only invoked when the underlying task runs with
+// pw::OkStatus(). Cancelled tasks (e.g. during dispatcher shutdown) clear
+// is_pending() so destruction does not assert, and skip invoking the callback.
 class SmartTask {
  public:
   explicit SmartTask(pw::async::Dispatcher& dispatcher,
-                     pw::async::TaskFunction&& func = nullptr)
+                     pw::Closure&& func = nullptr)
       : dispatcher_(dispatcher), func_(std::move(func)) {}
 
   ~SmartTask() {
@@ -59,7 +64,7 @@ class SmartTask {
     return dispatcher_.Cancel(task_);
   }
 
-  void set_function(pw::async::TaskFunction&& func) { func_ = std::move(func); }
+  void set_function(pw::Closure&& func) { func_ = std::move(func); }
 
   bool is_pending() const { return pending_; }
 
@@ -70,13 +75,13 @@ class SmartTask {
 
  private:
   pw::async::Dispatcher& dispatcher_;
-  pw::async::Task task_{[this](pw::async::Context& ctx, pw::Status status) {
+  pw::async::Task task_{[this](pw::async::Context& /*ctx*/, pw::Status status) {
     pending_ = false;
-    if (func_) {
-      func_(ctx, status);
+    if (status.ok() && func_) {
+      func_();
     }
   }};
-  pw::async::TaskFunction func_ = nullptr;
+  pw::Closure func_ = nullptr;
   bool pending_ = false;
 };
 
@@ -92,10 +97,11 @@ using RecurringTaskFunction = pw::Function<RecurringDisposition()>;
 
 // A kind of smart task that goes off at a periodic interval.
 //
-// Cancelled (non-OK status) task invocations clear is_pending() and do not
-// invoke the callback or reschedule. Destroying the RecurringTask from inside
-// its callback is only safe when returning RecurringDisposition::kFinish;
-// returning kRecur would call ResetTimeout() on a destroyed instance.
+// Like SmartTask, cancelled (non-OK status) task invocations clear is_pending()
+// and do not invoke the callback or reschedule. Destroying the RecurringTask
+// from inside its callback is only safe when returning
+// RecurringDisposition::kFinish; returning kRecur would call ResetTimeout() on
+// a destroyed instance.
 class RecurringTask {
  public:
   explicit RecurringTask(pw::async::Dispatcher& dispatcher,
@@ -112,11 +118,7 @@ class RecurringTask {
       task_.set_function(nullptr);
       return;
     }
-    task_.set_function([this, cb = std::move(func)](pw::async::Context& /*ctx*/,
-                                                    pw::Status status) {
-      if (!status.ok()) {
-        return;
-      }
+    task_.set_function([this, cb = std::move(func)]() {
       if (task_.dispatcher().now() < next_deadline_) {
         // Assume that the deadline has changed, so repost and skip the
         // callback.

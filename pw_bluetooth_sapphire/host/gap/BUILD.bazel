@@ -146,6 +146,7 @@ cc_library(
         "//pw_bluetooth_sapphire/host/sdp",
         "//pw_bluetooth_sapphire/host/sm",
         "//pw_bluetooth_sapphire/host/transport",
+        "//pw_function",
         "//third_party/fuchsia:fit",
     ],
 )

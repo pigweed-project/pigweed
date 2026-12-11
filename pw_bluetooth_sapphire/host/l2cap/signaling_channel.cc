@@ -122,11 +122,7 @@ void SignalingChannel::EnqueueResponse(const ByteBuffer& request_packet,
   // containing PendingCommand.
   SmartTask& rtx_task = iter->second.response_timeout_task;
   rtx_task.set_function(
-      [this, id](pw::async::Context /*ctx*/, pw::Status status) {
-        if (status.ok()) {
-          OnResponseTimeout(id, /*retransmit=*/true);
-        }
-      });
+      [this, id] { OnResponseTimeout(id, /*retransmit=*/true); });
   iter->second.timer_duration = kSignalingChannelResponseTimeout;
   rtx_task.PostAfter(iter->second.timer_duration);
 }
@@ -240,11 +236,7 @@ void SignalingChannel::OnRxResponse(const SignalingPacket& packet) {
   // Don't retransmit after an ERTX timeout as the peer has already indicated
   // that it received the request and has been given a large amount of time.
   pending_command.response_timeout_task.set_function(
-      [this, cmd_id](pw::async::Context /*ctx*/, pw::Status task_status) {
-        if (task_status.ok()) {
-          OnResponseTimeout(cmd_id, /*retransmit=*/false);
-        }
-      });
+      [this, cmd_id] { OnResponseTimeout(cmd_id, /*retransmit=*/false); });
   pending_command.response_timeout_task.PostAfter(
       pending_command.timer_duration);
   pending_commands_.insert(std::move(command_node));

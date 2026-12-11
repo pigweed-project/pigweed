@@ -250,7 +250,7 @@ Bearer::TransactionQueue::TakeSecurityUpgrade() {
 
 void Bearer::TransactionQueue::TrySendNext(
     WeakPtr bearer,
-    pw::async::TaskFunction timeout_cb,
+    pw::Closure timeout_cb,
     pw::chrono::SystemClock::duration timeout) {
   PW_DCHECK(bearer.is_alive());
   PW_DCHECK(bearer->is_open());
@@ -604,9 +604,8 @@ void Bearer::TryStartNextTransaction(TransactionQueue* tq) {
 
   tq->TrySendNext(
       weak_self_.GetWeakPtr(),
-      [self = weak_self_.GetWeakPtr()](pw::async::Context /*ctx*/,
-                                       pw::Status status) {
-        if (self.is_alive() && status.ok()) {
+      [self = weak_self_.GetWeakPtr()] {
+        if (self.is_alive()) {
           self->ShutDownInternal(/*due_to_timeout=*/true);
         }
       },

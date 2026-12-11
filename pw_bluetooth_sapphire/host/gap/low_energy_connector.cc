@@ -83,11 +83,7 @@ LowEnergyConnector::LowEnergyConnector(
   peer_address_ = peer->address();
 
   request_create_connection_task_.set_function(
-      [this](pw::async::Context /*ctx*/, pw::Status status) {
-        if (status.ok()) {
-          RequestCreateConnection();
-        }
-      });
+      [this] { RequestCreateConnection(); });
 }
 
 LowEnergyConnector::~LowEnergyConnector() {

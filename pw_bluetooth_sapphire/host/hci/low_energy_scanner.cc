@@ -73,14 +73,9 @@ LowEnergyScanner::PendingScanResult::PendingScanResult(
     pw::async::Dispatcher& dispatcher,
     pw::chrono::SystemClock::duration timeout,
     fit::closure timeout_handler)
-    : result_(result), timeout_(timeout), timeout_task_(dispatcher) {
-  timeout_task_.set_function(
-      [timeout_handler_cb = std::move(timeout_handler)](
-          pw::async::Context /*ctx*/, pw::Status status) {
-        if (status.ok()) {
-          timeout_handler_cb();
-        }
-      });
+    : result_(result),
+      timeout_(timeout),
+      timeout_task_(dispatcher, std::move(timeout_handler)) {
   StartTimer();
 }
 
@@ -100,12 +95,11 @@ LowEnergyScanner::LowEnergyScanner(
   hci_cmd_runner_ = std::make_unique<SequentialCommandRunner>(
       hci_->command_channel()->GetWeakPtr());
 
-  scan_timeout_task_.set_function(
-      [this](pw::async::Context /*ctx*/, pw::Status status) {
-        if (status.ok() && IsScanning()) {
-          StopScanInternal(false);
-        }
-      });
+  scan_timeout_task_.set_function([this] {
+    if (IsScanning()) {
+      StopScanInternal(false);
+    }
+  });
 }
 
 void LowEnergyScanner::AddPendingResult(LowEnergyScanResult&& scan_result) {

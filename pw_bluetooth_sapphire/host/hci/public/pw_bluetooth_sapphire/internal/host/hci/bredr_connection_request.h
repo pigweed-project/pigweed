@@ -50,16 +50,8 @@ class BrEdrConnectionRequest final {
       : state_(RequestState::kPending),
         peer_id_(id),
         peer_address_(addr),
-        timeout_task_(dispatcher),
-        weak_self_(this) {
-    timeout_task_.set_function(
-        [timeout_cb = std::move(timeout_callback)](pw::async::Context /*ctx*/,
-                                                   pw::Status status) {
-          if (status.ok()) {
-            timeout_cb();
-          }
-        });
-  }
+        timeout_task_(dispatcher, std::move(timeout_callback)),
+        weak_self_(this) {}
 
   ~BrEdrConnectionRequest();
 

@@ -14,6 +14,7 @@
 
 #pragma once
 #include <lib/fit/function.h>
+#include <pw_function/function.h>
 
 #include <unordered_map>
 
@@ -176,18 +177,10 @@ class PeerCache final {
   class PeerRecord final {
    public:
     PeerRecord(std::unique_ptr<Peer> peer,
-               fit::closure remove_peer_callback,
+               pw::Closure remove_peer_callback,
                pw::async::Dispatcher& dispatcher)
         : peer_(std::move(peer)),
-          remove_peer_callback_(std::move(remove_peer_callback)),
-          removal_task_(dispatcher) {
-      removal_task_.set_function(
-          [this](pw::async::Context /*ctx*/, pw::Status status) {
-            if (status.ok() && remove_peer_callback_) {
-              remove_peer_callback_();
-            }
-          });
-    }
+          removal_task_(dispatcher, std::move(remove_peer_callback)) {}
 
     // The copy and move ctors cannot be implicitly defined, since
     // async::TaskClosure does not support those operations. Nor is any
@@ -211,7 +204,6 @@ class PeerCache final {
 
    private:
     std::unique_ptr<Peer> peer_;
-    fit::closure remove_peer_callback_;
     SmartTask removal_task_;
     pw::chrono::SystemClock::time_point last_updated_;
   };

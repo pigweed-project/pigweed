@@ -418,17 +418,13 @@ void LowEnergyConnection::RegisterEventHandlers() {
 // initialization procedures have completed.
 void LowEnergyConnection::StartConnectionPausePeripheralTimeout() {
   PW_CHECK(!conn_pause_peripheral_timeout_.has_value());
-  conn_pause_peripheral_timeout_.emplace(
-      dispatcher_, [this](pw::async::Context /*ctx*/, pw::Status status) {
-        if (!status.ok()) {
-          return;
-        }
-        // Destroying this task will invalidate the capture list,
-        // so we need to save a self pointer.
-        auto self = this;
-        conn_pause_peripheral_timeout_.reset();
-        self->MaybeUpdateConnectionParameters();
-      });
+  conn_pause_peripheral_timeout_.emplace(dispatcher_, [this] {
+    // Destroying this task will invalidate the capture list,
+    // so we need to save a self pointer.
+    auto self = this;
+    conn_pause_peripheral_timeout_.reset();
+    self->MaybeUpdateConnectionParameters();
+  });
   conn_pause_peripheral_timeout_->PostAfter(kLEConnectionPausePeripheral);
 }
 
@@ -439,17 +435,13 @@ void LowEnergyConnection::StartConnectionPausePeripheralTimeout() {
 // initialization procedures have completed.
 void LowEnergyConnection::StartConnectionPauseCentralTimeout() {
   PW_CHECK(!conn_pause_central_timeout_.has_value());
-  conn_pause_central_timeout_.emplace(
-      dispatcher_, [this](pw::async::Context /*ctx*/, pw::Status status) {
-        if (!status.ok()) {
-          return;
-        }
-        // Destroying this task will invalidate the capture list, so
-        // we need to save a self pointer.
-        auto self = this;
-        conn_pause_central_timeout_.reset();
-        self->MaybeUpdateConnectionParameters();
-      });
+  conn_pause_central_timeout_.emplace(dispatcher_, [this] {
+    // Destroying this task will invalidate the capture list,
+    // so we need to save a self pointer.
+    auto self = this;
+    conn_pause_central_timeout_.reset();
+    self->MaybeUpdateConnectionParameters();
+  });
   conn_pause_central_timeout_->PostAfter(kLEConnectionPauseCentral);
 }
 

@@ -59,30 +59,22 @@ Engine::EnhancedRetransmissionModeTxEngine(
       n_receiver_ready_polls_sent_(0),
       remote_is_busy_(false) {
   PW_DCHECK(n_frames_in_tx_window_);
-  receiver_ready_poll_task_.set_function(
-      [this](pw::async::Context /*ctx*/, pw::Status status) {
-        if (!status.ok()) {
-          return;
-        }
-        SendReceiverReadyPoll();
-        StartMonitorTimer();
-      });
-  monitor_task_.set_function(
-      [this](pw::async::Context /*ctx*/, pw::Status status) {
-        if (!status.ok()) {
-          return;
-        }
-        if (max_transmissions_ == 0 ||
-            n_receiver_ready_polls_sent_ < max_transmissions_) {
-          SendReceiverReadyPoll();
-          StartMonitorTimer();
-        } else {
-          if (connection_failure_callback_) {
-            auto cb = std::move(connection_failure_callback_);
-            cb();
-          }
-        }
-      });
+  receiver_ready_poll_task_.set_function([this] {
+    SendReceiverReadyPoll();
+    StartMonitorTimer();
+  });
+  monitor_task_.set_function([this] {
+    if (max_transmissions_ == 0 ||
+        n_receiver_ready_polls_sent_ < max_transmissions_) {
+      SendReceiverReadyPoll();
+      StartMonitorTimer();
+    } else {
+      if (connection_failure_callback_) {
+        auto cb = std::move(connection_failure_callback_);
+        cb();
+      }
+    }
+  });
 }
 
 void Engine::NotifySduQueued() {

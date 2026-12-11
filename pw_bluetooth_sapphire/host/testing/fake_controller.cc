@@ -1218,20 +1218,16 @@ void FakeController::OnCreateConnectionCommandReceived(
            peer_address.ToString().c_str());
 
     bredr_connect_rsp_task_.Cancel();
-    bredr_connect_rsp_task_.set_function(
-        [this, peer_address](pw::async::Context /*ctx*/, pw::Status status) {
-          if (!status.ok()) {
-            return;
-          }
-          bredr_connect_pending_ = false;
+    bredr_connect_rsp_task_.set_function([this, peer_address] {
+      bredr_connect_pending_ = false;
 
-          auto response =
-              hci::EventPacket::New<pwemb::ConnectionCompleteEventWriter>(
-                  hci_spec::kConnectionCompleteEventCode);
-          response.view_t().status().Write(pwemb::StatusCode::PAGE_TIMEOUT);
-          response.view_t().bd_addr().CopyFrom(peer_address.value().view());
-          SendCommandChannelPacket(response.data());
-        });
+      auto response =
+          hci::EventPacket::New<pwemb::ConnectionCompleteEventWriter>(
+              hci_spec::kConnectionCompleteEventCode);
+      response.view_t().status().Write(pwemb::StatusCode::PAGE_TIMEOUT);
+      response.view_t().bd_addr().CopyFrom(peer_address.value().view());
+      SendCommandChannelPacket(response.data());
+    });
 
     // Default page timeout of 5.12s
     // See Core Spec v5.0 Vol 2, Part E, Section 6.6
@@ -1269,26 +1265,21 @@ void FakeController::OnCreateConnectionCommandReceived(
   }
 
   bredr_connect_rsp_task_.Cancel();
-  bredr_connect_rsp_task_.set_function(
-      [response, peer, this](pw::async::Context /*ctx*/,
-                             pw::Status status) mutable {
-        if (!status.ok()) {
-          return;
-        }
-        bredr_connect_pending_ = false;
+  bredr_connect_rsp_task_.set_function([response, peer, this]() mutable {
+    bredr_connect_pending_ = false;
 
-        if (response.view_t().status().Read() == pwemb::StatusCode::SUCCESS) {
-          bool notify = !peer->connected();
-          hci_spec::ConnectionHandle handle =
-              response.view_t().connection_handle().Read();
-          peer->AddLink(handle);
-          if (notify && peer->connected()) {
-            NotifyConnectionState(peer->address(), handle, /*connected=*/true);
-          }
-        }
+    if (response.view_t().status().Read() == pwemb::StatusCode::SUCCESS) {
+      bool notify = !peer->connected();
+      hci_spec::ConnectionHandle handle =
+          response.view_t().connection_handle().Read();
+      peer->AddLink(handle);
+      if (notify && peer->connected()) {
+        NotifyConnectionState(peer->address(), handle, /*connected=*/true);
+      }
+    }
 
-        SendCommandChannelPacket(response.data());
-      });
+    SendCommandChannelPacket(response.data());
+  });
   bredr_connect_rsp_task_.Post();
 }
 
@@ -1535,31 +1526,28 @@ void FakeController::SendEnhancedConnectionCompleteEvent(
   view.connection_handle().Write(++next_conn_handle_);
 
   le_connect_rsp_task_.Cancel();
-  le_connect_rsp_task_.set_function(
-      [packet, address = peer_address, this](pw::async::Context /*ctx*/,
-                                             pw::Status status) {
-        auto peer = FindPeer(address);
-        if (!peer || !status.ok()) {
-          // The peer has been removed or dispatcher shut down; Ignore this
-          // response
-          return;
-        }
+  le_connect_rsp_task_.set_function([packet, address = peer_address, this] {
+    auto peer = FindPeer(address);
+    if (!peer) {
+      // The peer has been removed; ignore this response.
+      return;
+    }
 
-        le_connect_pending_ = false;
+    le_connect_pending_ = false;
 
-        auto view =
-            packet.view<pwemb::LEEnhancedConnectionCompleteSubeventV1View>();
-        if (view.status().Read() == pwemb::StatusCode::SUCCESS) {
-          bool not_previously_connected = !peer->connected();
-          hci_spec::ConnectionHandle handle = view.connection_handle().Read();
-          peer->AddLink(handle);
-          if (not_previously_connected && peer->connected()) {
-            NotifyConnectionState(peer->address(), handle, /*connected=*/true);
-          }
-        }
+    auto view =
+        packet.view<pwemb::LEEnhancedConnectionCompleteSubeventV1View>();
+    if (view.status().Read() == pwemb::StatusCode::SUCCESS) {
+      bool not_previously_connected = !peer->connected();
+      hci_spec::ConnectionHandle handle = view.connection_handle().Read();
+      peer->AddLink(handle);
+      if (not_previously_connected && peer->connected()) {
+        NotifyConnectionState(peer->address(), handle, /*connected=*/true);
+      }
+    }
 
-        SendCommandChannelPacket(packet.data());
-      });
+    SendCommandChannelPacket(packet.data());
+  });
 
   le_connect_rsp_task_.PostAfter(settings_.le_connection_delay);
 }
@@ -1592,30 +1580,27 @@ void FakeController::SendConnectionCompleteEvent(
   view.connection_handle().Write(++next_conn_handle_);
 
   le_connect_rsp_task_.Cancel();
-  le_connect_rsp_task_.set_function(
-      [packet, address = peer_address, this](pw::async::Context /*ctx*/,
-                                             pw::Status status) {
-        auto peer = FindPeer(address);
-        if (!peer || !status.ok()) {
-          // The peer has been removed or dispatcher shut down; Ignore this
-          // response
-          return;
-        }
+  le_connect_rsp_task_.set_function([packet, address = peer_address, this] {
+    auto peer = FindPeer(address);
+    if (!peer) {
+      // The peer has been removed; ignore this response.
+      return;
+    }
 
-        le_connect_pending_ = false;
+    le_connect_pending_ = false;
 
-        auto view = packet.view<pwemb::LEConnectionCompleteSubeventView>();
-        if (view.status().Read() == pwemb::StatusCode::SUCCESS) {
-          bool not_previously_connected = !peer->connected();
-          hci_spec::ConnectionHandle handle = view.connection_handle().Read();
-          peer->AddLink(handle);
-          if (not_previously_connected && peer->connected()) {
-            NotifyConnectionState(peer->address(), handle, /*connected=*/true);
-          }
-        }
+    auto view = packet.view<pwemb::LEConnectionCompleteSubeventView>();
+    if (view.status().Read() == pwemb::StatusCode::SUCCESS) {
+      bool not_previously_connected = !peer->connected();
+      hci_spec::ConnectionHandle handle = view.connection_handle().Read();
+      peer->AddLink(handle);
+      if (not_previously_connected && peer->connected()) {
+        NotifyConnectionState(peer->address(), handle, /*connected=*/true);
+      }
+    }
 
-        SendCommandChannelPacket(packet.data());
-      });
+    SendCommandChannelPacket(packet.data());
+  });
   le_connect_rsp_task_.PostAfter(settings_.le_connection_delay);
 }
 

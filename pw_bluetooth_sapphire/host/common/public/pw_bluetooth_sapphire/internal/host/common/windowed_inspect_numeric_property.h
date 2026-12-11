@@ -61,11 +61,7 @@ class WindowedInspectNumericProperty {
                       expiry_duration / static_cast<int64_t>(kMaxPendingValues),
                       pw::chrono::SystemClock::duration(1)})),
         expiry_task_(pw_dispatcher,
-                     [this](pw::async::Context /*ctx*/, pw::Status status) {
-                       if (!status.ok()) {
-                         return;
-                       }
-
+                     [this] {
                        PW_CHECK(!values_.empty());
                        auto oldest_value = values_.front();
                        // Undo expiring value.

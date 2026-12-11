@@ -154,14 +154,9 @@ void Impl::TrySendNextTransaction() {
     return;
   }
 
-  auto& timeout = pending_timeout_.emplace(pw_dispatcher_);
-
   // Timeouts are held in this so it is safe to use.
-  timeout.set_function(
-      [this, id = next.id](pw::async::Context /*ctx*/, pw::Status status) {
-        if (!status.ok()) {
-          return;
-        }
+  auto& timeout =
+      pending_timeout_.emplace(pw_dispatcher_, [this, id = next.id] {
         bt_log(WARN, "sdp", "Transaction %d timed out, removing!", id);
         Cancel(id, HostError::kTimedOut);
       });

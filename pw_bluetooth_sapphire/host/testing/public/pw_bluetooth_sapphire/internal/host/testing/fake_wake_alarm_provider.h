@@ -59,12 +59,7 @@ class FakeWakeAlarmProvider final
     auto alarm = std::make_unique<PendingAlarm>(dispatcher_);
     alarm->callback = std::move(callback);
 
-    alarm->task.set_function(
-        [this, id](pw::async::Context&, pw::Status status) {
-          if (status.ok()) {
-            TriggerAlarm(id);
-          }
-        });
+    alarm->task.set_function([this, id] { TriggerAlarm(id); });
     alarm->task.PostAt(deadline);
 
     pending_alarms_[id] = std::move(alarm);

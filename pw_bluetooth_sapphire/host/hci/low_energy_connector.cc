@@ -54,12 +54,7 @@ LowEnergyConnector::LowEnergyConnector(
       delegate_(std::move(delegate)),
       use_extended_operations_(use_extended_operations),
       weak_self_(this) {
-  request_timeout_task_.set_function(
-      [this](pw::async::Context& /*ctx*/, pw::Status status) {
-        if (status.ok()) {
-          OnCreateConnectionTimeout();
-        }
-      });
+  request_timeout_task_.set_function([this] { OnCreateConnectionTimeout(); });
 
   CommandChannel::EventHandlerId id =
       hci_->command_channel()->AddLEMetaEventHandler(

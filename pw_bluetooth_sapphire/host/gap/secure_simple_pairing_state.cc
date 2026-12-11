@@ -1144,13 +1144,12 @@ void SecureSimplePairingState::OnEncryptionChange(hci::Result<bool> result) {
   }
 
   if (result.is_error()) {
-    current_pairing_->retry_enable_encryption_task.set_function(
-        [this](pw::async::Context /*ctx*/, pw::Status status) {
-          if (status.ok() && state_ == State::kWaitEncryption) {
-            bt_log(INFO, "gap-bredr", "Retrying enabling encryption");
-            EnableEncryption();
-          }
-        });
+    current_pairing_->retry_enable_encryption_task.set_function([this] {
+      if (state_ == State::kWaitEncryption) {
+        bt_log(INFO, "gap-bredr", "Retrying enabling encryption");
+        EnableEncryption();
+      }
+    });
 
     const auto& error = result.error_value();
     ActionOnError action = GetActionOnError(error);

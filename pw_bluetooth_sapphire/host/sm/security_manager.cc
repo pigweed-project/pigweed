@@ -410,12 +410,7 @@ SecurityManagerImpl::SecurityManagerImpl(
 
   sm_chan_->SetChannelHandler(weak_handler_.GetWeakPtr());
 
-  timeout_task_.set_function(
-      [this](pw::async::Context /*ctx*/, pw::Status status) {
-        if (status.ok()) {
-          OnPairingTimeout();
-        }
-      });
+  timeout_task_.set_function([this] { OnPairingTimeout(); });
 
   if (smp->id() == l2cap::kLESMPChannelId) {
     PW_CHECK(low_energy_link_.is_alive());

@@ -16,6 +16,7 @@
 #include <lib/fit/function.h>
 #include <pw_assert/check.h>
 #include <pw_async/dispatcher.h>
+#include <pw_function/function.h>
 
 #include <deque>
 #include <map>
@@ -241,7 +242,7 @@ class Bearer final {
     // channel if successful. |bearer| is checked for liveness if an error
     // callback runs synchronously.
     void TrySendNext(WeakPtr bearer,
-                     pw::async::TaskFunction timeout_cb,
+                     pw::Closure timeout_cb,
                      pw::chrono::SystemClock::duration timeout);
 
     // Adds |transaction| to the back of the transaction queue.

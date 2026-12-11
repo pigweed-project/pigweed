@@ -53,16 +53,15 @@ AndroidBatchLowEnergyScanner::AndroidBatchLowEnergyScanner(
         return CommandChannel::EventCallbackResult::kContinue;
       });
 
-  read_scan_results_task_.set_function(
-      [self](pw::async::Context /*ctx*/, pw::Status status) {
-        if (!status.ok() || !self.is_alive()) {
-          return;
-        }
+  read_scan_results_task_.set_function([self] {
+    if (!self.is_alive()) {
+      return;
+    }
 
-        if (self->IsScanning() || self->IsInitiating()) {
-          self->ReadScanResults();
-        }
-      });
+    if (self->IsScanning() || self->IsInitiating()) {
+      self->ReadScanResults();
+    }
+  });
 }
 
 AndroidBatchLowEnergyScanner::~AndroidBatchLowEnergyScanner() {

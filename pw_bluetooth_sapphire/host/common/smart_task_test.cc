@@ -16,7 +16,6 @@
 
 #include <pw_async/fake_dispatcher.h>
 #include <pw_async/fake_dispatcher_fixture.h>
-#include <pw_status/status.h>
 
 #include <chrono>
 #include <optional>
@@ -35,38 +34,29 @@ TEST_F(SmartTaskTest, InitialState) {
   EXPECT_FALSE(default_task.is_pending());
   EXPECT_EQ(&default_task.dispatcher(), &dispatcher());
 
-  SmartTask callback_task(
-      dispatcher(), [](pw::async::Context& /*ctx*/, pw::Status /*status*/) {});
+  SmartTask callback_task(dispatcher(), [] {});
   EXPECT_TRUE(callback_task.is_valid());
   EXPECT_FALSE(callback_task.is_pending());
 }
 
 TEST_F(SmartTaskTest, Post) {
   int call_count = 0;
-  pw::Status last_status = pw::Status::Unknown();
-  SmartTask task(dispatcher(),
-                 [&](pw::async::Context& /*ctx*/, pw::Status status) {
-                   ++call_count;
-                   last_status = status;
-                   EXPECT_FALSE(task.is_pending());
-                 });
+  SmartTask task(dispatcher(), [&] {
+    ++call_count;
+    EXPECT_FALSE(task.is_pending());
+  });
 
   task.Post();
   EXPECT_TRUE(task.is_pending());
 
   EXPECT_TRUE(RunUntilIdle());
   EXPECT_EQ(call_count, 1);
-  PW_TEST_EXPECT_OK(last_status);
   EXPECT_FALSE(task.is_pending());
 }
 
 TEST_F(SmartTaskTest, PostAfter) {
   int call_count = 0;
-  SmartTask task(dispatcher(),
-                 [&](pw::async::Context& /*ctx*/, pw::Status status) {
-                   PW_TEST_EXPECT_OK(status);
-                   ++call_count;
-                 });
+  SmartTask task(dispatcher(), [&] { ++call_count; });
 
   task.PostAfter(std::chrono::seconds(5));
   EXPECT_TRUE(task.is_pending());
@@ -82,11 +72,7 @@ TEST_F(SmartTaskTest, PostAfter) {
 
 TEST_F(SmartTaskTest, PostAt) {
   int call_count = 0;
-  SmartTask task(dispatcher(),
-                 [&](pw::async::Context& /*ctx*/, pw::Status status) {
-                   PW_TEST_EXPECT_OK(status);
-                   ++call_count;
-                 });
+  SmartTask task(dispatcher(), [&] { ++call_count; });
 
   const auto deadline = now() + std::chrono::seconds(10);
   task.PostAt(deadline);
@@ -103,11 +89,7 @@ TEST_F(SmartTaskTest, PostAt) {
 
 TEST_F(SmartTaskTest, RescheduleWhilePending) {
   int call_count = 0;
-  SmartTask task(dispatcher(),
-                 [&](pw::async::Context& /*ctx*/, pw::Status status) {
-                   PW_TEST_EXPECT_OK(status);
-                   ++call_count;
-                 });
+  SmartTask task(dispatcher(), [&] { ++call_count; });
 
   task.PostAfter(std::chrono::seconds(5));
   EXPECT_TRUE(task.is_pending());
@@ -133,9 +115,7 @@ TEST_F(SmartTaskTest, SetFunctionAndReplaceCallback) {
 
   int first_count = 0;
   int second_count = 0;
-  task.set_function([&](pw::async::Context& /*ctx*/, pw::Status /*status*/) {
-    ++first_count;
-  });
+  task.set_function([&] { ++first_count; });
   EXPECT_TRUE(task.is_valid());
 
   task.Post();
@@ -143,9 +123,7 @@ TEST_F(SmartTaskTest, SetFunctionAndReplaceCallback) {
   EXPECT_EQ(first_count, 1);
   EXPECT_EQ(second_count, 0);
 
-  task.set_function([&](pw::async::Context& /*ctx*/, pw::Status /*status*/) {
-    ++second_count;
-  });
+  task.set_function([&] { ++second_count; });
   task.Post();
   RunUntilIdle();
   EXPECT_EQ(first_count, 1);
@@ -163,10 +141,7 @@ TEST_F(SmartTaskTest, SetFunctionAndReplaceCallback) {
 
 TEST_F(SmartTaskTest, Cancel) {
   int call_count = 0;
-  SmartTask task(dispatcher(),
-                 [&](pw::async::Context& /*ctx*/, pw::Status /*status*/) {
-                   ++call_count;
-                 });
+  SmartTask task(dispatcher(), [&] { ++call_count; });
 
   EXPECT_FALSE(task.Cancel());
   EXPECT_FALSE(task.is_pending());
@@ -189,10 +164,7 @@ TEST_F(SmartTaskTest, Cancel) {
 TEST_F(SmartTaskTest, CancelOnDestruction) {
   int call_count = 0;
   {
-    SmartTask task(dispatcher(),
-                   [&](pw::async::Context& /*ctx*/, pw::Status /*status*/) {
-                     ++call_count;
-                   });
+    SmartTask task(dispatcher(), [&] { ++call_count; });
     task.PostAfter(std::chrono::seconds(5));
     EXPECT_TRUE(task.is_pending());
   }
@@ -203,10 +175,7 @@ TEST_F(SmartTaskTest, CancelOnDestruction) {
 
 TEST_F(SmartTaskTest, RepostAfterCompletionAndCancellation) {
   int call_count = 0;
-  SmartTask task(dispatcher(),
-                 [&](pw::async::Context& /*ctx*/, pw::Status /*status*/) {
-                   ++call_count;
-                 });
+  SmartTask task(dispatcher(), [&] { ++call_count; });
 
   task.Post();
   RunUntilIdle();
@@ -224,15 +193,13 @@ TEST_F(SmartTaskTest, RepostAfterCompletionAndCancellation) {
 
 TEST_F(SmartTaskTest, RepostInsideCallback) {
   int call_count = 0;
-  SmartTask task(dispatcher(),
-                 [&](pw::async::Context& /*ctx*/, pw::Status status) {
-                   PW_TEST_EXPECT_OK(status);
-                   ++call_count;
-                   if (call_count == 1) {
-                     task.PostAfter(std::chrono::seconds(5));
-                     EXPECT_TRUE(task.is_pending());
-                   }
-                 });
+  SmartTask task(dispatcher(), [&] {
+    ++call_count;
+    if (call_count == 1) {
+      task.PostAfter(std::chrono::seconds(5));
+      EXPECT_TRUE(task.is_pending());
+    }
+  });
 
   task.Post();
   EXPECT_TRUE(RunUntilIdle());
@@ -247,11 +214,10 @@ TEST_F(SmartTaskTest, RepostInsideCallback) {
 TEST_F(SmartTaskTest, SelfDestructInCallback) {
   int call_count = 0;
   std::optional<SmartTask> task;
-  task.emplace(dispatcher(),
-               [&](pw::async::Context& /*ctx*/, pw::Status /*status*/) {
-                 ++call_count;
-                 task.reset();
-               });
+  task.emplace(dispatcher(), [&] {
+    ++call_count;
+    task.reset();
+  });
 
   task->Post();
   EXPECT_TRUE(RunUntilIdle());
@@ -259,36 +225,25 @@ TEST_F(SmartTaskTest, SelfDestructInCallback) {
   EXPECT_FALSE(task.has_value());
 }
 
-TEST_F(SmartTaskTest, DispatcherShutdownCancelsPendingTask) {
+TEST_F(SmartTaskTest, DispatcherShutdownSkipsPendingCallback) {
   int call_count = 0;
-  pw::Status last_status = pw::OkStatus();
-  SmartTask task(dispatcher(),
-                 [&](pw::async::Context& /*ctx*/, pw::Status status) {
-                   ++call_count;
-                   last_status = status;
-                 });
+  SmartTask task(dispatcher(), [&] { ++call_count; });
 
   task.PostAfter(std::chrono::seconds(10));
   EXPECT_TRUE(task.is_pending());
 
   dispatcher().RequestStop();
   EXPECT_TRUE(RunUntilIdle());
-  EXPECT_EQ(call_count, 1);
-  EXPECT_EQ(last_status, pw::Status::Cancelled());
+  EXPECT_EQ(call_count, 0);
   EXPECT_FALSE(task.is_pending());
 }
 
 TEST(SmartTaskStandaloneTest, SurvivesImplicitDispatcherDestruction) {
   int call_count = 0;
-  pw::Status last_status = pw::OkStatus();
   std::optional<pw::async::test::FakeDispatcher> local_dispatcher;
   local_dispatcher.emplace();
   std::optional<SmartTask> task;
-  task.emplace(*local_dispatcher,
-               [&](pw::async::Context& /*ctx*/, pw::Status status) {
-                 ++call_count;
-                 last_status = status;
-               });
+  task.emplace(*local_dispatcher, [&] { ++call_count; });
 
   task->PostAfter(std::chrono::seconds(10));
   EXPECT_TRUE(task->is_pending());
@@ -297,8 +252,7 @@ TEST(SmartTaskStandaloneTest, SurvivesImplicitDispatcherDestruction) {
   // is_pending() guarantees ~SmartTask() does not call Cancel() on the
   // already-destroyed dispatcher.
   local_dispatcher.reset();
-  EXPECT_EQ(call_count, 1);
-  EXPECT_EQ(last_status, pw::Status::Cancelled());
+  EXPECT_EQ(call_count, 0);
   EXPECT_FALSE(task->is_pending());
   task.reset();
 }
@@ -540,12 +494,7 @@ TEST_F(RecurringTaskTest, DispatcherShutdownAtDeadlineDoesNotLoop) {
 }
 
 TEST_F(RecurringTaskTest, DispatcherShutdownWhileDueDuringRunDoesNotLoop) {
-  SmartTask stop_task(dispatcher(),
-                      [this](pw::async::Context& /*ctx*/, pw::Status status) {
-                        if (status.ok()) {
-                          dispatcher().RequestStop();
-                        }
-                      });
+  SmartTask stop_task(dispatcher(), [this] { dispatcher().RequestStop(); });
   stop_task.PostAfter(std::chrono::seconds(10));
 
   int call_count = 0;

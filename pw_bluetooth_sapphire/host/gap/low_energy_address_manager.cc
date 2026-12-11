@@ -152,13 +152,10 @@ void LowEnergyAddressManager::TryRefreshRandomAddress() {
       bt_log(INFO, "gap-le", "random address updated: %s", bt_str(*random_));
 
       // Set the new random address to expire in kPrivateAddressTimeout.
-      random_address_expiry_task_.set_function(
-          [this](pw::async::Context /*ctx*/, pw::Status status) {
-            if (status.ok()) {
-              needs_refresh_ = true;
-              TryRefreshRandomAddress();
-            }
-          });
+      random_address_expiry_task_.set_function([this] {
+        needs_refresh_ = true;
+        TryRefreshRandomAddress();
+      });
       random_address_expiry_task_.PostAfter(kPrivateAddressTimeout);
 
       // Notify any listeners of the change in device address.

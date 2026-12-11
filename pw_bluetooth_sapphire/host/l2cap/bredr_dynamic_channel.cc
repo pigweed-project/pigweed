@@ -901,17 +901,15 @@ BrEdrDynamicChannel::BrEdrDynamicChannel(
   PW_DCHECK(signaling_channel_);
   PW_DCHECK(local_cid != kInvalidChannelId);
 
-  config_timer_.set_function(
-      [self = weak_self_.GetWeakPtr()](pw::async::Context& /*ctx*/,
-                                       pw::Status status) {
-        if (self.is_alive() && status.ok()) {
-          bt_log(WARN,
-                 "l2cap-bredr",
-                 "Channel %#.4x: Configuration timed out",
-                 self->local_cid());
-          self->PassOpenError();
-        }
-      });
+  config_timer_.set_function([self = weak_self_.GetWeakPtr()] {
+    if (self.is_alive()) {
+      bt_log(WARN,
+             "l2cap-bredr",
+             "Channel %#.4x: Configuration timed out",
+             self->local_cid());
+      self->PassOpenError();
+    }
+  });
 
   UpdateLocalConfigForErtm();
 }
@@ -1384,20 +1382,17 @@ BrEdrDynamicChannel::ResponseHandlerAction BrEdrDynamicChannel::OnRxConnRsp(
              "but continuing to wait due to interop bug",
              local_cid());
       if (!conn_rsp_no_resources_timer_.is_pending()) {
-        conn_rsp_no_resources_timer_.set_function([self =
-                                                       weak_self_.GetWeakPtr()](
-                                                      pw::async::
-                                                          Context& /*ctx*/,
-                                                      pw::Status status) {
-          if (self.is_alive() && status.ok()) {
-            bt_log(WARN,
-                   "l2cap-bredr",
-                   "Channel %#.4x: Timed out waiting for subsequent Connection "
-                   "Responses after 'no resources' workaround",
-                   self->local_cid());
-            self->PassOpenError();
-          }
-        });
+        conn_rsp_no_resources_timer_.set_function(
+            [self = weak_self_.GetWeakPtr()] {
+              if (self.is_alive()) {
+                bt_log(WARN,
+                       "l2cap-bredr",
+                       "Channel %#.4x: Timed out waiting for subsequent "
+                       "Connection Responses after 'no resources' workaround",
+                       self->local_cid());
+                self->PassOpenError();
+              }
+            });
         conn_rsp_no_resources_timer_.PostAfter(
             kNoResourcesResponseTimeoutDuration);
       }

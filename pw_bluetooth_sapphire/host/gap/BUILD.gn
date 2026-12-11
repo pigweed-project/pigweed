@@ -130,6 +130,7 @@ pw_source_set("gap") {
     "$dir_pw_bluetooth_sapphire/host/sm:definitions",
     "$dir_pw_string:utf_codecs",
     "$pw_external_fuchsia:fit",
+    dir_pw_function,
   ]
   deps = [
     "$dir_pw_bluetooth_sapphire/host/sm",

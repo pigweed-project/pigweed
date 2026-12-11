@@ -110,12 +110,9 @@ void CommandChannel::TransactionData::StartTimer() {
   start_time_ = timeout_task_.dispatcher().now();
   // Transactions should only ever be started once.
   PW_DCHECK(!timeout_task_.is_pending());
-  timeout_task_.set_function(
-      [chan = channel_, tid = id(), op = opcode()](auto, pw::Status status) {
-        if (status.ok()) {
-          chan->OnCommandTimeout(tid, op);
-        }
-      });
+  timeout_task_.set_function([chan = channel_, tid = id(), op = opcode()] {
+    chan->OnCommandTimeout(tid, op);
+  });
   timeout_task_.PostAfter(channel_->command_timeout());
 }
 
