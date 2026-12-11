@@ -426,12 +426,11 @@ TEST(RpcTimeout, RawCopyNoResponseTimesOut) {
   EXPECT_EQ(harness.service().active_calls(), 0);
 }
 
-TEST(RpcTimeout, NegativeTimeoutExpiresWithoutEpochAssert) {
+TEST(RpcTimeout, NegativeTimeoutExpiresImmediately) {
   TestHarness<EchoService> harness(/*respond=*/false);
   SimulatedTime time;
 
-  // At epoch 0, `now() + duration(-1) + 1 == time_point{}`. `WithTimeout()`
-  // must avoid the epoch sentinel asserted by `TimeFuture` and time out.
+  // At epoch 0, `now() + duration(-1) + 1 == time_point{}`.
   auto future = harness.pwpb_client().EchoUnary(
       EchoRequest{.val = 1}, SystemClock::duration(-1), time);
   async2::Poll<RpcResult<EchoResponse>> poll =

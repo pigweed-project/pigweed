@@ -606,6 +606,7 @@ pw_source_set("time_provider") {
     "$dir_pw_chrono:virtual_clock",
     "$dir_pw_containers:intrusive_list",
     "$dir_pw_memory:no_destructor",
+    "$dir_pw_numeric:saturating_arithmetic",
     "$dir_pw_sync:interrupt_spin_lock",
     dir_pw_assert,
     dir_pw_function,
@@ -655,6 +656,7 @@ pw_test("simulated_time_provider_test") {
       pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
       pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" && pw_thread_YIELD_BACKEND != ""
   sources = [ "simulated_time_provider_test.cc" ]
+  negative_compilation_tests = true
   deps = [
     ":simulated_time_provider",
     ":testing",

@@ -92,7 +92,7 @@ pw_test("rounding_test") {
 pw_source_set("saturating_arithmetic") {
   public = [ "public/pw_numeric/saturating_arithmetic.h" ]
   public_configs = [ ":public_include_path" ]
-  deps = [ ":checked_arithmetic" ]
+  public_deps = [ ":checked_arithmetic" ]
 }
 
 pw_test("saturating_arithmetic_test") {

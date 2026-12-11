@@ -38,36 +38,6 @@ struct DeadlineExceededResolution {
   }
 };
 
-// Schedules a timer for `timeout` without overflowing `now + timeout + 1` or
-// passing `Clock::time_point{}` (the epoch sentinel asserted by `TimeFuture`).
-template <typename Clock>
-async2::TimeFuture<Clock> StartTimer(async2::TimeProvider<Clock>& time_provider,
-                                     typename Clock::duration timeout) {
-  using TimePoint = typename Clock::time_point;
-  using Duration = typename Clock::duration;
-  const TimePoint now = time_provider.now();
-
-  if (timeout < Duration::zero()) {
-    TimePoint expired =
-        now > TimePoint::min() ? now - Duration(1) : TimePoint::min();
-    if (expired == TimePoint{}) {
-      expired = TimePoint::min() != TimePoint{} ? TimePoint::min()
-                                                : TimePoint(Duration(1));
-    }
-    return time_provider.WaitUntil(expired);
-  }
-
-  const Duration remaining_to_max =
-      now >= TimePoint{} ? TimePoint::max() - now : Duration::max();
-  TimePoint expiration = timeout >= remaining_to_max
-                             ? TimePoint::max()
-                             : now + timeout + Duration(1);
-  if (expiration == TimePoint{}) {
-    expiration = TimePoint(Duration(1));
-  }
-  return time_provider.WaitUntil(expiration);
-}
-
 }  // namespace internal
 
 /// @submodule{pw_rpc2,client}
@@ -107,7 +77,7 @@ auto WithTimeout(RpcFuture&& future,
       "WithTimeout() can only be used on futures returned by RPC APIs.");
   return async2::CreateFutureWithTimeout<T>(
       std::forward<RpcFuture>(future),
-      internal::StartTimer(time_provider, timeout),
+      time_provider.WaitFor(timeout),
       internal::DeadlineExceededResolution<T>());
 }
 

@@ -764,6 +764,7 @@ cc_library(
         "//pw_chrono:virtual_clock",
         "//pw_containers:intrusive_list",
         "//pw_memory:no_destructor",
+        "//pw_numeric:saturating_arithmetic",
         "//pw_sync:interrupt_spin_lock",
         "//pw_sync:lock_annotations",
     ],
@@ -821,6 +822,7 @@ pw_cc_test(
     srcs = [
         "simulated_time_provider_test.cc",
     ],
+    has_nc_test = True,
     deps = [
         ":pw_async2",
         ":simulated_time_provider",

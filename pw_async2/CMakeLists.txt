@@ -527,6 +527,7 @@ pw_add_library(pw_async2.time_provider STATIC
     pw_containers.intrusive_list
     pw_function
     pw_memory
+    pw_numeric.saturating_arithmetic
     pw_sync.interrupt_spin_lock
     pw_memory.no_destructor
   PUBLIC_INCLUDES
@@ -584,6 +585,7 @@ if((NOT "${pw_chrono.system_clock_BACKEND}" STREQUAL "") AND
       pw_async2.simulated_time_provider
       pw_async2.testing
       pw_chrono.system_clock
+      pw_compilation_testing._pigweed_only_negative_compilation
     GROUPS
       modules
       pw_async2

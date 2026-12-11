@@ -14,6 +14,9 @@
 
 #include "pw_async2/simulated_time_provider.h"
 
+#include <chrono>
+#include <cstdint>
+#include <ratio>
 #include <utility>
 
 #include "pw_async2/dispatcher_for_test.h"
@@ -22,6 +25,7 @@
 #include "pw_async2/task.h"
 #include "pw_async2/time_provider.h"
 #include "pw_chrono/system_clock.h"
+#include "pw_compilation_testing/negative_compilation.h"
 #include "pw_unit_test/framework.h"
 
 namespace {
@@ -256,5 +260,226 @@ TEST(SimulatedTimeProvider, SelfMoveAssignedTimerStillExpires) {
   EXPECT_FALSE(dispatcher.RunUntilStalled());
   EXPECT_TRUE(task.completed_);
 }
+
+TEST(SimulatedTimeProvider, WaitUntilEpochAtEpochExpiresImmediately) {
+  SimulatedTimeProvider<SystemClock> tp;
+  auto timer = tp.WaitUntil(SystemClock::time_point{});
+
+  EXPECT_TRUE(timer.is_pendable());
+  EXPECT_FALSE(timer.is_complete());
+
+  DispatcherForTest dispatcher;
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point{});
+  EXPECT_FALSE(timer.is_pendable());
+  EXPECT_TRUE(timer.is_complete());
+}
+
+TEST(SimulatedTimeProvider, MoveCompletedEpochTimerPreservesState) {
+  SimulatedTimeProvider<SystemClock> tp;
+  auto timer = tp.WaitUntil(SystemClock::time_point{});
+  DispatcherForTest dispatcher;
+  ASSERT_TRUE(dispatcher.RunInTaskUntilStalled(timer).IsReady());
+
+  TimeFuture<SystemClock> moved(std::move(timer));
+  EXPECT_FALSE(timer.is_pendable());  // NOLINT(bugprone-use-after-move)
+  EXPECT_FALSE(timer.is_complete());  // NOLINT(bugprone-use-after-move)
+  EXPECT_FALSE(moved.is_pendable());
+  EXPECT_TRUE(moved.is_complete());
+}
+
+TEST(SimulatedTimeProvider, WaitUntilEpochFromNegativeTimeWaitsUntilEpoch) {
+  SimulatedTimeProvider<SystemClock> tp(
+      SystemClock::time_point(SystemClock::duration(-5)));
+  auto timer = tp.WaitUntil(SystemClock::time_point{});
+  DispatcherForTest dispatcher;
+
+  tp.AdvanceTime(SystemClock::duration(4));
+  EXPECT_TRUE(dispatcher.RunInTaskUntilStalled(timer).IsPending());
+
+  tp.AdvanceTime(SystemClock::duration(1));
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point{});
+  EXPECT_TRUE(timer.is_complete());
+}
+
+TEST(SimulatedTimeProvider, WaitForZeroWaitsOneTick) {
+  SimulatedTimeProvider<SystemClock> tp;
+  auto timer = tp.WaitFor(SystemClock::duration::zero());
+  DispatcherForTest dispatcher;
+
+  EXPECT_TRUE(dispatcher.RunInTaskUntilStalled(timer).IsPending());
+
+  tp.AdvanceTime(SystemClock::duration(1));
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point(SystemClock::duration(1)));
+}
+
+TEST(SimulatedTimeProvider, WaitForNegativeDelayAtEpochExpiresImmediately) {
+  SimulatedTimeProvider<SystemClock> tp;
+  auto timer = tp.WaitFor(SystemClock::duration(-1));
+  DispatcherForTest dispatcher;
+
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point{});
+  EXPECT_TRUE(timer.is_complete());
+}
+
+TEST(SimulatedTimeProvider,
+     WaitForNegativeOneAtMinTimeSaturatesAndExpiresImmediately) {
+  SimulatedTimeProvider<SystemClock> tp(SystemClock::time_point::min());
+  auto timer = tp.WaitFor(SystemClock::duration(-1));
+  DispatcherForTest dispatcher;
+
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point::min());
+}
+
+TEST(SimulatedTimeProvider,
+     WaitForMinDurationAtMinTimeSaturatesAndExpiresImmediately) {
+  SimulatedTimeProvider<SystemClock> tp(SystemClock::time_point::min());
+  auto timer = tp.WaitFor(SystemClock::duration::min());
+  DispatcherForTest dispatcher;
+
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point::min());
+}
+
+TEST(SimulatedTimeProvider, WaitForMaxDurationSaturatesToMax) {
+  SimulatedTimeProvider<SystemClock> tp(
+      SystemClock::time_point(SystemClock::duration(100)));
+  auto timer = tp.WaitFor(SystemClock::duration::max());
+  EXPECT_EQ(timer.expiration(), SystemClock::time_point::max());
+
+  DispatcherForTest dispatcher;
+  EXPECT_TRUE(dispatcher.RunInTaskUntilStalled(timer).IsPending());
+
+  EXPECT_TRUE(tp.AdvanceUntilNextExpiration());
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point::max());
+}
+
+TEST(SimulatedTimeProvider, WaitForDelayReachingMaxSaturatesToMax) {
+  SimulatedTimeProvider<SystemClock> tp(
+      SystemClock::time_point(SystemClock::duration(100)));
+  auto timer = tp.WaitFor(SystemClock::time_point::max() - tp.now());
+  EXPECT_EQ(timer.expiration(), SystemClock::time_point::max());
+
+  DispatcherForTest dispatcher;
+  EXPECT_TRUE(dispatcher.RunInTaskUntilStalled(timer).IsPending());
+
+  EXPECT_TRUE(tp.AdvanceUntilNextExpiration());
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point::max());
+}
+
+TEST(SimulatedTimeProvider,
+     WaitForZeroAtMaxTimeSaturatesAndExpiresImmediately) {
+  SimulatedTimeProvider<SystemClock> tp(SystemClock::time_point::max());
+  auto timer = tp.WaitFor(SystemClock::duration::zero());
+  EXPECT_EQ(timer.expiration(), SystemClock::time_point::max());
+
+  DispatcherForTest dispatcher;
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point::max());
+}
+
+TEST(SimulatedTimeProvider, WaitForNegativeDelayAtMaxTimeExpiresImmediately) {
+  SimulatedTimeProvider<SystemClock> tp(SystemClock::time_point::max());
+  auto timer = tp.WaitFor(SystemClock::duration(-1));
+  EXPECT_EQ(timer.expiration(),
+            SystemClock::time_point::max() - SystemClock::duration(1));
+
+  DispatcherForTest dispatcher;
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point::max() - SystemClock::duration(1));
+}
+
+TEST(SimulatedTimeProvider, WaitForFromNegativeTimeLandingOnEpoch) {
+  SimulatedTimeProvider<SystemClock> tp(
+      SystemClock::time_point(SystemClock::duration(-5)));
+  auto timer = tp.WaitFor(SystemClock::duration(4));
+  EXPECT_EQ(timer.expiration(), SystemClock::time_point{});
+
+  DispatcherForTest dispatcher;
+  tp.AdvanceTime(SystemClock::duration(4));
+  EXPECT_TRUE(dispatcher.RunInTaskUntilStalled(timer).IsPending());
+
+  tp.AdvanceTime(SystemClock::duration(1));
+  Poll<SystemClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, SystemClock::time_point{});
+}
+
+struct UnsignedClock {
+  using rep = uint32_t;
+  using period = std::milli;
+  using duration = std::chrono::duration<rep, period>;
+  using time_point = std::chrono::time_point<UnsignedClock>;
+};
+
+TEST(SimulatedTimeProvider, WaitForUnsignedClockSaturatesToMax) {
+  SimulatedTimeProvider<UnsignedClock> tp(
+      UnsignedClock::time_point(UnsignedClock::duration(10)));
+  auto timer = tp.WaitFor(UnsignedClock::duration::max());
+  EXPECT_EQ(timer.expiration(), UnsignedClock::time_point::max());
+
+  DispatcherForTest dispatcher;
+  EXPECT_TRUE(dispatcher.RunInTaskUntilStalled(timer).IsPending());
+
+  EXPECT_TRUE(tp.AdvanceUntilNextExpiration());
+  Poll<UnsignedClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, UnsignedClock::time_point::max());
+}
+
+TEST(SimulatedTimeProvider, WaitUntilEpochOnUnsignedClockExpiresImmediately) {
+  SimulatedTimeProvider<UnsignedClock> tp;
+  auto timer = tp.WaitUntil(UnsignedClock::time_point{});
+
+  DispatcherForTest dispatcher;
+  Poll<UnsignedClock::time_point> result =
+      dispatcher.RunInTaskUntilStalled(timer);
+  ASSERT_TRUE(result.IsReady());
+  EXPECT_EQ(*result, UnsignedClock::time_point{});
+  EXPECT_TRUE(timer.is_complete());
+}
+
+#if PW_NC_TEST(NonIntegralClockRejected)
+PW_NC_EXPECT("TimeProvider requires a clock with an integral rep");
+struct FloatingClock {
+  using rep = double;
+  using period = std::ratio<1>;
+  using duration = std::chrono::duration<rep, period>;
+  using time_point = std::chrono::time_point<FloatingClock>;
+};
+
+void InstantiateNonIntegralTimeProvider() {
+  SimulatedTimeProvider<FloatingClock> tp;
+  (void)tp;
+}
+#endif  // PW_NC_TEST
 
 }  // namespace

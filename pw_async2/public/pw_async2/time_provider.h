@@ -17,15 +17,18 @@
 #include <stddef.h>
 
 #include <mutex>
+#include <type_traits>
 #include <utility>
 
 #include "pw_assert/assert.h"
+#include "pw_async2/future.h"
 #include "pw_async2/poll.h"
 #include "pw_async2/task.h"
 #include "pw_async2/waker.h"
 #include "pw_chrono/virtual_clock.h"
 #include "pw_containers/intrusive_list.h"
 #include "pw_memory/no_destructor.h"
+#include "pw_numeric/saturating_arithmetic.h"
 #include "pw_sync/interrupt_spin_lock.h"
 #include "pw_sync/lock_annotations.h"
 
@@ -42,6 +45,12 @@ inline pw::sync::InterruptSpinLock& time_lock() {
 
 // `Timer` objects must not outlive their `TimeProvider`.
 void AssertTimeFutureObjectsAllGone(bool empty);
+
+// Stores a waker for `TimeFuture` outside the `Clock` class template so
+// tokenized wait reasons emit a single entry and do not cause section type
+// conflicts on GCC when `TimeFuture` is instantiated with both external- and
+// internal-linkage clocks in the same translation unit.
+void StoreTimeFutureWaker(Context& cx, Waker& waker);
 
 }  // namespace internal
 
@@ -65,6 +74,9 @@ class TimeFuture;
 /// they were created.
 template <typename Clock>
 class TimeProvider : public chrono::VirtualClock<Clock> {
+  static_assert(std::is_integral_v<typename Clock::rep>,
+                "TimeProvider requires a clock with an integral rep");
+
  public:
   ~TimeProvider() override {
     internal::AssertTimeFutureObjectsAllGone(futures_.empty());
@@ -72,22 +84,35 @@ class TimeProvider : public chrono::VirtualClock<Clock> {
 
   typename Clock::time_point now() override = 0;
 
-  /// Queues the `callback` to be invoked after `delay`.
+  /// Returns a `TimeFuture` that completes after at least `delay` has elapsed.
   ///
-  /// This method is thread-safe and can be invoked from `callback` but may not
-  /// be interrupt-safe on all platforms.
+  /// A single clock tick is added to `now() + delay` to account for partial
+  /// ticks, ensuring a duration of at least 1 tick waits `[1, 2]` ticks rather
+  /// than `[0, 1]`. The deadline saturates to `Clock::time_point::max()` or
+  /// `Clock::time_point::min()` rather than overflowing, and negative delays
+  /// expire immediately.
+  ///
+  /// This method is thread-safe, but may not be interrupt-safe on all
+  /// platforms.
   [[nodiscard]] TimeFuture<Clock> WaitFor(typename Clock::duration delay) {
-    /// The time_point is computed based on now() plus the specified duration
-    /// where a singular clock tick is added to handle partial ticks. This
-    /// ensures that a duration of at least 1 tick does not result in [0,1]
-    /// ticks and instead in [1,2] ticks.
-    return WaitUntil(now() + delay + typename Clock::duration(1));
+    using TimePoint = typename Clock::time_point;
+    using Duration = typename Clock::duration;
+    using Rep = typename Clock::rep;
+
+    // Add 1 tick before adding `delay` so that:
+    // - Non-negative delays wait at least `delay` (handling partial ticks)
+    //   and saturate to `time_point::max()` instead of overflowing.
+    // - Negative delays always produce a deadline `<= now()`, even when
+    //   `now()` is `time_point::min()` or `time_point::max()`.
+    const Rep next_tick = add_sat(now().time_since_epoch().count(), Rep{1});
+    const Rep deadline_ticks = add_sat(next_tick, delay.count());
+    return WaitUntil(TimePoint(Duration(deadline_ticks)));
   }
 
-  /// Queues the `callback` to be invoked after `timestamp`.
+  /// Returns a `TimeFuture` that completes at or after `timestamp`.
   ///
-  /// This method is thread-safe and can be invoked from `callback` but may not
-  /// be interrupt-safe on all platforms.
+  /// This method is thread-safe, but may not be interrupt-safe on all
+  /// platforms.
   [[nodiscard]] TimeFuture<Clock> WaitUntil(
       typename Clock::time_point timestamp) {
     return TimeFuture<Clock>(*this, timestamp);
@@ -127,14 +152,12 @@ class [[nodiscard]] TimeFuture
  public:
   using value_type = typename Clock::time_point;
 
-  constexpr TimeFuture() : provider_(nullptr) {}
+  constexpr TimeFuture() : provider_(nullptr), state_(), expiration_() {}
 
   TimeFuture(const TimeFuture&) = delete;
   TimeFuture& operator=(const TimeFuture&) = delete;
 
-  TimeFuture(TimeFuture&& other) : provider_(nullptr) {
-    *this = std::move(other);
-  }
+  TimeFuture(TimeFuture&& other) : TimeFuture() { *this = std::move(other); }
 
   TimeFuture& operator=(TimeFuture&& other) {
     if (this == &other) {
@@ -146,6 +169,7 @@ class [[nodiscard]] TimeFuture
     provider_ = std::exchange(other.provider_, nullptr);
     expiration_ = std::exchange(other.expiration_, value_type{});
     waker_ = std::move(other.waker_);
+    state_ = std::move(other.state_);
 
     // Replace the entry of `other_` in the list.
     if (!other.unlisted()) {
@@ -165,12 +189,12 @@ class [[nodiscard]] TimeFuture
   /// Destruction is thread-safe, but not necessarily interrupt-safe.
   ~TimeFuture() { Unlist(); }
 
-  [[nodiscard]] constexpr bool is_pendable() const PW_NO_LOCK_SAFETY_ANALYSIS {
-    return expiration_ != value_type{} && provider_ != nullptr;
+  [[nodiscard]] constexpr bool is_pendable() const {
+    return state_.is_pendable();
   }
 
-  [[nodiscard]] constexpr bool is_complete() const PW_NO_LOCK_SAFETY_ANALYSIS {
-    return expiration_ != value_type{} && provider_ == nullptr;
+  [[nodiscard]] constexpr bool is_complete() const {
+    return state_.is_complete();
   }
 
   Poll<typename Clock::time_point> Pend(Context& cx)
@@ -181,12 +205,13 @@ class [[nodiscard]] TimeFuture
     if (this->unlisted()) {
       provider_ = nullptr;
       waker_.Clear();
+      state_.MarkComplete();
       return Ready(expiration_);
     }
     // NOTE: this is done under the lock in order to ensure that `provider_` is
     // not set to unlisted between it being initially read and `waker_` being
     // set.
-    PW_ASYNC_STORE_WAKER(cx, waker_, "TimeFuture is waiting for a time_point");
+    internal::StoreTimeFutureWaker(cx, waker_);
     return Pending();
   }
 
@@ -211,13 +236,12 @@ class [[nodiscard]] TimeFuture
   friend class TimeProvider<Clock>;
 
   /// Constructs a `Timer` from a `TimeProvider` and a `time_point`.
-  ///
-  /// @pre `expiration` cannot be the epoch (which will always have expired).
   TimeFuture(TimeProvider<Clock>& provider,
              typename Clock::time_point expiration)
-      : waker_(), provider_(&provider), expiration_(expiration) {
-    PW_ASSERT(expiration != value_type{});
-
+      : waker_(),
+        provider_(&provider),
+        state_(FutureState::kPending),
+        expiration_(expiration) {
     typename Clock::time_point invoke_at_expiration{};
     bool should_invoke = false;
     {
@@ -292,6 +316,7 @@ class [[nodiscard]] TimeFuture
   // accessor like ``provider`` or ``expiration`` above) does not require
   // holding the lock.
   TimeProvider<Clock>* provider_ PW_GUARDED_BY(internal::time_lock());
+  FutureState state_;
   typename Clock::time_point expiration_ PW_GUARDED_BY(internal::time_lock());
 };
 

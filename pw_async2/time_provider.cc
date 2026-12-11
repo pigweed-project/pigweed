@@ -15,9 +15,15 @@
 #include "pw_async2/time_provider.h"
 
 #include "pw_assert/check.h"
+#include "pw_async2/context.h"
+#include "pw_async2/waker.h"
 
 namespace pw::async2::internal {
 
 void AssertTimeFutureObjectsAllGone(bool is_empty) { PW_CHECK(is_empty); }
+
+void StoreTimeFutureWaker(Context& cx, Waker& waker) {
+  PW_ASYNC_STORE_WAKER(cx, waker, "TimeFuture is waiting for a time_point");
+}
 
 }  // namespace pw::async2::internal
