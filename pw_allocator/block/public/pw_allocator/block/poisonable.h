@@ -127,13 +127,11 @@ constexpr bool is_poisonable_v = is_poisonable<BlockType>::value;
 
 namespace internal {
 
-/// Crashes with an error message about the previous block being corrupted if
-/// `is_free` is false.
-void CheckPoisonedWhileInUse(const void* block, bool is_free);
+/// Crashes with an error message about the previous block being corrupted.
+void CrashPoisonedWhileInUse(const void* block);
 
-/// Crashes with an error message about the block being corrupted if
-/// `pattern_is_intact` is false.
-void CheckPoisonCorrupted(const void* block, bool pattern_is_intact);
+/// Crashes with an error message about the block being corrupted.
+void CrashPoisonCorrupted(const void* block);
 
 }  // namespace internal
 
@@ -203,9 +201,8 @@ constexpr bool PoisonableBlock<Derived>::DoCheckInvariants(bool strict) const {
   }
 
   bool valid = derived()->IsFreeUnchecked();
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    internal::CheckPoisonedWhileInUse(this, valid || !strict);
-  }
+  PW_ALLOCATOR_BLOCK_CHECK(
+      strict, valid, internal::CrashPoisonedWhileInUse(this));
 
   auto* begin = PoisonableBegin();
   auto* end = PoisonableEnd();
@@ -213,9 +210,7 @@ constexpr bool PoisonableBlock<Derived>::DoCheckInvariants(bool strict) const {
     valid &= std::all_of(
         begin, end, [this](uintptr_t word) { return word == GetPoisonWord(); });
   }
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    internal::CheckPoisonCorrupted(this, valid || !strict);
-  }
+  PW_ALLOCATOR_BLOCK_CHECK(strict, valid, internal::CrashPoisonCorrupted(this));
 
   return valid;
 }

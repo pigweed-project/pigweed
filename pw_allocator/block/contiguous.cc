@@ -22,58 +22,42 @@ namespace pw::allocator::internal {
 // TODO: b/234875269 - Add stack tracing to locate which call to the heap
 // operation caused the corruption in the methods below.
 
-void CheckNextMisaligned(const void* block,
-                         const void* next,
-                         bool next_is_aligned) {
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    PW_CHECK(
-        next_is_aligned,
-        "A block (%p) is corrupted: it has a 'next' field (%p) that is not "
-        "properly aligned.",
-        block,
-        next);
-  }
+void CrashNextMisaligned(const void* block, const void* next) {
+  PW_CRASH(
+      "A block (%p) is corrupted: it has a 'next' field (%p) that is not "
+      "properly aligned.",
+      block,
+      next);
 }
 
-void CheckNextPrevMismatched(const void* block,
+void CrashNextPrevMismatched(const void* block,
                              const void* next,
-                             const void* next_prev,
-                             bool next_prev_matches) {
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    PW_CHECK(next_prev_matches,
-             "A block (%p) is corrupted: its 'next' field (%p) has a 'prev' "
-             "field (%p) that does not match the block.",
-             block,
-             next,
-             next_prev);
-  }
+                             const void* next_prev) {
+  PW_CRASH(
+      "A block (%p) is corrupted: its 'next' field (%p) has a 'prev' "
+      "field (%p) that does not match the block.",
+      block,
+      next,
+      next_prev);
 }
 
-void CheckPrevMisaligned(const void* block,
-                         const void* prev,
-                         bool prev_is_aligned) {
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    PW_CHECK(
-        prev_is_aligned,
-        "A block (%p) is corrupted: it has a 'prev' field (%p) that is not "
-        "properly aligned.",
-        block,
-        prev);
-  }
+void CrashPrevMisaligned(const void* block, const void* prev) {
+  PW_CRASH(
+      "A block (%p) is corrupted: it has a 'prev' field (%p) that is not "
+      "properly aligned.",
+      block,
+      prev);
 }
 
-void CheckPrevNextMismatched(const void* block,
+void CrashPrevNextMismatched(const void* block,
                              const void* prev,
-                             const void* prev_next,
-                             bool prev_next_matches) {
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    PW_CHECK(prev_next_matches,
-             "A block (%p) is corrupted: its 'prev' field (%p) has a 'next' "
-             "field (%p) that does not match the block.",
-             block,
-             prev,
-             prev_next);
-  }
+                             const void* prev_next) {
+  PW_CRASH(
+      "A block (%p) is corrupted: its 'prev' field (%p) has a 'next' "
+      "field (%p) that does not match the block.",
+      block,
+      prev,
+      prev_next);
 }
 
 }  // namespace pw::allocator::internal

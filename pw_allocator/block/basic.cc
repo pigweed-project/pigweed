@@ -22,12 +22,8 @@ namespace pw::allocator::internal {
 // TODO: b/234875269 - Add stack tracing to locate which call to the heap
 // operation caused the corruption in the methods below.
 
-void CheckMisaligned(const void* block, bool is_aligned) {
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    PW_CHECK(is_aligned,
-             "A block (%p) is invalid: it is not properly aligned.",
-             block);
-  }
+void CrashMisaligned(const void* block) {
+  PW_CRASH("A block (%p) is invalid: it is not properly aligned.", block);
 }
 
 }  // namespace pw::allocator::internal

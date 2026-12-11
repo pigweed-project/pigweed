@@ -143,31 +143,21 @@ namespace internal {
 /// has been violated. These functions are implemented independent of any
 /// template parameters to allow them to use `PW_CHECK`.
 
-/// Crashes with an error message about the next block being misaligned if
-/// `next_is_aligned` is false.
-void CheckNextMisaligned(const void* block,
-                         const void* next,
-                         bool next_is_aligned);
+/// Crashes with an error message about the next block being misaligned.
+void CrashNextMisaligned(const void* block, const void* next);
 
-/// Crashes with an error message about the next block being corrupted if
-/// `next_prev_matches` is false.
-void CheckNextPrevMismatched(const void* block,
+/// Crashes with an error message about the next block being corrupted.
+void CrashNextPrevMismatched(const void* block,
                              const void* next,
-                             const void* next_prev,
-                             bool next_prev_matches);
+                             const void* next_prev);
 
-/// Crashes with an error message about the previous block being misaligned if
-/// `prev_is_aligned` is false.
-void CheckPrevMisaligned(const void* block,
-                         const void* prev,
-                         bool prev_is_aligned);
+/// Crashes with an error message about the previous block being misaligned.
+void CrashPrevMisaligned(const void* block, const void* prev);
 
-/// Crashes with an error message about the previous block being corrupted if
-/// `prev_next_matches` is false.
-void CheckPrevNextMismatched(const void* block,
+/// Crashes with an error message about the previous block being corrupted.
+void CrashPrevNextMismatched(const void* block,
                              const void* prev,
-                             const void* prev_next,
-                             bool prev_next_matches);
+                             const void* prev_next);
 
 }  // namespace internal
 
@@ -175,7 +165,7 @@ void CheckPrevNextMismatched(const void* block,
 
 template <typename Derived>
 constexpr Derived* ContiguousBlock<Derived>::Prev() const {
-  if constexpr (Hardening::kIncludesDebugChecks) {
+  if constexpr (Hardening::kIncludesBasicChecks) {
     derived()->CheckInvariants();
   }
   return PrevUnchecked();
@@ -194,7 +184,7 @@ constexpr Derived* ContiguousBlock<Derived>::PrevUnchecked() const {
 
 template <typename Derived>
 constexpr Derived* ContiguousBlock<Derived>::Next() const {
-  if constexpr (Hardening::kIncludesDebugChecks) {
+  if constexpr (Hardening::kIncludesBasicChecks) {
     derived()->CheckInvariants();
   }
   return NextUnchecked();
@@ -247,31 +237,29 @@ constexpr bool ContiguousBlock<Derived>::DoCheckInvariants(bool strict) const {
   Derived* next = derived()->NextUnchecked();
   if (next != nullptr) {
     valid &= (cpp20::bit_cast<uintptr_t>(next) % Derived::kAlignment) == 0;
-    if constexpr (Hardening::kIncludesDebugChecks) {
-      internal::CheckNextMisaligned(this, next, valid || !strict);
-    }
+    PW_ALLOCATOR_BLOCK_CHECK(
+        strict, valid, internal::CrashNextMisaligned(this, next));
 
     Derived* next_prev = next->PrevUnchecked();
     valid &= this == next_prev;
-    if constexpr (Hardening::kIncludesDebugChecks) {
-      internal::CheckNextPrevMismatched(
-          this, next, next_prev, valid || !strict);
-    }
+    PW_ALLOCATOR_BLOCK_CHECK(
+        strict,
+        valid,
+        internal::CrashNextPrevMismatched(this, next, next_prev));
   }
 
   Derived* prev = derived()->PrevUnchecked();
   if (prev != nullptr) {
     valid &= (cpp20::bit_cast<uintptr_t>(prev) % Derived::kAlignment) == 0;
-    if constexpr (Hardening::kIncludesDebugChecks) {
-      internal::CheckPrevMisaligned(this, prev, valid || !strict);
-    }
+    PW_ALLOCATOR_BLOCK_CHECK(
+        strict, valid, internal::CrashPrevMisaligned(this, prev));
 
     Derived* prev_next = prev->NextUnchecked();
     valid &= this == prev_next;
-    if constexpr (Hardening::kIncludesDebugChecks) {
-      internal::CheckPrevNextMismatched(
-          this, prev, prev_next, valid || !strict);
-    }
+    PW_ALLOCATOR_BLOCK_CHECK(
+        strict,
+        valid,
+        internal::CrashPrevNextMismatched(this, prev, prev_next));
   }
 
   return valid;

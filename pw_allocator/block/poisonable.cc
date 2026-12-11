@@ -22,20 +22,14 @@ namespace pw::allocator::internal {
 // TODO: b/234875269 - Add stack tracing to locate which call to the heap
 // operation caused the corruption in the methods below.
 
-void CheckPoisonedWhileInUse(const void* block, bool is_free) {
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    PW_CHECK(is_free,
-             "A block (%p) is corrupted: it is marked as poisoned while in use",
-             block);
-  }
+void CrashPoisonedWhileInUse(const void* block) {
+  PW_CRASH("A block (%p) is corrupted: it is marked as poisoned while in use",
+           block);
 }
 
-void CheckPoisonCorrupted(const void* block, bool pattern_is_intact) {
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    PW_CHECK(pattern_is_intact,
-             "A block (%p) is corrupted: its has been modified while free",
-             block);
-  }
+void CrashPoisonCorrupted(const void* block) {
+  PW_CRASH("A block (%p) is corrupted: its has been modified while free",
+           block);
 }
 
 }  // namespace pw::allocator::internal

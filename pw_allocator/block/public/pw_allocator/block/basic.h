@@ -25,6 +25,23 @@
 #include "pw_result/result.h"
 #include "pw_status/status.h"
 
+/// Helper macro for logging additional details when debug checks are enabled.
+///
+/// See `CheckInvariants` on `BasicBlock` and other block mix-ins.
+///
+/// Without debug checks enabled, this will still assert when strict checking is
+/// enabled and the invariant being checked is not valid.
+#define PW_ALLOCATOR_BLOCK_CHECK(strict, valid, crash)                \
+  do {                                                                \
+    if constexpr (::pw::allocator::Hardening::kIncludesDebugChecks) { \
+      if (!(valid) && (strict)) {                                     \
+        crash;                                                        \
+      }                                                               \
+    } else {                                                          \
+      PW_ASSERT((valid) || !(strict));                                \
+    }                                                                 \
+  } while (0)
+
 namespace pw::allocator {
 namespace internal {
 
@@ -189,9 +206,8 @@ constexpr bool is_block_v = is_block<T>::value;
 
 namespace internal {
 
-/// Crashes with an error message about the given block being misaligned if
-/// `is_aligned` is false.
-void CheckMisaligned(const void* block, bool is_aligned);
+/// Crashes with an error message about the given block being misaligned.
+void CrashMisaligned(const void* block);
 
 }  // namespace internal
 
@@ -303,9 +319,7 @@ constexpr bool BasicBlock<Derived>::CheckInvariants() const {
 template <typename Derived>
 constexpr bool BasicBlock<Derived>::DoCheckInvariants(bool strict) const {
   bool is_aligned = (cpp20::bit_cast<uintptr_t>(this) % kAlignment) == 0;
-  if constexpr (Hardening::kIncludesDebugChecks) {
-    internal::CheckMisaligned(this, is_aligned || !strict);
-  }
+  PW_ALLOCATOR_BLOCK_CHECK(strict, is_aligned, internal::CrashMisaligned(this));
   return is_aligned;
 }
 
