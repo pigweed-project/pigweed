@@ -20,6 +20,7 @@
 #include "pw_allocator/layout.h"
 #include "pw_allocator/pool.h"
 #include "pw_assert/assert.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 
 namespace pw::allocator {
@@ -54,7 +55,7 @@ namespace pw::allocator {
 ///   }
 /// }
 /// @endcode
-class ForwardingPool : public Pool {
+class PW_ATTRIBUTE_OWNER ForwardingPool : public Pool {
  protected:
   /// Creates a forwarding pool without setting its wrapped pool.
   ///
@@ -72,7 +73,8 @@ class ForwardingPool : public Pool {
   /// the pool being wrapped.
   ///
   /// The pool must remain valid for the lifetime of this object.
-  constexpr explicit ForwardingPool(Pool& pool) noexcept
+  constexpr explicit ForwardingPool(Pool& pool
+                                    PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Pool(pool.capabilities(), pool.layout()) {
     Init(pool);
   }

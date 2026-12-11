@@ -42,7 +42,8 @@ namespace pw {
 /// TODO(b/399441816): This class should be marked final, but at least one
 /// downstream has extended it. Resolve and mark final.
 template <typename T>
-class UniquePtr : public ::pw::allocator::internal::ManagedPtr<T> {
+class PW_ATTRIBUTE_OWNER UniquePtr
+    : public ::pw::allocator::internal::ManagedPtr<T> {
  private:
   using Base = ::pw::allocator::internal::ManagedPtr<T>;
   using Empty = ::pw::allocator::internal::Empty;
@@ -81,8 +82,11 @@ class UniquePtr : public ::pw::allocator::internal::ManagedPtr<T> {
   /// `MakeUnique`. Prefer that method when possible.
   ///
   /// @{
-  UniquePtr(element_type* value, Deallocator& deallocator);
-  UniquePtr(element_type* value, size_t size, Deallocator& deallocator);
+  UniquePtr(element_type* value,
+            Deallocator& deallocator PW_ATTRIBUTE_LIFETIME_BOUND);
+  UniquePtr(element_type* value,
+            size_t size,
+            Deallocator& deallocator PW_ATTRIBUTE_LIFETIME_BOUND);
   /// @}
 
   /// Move-constructs a `UniquePtr<T>` from a `UniquePtr<U>`.
@@ -154,6 +158,37 @@ class UniquePtr : public ::pw::allocator::internal::ManagedPtr<T> {
   [[nodiscard]] friend constexpr bool operator!=(const UniquePtr& lhs,
                                                  const UniquePtr& rhs) {
     return !(lhs == rhs);
+  }
+
+  /// Returns the underlying (possibly null) pointer.
+  constexpr element_type* get() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return Base::get();
+  }
+
+  /// Permits accesses to members of `T` via `ptr->Member`.
+  ///
+  /// The behavior of this operation is undefined if this `UniquePtr` is in
+  /// an "empty" (`nullptr`) state.
+  constexpr element_type* operator->() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return Base::operator->();
+  }
+
+  /// Returns a reference to any underlying object.
+  ///
+  /// The behavior of this operation is undefined if this `UniquePtr` is in
+  /// an "empty" (`nullptr`) state.
+  constexpr element_type& operator*() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return Base::operator*();
+  }
+
+  /// Returns a reference to the element at the given index.
+  ///
+  /// The behavior of this operation is undefined if this `UniquePtr` is in
+  /// an "empty" (`nullptr`) state.
+  constexpr element_type& operator[](size_t index) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return Base::operator[](index);
   }
 
   /// Returns the number of elements allocated.

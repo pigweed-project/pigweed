@@ -19,6 +19,7 @@
 #include "pw_async2/poll.h"
 #include "pw_async2/task.h"
 #include "pw_async2/waker.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::allocator {
 
@@ -28,9 +29,10 @@ namespace pw::allocator {
 ///
 /// This class is not thread safe. It should only be used from the dispatcher
 /// thread, or wrapped to provided synchronized access.
-class AsyncPool : public ForwardingPool {
+class PW_ATTRIBUTE_OWNER AsyncPool : public ForwardingPool {
  public:
-  constexpr explicit AsyncPool(Pool& pool) : ForwardingPool(pool) {}
+  constexpr explicit AsyncPool(Pool& pool PW_ATTRIBUTE_LIFETIME_BOUND)
+      : ForwardingPool(pool) {}
 
   /// Asynchronously allocates a chunk of memory with the fixed layout from the
   /// pool.

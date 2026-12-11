@@ -17,6 +17,7 @@
 
 #include "pw_allocator/abstract_allocator.h"
 #include "pw_allocator/capability.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::allocator {
 
@@ -28,7 +29,7 @@ namespace pw::allocator {
 /// should be disallowed under certain circumstances. For example, a function
 /// that returns different allocators based on an input parameter may return a
 /// null allocator when given an invalid or unsupported parameter value.
-class NullAllocator final : public AbstractAllocator {
+class PW_ATTRIBUTE_OWNER NullAllocator final : public AbstractAllocator {
  public:
   static constexpr Capabilities kCapabilities = 0;
 

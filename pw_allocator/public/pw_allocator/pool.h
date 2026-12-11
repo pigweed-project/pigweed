@@ -23,6 +23,7 @@
 #include "pw_allocator/unique_ptr.h"
 #include "pw_assert/assert.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 
 namespace pw::allocator {
@@ -34,9 +35,11 @@ namespace pw::allocator {
 /// The interface makes no guarantees about its implementation. Consumers of the
 /// generic interface must not make any assumptions around allocator behavior,
 /// thread safety, or performance.
-class Pool : public Deallocator {
+class PW_ATTRIBUTE_OWNER Pool : public Deallocator {
  public:
-  constexpr const Layout& layout() const { return layout_; }
+  constexpr const Layout& layout() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return layout_;
+  }
 
   /// Returns a chunk of memory with this object's fixed layout.
   ///

@@ -21,6 +21,7 @@
 #include "pw_allocator/allocator.h"
 #include "pw_allocator/forwarding_allocator.h"
 #include "pw_assert/assert.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_sync/borrow.h"
 #include "pw_sync/lock_annotations.h"
@@ -40,7 +41,8 @@ namespace pw::allocator {
 /// @tparam LockType  The type of the lock used to synchronize allocator access.
 ///                   Must be default-constructible.
 template <typename LockType>
-class SynchronizedAllocator final : public ForwardingAllocator {
+class PW_ATTRIBUTE_OWNER SynchronizedAllocator final
+    : public ForwardingAllocator {
  private:
   using Base = ForwardingAllocator;
   using Borrowable = sync::Borrowable<pw::Allocator, LockType>;
@@ -71,7 +73,8 @@ class SynchronizedAllocator final : public ForwardingAllocator {
   /// @param[in,out] allocator Wrapped allocator to synchronize access to. Must
   /// remain valid for the lifetime of this object.
   /// @param[in] capabilities Capabilities exposed by this allocator.
-  constexpr SynchronizedAllocator(pw::Allocator& allocator,
+  constexpr SynchronizedAllocator(pw::Allocator& allocator
+                                  PW_ATTRIBUTE_LIFETIME_BOUND,
                                   const Capabilities& capabilities) noexcept
       : Base(allocator, capabilities),
         borrowable_(std::in_place, allocator, lock_) {}
@@ -81,7 +84,8 @@ class SynchronizedAllocator final : public ForwardingAllocator {
   ///
   /// @param[in,out] allocator Wrapped allocator to synchronize access to. Must
   /// remain valid for the lifetime of this object.
-  constexpr explicit SynchronizedAllocator(pw::Allocator& allocator) noexcept
+  constexpr explicit SynchronizedAllocator(pw::Allocator& allocator
+                                           PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : SynchronizedAllocator(allocator, allocator.capabilities()) {}
 
   /// @copydoc ForwardingAllocator::Init
@@ -107,7 +111,7 @@ class SynchronizedAllocator final : public ForwardingAllocator {
   ///   auto allocator =
   ///     static_cast<pw::allocator::BestFitAllocator<>&>(*borrowed);
   /// @endcode
-  BorrowedPointer Borrow() const {
+  BorrowedPointer Borrow() const PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(borrowable_.has_value());
     return borrowable_->acquire();
   }

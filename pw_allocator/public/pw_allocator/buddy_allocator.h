@@ -25,6 +25,7 @@
 #include "pw_allocator/layout.h"
 #include "pw_bytes/span.h"
 #include "pw_containers/vector.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_span/span.h"
 #include "pw_status/try.h"
@@ -71,7 +72,7 @@ class BuddyBlock : public BasicBlock<BuddyBlock> {
 ///
 /// Compared to `BuddyAllocator`, this implementation is size-agnostic with
 /// respect to the number of buckets.
-class GenericBuddyAllocator : public AbstractAllocator {
+class PW_ATTRIBUTE_OWNER GenericBuddyAllocator : public AbstractAllocator {
  public:
   static constexpr Capabilities kCapabilities =
       kImplementsGetUsableLayout | kImplementsGetAllocatedLayout |
@@ -151,7 +152,8 @@ template <size_t kMinOuterSize_ =
               internal::GenericBuddyAllocator::kDefaultMinOuterSize,
           size_t kNumBuckets =
               internal::GenericBuddyAllocator::kDefaultNumBuckets>
-class BuddyAllocator : public internal::GenericBuddyAllocator {
+class PW_ATTRIBUTE_OWNER BuddyAllocator
+    : public internal::GenericBuddyAllocator {
  private:
   using Base = internal::GenericBuddyAllocator;
 
@@ -169,7 +171,10 @@ class BuddyAllocator : public internal::GenericBuddyAllocator {
   /// @param[in]  region  Region of memory to use when satisfying allocation
   ///                     requests. The region MUST be large enough to fit a
   ///                     least one minimally-size `BuddyBlock`.
-  BuddyAllocator(ByteSpan region) : BuddyAllocator() { Base::Init(region); }
+  BuddyAllocator(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND)
+      : BuddyAllocator() {
+    Base::Init(region);
+  }
 
   ~BuddyAllocator() override { Base::CrashIfAllocated(); }
 

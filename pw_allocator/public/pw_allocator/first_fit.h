@@ -24,6 +24,7 @@
 #include "pw_allocator/bucket/sequenced.h"
 #include "pw_allocator/layout.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_status/status.h"
 
 namespace pw::allocator {
@@ -45,7 +46,7 @@ using FirstFitBlock = DetailedBlock<OffsetType, SequencedItem>;
 /// than the threshold are satisfied using the *last* compatible block. This
 /// separates large and small requests and can reduce overall fragmentation.
 template <typename BlockType = FirstFitBlock<uintptr_t>>
-class FirstFitAllocator : public BlockAllocator<BlockType> {
+class PW_ATTRIBUTE_OWNER FirstFitAllocator : public BlockAllocator<BlockType> {
  public:
   using Base = BlockAllocator<BlockType>;
 
@@ -57,7 +58,9 @@ class FirstFitAllocator : public BlockAllocator<BlockType> {
   /// @param[in]  region      Region of memory to use when satisfying allocation
   ///                         requests. The region MUST be valid as an argument
   ///                         to `BlockType::Init`.
-  FirstFitAllocator(ByteSpan region) { Base::Init(region); }
+  FirstFitAllocator(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND) {
+    Base::Init(region);
+  }
 
   /// Non-constexpr constructor that automatically calls `Init`.
   ///
@@ -65,7 +68,8 @@ class FirstFitAllocator : public BlockAllocator<BlockType> {
   ///                         requests. The region MUST be valid as an argument
   ///                         to `BlockType::Init`.
   /// @param[in]  threshold   Value for which requests are considered "large".
-  FirstFitAllocator(ByteSpan region, size_t threshold);
+  FirstFitAllocator(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND,
+                    size_t threshold);
 
   /// Sets the threshold value for which requests are considered "large".
   void set_threshold(size_t threshold) { bucket_.set_threshold(threshold); }

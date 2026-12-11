@@ -17,6 +17,7 @@
 
 #include "pw_allocator/allocator.h"
 #include "pw_allocator/config.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_status/status_with_size.h"
 
 #if __has_include(<memory_resource>)
@@ -77,15 +78,28 @@ class MemoryResource final : public pw::pmr::memory_resource {
 /// can be used in `pw::pmr` containers, such as `pw::pmr::vector`.
 ///
 /// See also https://en.cppreference.com/w/cpp/memory/polymorphic_allocator.
-class PmrAllocator final : public pw::pmr::polymorphic_allocator<std::byte> {
+///
+/// @note Because `PmrAllocator` publicly inherits from
+/// `pw::pmr::polymorphic_allocator<std::byte>` initialized with its owned
+/// `MemoryResource`, direct `resource()` calls are lifetime-bound to `*this`,
+/// but slicing/copying into `pw::pmr::polymorphic_allocator` or a `pw::pmr`
+/// container does not carry compile-time lifetime bounds; callers must ensure
+/// this `PmrAllocator` outlives any containers constructed from it.
+class PW_ATTRIBUTE_OWNER PmrAllocator final
+    : public pw::pmr::polymorphic_allocator<std::byte> {
  public:
   using Base = pw::pmr::polymorphic_allocator<std::byte>;
 
-  explicit PmrAllocator(pw::Allocator& allocator) : Base(&memory_resource_) {
+  explicit PmrAllocator(pw::Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND)
+      : Base(&memory_resource_) {
     memory_resource_.set_allocator(allocator);
   }
 
   pw::Allocator& allocator() { return memory_resource_.allocator(); }
+
+  pw::pmr::memory_resource* resource() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return Base::resource();
+  }
 
  private:
   internal::MemoryResource memory_resource_;

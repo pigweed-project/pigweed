@@ -15,13 +15,14 @@
 
 #include "pw_allocator/abstract_allocator.h"
 #include "pw_allocator/capability.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::allocator {
 
 /// @submodule{pw_allocator,concrete}
 
 /// Memory allocator that uses FreeRTOS memory management.
-class FreeRtosAllocator final : public AbstractAllocator {
+class PW_ATTRIBUTE_OWNER FreeRtosAllocator final : public AbstractAllocator {
  public:
   static constexpr Capabilities kCapabilities = 0;
 

@@ -18,6 +18,7 @@
 
 #include "pw_allocator/allocator.h"
 #include "pw_allocator/forwarding_allocator.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_status/status.h"
 
@@ -83,7 +84,7 @@ namespace pw::allocator::test {
 ///
 /// @warning FaultInjectingAllocator is NOT thread safe, even if used with
 /// `SynchronizedAllocator`.
-class FaultInjectingAllocator : public ForwardingAllocator {
+class PW_ATTRIBUTE_OWNER FaultInjectingAllocator : public ForwardingAllocator {
  private:
   using Base = ForwardingAllocator;
 
@@ -91,7 +92,8 @@ class FaultInjectingAllocator : public ForwardingAllocator {
   constexpr FaultInjectingAllocator(const Capabilities& capabilities) noexcept
       : Base(capabilities) {}
 
-  constexpr explicit FaultInjectingAllocator(Allocator& allocator) noexcept
+  constexpr explicit FaultInjectingAllocator(
+      Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Base(allocator) {}
 
   using Base::allocator;

@@ -21,6 +21,7 @@
 #include "pw_allocator/hardening.h"
 #include "pw_allocator/unique_ptr.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::allocator {
 
@@ -36,7 +37,7 @@ namespace pw::allocator {
 ///
 /// @tparam   T   The type of object to allocate memory for.
 template <typename T>
-class TypedPool : public ChunkPool {
+class PW_ATTRIBUTE_OWNER TypedPool : public ChunkPool {
  public:
   /// Returns the amount of memory needed to allocate ``num_objects``.
   static constexpr size_t SizeNeeded(size_t num_objects);
@@ -66,7 +67,7 @@ class TypedPool : public ChunkPool {
   ///
   /// @param  buffer  The memory to allocate from.
   template <size_t kNumObjects>
-  TypedPool(Buffer<kNumObjects>& buffer)
+  TypedPool(Buffer<kNumObjects>& buffer PW_ATTRIBUTE_LIFETIME_BOUND)
       : ChunkPool(buffer.data, Layout::Of<T>()) {}
 
   /// Construct a ``TypedPool``.
@@ -81,7 +82,8 @@ class TypedPool : public ChunkPool {
   ///
   /// @param  region  The memory to allocate from. Must be large enough to
   ///                 allocate memory for at least one object.
-  TypedPool(ByteSpan region) : ChunkPool(region, Layout::Of<T>()) {}
+  TypedPool(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND)
+      : ChunkPool(region, Layout::Of<T>()) {}
 
   /// Constructs and object from the given `args`
   ///

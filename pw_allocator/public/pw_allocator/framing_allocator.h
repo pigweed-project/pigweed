@@ -124,9 +124,10 @@ struct DefaultFrameErrorHandler final {
 ///
 /// @tparam   ErrorHandler  Invoked when a frame error is encountered.
 template <typename ErrorHandler>
-class BaseFramingAllocator : public ForwardingAllocator {
+class PW_ATTRIBUTE_OWNER BaseFramingAllocator : public ForwardingAllocator {
  protected:
-  constexpr explicit BaseFramingAllocator(Allocator& allocator)
+  constexpr explicit BaseFramingAllocator(Allocator& allocator
+                                          PW_ATTRIBUTE_LIFETIME_BOUND)
       : ForwardingAllocator(allocator) {}
 
   /// Returns the distance between two pointers in bytes.
@@ -365,14 +366,16 @@ class BaseFramingAllocator : public ForwardingAllocator {
 template <typename Prefix,
           typename Suffix = void,
           typename ErrorHandler = internal::DefaultFrameErrorHandler>
-class FramingAllocator : public internal::BaseFramingAllocator<ErrorHandler> {
+class PW_ATTRIBUTE_OWNER FramingAllocator
+    : public internal::BaseFramingAllocator<ErrorHandler> {
  protected:
   using Base = internal::BaseFramingAllocator<ErrorHandler>;
 
   static_assert(!std::is_same_v<Prefix, void> || !std::is_same_v<Suffix, void>,
                 "prefix and suffix types cannot both be null");
 
-  constexpr explicit FramingAllocator(pw::Allocator& allocator)
+  constexpr explicit FramingAllocator(pw::Allocator& allocator
+                                      PW_ATTRIBUTE_LIFETIME_BOUND)
       : Base(allocator) {
     if constexpr (!std::is_same_v<Suffix, void>) {
       // GetUsableLayout is required to validate suffix offsets.

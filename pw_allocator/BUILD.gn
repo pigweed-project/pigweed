@@ -128,6 +128,7 @@ pw_source_set("abstract_allocator") {
   public_deps = [
     ":abstract_deallocator",
     ":pw_allocator",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -147,6 +148,7 @@ pw_source_set("abstract_pool") {
   public_deps = [
     ":abstract_deallocator",
     ":pw_allocator",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -156,6 +158,7 @@ pw_source_set("allocator_as_pool") {
   public_deps = [
     ":abstract_pool",
     ":pw_allocator",
+    dir_pw_preprocessor,
     dir_pw_status,
   ]
   sources = [ "allocator_as_pool.cc" ]
@@ -168,6 +171,7 @@ pw_source_set("async_pool") {
     ":forwarding_pool",
     ":pw_allocator",
     "$dir_pw_async2:pw_async2",
+    dir_pw_preprocessor,
   ]
   sources = [ "async_pool.cc" ]
 }
@@ -181,6 +185,7 @@ pw_source_set("best_fit") {
     "block:detailed_block",
     "bucket:fast_sorted",
     "bucket:sorted",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -200,6 +205,7 @@ pw_source_set("block_allocator") {
     "block:result",
     "block:with_layout",
     dir_pw_bytes,
+    dir_pw_preprocessor,
     dir_pw_result,
     dir_pw_status,
   ]
@@ -214,6 +220,7 @@ pw_source_set("bucket_allocator") {
     ":block_allocator",
     "block:detailed_block",
     "bucket:unordered",
+    dir_pw_preprocessor,
     dir_pw_status,
   ]
 }
@@ -229,6 +236,7 @@ pw_source_set("buddy_allocator") {
     "block:basic",
     "bucket:unordered",
     dir_pw_bytes,
+    dir_pw_preprocessor,
     dir_pw_status,
   ]
   deps = [
@@ -248,6 +256,7 @@ pw_source_set("bump_allocator") {
     ":pw_allocator",
     "$dir_pw_bytes:alignment",
     dir_pw_bytes,
+    dir_pw_preprocessor,
   ]
   sources = [ "bump_allocator.cc" ]
 }
@@ -259,6 +268,7 @@ pw_source_set("chunk_pool") {
     ":abstract_pool",
     ":pw_allocator",
     dir_pw_bytes,
+    dir_pw_preprocessor,
     dir_pw_result,
     dir_pw_status,
   ]
@@ -280,6 +290,7 @@ pw_source_set("dl_allocator") {
     "block:detailed_block",
     "bucket:fast_sorted",
     "bucket:unordered",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -288,6 +299,7 @@ pw_source_set("fallback_allocator") {
   public = [ "public/pw_allocator/fallback_allocator.h" ]
   public_deps = [
     ":pw_allocator",
+    dir_pw_preprocessor,
     dir_pw_result,
     dir_pw_status,
   ]
@@ -303,6 +315,7 @@ pw_source_set("first_fit") {
     ":config",
     "block:detailed_block",
     "bucket:sequenced",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -311,6 +324,7 @@ pw_source_set("forwarding_allocator") {
   public = [ "public/pw_allocator/forwarding_allocator.h" ]
   public_deps = [
     dir_pw_allocator,
+    dir_pw_preprocessor,
     dir_pw_result,
   ]
 }
@@ -320,6 +334,7 @@ pw_source_set("forwarding_pool") {
   public = [ "public/pw_allocator/forwarding_pool.h" ]
   public_deps = [
     dir_pw_allocator,
+    dir_pw_preprocessor,
     dir_pw_result,
   ]
 }
@@ -362,7 +377,10 @@ pw_source_set("freertos_allocator") {
 pw_source_set("freertos_allocator_headers") {
   public_configs = [ ":public_include_path" ]
   public = [ "public/pw_allocator/freertos_allocator.h" ]
-  public_deps = [ ":abstract_allocator" ]
+  public_deps = [
+    ":abstract_allocator",
+    dir_pw_preprocessor,
+  ]
 }
 
 pw_source_set("guarded_allocator") {
@@ -373,6 +391,7 @@ pw_source_set("guarded_allocator") {
     ":pw_allocator",
     ":synchronized_allocator",
     "$dir_pw_sync:borrow",
+    dir_pw_preprocessor,
     dir_pw_result,
   ]
   deps = [
@@ -400,6 +419,7 @@ pw_source_set("libc_allocator") {
   public_deps = [
     ":abstract_allocator",
     ":pw_allocator",
+    dir_pw_preprocessor,
   ]
   sources = [ "libc_allocator.cc" ]
 }
@@ -410,6 +430,7 @@ pw_source_set("null_allocator") {
   public_deps = [
     ":abstract_allocator",
     ":pw_allocator",
+    dir_pw_preprocessor,
   ]
   sources = [ "null_allocator.cc" ]
 }
@@ -422,6 +443,7 @@ pw_source_set("origin_allocator") {
     ":framing_allocator",
     ":pw_allocator",
     "$dir_pw_tokenizer",
+    dir_pw_preprocessor,
   ]
   deps = [ "$dir_pw_assert:check" ]
 }
@@ -441,6 +463,7 @@ pw_source_set("pmr_allocator") {
   public_deps = [
     ":config",
     ":pw_allocator",
+    dir_pw_preprocessor,
     dir_pw_status,
   ]
   sources = [ "pmr_allocator.cc" ]
@@ -456,6 +479,7 @@ pw_source_set("synchronized_allocator") {
     "$dir_pw_sync:borrow",
     "$dir_pw_sync:lock_annotations",
     "$dir_pw_sync:no_lock",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -466,6 +490,7 @@ pw_source_set("tagging_allocator") {
   public_deps = [
     ":framing_allocator",
     "$dir_pw_tokenizer",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -479,6 +504,7 @@ pw_source_set("tlsf_allocator") {
     "block:detailed_block",
     "bucket:fast_sorted",
     "bucket:sorted",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -489,6 +515,7 @@ pw_source_set("tracking_allocator") {
     ":forwarding_allocator",
     ":metrics",
     "$dir_pw_assert:assert",
+    dir_pw_preprocessor,
     dir_pw_status,
   ]
 }
@@ -500,6 +527,7 @@ pw_source_set("typed_pool") {
     ":chunk_pool",
     ":hardening",
     dir_pw_bytes,
+    dir_pw_preprocessor,
   ]
 }
 
@@ -512,6 +540,7 @@ pw_source_set("worst_fit") {
     "block:detailed_block",
     "bucket:fast_sorted",
     "bucket:sorted",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -532,6 +561,7 @@ pw_source_set("testing") {
     ":tracking_allocator",
     "$dir_pw_assert:assert",
     dir_pw_bytes,
+    dir_pw_preprocessor,
     dir_pw_result,
     dir_pw_status,
     dir_pw_unit_test,
@@ -828,6 +858,28 @@ pw_test("libc_allocator_test") {
   sources = [ "libc_allocator_test.cc" ]
 }
 
+pw_test("lifetime_test") {
+  deps = [
+    ":best_fit",
+    ":bump_allocator",
+    ":chunk_pool",
+    ":config",
+    ":origin_allocator",
+    ":pmr_allocator",
+    ":pw_allocator",
+    ":synchronized_allocator",
+    ":tagging_allocator",
+    ":testing",
+    ":tracking_allocator",
+    "$dir_pw_sync:borrow",
+    "$dir_pw_sync:no_lock",
+    "$dir_pw_tokenizer",
+    dir_pw_preprocessor,
+  ]
+  sources = [ "lifetime_test.cc" ]
+  negative_compilation_tests = true
+}
+
 pw_test("metrics_test") {
   deps = [ ":metrics" ]
   sources = [ "metrics_test.cc" ]
@@ -987,6 +1039,7 @@ pw_test_group("tests") {
     ":guarded_allocator_test",
     ":layout_test",
     ":libc_allocator_test",
+    ":lifetime_test",
     ":metrics_test",
     ":null_allocator_test",
     ":origin_allocator_test",

@@ -20,6 +20,7 @@
 #include "pw_allocator/deallocator.h"
 #include "pw_allocator/layout.h"
 #include "pw_assert/assert.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 
 namespace pw::allocator {
@@ -54,7 +55,7 @@ namespace pw::allocator {
 ///   }
 /// }
 /// @endcode
-class ForwardingAllocator : public pw::Allocator {
+class PW_ATTRIBUTE_OWNER ForwardingAllocator : public pw::Allocator {
  protected:
   /// Creates a forwarding allocator without setting its wrapped allocator.
   ///
@@ -85,7 +86,8 @@ class ForwardingAllocator : public pw::Allocator {
   /// @param[in,out] allocator Wrapped allocator to forward requests to. Must
   /// remain valid for the lifetime of this object.
   /// @param[in] capabilities Capabilities exposed by this forwarding allocator.
-  constexpr ForwardingAllocator(pw::Allocator& allocator,
+  constexpr ForwardingAllocator(pw::Allocator& allocator
+                                PW_ATTRIBUTE_LIFETIME_BOUND,
                                 const Capabilities& capabilities) noexcept
       : pw::Allocator(capabilities), allocator_(&allocator) {}
 
@@ -95,7 +97,8 @@ class ForwardingAllocator : public pw::Allocator {
   /// after the allocator being wrapped.
   ///
   /// The allocator must remain valid for the lifetime of this object.
-  constexpr explicit ForwardingAllocator(pw::Allocator& allocator) noexcept
+  constexpr explicit ForwardingAllocator(pw::Allocator& allocator
+                                         PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : ForwardingAllocator(allocator, allocator.capabilities()) {}
 
   /// Sets the allocator being wrapped.

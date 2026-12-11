@@ -20,6 +20,7 @@
 #include "pw_allocator/allocator.h"
 #include "pw_allocator/capability.h"
 #include "pw_allocator/config.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::allocator {
 
@@ -30,7 +31,7 @@ namespace pw::allocator {
 ///
 /// This type isn't instantiated directly, but is provided to make it easier to
 /// define other allocator types.
-class AbstractAllocator
+class PW_ATTRIBUTE_OWNER AbstractAllocator
     : public internal::BasicAbstractDeallocator<pw::Allocator> {
  private:
   using Base = internal::BasicAbstractDeallocator<pw::Allocator>;

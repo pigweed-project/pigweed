@@ -25,6 +25,7 @@
 #include "pw_allocator/shared_ptr.h"
 #include "pw_allocator/unique_ptr.h"
 #include "pw_numeric/checked_arithmetic.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 
 namespace pw {
@@ -40,7 +41,7 @@ class SharedPtr;
 /// The interface makes no guarantees about its implementation. Consumers of the
 /// generic interface must not make any assumptions around allocator behavior,
 /// thread safety, or performance.
-class Allocator : public Deallocator {
+class PW_ATTRIBUTE_OWNER Allocator : public Deallocator {
  public:
   using Fragmentation = allocator::Fragmentation;
 

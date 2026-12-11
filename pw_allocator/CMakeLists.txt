@@ -88,6 +88,7 @@ pw_add_library(pw_allocator.abstract_allocator INTERFACE
   PUBLIC_DEPS
     pw_allocator
     pw_allocator.abstract_deallocator
+    pw_preprocessor
 )
 
 pw_add_library(pw_allocator.abstract_deallocator INTERFACE
@@ -109,6 +110,7 @@ pw_add_library(pw_allocator.abstract_pool INTERFACE
   PUBLIC_DEPS
     pw_allocator
     pw_allocator.abstract_deallocator
+    pw_preprocessor
 )
 
 pw_add_library(pw_allocator.allocator_as_pool STATIC
@@ -119,6 +121,7 @@ pw_add_library(pw_allocator.allocator_as_pool STATIC
   PUBLIC_DEPS
     pw_allocator
     pw_allocator.abstract_pool
+    pw_preprocessor
     pw_status
   SOURCES
     allocator_as_pool.cc
@@ -133,6 +136,7 @@ pw_add_library(pw_allocator.async_pool STATIC
     pw_allocator
     pw_allocator.forwarding_pool
     pw_async2
+    pw_preprocessor
   SOURCES
     async_pool.cc
 )
@@ -148,6 +152,7 @@ pw_add_library(pw_allocator.best_fit INTERFACE
     pw_allocator.bucket.sorted
     pw_allocator.bucket.fast_sorted
     pw_allocator.config
+    pw_preprocessor
 )
 
 pw_add_library(pw_allocator.block_allocator STATIC
@@ -168,6 +173,7 @@ pw_add_library(pw_allocator.block_allocator STATIC
     pw_allocator.hardening
     pw_assert.assert
     pw_bytes
+    pw_preprocessor
     pw_result
     pw_status
   PRIVATE_DEPS
@@ -185,6 +191,7 @@ pw_add_library(pw_allocator.bucket_allocator INTERFACE
     pw_allocator.block_allocator
     pw_allocator.block.detailed_block
     pw_allocator.bucket.unordered
+    pw_preprocessor
     pw_status
 )
 
@@ -200,6 +207,7 @@ pw_add_library(pw_allocator.buddy_allocator STATIC
     pw_allocator.hardening
     pw_bytes
     pw_containers.vector
+    pw_preprocessor
     pw_status
   PRIVATE_DEPS
     pw_allocator
@@ -219,6 +227,7 @@ pw_add_library(pw_allocator.bump_allocator STATIC
     pw_allocator
     pw_allocator.abstract_allocator
     pw_bytes
+    pw_preprocessor
   PRIVATE_DEPS
     pw_bytes.alignment
   SOURCES
@@ -234,6 +243,7 @@ pw_add_library(pw_allocator.chunk_pool STATIC
     pw_allocator
     pw_allocator.abstract_pool
     pw_bytes
+    pw_preprocessor
     pw_result
     pw_status
   PRIVATE_DEPS
@@ -255,6 +265,7 @@ pw_add_library(pw_allocator.dl_allocator INTERFACE
     pw_allocator.bucket.fast_sorted
     pw_allocator.bucket.unordered
     pw_allocator.config
+    pw_preprocessor
     pw_third_party.fuchsia.stdcompat
 )
 
@@ -267,6 +278,7 @@ pw_add_library(pw_allocator.fallback_allocator STATIC
     public
   PUBLIC_DEPS
     pw_allocator
+    pw_preprocessor
     pw_result
     pw_status
   PRIVATE_DEPS
@@ -283,6 +295,7 @@ pw_add_library(pw_allocator.first_fit INTERFACE
     pw_allocator.config
     pw_allocator.block.detailed_block
     pw_allocator.bucket.sequenced
+    pw_preprocessor
 )
 
 pw_add_library(pw_allocator.forwarding_allocator INTERFACE
@@ -292,6 +305,7 @@ pw_add_library(pw_allocator.forwarding_allocator INTERFACE
     public
   PUBLIC_DEPS
     pw_allocator
+    pw_preprocessor
     pw_result
 )
 
@@ -302,6 +316,7 @@ pw_add_library(pw_allocator.forwarding_pool INTERFACE
     public
   PUBLIC_DEPS
     pw_allocator
+    pw_preprocessor
     pw_result
 )
 
@@ -355,6 +370,7 @@ pw_add_library(pw_allocator.freertos_allocator_headers INTERFACE
     public
   PUBLIC_DEPS
     pw_allocator.abstract_allocator
+    pw_preprocessor
 )
 
 pw_add_library(pw_allocator.guarded_allocator STATIC
@@ -366,6 +382,7 @@ pw_add_library(pw_allocator.guarded_allocator STATIC
     pw_allocator
     pw_allocator.framing_allocator
     pw_allocator.synchronized_allocator
+    pw_preprocessor
     pw_result
     pw_sync.borrow
   PRIVATE_DEPS
@@ -398,6 +415,7 @@ pw_add_library(pw_allocator.libc_allocator STATIC
   PUBLIC_DEPS
     pw_allocator
     pw_allocator.abstract_allocator
+    pw_preprocessor
 )
 
 pw_add_library(pw_allocator.null_allocator STATIC
@@ -410,6 +428,7 @@ pw_add_library(pw_allocator.null_allocator STATIC
   PUBLIC_DEPS
     pw_allocator
     pw_allocator.abstract_allocator
+    pw_preprocessor
 )
 
 pw_add_library(pw_allocator.origin_allocator STATIC
@@ -420,6 +439,7 @@ pw_add_library(pw_allocator.origin_allocator STATIC
   PUBLIC_DEPS
     pw_allocator
     pw_allocator.framing_allocator
+    pw_preprocessor
     pw_tokenizer
   SOURCES
     origin_allocator.cc
@@ -445,6 +465,7 @@ pw_add_library(pw_allocator.pmr_allocator STATIC
   PUBLIC_DEPS
     pw_allocator
     pw_allocator.config
+    pw_preprocessor
     pw_status
   SOURCES
     pmr_allocator.cc
@@ -460,6 +481,7 @@ pw_add_library(pw_allocator.synchronized_allocator INTERFACE
   PUBLIC_DEPS
     pw_allocator
     pw_allocator.forwarding_allocator
+    pw_preprocessor
     pw_sync.borrow
     pw_sync.lock_annotations
     pw_sync.no_lock
@@ -473,6 +495,7 @@ pw_add_library(pw_allocator.tagging_allocator STATIC
   PUBLIC_DEPS
     pw_allocator
     pw_allocator.framing_allocator
+    pw_preprocessor
     pw_tokenizer
   SOURCES
     tagging_allocator.cc
@@ -489,6 +512,7 @@ pw_add_library(pw_allocator.tlsf_allocator INTERFACE
     pw_allocator.bucket.sorted
     pw_allocator.bucket.fast_sorted
     pw_allocator.config
+    pw_preprocessor
     pw_third_party.fuchsia.stdcompat
 )
 
@@ -501,6 +525,7 @@ pw_add_library(pw_allocator.tracking_allocator INTERFACE
     pw_allocator.forwarding_allocator
     pw_allocator.metrics
     pw_assert.assert
+    pw_preprocessor
     pw_status
 )
 
@@ -513,6 +538,7 @@ pw_add_library(pw_allocator.typed_pool INTERFACE
     pw_allocator.chunk_pool
     pw_allocator.hardening
     pw_bytes
+    pw_preprocessor
 )
 
 pw_add_library(pw_allocator.worst_fit INTERFACE
@@ -526,6 +552,7 @@ pw_add_library(pw_allocator.worst_fit INTERFACE
     pw_allocator.bucket.sorted
     pw_allocator.bucket.fast_sorted
     pw_allocator.config
+    pw_preprocessor
 )
 
 # Test support
@@ -546,6 +573,7 @@ pw_add_library(pw_allocator.testing INTERFACE
     pw_allocator.tracking_allocator
     pw_assert.assert
     pw_bytes
+    pw_preprocessor
     pw_result
     pw_status
     pw_unit_test
@@ -902,6 +930,31 @@ pw_add_test(pw_allocator.libc_allocator_test
     pw_allocator.libc_allocator
     pw_allocator.testing
     pw_unit_test
+  GROUPS
+    modules
+    pw_allocator
+)
+
+pw_add_test(pw_allocator.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_allocator
+    pw_allocator.best_fit
+    pw_allocator.bump_allocator
+    pw_allocator.chunk_pool
+    pw_allocator.config
+    pw_allocator.origin_allocator
+    pw_allocator.pmr_allocator
+    pw_allocator.synchronized_allocator
+    pw_allocator.tagging_allocator
+    pw_allocator.testing
+    pw_allocator.tracking_allocator
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_preprocessor
+    pw_sync.borrow
+    pw_sync.no_lock
+    pw_tokenizer
   GROUPS
     modules
     pw_allocator

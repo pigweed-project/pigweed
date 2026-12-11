@@ -21,6 +21,7 @@
 #include "pw_allocator/capability.h"
 #include "pw_allocator/layout.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_status/status.h"
 
@@ -32,7 +33,7 @@ namespace pw::allocator {
 ///
 /// The first ``sizeof(void*)`` bytes of each free chunk is used to store a
 /// pointer to the next free chunk, or null for the last free chunk.
-class ChunkPool : public AbstractPool {
+class PW_ATTRIBUTE_OWNER ChunkPool : public AbstractPool {
  public:
   static constexpr Capabilities kCapabilities =
       kImplementsGetRequestedLayout | kImplementsGetUsableLayout |
@@ -47,7 +48,7 @@ class ChunkPool : public AbstractPool {
   ///                     allocate at least one chunk with the given layout.
   /// @param  layout      The size and alignment of the memory to be returned
   ///                     from this pool.
-  ChunkPool(ByteSpan region, const Layout& layout);
+  ChunkPool(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND, const Layout& layout);
 
  protected:
   /// @copydoc Pool::Allocate

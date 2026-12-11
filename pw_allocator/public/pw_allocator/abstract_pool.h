@@ -17,6 +17,7 @@
 #include "pw_allocator/capability.h"
 #include "pw_allocator/layout.h"
 #include "pw_allocator/pool.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::allocator {
 
@@ -26,7 +27,8 @@ namespace pw::allocator {
 ///
 /// This type isn't instantiated directly, but is provided to make it easier to
 /// define other pool types.
-class AbstractPool : public internal::BasicAbstractDeallocator<Pool> {
+class PW_ATTRIBUTE_OWNER AbstractPool
+    : public internal::BasicAbstractDeallocator<Pool> {
  private:
   using Base = internal::BasicAbstractDeallocator<Pool>;
 

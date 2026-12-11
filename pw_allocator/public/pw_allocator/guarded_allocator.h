@@ -24,6 +24,7 @@
 #include "pw_allocator/layout.h"
 #include "pw_allocator/synchronized_allocator.h"
 #include "pw_assert/assert.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_sync/borrow.h"
 #include "pw_sync/no_lock.h"
@@ -63,13 +64,14 @@ struct DefaultGuardErrorHandler final {
 /// before the usable memory is an offset to the value after, which is a magic
 /// value.
 template <typename ErrorHandler>
-class BasicGuardedAllocator
+class PW_ATTRIBUTE_OWNER BasicGuardedAllocator
     : public FramingAllocator<void, size_t, ErrorHandler> {
  private:
   using Base = FramingAllocator<void, size_t, ErrorHandler>;
 
  protected:
-  constexpr explicit BasicGuardedAllocator(pw::Allocator& allocator)
+  constexpr explicit BasicGuardedAllocator(pw::Allocator& allocator
+                                           PW_ATTRIBUTE_LIFETIME_BOUND)
       : Base(allocator) {}
 
   /// @copydoc Allocator::Allocate
@@ -156,11 +158,12 @@ class BasicGuardedAllocator
 template <typename BlockAllocatorType,
           typename LockType = sync::NoLock,
           typename ErrorHandler = internal::DefaultGuardErrorHandler>
-class GuardedAllocator final : public ForwardingAllocator {
+class PW_ATTRIBUTE_OWNER GuardedAllocator final : public ForwardingAllocator {
  public:
   using BlockType = typename BlockAllocatorType::BlockType;
 
-  constexpr explicit GuardedAllocator(BlockAllocatorType& allocator)
+  constexpr explicit GuardedAllocator(BlockAllocatorType& allocator
+                                      PW_ATTRIBUTE_LIFETIME_BOUND)
       : ForwardingAllocator(allocator.capabilities()),
         guarded_(allocator),
         synchronized_(guarded_) {

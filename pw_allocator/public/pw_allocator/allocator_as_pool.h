@@ -19,6 +19,7 @@
 #include "pw_allocator/abstract_pool.h"
 #include "pw_allocator/allocator.h"
 #include "pw_allocator/layout.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_status/status.h"
 
@@ -27,14 +28,15 @@ namespace pw::allocator {
 /// @submodule{pw_allocator,forwarding}
 
 /// Implementation of ``Pool`` that satisfies requests using an ``Allocator``.
-class AllocatorAsPool : public AbstractPool {
+class PW_ATTRIBUTE_OWNER AllocatorAsPool : public AbstractPool {
  public:
   /// Construct a ``Pool`` from an ``Allocator``.
   ///
   /// @param  allocator   The allocator used to create fixed-size allocations.
   /// @param  layout      The size and alignment of the memory to be returned
   ///                     from this pool.
-  AllocatorAsPool(pw::Allocator& allocator, const Layout& layout);
+  AllocatorAsPool(pw::Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND,
+                  const Layout& layout);
 
  protected:
   /// @copydoc Pool::Allocate

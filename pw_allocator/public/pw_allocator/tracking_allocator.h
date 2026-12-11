@@ -53,7 +53,7 @@ static constexpr struct AddTrackingAllocatorAsChild {
 /// tracking allocator cannot account for the overlap in memory usage during
 /// reallocation when it occurs as a "move-and-copy" operation.
 template <typename MetricsType>
-class TrackingAllocator : public ForwardingAllocator {
+class PW_ATTRIBUTE_OWNER TrackingAllocator : public ForwardingAllocator {
  private:
   using Base = ForwardingAllocator;
 
@@ -86,7 +86,7 @@ class TrackingAllocator : public ForwardingAllocator {
   /// remain valid for the lifetime of this object.
   /// @param[in] capabilities Capabilities exposed by this allocator.
   constexpr TrackingAllocator(metric::Token token,
-                              Allocator& allocator,
+                              Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND,
                               const Capabilities& capabilities)
       : TrackingAllocator(token, capabilities) {
     Init(allocator);
@@ -99,7 +99,8 @@ class TrackingAllocator : public ForwardingAllocator {
   /// @param[in,out] allocator Wrapped allocator to forward requests to. Must
   /// remain valid for the lifetime of this object.
   constexpr TrackingAllocator(metric::Token token,
-                              Allocator& allocator) noexcept
+                              Allocator& allocator
+                              PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : TrackingAllocator(token, allocator, allocator.capabilities()) {}
 
   /// Constructs a tracking allocator without setting its wrapped allocator and
@@ -139,7 +140,7 @@ class TrackingAllocator : public ForwardingAllocator {
   /// @pre `groups` must already be initialized, and access to `groups` during
   /// construction and destruction must be externally synchronized.
   constexpr TrackingAllocator(metric::Token token,
-                              Allocator& allocator,
+                              Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND,
                               const Capabilities& capabilities,
                               metric::GroupList& groups)
       : TrackingAllocator(token, capabilities, groups) {
@@ -161,7 +162,7 @@ class TrackingAllocator : public ForwardingAllocator {
   /// another translation unit), and access to `groups` during construction and
   /// destruction must be externally synchronized.
   constexpr TrackingAllocator(metric::Token token,
-                              Allocator& allocator,
+                              Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND,
                               metric::GroupList& groups)
       : TrackingAllocator(token, allocator, allocator.capabilities(), groups) {}
 
@@ -173,7 +174,8 @@ class TrackingAllocator : public ForwardingAllocator {
   /// under. Must remain valid for the lifetime of this object.
   template <typename OtherMetrics>
   constexpr TrackingAllocator(metric::Token token,
-                              TrackingAllocator<OtherMetrics>& parent,
+                              TrackingAllocator<OtherMetrics>& parent
+                              PW_ATTRIBUTE_LIFETIME_BOUND,
                               const AddTrackingAllocatorAsChild&)
       : TrackingAllocator(token, parent, parent.metric_group().children()) {}
 
@@ -190,14 +192,19 @@ class TrackingAllocator : public ForwardingAllocator {
   constexpr void Init(Allocator& allocator);
 
   /// Returns this tracking allocator's metric group.
-  constexpr const metric::Group& metric_group() const {
+  constexpr const metric::Group& metric_group() const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return metrics_.group();
   }
   /// Returns this tracking allocator's mutable metric group.
-  constexpr metric::Group& metric_group() { return metrics_.group(); }
+  constexpr metric::Group& metric_group() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return metrics_.group();
+  }
 
   /// Returns the metrics struct tracked by this allocator.
-  constexpr const MetricsType& metrics() const { return metrics_.metrics(); }
+  constexpr const MetricsType& metrics() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return metrics_.metrics();
+  }
 
   /// Requests to update out-of-band metrics, if any.
   ///

@@ -80,7 +80,7 @@ Result<TransferResource> TransferHandlerAllocator::AllocateHandler(
     return Status::ResourceExhausted();
   }
 
-  Handler& handler_ref = *active_handlers_.back().handler.get();
+  Handler& handler_ref = *active_handlers_.back().handler;
 
   if (!transfer_service_.RegisterHandler(handler_ref)) {
     active_handlers_.pop_back();
@@ -118,7 +118,7 @@ void TransferHandlerAllocator::Close(uint32_t resource_id) {
   if (to_remove == active_handlers_.end()) {
     return;
   }
-  transfer_service_.UnregisterHandler(*to_remove->handler.get());
+  transfer_service_.UnregisterHandler(*to_remove->handler);
   active_handlers_.erase(to_remove);
 }
 

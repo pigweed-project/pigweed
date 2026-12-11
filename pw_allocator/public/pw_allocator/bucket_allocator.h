@@ -24,6 +24,7 @@
 #include "pw_allocator/bucket/unordered.h"
 #include "pw_allocator/layout.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 #include "pw_status/try.h"
 
@@ -60,7 +61,8 @@ using BucketBlock = DetailedBlock<OffsetType, UnorderedItem>;
 /// bucket[4] (implicit) --> block[1024B] --> block[513B] --> NULL
 /// @endcode
 template <typename BlockType = BucketBlock<>>
-class BasicBucketAllocator : public BlockAllocator<BlockType> {
+class PW_ATTRIBUTE_OWNER BasicBucketAllocator
+    : public BlockAllocator<BlockType> {
  private:
   using Base = BlockAllocator<BlockType>;
 
@@ -94,7 +96,8 @@ class BasicBucketAllocator : public BlockAllocator<BlockType> {
 template <typename BlockType = BucketBlock<>,
           size_t kMinInnerSize = 32,
           size_t kNumBuckets = 5>
-class BucketAllocator : public BasicBucketAllocator<BlockType> {
+class PW_ATTRIBUTE_OWNER BucketAllocator
+    : public BasicBucketAllocator<BlockType> {
  private:
   using Base = BasicBucketAllocator<BlockType>;
 
@@ -108,7 +111,8 @@ class BucketAllocator : public BasicBucketAllocator<BlockType> {
   ///                     requests. The region MUST be large enough to fit an
   ///                     aligned block with overhead. It MUST NOT be larger
   ///                     than what is addressable by `OffsetType`.
-  explicit BucketAllocator(ByteSpan region) : BucketAllocator() {
+  explicit BucketAllocator(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND)
+      : BucketAllocator() {
     Base::Init(region);
   }
 

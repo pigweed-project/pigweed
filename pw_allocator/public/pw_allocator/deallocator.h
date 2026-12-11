@@ -23,6 +23,7 @@
 #include "pw_allocator/hardening.h"
 #include "pw_allocator/layout.h"
 #include "pw_assert/assert.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_status/status.h"
 #include "pw_status/status_with_size.h"
@@ -32,7 +33,7 @@ namespace pw {
 /// @submodule{pw_allocator,impl}
 
 /// Abstract interface for releasing memory.
-class Deallocator {
+class PW_ATTRIBUTE_OWNER Deallocator {
  public:
   using Capabilities = allocator::Capabilities;
   using Capability = allocator::Capability;
@@ -40,7 +41,10 @@ class Deallocator {
 
   virtual ~Deallocator() = default;
 
-  constexpr const Capabilities& capabilities() const { return capabilities_; }
+  constexpr const Capabilities& capabilities() const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return capabilities_;
+  }
 
   /// Returns whether a given capability is enabled for this object.
   constexpr bool HasCapability(Capability capability) const {

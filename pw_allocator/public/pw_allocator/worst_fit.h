@@ -26,6 +26,7 @@
 #include "pw_allocator/config.h"
 #include "pw_allocator/layout.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_status/status.h"
 
 namespace pw::allocator {
@@ -46,7 +47,7 @@ using WorstFitBlock = DetailedBlock<OffsetType, GenericFastSortedItem>;
 /// unused fragments, but may also lead to worse fragmentation as those
 /// fragments are more likely to be too small to be useful to other requests.
 template <typename BlockType = WorstFitBlock<uintptr_t>>
-class WorstFitAllocator : public BlockAllocator<BlockType> {
+class PW_ATTRIBUTE_OWNER WorstFitAllocator : public BlockAllocator<BlockType> {
  private:
   using SmallBucket = ReverseSortedBucket<BlockType>;
   using LargeBucket = ReverseFastSortedBucket<BlockType>;
@@ -62,7 +63,9 @@ class WorstFitAllocator : public BlockAllocator<BlockType> {
   /// @param[in]  region      Region of memory to use when satisfying allocation
   ///                         requests. The region MUST be valid as an argument
   ///                         to `BlockType::Init`.
-  WorstFitAllocator(ByteSpan region) { Base::Init(region); }
+  WorstFitAllocator(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND) {
+    Base::Init(region);
+  }
 
  private:
   /// @copydoc BlockAllocator::GetMaxAllocatable

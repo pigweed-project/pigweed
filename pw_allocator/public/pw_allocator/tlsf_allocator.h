@@ -29,6 +29,7 @@
 #include "pw_allocator/internal/bit.h"
 #include "pw_allocator/layout.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_status/status.h"
 
 namespace pw::allocator {
@@ -93,7 +94,7 @@ struct TlsfIndices {
 template <typename BlockType = TlsfBlock<uint32_t>,
           size_t kMinSize = TlsfDefaults::kMinSize,
           size_t kNumShelves = TlsfDefaults::kNumShelves>
-class TlsfAllocator : public BlockAllocator<BlockType> {
+class PW_ATTRIBUTE_OWNER TlsfAllocator : public BlockAllocator<BlockType> {
  private:
   using Base = BlockAllocator<BlockType>;
 
@@ -124,7 +125,8 @@ class TlsfAllocator : public BlockAllocator<BlockType> {
   /// @param[in]  region      Region of memory to use when satisfying allocation
   ///                         requests. The region MUST be valid as an argument
   ///                         to `BlockType::Init`.
-  explicit TlsfAllocator(ByteSpan region) : TlsfAllocator() {
+  explicit TlsfAllocator(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND)
+      : TlsfAllocator() {
     Base::Init(region);
   }
 

@@ -30,6 +30,7 @@
 #include "pw_allocator/layout.h"
 #include "pw_assert/assert.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_status/status.h"
 
@@ -45,7 +46,7 @@ namespace internal {
 ///
 /// This class should not be used directly. Instead, use ``BlockAllocator`` or
 /// one of its specializations.
-class GenericBlockAllocator : public pw::Allocator {
+class PW_ATTRIBUTE_OWNER GenericBlockAllocator : public pw::Allocator {
  public:
   // Not copyable or movable.
   GenericBlockAllocator(const GenericBlockAllocator&) = delete;
@@ -97,7 +98,8 @@ class BlockAllocatorTest;
 /// think pointers returned by that allocator were created by this one, and
 /// report that this allocator can de/reallocate them.
 template <typename BlockType_>
-class BlockAllocator : public internal::GenericBlockAllocator {
+class PW_ATTRIBUTE_OWNER BlockAllocator
+    : public internal::GenericBlockAllocator {
  private:
   using Base = internal::GenericBlockAllocator;
 
@@ -112,7 +114,7 @@ class BlockAllocator : public internal::GenericBlockAllocator {
   ~BlockAllocator() override;
 
   /// Returns a ``Range`` of blocks tracking the memory of this allocator.
-  Range blocks() const { return Range(first_); }
+  Range blocks() const PW_ATTRIBUTE_LIFETIME_BOUND { return Range(first_); }
 
   /// Sets the memory region to be used by this allocator.
   ///

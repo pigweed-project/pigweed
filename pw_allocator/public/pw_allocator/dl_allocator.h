@@ -32,6 +32,7 @@
 #include "pw_assert/assert.h"
 #include "pw_bytes/alignment.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_status/status.h"
 
 namespace pw::allocator {
@@ -56,7 +57,7 @@ using DlBlock = DetailedBlock<OffsetType, GenericFastSortedItem>;
 /// using `UnorderedBucket`. The "large" bins hold a range of sizes a use
 /// `FastSortedBucket` to quickly return best-fit blocks as requested.
 template <typename BlockType = DlBlock<uintptr_t>>
-class DlAllocator : public BlockAllocator<BlockType> {
+class PW_ATTRIBUTE_OWNER DlAllocator : public BlockAllocator<BlockType> {
  private:
   using Base = BlockAllocator<BlockType>;
   using FastBin = UnorderedBucket<BlockType>;
@@ -90,7 +91,9 @@ class DlAllocator : public BlockAllocator<BlockType> {
   /// @param[in]  region      Region of memory to use when satisfying allocation
   ///                         requests. The region MUST be valid as an argument
   ///                         to `BlockType::Init`.
-  DlAllocator(ByteSpan region) : DlAllocator() { Base::Init(region); }
+  DlAllocator(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND) : DlAllocator() {
+    Base::Init(region);
+  }
 
   ~DlAllocator() override { Flush(); }
 

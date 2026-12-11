@@ -20,6 +20,7 @@
 #include "pw_allocator/config.h"
 #include "pw_allocator/framing_allocator.h"
 #include "pw_allocator/unique_ptr.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_tokenizer/tokenize.h"
 
 #if PW_ALLOCATOR_HAS_ATOMICS
@@ -67,12 +68,15 @@ struct SourceLocation {
 /// @note It is up to the caller to decide whether to update the origin when
 /// resizing or reallocating, i.e. whether to track where the original
 /// allocation was made or where the allocation was most recently modified.
-class OriginAllocator : public FramingAllocator<SourceLocation> {
+class PW_ATTRIBUTE_OWNER OriginAllocator
+    : public FramingAllocator<SourceLocation> {
  private:
   using Base = FramingAllocator<SourceLocation>;
 
  public:
-  constexpr explicit OriginAllocator(Allocator& allocator) : Base(allocator) {}
+  constexpr explicit OriginAllocator(Allocator& allocator
+                                     PW_ATTRIBUTE_LIFETIME_BOUND)
+      : Base(allocator) {}
 
   /// Returns the source location that made the given allocation.
   ///
@@ -111,7 +115,8 @@ class OriginAllocator : public FramingAllocator<SourceLocation> {
   ///     alloc.SetOrigin(PW_ALLOCATOR_ORIGIN(), alloc.New<T>(args...));
   /// @endcode
   template <typename T>
-  [[nodiscard]] T* SetOrigin(SourceLocation origin, T* ptr) {
+  [[nodiscard]] T* SetOrigin(SourceLocation origin,
+                             T* ptr PW_ATTRIBUTE_LIFETIME_BOUND) {
     DoSetOrigin(origin, const_cast<std::remove_cv_t<T>*>(ptr));
     return ptr;
   }

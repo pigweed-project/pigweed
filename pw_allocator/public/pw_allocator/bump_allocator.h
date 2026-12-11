@@ -20,6 +20,7 @@
 #include "pw_allocator/capability.h"
 #include "pw_allocator/unique_ptr.h"
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::allocator {
 namespace internal {
@@ -72,7 +73,7 @@ class Owned : public GenericOwned {
 /// `MakeUnique` are NOT called. To have these destructors invoked, you can
 /// allocate "owned" objects using `NewOwned` and `MakeUniqueOwned`. This adds a
 /// small amount of overhead to the allocation.
-class BumpAllocator : public AbstractAllocator {
+class PW_ATTRIBUTE_OWNER BumpAllocator : public AbstractAllocator {
  public:
   static constexpr Capabilities kCapabilities = kSkipsDestroy;
 
@@ -80,7 +81,10 @@ class BumpAllocator : public AbstractAllocator {
   constexpr BumpAllocator() : AbstractAllocator(kCapabilities) {}
 
   /// Constructs a BumpAllocator and initializes it.
-  explicit BumpAllocator(ByteSpan region) : BumpAllocator() { Init(region); }
+  explicit BumpAllocator(ByteSpan region PW_ATTRIBUTE_LIFETIME_BOUND)
+      : BumpAllocator() {
+    Init(region);
+  }
 
   ~BumpAllocator() override { Reset(); }
 
@@ -100,7 +104,7 @@ class BumpAllocator : public AbstractAllocator {
   ///
   /// @param[in]  args        Arguments passed to the object constructor.
   template <typename T, int&... kExplicitGuard, typename... Args>
-  T* NewOwned(Args&&... args);
+  T* NewOwned(Args&&... args) PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Constructs and object of type `T` from the given `args`, and wraps it in a
   /// `UniquePtr`

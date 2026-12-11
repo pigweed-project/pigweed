@@ -15,6 +15,7 @@
 
 #include "pw_allocator/allocator.h"
 #include "pw_allocator/framing_allocator.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_tokenizer/tokenize.h"
 
 namespace pw::allocator {
@@ -22,13 +23,14 @@ namespace pw::allocator {
 /// A FramingAllocator that stores "tag" tokens with each allocation.
 ///
 /// This can aid in attribution when debugging.
-class TaggingAllocator : public FramingAllocator<pw::tokenizer::Token> {
+class PW_ATTRIBUTE_OWNER TaggingAllocator
+    : public FramingAllocator<pw::tokenizer::Token> {
  private:
   using Base = FramingAllocator<pw::tokenizer::Token>;
 
  public:
   constexpr TaggingAllocator(pw::tokenizer::Token default_token,
-                             Allocator& allocator)
+                             Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND)
       : Base(allocator), default_token_(default_token) {}
 
   /// Returns the token associated with the given allocation. Pointer must be to

@@ -18,6 +18,7 @@
 
 #include "pw_allocator/allocator.h"
 #include "pw_allocator/layout.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_status/status.h"
 
@@ -29,13 +30,14 @@ namespace pw::allocator {
 /// attempt to allocate memory will first be handled by the primary allocator.
 /// If it cannot allocate memory, e.g. because it is out of memory, the
 /// secondary alloator will try to allocate memory instead.
-class FallbackAllocator : public pw::Allocator {
+class PW_ATTRIBUTE_OWNER FallbackAllocator : public pw::Allocator {
  public:
   /// Constructor.
   ///
   /// @param[in]  primary     Allocator tried first. Must implement `Query`.
   /// @param[in]  secondary   Allocator tried if `primary` fails a request.
-  FallbackAllocator(pw::Allocator& primary, pw::Allocator& secondary);
+  FallbackAllocator(pw::Allocator& primary PW_ATTRIBUTE_LIFETIME_BOUND,
+                    pw::Allocator& secondary PW_ATTRIBUTE_LIFETIME_BOUND);
 
   // Accessors
 
