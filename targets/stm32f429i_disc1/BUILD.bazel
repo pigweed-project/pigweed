@@ -28,6 +28,7 @@ licenses(["notice"])
 platform(
     name = "stm32f429i_baremetal",
     constraint_values = [
+        "//pw_atomic:uniprocessor_compatible",
         "//pw_interrupt_cortex_m:compatible",
         "//pw_malloc:bucket_allocator_backend",
         "//pw_rpc:use_global_mutex_false",

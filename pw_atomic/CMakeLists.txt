@@ -26,9 +26,10 @@ pw_add_library(pw_atomic.config INTERFACE
 )
 
 # Uniprocessor-only software `__atomic_*` library using local `PRIMASK`
-# interrupt masking (not SMP-safe). Intended for single-core ARMv6-M targets
-# (`cortex-m0` / `cortex-m0plus`) that lack hardware `LDREX`/`STREX`
-# instructions. Requires defining `PW_ATOMIC_CONFIG_SMP=0`.
+# interrupt masking (not SMP-safe). Provides 1/2/4/8-byte helpers on
+# single-core ARMv6-M targets (lacking `LDREX`/`STREX`) and 8-byte plus generic
+# helpers on single-core ARMv7-M/v7E-M/v8-M targets (lacking 64-bit
+# `LDREXD`/`STREXD`). Requires defining `PW_ATOMIC_CONFIG_SMP=0`.
 pw_add_library(pw_atomic.atomic_cortex_m_single_core STATIC
   PRIVATE_DEPS
     pw_atomic.config

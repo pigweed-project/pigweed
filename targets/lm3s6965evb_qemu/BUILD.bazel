@@ -52,6 +52,7 @@ cc_library(
 platform(
     name = "lm3s6965evb_qemu",
     constraint_values = [
+        "//pw_atomic:uniprocessor_compatible",
         "//pw_build/constraints/arm:cortex-m3",
         "//pw_interrupt_cortex_m:compatible",
         "//pw_rpc:use_global_mutex_false",
@@ -169,6 +170,7 @@ cc_library(
 platform(
     name = "lm3s6965evb_freertos",
     constraint_values = [
+        "//pw_atomic:uniprocessor_compatible",
         "//pw_build/constraints/arm:cortex-m3",
         "@platforms//cpu:armv7-m",
         "@platforms//os:none",

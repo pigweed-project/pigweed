@@ -19,6 +19,7 @@ package(default_visibility = ["//:__subpackages__"])
 platform(
     name = "nrf52833",
     constraint_values = [
+        "//pw_atomic:uniprocessor_compatible",
         "//pw_build/constraints/arm:cortex-m0",
         "@platforms//cpu:armv6-m",
         "@platforms//os:none",

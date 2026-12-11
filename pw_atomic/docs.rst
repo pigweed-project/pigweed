@@ -27,9 +27,10 @@ alias while downstream consumers migrate):
 - **ARMv7-M, ARMv7E-M, and ARMv8-M (Cortex-M3 / M4 / M7 / M23 / M33 / M55 /
   M85)**: Compilers lower 1-, 2-, and 4-byte atomics inline using hardware
   ``LDREX``/``STREX`` instructions, so ``atomic_cortex_m_single_core`` is not
-  needed for 32-bit or narrower atomics. In Bazel,
-  ``//pw_atomic:atomic_cortex_m_single_core`` is intentionally restricted to
-  ``cortex-m0`` and ``cortex-m0plus``.
+  needed for 32-bit or narrower atomics. Because these architectures still lack
+  64-bit hardware exclusive instructions (``LDREXD``/``STREXD``),
+  ``atomic_cortex_m_single_core`` provides 8-byte and generic ``__atomic_*``
+  helpers for single-core targets.
 
 .. warning::
 

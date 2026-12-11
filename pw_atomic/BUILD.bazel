@@ -12,9 +12,11 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
+load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//pw_build:compatibility.bzl", "boolean_constraint_value", "incompatible_with_mcu")
+load("//pw_build/constraints/arm:lists.bzl", "ALL_CORTEX_M_CPUS")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -38,16 +40,16 @@ label_flag(
 )
 
 # Uniprocessor-only software `__atomic_*` library using local `PRIMASK`
-# interrupt masking (not SMP-safe). Restricted to ARMv6-M (`cortex-m0` /
-# `cortex-m0plus`), which lacks hardware `LDREX`/`STREX` instructions, on
-# platforms declaring `//pw_atomic:uniprocessor_compatible`.
+# interrupt masking (not SMP-safe). Supported on all Arm Cortex-M architectures
+# (1/2/4/8-byte helpers on ARMv6-M; 8-byte and generic helpers on ARMv7-M,
+# ARMv7E-M, and ARMv8-M, which lack hardware 64-bit `LDREXD`/`STREXD`
+# instructions) for platforms declaring `//pw_atomic:uniprocessor_compatible`.
 cc_library(
     name = "atomic_cortex_m_single_core",
     srcs = ["atomic_cortex_m_single_core.c"],
     local_defines = ["_PW_ATOMIC_BAZEL_UNIPROCESSOR_COMPATIBLE=1"],
-    target_compatible_with = [":uniprocessor_compatible"] + select({
-        "//pw_build/constraints/arm:cortex-m0": [],
-        "//pw_build/constraints/arm:cortex-m0plus": [],
+    target_compatible_with = [":uniprocessor_compatible"] + selects.with_or({
+        ALL_CORTEX_M_CPUS: [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [

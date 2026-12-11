@@ -35,6 +35,7 @@ platform(
     constraint_values = [
         ":compatible",
         ":freertos_config_cv",
+        "//pw_atomic:uniprocessor_compatible",
         "//pw_build/constraints/arm:cortex-m3",
         "//pw_build/constraints/rtos:freertos",
         "//pw_build/constraints/rust:no_std",
