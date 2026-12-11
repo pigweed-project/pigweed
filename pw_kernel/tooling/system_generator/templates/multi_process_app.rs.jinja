@@ -35,11 +35,10 @@ static APP_ENTRY_TABLE: [unsafe extern "C" fn() -> !; {{ app.processes | length 
 
 #[entry]
 fn main(index: usize) {
-    assert!(index < APP_ENTRY_TABLE.len());
-
-    unsafe {
-        APP_ENTRY_TABLE[index]();
-    }
+    let Some(entry) = APP_ENTRY_TABLE.get(index) else {
+        pw_assert::panic!("Invalid process index {}", index as usize);
+    };
+    unsafe { entry() }
 }
 
 #[panic_handler]

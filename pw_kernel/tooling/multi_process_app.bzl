@@ -48,6 +48,7 @@ _multi_process_app = rule(
         "_entry_deps": attr.label_list(
             doc = "Dependencies of the generated entry point.",
             default = [
+                "@pigweed//pw_assert/rust:pw_assert",
                 "@pigweed//pw_kernel/userspace",
                 "@pigweed//pw_kernel/syscall:syscall_user",
                 "@pigweed//pw_status/rust:pw_status",
