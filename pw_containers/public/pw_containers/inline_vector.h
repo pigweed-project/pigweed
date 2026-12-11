@@ -21,13 +21,14 @@
 
 #include "pw_containers/internal/generic_vector.h"
 #include "pw_containers/internal/raw_storage.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 namespace containers::internal {
 
 // Forward declarations.
 template <typename T, typename SizeType, size_t kCapacity>
-class BasicInlineVectorImpl;
+class PW_ATTRIBUTE_OWNER BasicInlineVectorImpl;
 
 }  // namespace containers::internal
 
@@ -273,8 +274,10 @@ class BasicInlineVectorImpl<ValueType, SizeType, kGenericSized>
   // provided in the derived class from which this instance was constructed. To
   // access the data, down-cast this to a known max size specialization, and
   // return the RawStorage's data, which is the same for all sizes.
-  pointer data() noexcept { return static_cast<Derived<0>*>(this)->data(); }
-  const_pointer data() const noexcept {
+  pointer data() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return static_cast<Derived<0>*>(this)->data();
+  }
+  const_pointer data() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return static_cast<const Derived<0>*>(this)->data();
   }
 

@@ -62,7 +62,7 @@ struct VectorStorage;
 // or `delete`. When working with dynamic allocation, prefer use of
 // `std::vector` instead.
 template <typename T, size_t kMaxSize = vector_impl::kGeneric>
-class Vector
+class PW_ATTRIBUTE_OWNER Vector
     : public VectorStorage<T, kMaxSize, std::is_trivially_destructible_v<T>> {
  private:
   using Base = VectorStorage<T, kMaxSize, std::is_trivially_destructible_v<T>>;
@@ -269,7 +269,7 @@ struct VectorStorage<T, kMaxSize, false>
 // NOTE: this size-polymorphic base class must not be used inside of
 // ``std::unique_ptr`` or ``delete``.
 template <typename T>
-class Vector<T, vector_impl::kGeneric> {
+class PW_ATTRIBUTE_OWNER Vector<T, vector_impl::kGeneric> {
  public:
   using value_type = T;
 
@@ -331,59 +331,83 @@ class Vector<T, vector_impl::kGeneric> {
 
   // Access
 
-  reference at(size_t index) {
+  reference at(size_t index) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(index < size());
     return data()[index];
   }
-  const_reference at(size_t index) const {
+  const_reference at(size_t index) const PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(index < size());
     return data()[index];
   }
 
-  reference operator[](size_t index) {
+  reference operator[](size_t index) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(index < size());
     return data()[index];
   }
-  const_reference operator[](size_t index) const {
+  const_reference operator[](size_t index) const PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(index < size());
     return data()[index];
   }
 
-  reference front() { return data()[0]; }
-  const_reference front() const { return data()[0]; }
+  reference front() PW_ATTRIBUTE_LIFETIME_BOUND { return data()[0]; }
+  const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return data()[0];
+  }
 
-  reference back() { return data()[size() - 1]; }
-  const_reference back() const { return data()[size() - 1]; }
+  reference back() PW_ATTRIBUTE_LIFETIME_BOUND { return data()[size() - 1]; }
+  const_reference back() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return data()[size() - 1];
+  }
 
   // The underlying data is not part of the generic-length vector class. It is
   // provided in the derived class from which this instance was constructed. To
   // access the data, down-cast this to a Vector with a known max size, and
   // return a pointer to the start of the array, which is the same for all
   // vectors with explicit max size.
-  T* data() noexcept { return static_cast<Vector<T, 0>*>(this)->array(); }
-  const T* data() const noexcept {
+  T* data() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return static_cast<Vector<T, 0>*>(this)->array();
+  }
+  const T* data() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return static_cast<const Vector<T, 0>*>(this)->array();
   }
 
   // Iterate
 
-  iterator begin() noexcept { return &data()[0]; }
-  const_iterator begin() const noexcept { return &data()[0]; }
-  const_iterator cbegin() const noexcept { return &data()[0]; }
+  iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND { return &data()[0]; }
+  const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return &data()[0];
+  }
+  const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return &data()[0];
+  }
 
-  iterator end() noexcept { return &data()[size()]; }
-  const_iterator end() const noexcept { return &data()[size()]; }
-  const_iterator cend() const noexcept { return &data()[size()]; }
+  iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return &data()[size()];
+  }
+  const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return &data()[size()];
+  }
+  const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return &data()[size()];
+  }
 
-  reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
-  const_reverse_iterator rbegin() const { return reverse_iterator(end()); }
-  const_reverse_iterator crbegin() const noexcept {
+  reverse_iterator rbegin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(end());
+  }
+  const_reverse_iterator rbegin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(end());
+  }
+  const_reverse_iterator crbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return reverse_iterator(cend());
   }
 
-  reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
-  const_reverse_iterator rend() const { return reverse_iterator(begin()); }
-  const_reverse_iterator crend() const noexcept {
+  reverse_iterator rend() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(begin());
+  }
+  const_reverse_iterator rend() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(begin());
+  }
+  const_reverse_iterator crend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return reverse_iterator(cbegin());
   }
 
@@ -408,32 +432,39 @@ class Vector<T, vector_impl::kGeneric> {
 
   void clear() noexcept;
 
-  iterator insert(const_iterator position, size_type count, const T& value);
+  iterator insert(const_iterator position, size_type count, const T& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
-  iterator insert(const_iterator position, const T& value) {
+  iterator insert(const_iterator position, const T& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return insert(position, 1, value);
   }
 
-  iterator insert(const_iterator position, T&& value);
+  iterator insert(const_iterator position, T&& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   template <
       typename Iterator,
       int&... ExplicitArgumentBarrier,
       typename = std::enable_if_t<vector_impl::IsIterator<Iterator>::value>>
-  iterator insert(const_iterator position, Iterator first, Iterator last) {
+  iterator insert(const_iterator position, Iterator first, Iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return InsertFrom(position, first, last);
   }
 
-  iterator insert(const_iterator position, std::initializer_list<T> list) {
+  iterator insert(const_iterator position, std::initializer_list<T> list)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return insert(position, list.begin(), list.end());
   }
 
   template <typename... Args>
-  iterator emplace(const_iterator position, Args&&... args);
+  iterator emplace(const_iterator position, Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
-  iterator erase(const_iterator first, const_iterator last);
+  iterator erase(const_iterator first, const_iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
-  iterator erase(const_iterator position) {
+  iterator erase(const_iterator position) PW_ATTRIBUTE_LIFETIME_BOUND {
     return erase(position, position + 1);
   }
 

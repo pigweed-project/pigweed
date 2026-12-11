@@ -29,6 +29,7 @@
 #include "pw_containers/internal/traits.h"
 #include "pw_containers/ptr_iterator.h"
 #include "pw_numeric/checked_arithmetic.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::containers::internal {
 
@@ -40,7 +41,7 @@ namespace pw::containers::internal {
 /// @tparam SizeType Type for the size and capacity members. Determines the
 ///     maximum capacity of the vector.
 template <typename SizeType>
-class GenericVectorBase {
+class PW_ATTRIBUTE_OWNER GenericVectorBase {
  public:
   using size_type = SizeType;
 
@@ -96,7 +97,7 @@ class GenericVectorBase {
 /// Uses CRTP to access the underlying array and handle potentially resizing it.
 /// Extended by pw::InlineVector and pw::DynamicVector.
 template <typename Derived, typename ValueType, typename SizeType>
-class GenericVector : public GenericVectorBase<SizeType> {
+class PW_ATTRIBUTE_OWNER GenericVector : public GenericVectorBase<SizeType> {
  private:
   using Base = GenericVectorBase<SizeType>;
 
@@ -154,7 +155,7 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///
   /// @param index The index of the element to access.
   /// @return Reference to the element.
-  constexpr reference at(size_type index) {
+  constexpr reference at(size_type index) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(index < size());
     return data()[index];
   }
@@ -166,7 +167,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///
   /// @param index The index of the element to access.
   /// @return Const reference to the element.
-  constexpr const_reference at(size_type index) const {
+  constexpr const_reference at(size_type index) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(index < size());
     return data()[index];
   }
@@ -175,7 +177,7 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///
   /// @param index The index of the element to access.
   /// @return Reference to the element.
-  constexpr reference operator[](size_type index) {
+  constexpr reference operator[](size_type index) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(index < size());
     return data()[index];
   }
@@ -184,86 +186,107 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///
   /// @param index The index of the element to access.
   /// @return Const reference to the element.
-  constexpr const_reference operator[](size_type index) const {
+  constexpr const_reference operator[](size_type index) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(index < size());
     return data()[index];
   }
 
   /// Returns a reference to the first element in the vector.
-  constexpr reference front() {
+  constexpr reference front() PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return data()[0];
   }
 
   /// Returns a const reference to the first element in the vector.
-  constexpr const_reference front() const {
+  constexpr const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return data()[0];
   }
 
   /// Returns a reference to the last element in the vector.
-  constexpr reference back() {
+  constexpr reference back() PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return data()[size() - 1];
   }
 
   /// Returns a const reference to the last element in the vector.
-  constexpr const_reference back() const {
+  constexpr const_reference back() const PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return data()[size() - 1];
   }
 
   /// Provides access to the valid data in a contiguous form.
-  constexpr pointer data() noexcept { return derived().data(); }
-  constexpr const_pointer data() const noexcept { return derived().data(); }
+  constexpr pointer data() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return derived().data();
+  }
+  constexpr const_pointer data() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return derived().data();
+  }
 
   // Iterate
 
   /// Returns an iterator to the beginning of the vector.
-  constexpr iterator begin() noexcept { return iterator(data()); }
+  constexpr iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(data());
+  }
 
   /// Returns a const iterator to the beginning of the vector.
-  constexpr const_iterator begin() const noexcept { return cbegin(); }
+  constexpr const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cbegin();
+  }
 
   /// Returns a const iterator to the beginning of the vector.
-  constexpr const_iterator cbegin() const noexcept {
+  constexpr const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(data());
   }
 
   /// Returns an iterator to the end of the vector.
-  constexpr iterator end() noexcept { return iterator(data() + size()); }
+  constexpr iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(data() + size());
+  }
 
   /// Returns a const iterator to the end of the vector.
-  constexpr const_iterator end() const noexcept { return cend(); }
+  constexpr const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cend();
+  }
 
   /// Returns a const iterator to the end of the vector.
-  constexpr const_iterator cend() const noexcept {
+  constexpr const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(data() + size());
   }
 
   /// Returns a reverse iterator to the beginning of the reversed vector.
-  constexpr reverse_iterator rbegin() noexcept {
+  constexpr reverse_iterator rbegin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return reverse_iterator(end());
   }
 
   /// Returns a const reverse iterator to the beginning of the reversed vector.
-  constexpr const_reverse_iterator rbegin() const noexcept { return crbegin(); }
+  constexpr const_reverse_iterator rbegin() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return crbegin();
+  }
 
   /// Returns a const reverse iterator to the beginning of the reversed vector.
-  constexpr const_reverse_iterator crbegin() const noexcept {
+  constexpr const_reverse_iterator crbegin() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(cend());
   }
 
   /// Returns a reverse iterator to the end of the reversed vector.
-  constexpr reverse_iterator rend() noexcept {
+  constexpr reverse_iterator rend() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return reverse_iterator(begin());
   }
 
   /// Returns a const reverse iterator to the end of the reversed vector.
-  constexpr const_reverse_iterator rend() const noexcept { return crend(); }
+  constexpr const_reverse_iterator rend() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return crend();
+  }
 
   /// Returns a const reverse iterator to the end of the reversed vector.
-  constexpr const_reverse_iterator crend() const noexcept {
+  constexpr const_reverse_iterator crend() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(cbegin());
   }
 
@@ -276,11 +299,14 @@ class GenericVector : public GenericVectorBase<SizeType> {
   }
 
   /// Erases the item at `pos`, which must be a dereferenceable iterator.
-  iterator erase(const_iterator pos) { return erase(pos, pos + 1); }
+  iterator erase(const_iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return erase(pos, pos + 1);
+  }
 
   /// Erases the items in the range `[first, last)`. Does nothing if `first ==
   /// last`.
-  iterator erase(const_iterator first, const_iterator last);
+  iterator erase(const_iterator first, const_iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends the given element `value` to the end of the vector.
   ///
@@ -318,7 +344,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///
   /// @returns an iterator to the emplaced item.
   template <typename... Args>
-  iterator emplace(const_iterator pos, Args&&... args) {
+  iterator emplace(const_iterator pos, Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result =
         try_emplace(pos, std::forward<Args>(args)...);
     PW_ASSERT(result.has_value());
@@ -328,7 +355,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   /// Inserts a copy of an item at `pos`. Crashes if the item cannot fit.
   ///
   /// @returns an iterator to the inserted item.
-  iterator insert(const_iterator pos, const value_type& value) {
+  iterator insert(const_iterator pos, const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result = try_insert(pos, value);
     PW_ASSERT(result.has_value());
     return *result;
@@ -338,7 +366,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   /// fit.
   ///
   /// @returns an iterator to the inserted item.
-  iterator insert(const_iterator pos, value_type&& value) {
+  iterator insert(const_iterator pos, value_type&& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result = try_insert(pos, std::move(value));
     PW_ASSERT(result.has_value());
     return *result;
@@ -348,9 +377,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   /// fit.
   ///
   /// @returns an iterator to the first inserted item.
-  iterator insert(const_iterator pos,
-                  size_type count,
-                  const value_type& value) {
+  iterator insert(const_iterator pos, size_type count, const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result = try_insert(pos, count, value);
     PW_ASSERT(result.has_value());
     return *result;
@@ -362,12 +390,14 @@ class GenericVector : public GenericVectorBase<SizeType> {
   /// @returns an iterator to the first inserted item.
   template <typename InputIt,
             typename = containers::internal::EnableIfInputIterator<InputIt>>
-  iterator insert(const_iterator pos, InputIt first, InputIt last);
+  iterator insert(const_iterator pos, InputIt first, InputIt last)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Inserts an initializer list at `pos`. Crashes if the items cannot fit.
   ///
   /// @returns an iterator to the first inserted item.
-  iterator insert(const_iterator pos, std::initializer_list<value_type> ilist) {
+  iterator insert(const_iterator pos, std::initializer_list<value_type> ilist)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result = try_insert(pos, ilist);
     PW_ASSERT(result.has_value());
     return *result;
@@ -435,7 +465,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///          left unchanged.
   template <typename... Args>
   [[nodiscard]] std::optional<iterator> try_emplace(const_iterator pos,
-                                                    Args&&... args);
+                                                    Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Tries to insert a copy of an item at `pos`.
   ///
@@ -443,7 +474,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///          accommodate the item, returns `std::nullopt` and the container is
   ///          left unchanged.
   [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
-                                                   const value_type& value) {
+                                                   const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return try_emplace(pos, value);
   }
 
@@ -453,7 +485,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///          accommodate the item, returns `std::nullopt` and the container is
   ///          left unchanged.
   [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
-                                                   value_type&& value) {
+                                                   value_type&& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return try_emplace(pos, std::move(value));
   }
 
@@ -464,7 +497,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///          container is left unchanged.
   [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
                                                    size_type count,
-                                                   const value_type& value);
+                                                   const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Tries to insert the contents of an iterator at `pos`.
   ///
@@ -475,7 +509,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
             typename = containers::internal::EnableIfForwardIterator<ForwardIt>>
   [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
                                                    ForwardIt first,
-                                                   ForwardIt last);
+                                                   ForwardIt last)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Tries to insert an initializer list at `pos`.
   ///
@@ -483,7 +518,8 @@ class GenericVector : public GenericVectorBase<SizeType> {
   ///          to accommodate the items, returns `std::nullopt` and the
   ///          container is left unchanged.
   [[nodiscard]] std::optional<iterator> try_insert(
-      const_iterator pos, std::initializer_list<value_type> ilist) {
+      const_iterator pos, std::initializer_list<value_type> ilist)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return try_insert(pos, ilist.begin(), ilist.end());
   }
 

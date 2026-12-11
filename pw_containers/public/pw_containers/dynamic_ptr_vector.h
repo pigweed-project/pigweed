@@ -24,6 +24,7 @@
 #include "pw_allocator/unique_ptr.h"
 #include "pw_assert/assert.h"
 #include "pw_containers/dynamic_vector.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -52,7 +53,7 @@ namespace pw {
 /// hold a pointer to an allocated buffer.
 ///
 template <typename T, typename SizeType = uint16_t>
-class DynamicPtrVector {
+class PW_ATTRIBUTE_OWNER DynamicPtrVector {
  public:
   using value_type = T;
   using size_type = SizeType;
@@ -66,7 +67,7 @@ class DynamicPtrVector {
  private:
   // Iterator that automatically dereferences the pointer.
   template <bool kIsConst>
-  class Iterator {
+  class PW_ATTRIBUTE_VIEW Iterator {
    public:
     using iterator_category = std::random_access_iterator_tag;
     using value_type = T;
@@ -103,13 +104,16 @@ class DynamicPtrVector {
       it_ -= n;
       return *this;
     }
-    friend Iterator operator+(Iterator it, difference_type n) {
+    friend Iterator operator+(Iterator it PW_ATTRIBUTE_LIFETIME_BOUND,
+                              difference_type n) {
       return Iterator(it.it_ + n);
     }
-    friend Iterator operator+(difference_type n, Iterator it) {
+    friend Iterator operator+(difference_type n,
+                              Iterator it PW_ATTRIBUTE_LIFETIME_BOUND) {
       return Iterator(it.it_ + n);
     }
-    friend Iterator operator-(Iterator it, difference_type n) {
+    friend Iterator operator-(Iterator it PW_ATTRIBUTE_LIFETIME_BOUND,
+                              difference_type n) {
       return Iterator(it.it_ - n);
     }
     friend difference_type operator-(Iterator lhs, Iterator rhs) {
@@ -156,7 +160,8 @@ class DynamicPtrVector {
   using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
   /// Constructs an empty `DynamicPtrVector` using the provided allocator.
-  explicit constexpr DynamicPtrVector(Allocator& allocator)
+  explicit constexpr DynamicPtrVector(Allocator& allocator
+                                      PW_ATTRIBUTE_LIFETIME_BOUND)
       : vector_(allocator) {}
 
   ~DynamicPtrVector() { clear(); }
@@ -173,25 +178,39 @@ class DynamicPtrVector {
 
   // Iterators
 
-  iterator begin() { return iterator(vector_.begin()); }
-  const_iterator begin() const { return const_iterator(vector_.begin()); }
-  const_iterator cbegin() const { return begin(); }
+  iterator begin() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(vector_.begin());
+  }
+  const_iterator begin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(vector_.begin());
+  }
+  const_iterator cbegin() const PW_ATTRIBUTE_LIFETIME_BOUND { return begin(); }
 
-  iterator end() { return iterator(vector_.end()); }
-  const_iterator end() const { return const_iterator(vector_.end()); }
-  const_iterator cend() const { return end(); }
+  iterator end() PW_ATTRIBUTE_LIFETIME_BOUND { return iterator(vector_.end()); }
+  const_iterator end() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(vector_.end());
+  }
+  const_iterator cend() const PW_ATTRIBUTE_LIFETIME_BOUND { return end(); }
 
-  reverse_iterator rbegin() { return reverse_iterator(end()); }
-  const_reverse_iterator rbegin() const {
+  reverse_iterator rbegin() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(end());
+  }
+  const_reverse_iterator rbegin() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(end());
   }
-  const_reverse_iterator crbegin() const { return rbegin(); }
+  const_reverse_iterator crbegin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rbegin();
+  }
 
-  reverse_iterator rend() { return reverse_iterator(begin()); }
-  const_reverse_iterator rend() const {
+  reverse_iterator rend() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(begin());
+  }
+  const_reverse_iterator rend() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(begin());
   }
-  const_reverse_iterator crend() const { return rend(); }
+  const_reverse_iterator crend() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rend();
+  }
 
   // Capacity
 
@@ -226,22 +245,36 @@ class DynamicPtrVector {
 
   // Element access
 
-  reference operator[](size_type pos) { return *vector_[pos]; }
-  const_reference operator[](size_type pos) const { return *vector_[pos]; }
+  reference operator[](size_type pos) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *vector_[pos];
+  }
+  const_reference operator[](size_type pos) const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *vector_[pos];
+  }
 
-  reference at(size_type pos) { return *vector_.at(pos); }
-  const_reference at(size_type pos) const { return *vector_.at(pos); }
+  reference at(size_type pos) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *vector_.at(pos);
+  }
+  const_reference at(size_type pos) const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *vector_.at(pos);
+  }
 
-  reference front() { return *vector_.front(); }
-  const_reference front() const { return *vector_.front(); }
+  reference front() PW_ATTRIBUTE_LIFETIME_BOUND { return *vector_.front(); }
+  const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *vector_.front();
+  }
 
-  reference back() { return *vector_.back(); }
-  const_reference back() const { return *vector_.back(); }
+  reference back() PW_ATTRIBUTE_LIFETIME_BOUND { return *vector_.back(); }
+  const_reference back() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *vector_.back();
+  }
 
   /// Returns a pointer to the underlying array of pointers.
   /// Note: This returns `T**`, not `T*`.
-  T* const* data() { return vector_.data(); }
-  const T* const* data() const { return vector_.data(); }
+  T* const* data() PW_ATTRIBUTE_LIFETIME_BOUND { return vector_.data(); }
+  const T* const* data() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return vector_.data();
+  }
 
   // Modifiers
 
@@ -321,7 +354,8 @@ class DynamicPtrVector {
   /// argument: `vec.emplace<Derived>(pos, args...)`. The derived class must be
   /// trivially destructible or the base must have a virtual destructor.
   template <typename U = T, typename... Args>
-  iterator emplace(const_iterator pos, Args&&... args) {
+  iterator emplace(const_iterator pos, Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> res =
         try_emplace<U>(pos, std::forward<Args>(args)...);
     PW_ASSERT(res.has_value());
@@ -336,7 +370,8 @@ class DynamicPtrVector {
   /// failed.
   template <typename U = T, typename... Args>
   [[nodiscard]] std::optional<iterator> try_emplace(const_iterator pos,
-                                                    Args&&... args) {
+                                                    Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     static_assert(
         std::is_same_v<T, U> ||
             (std::is_base_of_v<T, U> && (std::is_trivially_destructible_v<U> ||
@@ -359,10 +394,11 @@ class DynamicPtrVector {
     return std::nullopt;
   }
 
-  iterator insert(const_iterator pos, const T& value) {
+  iterator insert(const_iterator pos, const T& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace(pos, value);
   }
-  iterator insert(const_iterator pos, T&& value) {
+  iterator insert(const_iterator pos, T&& value) PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace(pos, std::move(value));
   }
 
@@ -371,7 +407,8 @@ class DynamicPtrVector {
   /// If `value` was allocated using this vector's allocator, the pointer is
   /// transferred directly without reallocation. Otherwise, a new object is
   /// move-constructed from `*value`.
-  iterator insert(const_iterator pos, UniquePtr<T>&& value) {
+  iterator insert(const_iterator pos, UniquePtr<T>&& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(value != nullptr);
     if (value.deallocator()->IsEqual(get_allocator())) {
       iterator it = iterator(vector_.insert(pos.it_, value.get()));
@@ -385,13 +422,17 @@ class DynamicPtrVector {
   }
 
   [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
-                                                   const T& value) {
+                                                   const T& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return try_emplace(pos, value);
   }
 
-  iterator erase(const_iterator pos) { return erase(pos, pos + 1); }
+  iterator erase(const_iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return erase(pos, pos + 1);
+  }
 
-  iterator erase(const_iterator first, const_iterator last) {
+  iterator erase(const_iterator first, const_iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     // DynamicVector::erase moves elements to fill the gap, so delete first.
     for (auto it = first; it != last; ++it) {
       Delete(const_cast<T*>(it.operator->()));

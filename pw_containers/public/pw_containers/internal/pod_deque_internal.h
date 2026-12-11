@@ -38,6 +38,7 @@
 #include "pw_containers/internal/wrap.h"
 #include "pw_containers/storage.h"
 #include "pw_numeric/checked_arithmetic.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 
 namespace pw::containers::internal {
@@ -385,7 +386,8 @@ class TypeErasedDequeStorage
 };
 
 template <typename ValueType, typename SizeType = uint16_t>
-class PodDeque : public TypeErasedDequeStorage<alignof(ValueType), SizeType> {
+class PW_ATTRIBUTE_OWNER PodDeque
+    : public TypeErasedDequeStorage<alignof(ValueType), SizeType> {
  public:
   using size_type = SizeType;
   using value_type = ValueType;
@@ -401,32 +403,40 @@ class PodDeque : public TypeErasedDequeStorage<alignof(ValueType), SizeType> {
 
   template <size_t kAlignment, size_t kSizeBytes>
   explicit constexpr PodDeque(
-      pw::containers::Storage<kAlignment, kSizeBytes>& buffer) noexcept
+      pw::containers::Storage<kAlignment, kSizeBytes>& buffer
+      PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : PodDeque(Aligned(buffer.data(), buffer.size())) {
     static_assert(kAlignment >= alignof(value_type));
   }
 
-  explicit constexpr PodDeque(ByteSpan unaligned_buffer) noexcept
+  explicit constexpr PodDeque(ByteSpan unaligned_buffer
+                              PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : PodDeque(Aligned::Align(unaligned_buffer)) {}
 
   // Iterators
-  constexpr iterator begin() noexcept {
+  constexpr iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     if (empty()) {
       return end();
     }
     return iterator(*this, 0);
   }
-  constexpr const_iterator begin() const noexcept { return cbegin(); }
-  constexpr const_iterator cbegin() const noexcept {
+  constexpr const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cbegin();
+  }
+  constexpr const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     if (empty()) {
       return cend();
     }
     return const_iterator(*this, 0);
   }
 
-  constexpr iterator end() noexcept { return iterator(*this, size()); }
-  constexpr const_iterator end() const noexcept { return cend(); }
-  constexpr const_iterator cend() const noexcept {
+  constexpr iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(*this, size());
+  }
+  constexpr const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cend();
+  }
+  constexpr const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(*this, size());
   }
 
@@ -445,35 +455,37 @@ class PodDeque : public TypeErasedDequeStorage<alignof(ValueType), SizeType> {
 
   void pop_front() { Base::pop_front(); }
 
-  constexpr ValueType& front() {
+  constexpr ValueType& front() PW_ATTRIBUTE_LIFETIME_BOUND {
     return reinterpret_cast<ValueType&>(*Base::front());
   }
-  constexpr const ValueType& front() const {
+  constexpr const ValueType& front() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return reinterpret_cast<const ValueType&>(*Base::front());
   }
 
-  constexpr ValueType& back() {
+  constexpr ValueType& back() PW_ATTRIBUTE_LIFETIME_BOUND {
     return reinterpret_cast<ValueType&>(*Base::back());
   }
-  constexpr const ValueType& back() const {
+  constexpr const ValueType& back() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return reinterpret_cast<const ValueType&>(*Base::back());
   }
 
-  constexpr ValueType& operator[](size_type index) {
+  constexpr ValueType& operator[](size_type index) PW_ATTRIBUTE_LIFETIME_BOUND {
     return reinterpret_cast<ValueType&>(*Base::operator[](index));
   }
-  constexpr const ValueType& operator[](size_type index) const {
+  constexpr const ValueType& operator[](size_type index) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return reinterpret_cast<const ValueType&>(*Base::operator[](index));
   }
-  constexpr ValueType& at(size_type index) {
+  constexpr ValueType& at(size_type index) PW_ATTRIBUTE_LIFETIME_BOUND {
     return reinterpret_cast<ValueType&>(*Base::at(index));
   }
-  constexpr const ValueType& at(size_type index) const {
+  constexpr const ValueType& at(size_type index) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return reinterpret_cast<const ValueType&>(*Base::at(index));
   }
 
   std::pair<span<const ValueType>, span<const ValueType>> contiguous_data()
-      const {
+      const PW_ATTRIBUTE_LIFETIME_BOUND {
     auto [first, second] = Base::contiguous_data();
     return {
         span<const ValueType>(reinterpret_cast<const ValueType*>(first.data()),
@@ -482,7 +494,8 @@ class PodDeque : public TypeErasedDequeStorage<alignof(ValueType), SizeType> {
                               second.size() / sizeof(ValueType))};
   }
 
-  std::pair<span<ValueType>, span<ValueType>> contiguous_data() {
+  std::pair<span<ValueType>, span<ValueType>> contiguous_data()
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto [first, second] = Base::contiguous_data();
     return {span<ValueType>(reinterpret_cast<ValueType*>(first.data()),
                             first.size() / sizeof(ValueType)),
@@ -525,19 +538,22 @@ class PodDeque : public TypeErasedDequeStorage<alignof(ValueType), SizeType> {
 
   // Insert/Erase/Emplace
   template <typename... Args>
-  iterator emplace(const_iterator pos, Args&&... args) {
+  iterator emplace(const_iterator pos, Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     ValueType temp(std::forward<Args>(args)...);
     return insert(pos, temp);
   }
 
-  iterator insert(const_iterator pos, const ValueType& value) {
+  iterator insert(const_iterator pos, const ValueType& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(Base::ShiftForInsert(pos.pos_, 1));
     iterator it(*this, pos.pos_);
     std::memcpy(std::addressof(*it), &value, sizeof(ValueType));
     return it;
   }
 
-  iterator insert(const_iterator pos, size_type count, const ValueType& value) {
+  iterator insert(const_iterator pos, size_type count, const ValueType& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     iterator it(*this, pos.pos_);
     if (count == 0) {
       return it;
@@ -551,7 +567,8 @@ class PodDeque : public TypeErasedDequeStorage<alignof(ValueType), SizeType> {
 
   template <typename It,
             typename = containers::internal::EnableIfInputIterator<It>>
-  iterator insert(const_iterator pos, It first, It last) {
+  iterator insert(const_iterator pos, It first, It last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     if constexpr (std::is_same_v<
                       typename std::iterator_traits<It>::iterator_category,
                       std::input_iterator_tag>) {
@@ -580,12 +597,16 @@ class PodDeque : public TypeErasedDequeStorage<alignof(ValueType), SizeType> {
     }
   }
 
-  iterator insert(const_iterator pos, std::initializer_list<ValueType> ilist) {
+  iterator insert(const_iterator pos, std::initializer_list<ValueType> ilist)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return insert(pos, ilist.begin(), ilist.end());
   }
 
-  iterator erase(const_iterator pos) { return erase(pos, pos + 1); }
-  iterator erase(const_iterator first, const_iterator last) {
+  iterator erase(const_iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return erase(pos, pos + 1);
+  }
+  iterator erase(const_iterator first, const_iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     Base::erase(first.pos_, last.pos_);
     return iterator(*this, first.pos_);
   }

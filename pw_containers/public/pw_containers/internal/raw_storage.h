@@ -20,6 +20,7 @@
 #include <type_traits>
 
 #include "pw_containers/internal/tag.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::containers::internal {
 
@@ -68,10 +69,10 @@ class BasicRawStorage : public Base {
   BasicRawStorage(BasicRawStorage&&) = delete;
   BasicRawStorage&& operator=(BasicRawStorage&&) = delete;
 
-  pointer data() noexcept {
+  pointer data() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::launder(reinterpret_cast<pointer>(&bytes_));
   }
-  const_pointer data() const noexcept {
+  const_pointer data() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::launder(reinterpret_cast<const_pointer>(&bytes_));
   }
 

@@ -21,6 +21,7 @@
 #include <utility>
 
 #include "pw_assert/assert.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::containers {
 
@@ -160,7 +161,7 @@ class FlatMap {
   /// @param[in] key The key to the mapped value.
   ///
   /// @returns A reference to the mapped value.
-  constexpr mapped_type& at(const key_type& key) {
+  constexpr mapped_type& at(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(end() != begin());
     iterator it = std::lower_bound(
         items_.begin(), items_.end(), key, IsItemKeyLessThanGivenKey);
@@ -177,7 +178,8 @@ class FlatMap {
   /// @param[in] key The key to the mapped value.
   ///
   /// @returns A const reference to the mapped value.
-  constexpr const mapped_type& at(const key_type& key) const {
+  constexpr const mapped_type& at(const key_type& key) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(end() != begin());
     const_iterator it = std::lower_bound(
         items_.cbegin(), items_.cend(), key, IsItemKeyLessThanGivenKey);
@@ -191,7 +193,8 @@ class FlatMap {
     return find(key) != end();
   }
 
-  constexpr const_iterator find(const key_type& key) const {
+  constexpr const_iterator find(const key_type& key) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     if (end() == begin()) {
       return end();
     }
@@ -203,11 +206,13 @@ class FlatMap {
     return it;
   }
 
-  constexpr const_iterator lower_bound(const key_type& key) const {
+  constexpr const_iterator lower_bound(const key_type& key) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::lower_bound(begin(), end(), key, IsItemKeyLessThanGivenKey);
   }
 
-  constexpr const_iterator upper_bound(const key_type& key) const {
+  constexpr const_iterator upper_bound(const key_type& key) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::upper_bound(
         begin(), end(), key, [](key_type lkey, const value_type& item) {
           return item.first > lkey;
@@ -215,7 +220,7 @@ class FlatMap {
   }
 
   constexpr std::pair<const_iterator, const_iterator> equal_range(
-      const key_type& key) const {
+      const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     if (end() == begin()) {
       return std::make_pair(end(), end());
     }
@@ -224,10 +229,18 @@ class FlatMap {
   }
 
   // Iterators.
-  constexpr const_iterator begin() const { return cbegin(); }
-  constexpr const_iterator cbegin() const { return items_.cbegin(); }
-  constexpr const_iterator end() const { return cend(); }
-  constexpr const_iterator cend() const { return items_.cend(); }
+  constexpr const_iterator begin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cbegin();
+  }
+  constexpr const_iterator cbegin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return items_.cbegin();
+  }
+  constexpr const_iterator end() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cend();
+  }
+  constexpr const_iterator cend() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return items_.cend();
+  }
 
   /// Gets an iterator to the first mapped value.
   ///
@@ -235,7 +248,7 @@ class FlatMap {
   /// those values (for a non-const FlatMap object).
   ///
   /// @returns An iterator to the first mapped value.
-  constexpr mapped_iterator mapped_begin() {
+  constexpr mapped_iterator mapped_begin() PW_ATTRIBUTE_LIFETIME_BOUND {
     return mapped_iterator(items_.begin());
   }
 
@@ -245,7 +258,7 @@ class FlatMap {
   /// those values (for a non-const FlatMap object).
   ///
   /// @returns An iterator to one past the last mapped value.
-  constexpr mapped_iterator mapped_end() {
+  constexpr mapped_iterator mapped_end() PW_ATTRIBUTE_LIFETIME_BOUND {
     return mapped_iterator(items_.end());
   }
 

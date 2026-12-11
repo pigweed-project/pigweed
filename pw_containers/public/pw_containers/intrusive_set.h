@@ -23,6 +23,7 @@
 #include "pw_containers/internal/aa_tree.h"
 #include "pw_containers/internal/aa_tree_item.h"
 #include "pw_containers/internal/intrusive_item.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -69,7 +70,7 @@ namespace pw {
 ///
 /// @tparam   T           Type of data stored in the set.
 template <typename T>
-class IntrusiveSet {
+class PW_ATTRIBUTE_OWNER IntrusiveSet {
  private:
   using GenericIterator = containers::internal::GenericAATree::iterator;
   using Tree = containers::internal::AATree<const T&, T>;
@@ -153,27 +154,45 @@ class IntrusiveSet {
 
   // Iterators
 
-  iterator begin() noexcept { return iterator(tree_.begin()); }
-  const_iterator begin() const noexcept {
+  iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.begin());
+  }
+  const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.begin());
   }
-  const_iterator cbegin() const noexcept { return begin(); }
+  const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return begin();
+  }
 
-  iterator end() noexcept { return iterator(tree_.end()); }
-  const_iterator end() const noexcept { return const_iterator(tree_.end()); }
-  const_iterator cend() const noexcept { return end(); }
+  iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.end());
+  }
+  const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(tree_.end());
+  }
+  const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return end();
+  }
 
-  reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
-  const_reverse_iterator rbegin() const noexcept {
+  reverse_iterator rbegin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(end());
+  }
+  const_reverse_iterator rbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(end());
   }
-  const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+  const_reverse_iterator crbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rbegin();
+  }
 
-  reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
-  const_reverse_iterator rend() const noexcept {
+  reverse_iterator rend() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(begin());
+  }
+  const_reverse_iterator rend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(begin());
   }
-  const_reverse_iterator crend() const noexcept { return rend(); }
+  const_reverse_iterator crend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rend();
+  }
 
   // Capacity
 
@@ -202,12 +221,12 @@ class IntrusiveSet {
   ///
   /// @returns  A pointer to the inserted item and `true`, or a pointer to the
   ///           equivalent item and `false`.
-  std::pair<iterator, bool> insert(T& item) {
+  std::pair<iterator, bool> insert(T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = tree_.insert(item);
     return std::make_pair(iterator(result.first), result.second);
   }
 
-  iterator insert(iterator, T& item) {
+  iterator insert(iterator, T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
     // Disregard the hint.
     return insert(item).first;
   }
@@ -225,9 +244,11 @@ class IntrusiveSet {
   /// the removed item..
   ///
   /// The items themselves are not destructed.
-  iterator erase(iterator pos) { return iterator(tree_.erase_one(*pos)); }
+  iterator erase(iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.erase_one(*pos));
+  }
 
-  iterator erase(iterator first, iterator last) {
+  iterator erase(iterator first, iterator last) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(tree_.erase_range(first, last));
   }
 
@@ -251,20 +272,24 @@ class IntrusiveSet {
 
   /// Returns a pointer to an item with the given key, or null if the set does
   /// not contain such an item.
-  iterator find(const T& item) { return iterator(tree_.find(item)); }
+  iterator find(const T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.find(item));
+  }
 
-  const_iterator find(const T& item) const {
+  const_iterator find(const T& item) const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.find(item));
   }
 
   /// Returns a pair of iterators where the first points to the smallest item
   /// that is not less than the given item, and the second points to the
   /// smallest item that is strictly greater than the given item.
-  std::pair<iterator, iterator> equal_range(const T& item) {
+  std::pair<iterator, iterator> equal_range(const T& item)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = tree_.equal_range(item);
     return std::make_pair(iterator(result.first), iterator(result.second));
   }
-  std::pair<const_iterator, const_iterator> equal_range(const T& item) const {
+  std::pair<const_iterator, const_iterator> equal_range(const T& item) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = tree_.equal_range(item);
     return std::make_pair(const_iterator(result.first),
                           const_iterator(result.second));
@@ -272,19 +297,19 @@ class IntrusiveSet {
 
   /// Returns an iterator to the smallest item in the set that is greater than
   /// or equal to the given item, or `end()` if the set is empty.
-  iterator lower_bound(const T& item) {
+  iterator lower_bound(const T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(tree_.lower_bound(item));
   }
-  const_iterator lower_bound(const T& item) const {
+  const_iterator lower_bound(const T& item) const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.lower_bound(item));
   }
 
   /// Returns an iterator to the smallest item in the set that is strictly
   /// greater than the given item, or `end()` if the set is empty.
-  iterator upper_bound(const T& item) {
+  iterator upper_bound(const T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(tree_.upper_bound(item));
   }
-  const_iterator upper_bound(const T& item) const {
+  const_iterator upper_bound(const T& item) const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.upper_bound(item));
   }
 

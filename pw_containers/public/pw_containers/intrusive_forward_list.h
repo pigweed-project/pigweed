@@ -24,6 +24,7 @@
 #include "pw_containers/internal/intrusive_list.h"
 #include "pw_containers/internal/intrusive_list_item.h"
 #include "pw_containers/internal/intrusive_list_iterator.h"
+#include "pw_preprocessor/compiler.h"
 
 /// @module{pw_containers}
 /// @defgroup pw_containers_lists Lists
@@ -96,7 +97,7 @@ constexpr void PushBackSlow(IntrusiveForwardList<T>& forward_list, T& item) {
 ///
 /// @tparam   T           Type of intrusive items stored in the list.
 template <typename T>
-class IntrusiveForwardList {
+class PW_ATTRIBUTE_OWNER IntrusiveForwardList {
  private:
   using ItemBase = ::pw::containers::internal::IntrusiveForwardListItem;
 
@@ -175,46 +176,58 @@ class IntrusiveForwardList {
   // Element access
 
   /// Reference to the first element in the list. Undefined behavior if empty().
-  constexpr reference front() { return static_cast<T&>(*list().begin()); }
+  constexpr reference front() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return static_cast<T&>(*list().begin());
+  }
 
   /// Const reference to the first element in the list. Undefined behavior if
   /// empty().
-  constexpr const_reference front() const {
+  constexpr const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return static_cast<const T&>(*list().begin());
   }
 
   // Iterators
 
   /// Returns an iterator to the position before the first element.
-  constexpr iterator before_begin() noexcept {
+  constexpr iterator before_begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(list().before_begin());
   }
   /// Returns a const iterator to the position before the first element.
-  constexpr const_iterator before_begin() const noexcept {
+  constexpr const_iterator before_begin() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(list().before_begin());
   }
   /// Returns a const iterator to the position before the first element.
-  constexpr const_iterator cbefore_begin() const noexcept {
+  constexpr const_iterator cbefore_begin() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return before_begin();
   }
 
   /// Returns an iterator to the first element.
-  constexpr iterator begin() noexcept { return iterator(list().begin()); }
+  constexpr iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(list().begin());
+  }
   /// Returns a const iterator to the first element.
-  constexpr const_iterator begin() const noexcept {
+  constexpr const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(list().begin());
   }
   /// Returns a const iterator to the first element.
-  constexpr const_iterator cbegin() const noexcept { return begin(); }
+  constexpr const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return begin();
+  }
 
   /// Returns an iterator past the last element.
-  constexpr iterator end() noexcept { return iterator(list().end()); }
+  constexpr iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(list().end());
+  }
   /// Returns a const iterator past the last element.
-  constexpr const_iterator end() const noexcept {
+  constexpr const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(list().end());
   }
   /// Returns a const iterator past the last element.
-  constexpr const_iterator cend() const noexcept { return end(); }
+  constexpr const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return end();
+  }
 
   // Capacity
 
@@ -232,31 +245,34 @@ class IntrusiveForwardList {
   constexpr void clear() { list().clear(); }
 
   /// Inserts the given `item` after the given position, `pos`.
-  constexpr iterator insert_after(iterator pos, T& item) {
+  constexpr iterator insert_after(iterator pos, T& item)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(list().insert_after(pos.item_, item));
   }
 
   /// Inserts the range of items from `first` (inclusive) to `last` (exclusive)
   /// after the given position, `pos`.
   template <typename Iterator>
-  constexpr iterator insert_after(iterator pos, Iterator first, Iterator last) {
+  constexpr iterator insert_after(iterator pos, Iterator first, Iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(list().insert_after(pos.item_, first, last));
   }
 
   /// Inserts the range of items from `first` (inclusive) to `last` (exclusive)
   /// after the given position, `pos`.
-  constexpr iterator insert_after(iterator pos,
-                                  std::initializer_list<T*> items) {
+  constexpr iterator insert_after(iterator pos, std::initializer_list<T*> items)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return insert_after(pos, items.begin(), items.end());
   }
 
   /// Removes the item following pos from the list. The item is not destructed.
-  constexpr iterator erase_after(iterator pos) {
+  constexpr iterator erase_after(iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(list().erase_after(pos.item_));
   }
 
   /// Removes the range of items from `first` (inclusive) to `last` (exclusive).
-  constexpr iterator erase_after(iterator first, iterator last) {
+  constexpr iterator erase_after(iterator first, iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(list().erase_after(first.item_, last.item_));
   }
 
@@ -415,9 +431,11 @@ class IntrusiveForwardListItem final
       : item_(std::forward<Args>(args)...) {}
 
   /// Returns a mutable reference to the wrapped item.
-  constexpr reference item() { return item_; }
+  constexpr reference item() PW_ATTRIBUTE_LIFETIME_BOUND { return item_; }
   /// Returns a const reference to the wrapped item.
-  constexpr const_reference item() const { return item_; }
+  constexpr const_reference item() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return item_;
+  }
 
  private:
   element_type item_;

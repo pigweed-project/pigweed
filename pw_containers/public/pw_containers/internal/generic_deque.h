@@ -32,6 +32,7 @@
 #include "pw_containers/internal/wrap.h"
 #include "pw_containers/storage.h"
 #include "pw_numeric/checked_arithmetic.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 
 namespace pw::containers::internal {
@@ -49,7 +50,7 @@ namespace pw::containers::internal {
 /// @tparam SizeType Type for the size and capacity members. Determines the
 ///     maximum capacity of the deque.
 template <typename SizeType>
-class GenericDequeBase {
+class PW_ATTRIBUTE_OWNER GenericDequeBase {
  public:
   using size_type = SizeType;
 
@@ -190,7 +191,7 @@ class GenericDequeBase {
 /// Uses CRTP to access the underlying array and handle potentially resizing it.
 /// Extended by pw::InlineDeque and pw::DynamicDeque.
 template <typename Derived, typename ValueType, typename SizeType>
-class GenericDeque : public GenericDequeBase<SizeType> {
+class PW_ATTRIBUTE_OWNER GenericDeque : public GenericDequeBase<SizeType> {
  private:
   using Base = GenericDequeBase<SizeType>;
 
@@ -239,44 +240,47 @@ class GenericDeque : public GenericDequeBase<SizeType> {
 
   // Access
 
-  constexpr reference at(size_type index) {
+  constexpr reference at(size_type index) PW_ATTRIBUTE_LIFETIME_BOUND {
     return data()[Base::AbsoluteIndexChecked(index)];
   }
-  constexpr const_reference at(size_type index) const {
+  constexpr const_reference at(size_type index) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return data()[Base::AbsoluteIndexChecked(index)];
   }
 
-  constexpr reference operator[](size_type index) {
+  constexpr reference operator[](size_type index) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(index < size());
     return data()[Base::AbsoluteIndex(index)];
   }
-  constexpr const_reference operator[](size_type index) const {
+  constexpr const_reference operator[](size_type index) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(index < size());
     return data()[Base::AbsoluteIndex(index)];
   }
 
-  constexpr reference front() {
+  constexpr reference front() PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return data()[head()];
   }
-  constexpr const_reference front() const {
+  constexpr const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return data()[head()];
   }
 
-  constexpr reference back() {
+  constexpr reference back() PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return data()[Base::AbsoluteIndex(size() - 1)];
   }
-  constexpr const_reference back() const {
+  constexpr const_reference back() const PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return data()[Base::AbsoluteIndex(size() - 1)];
   }
 
   /// Provides access to the valid data in a contiguous form.
   constexpr std::pair<span<const value_type>, span<const value_type>>
-  contiguous_data() const;
-  constexpr std::pair<span<value_type>, span<value_type>> contiguous_data() {
+  contiguous_data() const PW_ATTRIBUTE_LIFETIME_BOUND;
+  constexpr std::pair<span<value_type>, span<value_type>> contiguous_data()
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto [first, second] = std::as_const(*this).contiguous_data();
     return {{const_cast<pointer>(first.data()), first.size()},
             {const_cast<pointer>(second.data()), second.size()}};
@@ -284,24 +288,30 @@ class GenericDeque : public GenericDequeBase<SizeType> {
 
   // Iterate
 
-  constexpr iterator begin() noexcept {
+  constexpr iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     if (empty()) {
       return end();
     }
 
     return iterator(derived(), 0);
   }
-  constexpr const_iterator begin() const noexcept { return cbegin(); }
-  constexpr const_iterator cbegin() const noexcept {
+  constexpr const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cbegin();
+  }
+  constexpr const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     if (empty()) {
       return cend();
     }
     return const_iterator(derived(), 0);
   }
 
-  constexpr iterator end() noexcept { return iterator(derived(), size()); }
-  constexpr const_iterator end() const noexcept { return cend(); }
-  constexpr const_iterator cend() const noexcept {
+  constexpr iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(derived(), size());
+  }
+  constexpr const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cend();
+  }
+  constexpr const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(derived(), size());
   }
 
@@ -313,14 +323,15 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   }
 
   /// Erases the item at `pos`, which must be a dereferenceable iterator.
-  iterator erase(const_iterator pos) {
+  iterator erase(const_iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(pos.pos_ < size());
     return erase(pos, pos + 1);
   }
 
   /// Erases the items in the range `[first, last)`. Does nothing if `first ==
   /// last`.
-  iterator erase(const_iterator first, const_iterator last);
+  iterator erase(const_iterator first, const_iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   void push_back(const value_type& value) { PW_ASSERT(try_push_back(value)); }
 
@@ -409,7 +420,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   ///
   /// @returns an iterator to the emplaced item.
   template <typename... Args>
-  iterator emplace(const_iterator pos, Args&&... args) {
+  iterator emplace(const_iterator pos, Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result =
         try_emplace(pos, std::forward<Args>(args)...);
     PW_ASSERT(result.has_value());
@@ -419,7 +431,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   /// Inserts a copy of an item at `pos`. Crashes if memory allocation fails.
   ///
   /// @returns an iterator to the inserted item.
-  iterator insert(const_iterator pos, const value_type& value) {
+  iterator insert(const_iterator pos, const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result = try_insert(pos, value);
     PW_ASSERT(result.has_value());
     return *result;
@@ -429,7 +442,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   /// allocation fails.
   ///
   /// @returns an iterator to the inserted item.
-  iterator insert(const_iterator pos, value_type&& value) {
+  iterator insert(const_iterator pos, value_type&& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result = try_insert(pos, std::move(value));
     PW_ASSERT(result.has_value());
     return *result;
@@ -439,9 +453,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   /// fails.
   ///
   /// @returns an iterator to the first inserted item.
-  iterator insert(const_iterator pos,
-                  size_type count,
-                  const value_type& value) {
+  iterator insert(const_iterator pos, size_type count, const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result = try_insert(pos, count, value);
     PW_ASSERT(result.has_value());
     return *result;
@@ -453,12 +466,14 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   /// @returns an iterator to the first inserted item.
   template <typename InputIt,
             typename = containers::internal::EnableIfInputIterator<InputIt>>
-  iterator insert(const_iterator pos, InputIt first, InputIt last);
+  iterator insert(const_iterator pos, InputIt first, InputIt last)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Inserts an initializer list at `pos`. Crashes if memory allocation fails.
   ///
   /// @returns an iterator to the first inserted item.
-  iterator insert(const_iterator pos, std::initializer_list<value_type> ilist) {
+  iterator insert(const_iterator pos, std::initializer_list<value_type> ilist)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     std::optional<iterator> result = try_insert(pos, ilist);
     PW_ASSERT(result.has_value());
     return *result;
@@ -530,7 +545,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   ///          left unchanged.
   template <typename... Args>
   [[nodiscard]] std::optional<iterator> try_emplace(const_iterator pos,
-                                                    Args&&... args);
+                                                    Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Tries to insert a copy of an item at `pos`.
   ///
@@ -538,7 +554,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   ///          allocation fails, returns `std::nullopt` and the container is
   ///          left unchanged.
   [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
-                                                   const value_type& value) {
+                                                   const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return try_emplace(pos, value);
   }
 
@@ -548,7 +565,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   ///          allocation fails, returns `std::nullopt` and the container is
   ///          left unchanged.
   [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
-                                                   value_type&& value) {
+                                                   value_type&& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return try_emplace(pos, std::move(value));
   }
 
@@ -559,7 +577,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   ///          left unchanged.
   [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
                                                    size_type count,
-                                                   const value_type& value);
+                                                   const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Tries to insert the contents of an iterator at `pos`.
   ///
@@ -570,7 +589,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
             typename = containers::internal::EnableIfForwardIterator<ForwardIt>>
   [[nodiscard]] std::optional<iterator> try_insert(const_iterator pos,
                                                    ForwardIt first,
-                                                   ForwardIt last);
+                                                   ForwardIt last)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Tries to insert an initializer list at `pos`.
   ///
@@ -578,7 +598,8 @@ class GenericDeque : public GenericDequeBase<SizeType> {
   ///          allocation fails, returns `std::nullopt` and the container is
   ///          left unchanged.
   [[nodiscard]] std::optional<iterator> try_insert(
-      const_iterator pos, std::initializer_list<value_type> ilist) {
+      const_iterator pos, std::initializer_list<value_type> ilist)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return try_insert(pos, ilist.begin(), ilist.end());
   }
 

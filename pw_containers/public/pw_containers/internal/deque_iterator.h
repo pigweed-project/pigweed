@@ -18,6 +18,7 @@
 #include <type_traits>
 
 #include "pw_assert/assert.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::containers::internal {
 
@@ -29,7 +30,7 @@ class PodDeque;
 
 // DequeIterator meets the named requirements for LegacyRandomAccessIterator.
 template <typename Container>
-class DequeIterator {
+class PW_ATTRIBUTE_VIEW DequeIterator {
  public:
   using value_type = typename Container::value_type;
   using reference =
@@ -77,16 +78,19 @@ class DequeIterator {
     return it;
   }
 
-  constexpr friend DequeIterator operator+(DequeIterator it,
+  constexpr friend DequeIterator operator+(DequeIterator it
+                                           PW_ATTRIBUTE_LIFETIME_BOUND,
                                            difference_type n) {
     return it += n;
   }
   constexpr friend DequeIterator operator+(difference_type n,
-                                           DequeIterator it) {
+                                           DequeIterator it
+                                           PW_ATTRIBUTE_LIFETIME_BOUND) {
     return it += n;
   }
 
-  constexpr friend DequeIterator operator-(DequeIterator it,
+  constexpr friend DequeIterator operator-(DequeIterator it
+                                           PW_ATTRIBUTE_LIFETIME_BOUND,
                                            difference_type n) {
     return it -= n;
   }

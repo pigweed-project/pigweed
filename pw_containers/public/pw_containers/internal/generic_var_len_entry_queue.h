@@ -142,7 +142,8 @@ class GenericVarLenEntryQueueBase {
 /// This type use CRTP to allow a derived class to specify access to the backing
 /// storage and indicate where the queue head and tail are within it.
 template <typename Derived, typename T>
-class GenericVarLenEntryQueue : private GenericVarLenEntryQueueBase {
+class PW_ATTRIBUTE_OWNER GenericVarLenEntryQueue
+    : private GenericVarLenEntryQueueBase {
  private:
   using Base = GenericVarLenEntryQueueBase;
 
@@ -158,18 +159,26 @@ class GenericVarLenEntryQueue : private GenericVarLenEntryQueueBase {
   }
 
   /// Returns an iterator to the start of the `queue`.
-  constexpr iterator begin() { return iterator(GetBuffer(), GetHead()); }
-  constexpr const_iterator begin() const {
+  constexpr iterator begin() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(GetBuffer(), GetHead());
+  }
+  constexpr const_iterator begin() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(GetBuffer(), GetHead());
   }
-  constexpr const_iterator cbegin() const { return begin(); }
+  constexpr const_iterator cbegin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return begin();
+  }
 
   /// Returns an iterator to the end of the `queue`.
-  constexpr iterator end() { return iterator(GetBuffer(), GetTail()); }
-  constexpr const_iterator end() const {
+  constexpr iterator end() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(GetBuffer(), GetTail());
+  }
+  constexpr const_iterator end() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(GetBuffer(), GetTail());
   }
-  constexpr const_iterator cend() const { return end(); }
+  constexpr const_iterator cend() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return end();
+  }
 
   /// Returns true if the queue is empty, false if it has at least one entry.
   [[nodiscard]] constexpr bool empty() const { return GetHead() == GetTail(); }
@@ -206,8 +215,8 @@ class GenericVarLenEntryQueue : private GenericVarLenEntryQueueBase {
 
   /// Returns the first entry in the queue.
   /// @pre The queue must NOT be empty (`empty()` is false).
-  constexpr value_type front();
-  constexpr const_value_type front() const;
+  constexpr value_type front() PW_ATTRIBUTE_LIFETIME_BOUND;
+  constexpr const_value_type front() const PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends an entry to the end of the queue.
   ///
@@ -243,12 +252,12 @@ class GenericVarLenEntryQueue : private GenericVarLenEntryQueueBase {
 
   /// @copydoc GenericVarLenEntryQueueBase::ContiguousRawStorage
   constexpr std::pair<span<const T>, span<const T>> contiguous_raw_storage()
-      const;
+      const PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// @copydoc GenericVarLenEntryQueueBase::Dering
   ///
   /// Returns a view to the contiguous data.
-  span<const T> dering();
+  span<const T> dering() PW_ATTRIBUTE_LIFETIME_BOUND;
 
  protected:
   constexpr GenericVarLenEntryQueue() = default;

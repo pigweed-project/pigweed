@@ -31,6 +31,7 @@
 #include <iterator>
 
 #include "pw_containers/internal/wrap.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 
 #endif  // __cplusplus
@@ -81,12 +82,19 @@ class VarLenEntryQueueIterator {
 
   /// Returns the entry pointed to by the iterator.
   ///
+  /// The returned reference refers to an entry owned by this iterator and is
+  /// invalidated when the iterator is incremented or destroyed.
+  ///
   /// @returns The entry.
-  constexpr reference operator*() const {
+  constexpr reference operator*() const PW_ATTRIBUTE_LIFETIME_BOUND {
     LoadEntry();
     return entry_;
   }
-  constexpr pointer operator->() const {
+  /// Returns a pointer to the entry pointed to by the iterator.
+  ///
+  /// The returned pointer refers to an entry owned by this iterator and is
+  /// invalidated when the iterator is incremented or destroyed.
+  constexpr pointer operator->() const PW_ATTRIBUTE_LIFETIME_BOUND {
     LoadEntry();
     return &entry_;
   }

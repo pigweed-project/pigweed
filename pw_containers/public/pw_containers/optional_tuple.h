@@ -26,6 +26,7 @@
 #include "pw_containers/internal/special_members.h"
 #include "pw_containers/internal/tag.h"
 #include "pw_polyfill/language_feature_macros.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -215,14 +216,13 @@ inline constexpr auto kTupleNull =
 /// leaves the element in an active but moved state (`has_value<>()` returns
 /// `true`). Call `reset()` to remove the element.
 template <typename... Types>
-class OptionalTuple
+class PW_ATTRIBUTE_OWNER OptionalTuple
     : private containers::internal::OptionalTupleData<Types...> {
   static_assert((std::is_same_v<Types, std::decay_t<Types>> && ...),
                 "Types in OptionalTuple must not be references, arrays, or "
                 "const/volatile qualified");
 
   using Base = containers::internal::OptionalTupleData<Types...>;
-
   template <typename T>
   static constexpr size_t GetTypeIndex() {
     constexpr size_t kIndex =
@@ -299,7 +299,7 @@ class OptionalTuple
   /// Returns a reference to the element at `kIndex`.
   /// @pre `has_value<kIndex>` must be true.
   template <size_t kIndex>
-  constexpr ElementType<kIndex>& value() & {
+  constexpr ElementType<kIndex>& value() & PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(has_value<kIndex>());
     return this->template RawValue<kIndex>();
   }
@@ -307,7 +307,8 @@ class OptionalTuple
   /// Returns a const reference to the element at `kIndex`.
   /// @pre `has_value<kIndex>` must be true.
   template <size_t kIndex>
-  constexpr const ElementType<kIndex>& value() const& {
+  constexpr const ElementType<kIndex>& value()
+      const& PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(has_value<kIndex>());
     return this->template RawValue<kIndex>();
   }
@@ -315,7 +316,7 @@ class OptionalTuple
   /// Returns an rvalue reference to the element at `kIndex`.
   /// @pre `has_value<kIndex>` must be true.
   template <size_t kIndex>
-  constexpr ElementType<kIndex>&& value() && {
+  constexpr ElementType<kIndex>&& value() && PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(has_value<kIndex>());
     return std::move(this->template RawValue<kIndex>());
   }
@@ -323,7 +324,8 @@ class OptionalTuple
   /// Returns a const rvalue reference to the element at `kIndex`.
   /// @pre `has_value<kIndex>` must be true.
   template <size_t kIndex>
-  constexpr const ElementType<kIndex>&& value() const&& {
+  constexpr const ElementType<kIndex>&& value()
+      const&& PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(has_value<kIndex>());
     return std::move(this->template RawValue<kIndex>());
   }
@@ -331,28 +333,29 @@ class OptionalTuple
   /// Returns a reference to the element of type `T`.
   /// @pre `has_value<T>` must be true.
   template <typename T>
-  constexpr ElementByType<T>& value() & {
+  constexpr ElementByType<T>& value() & PW_ATTRIBUTE_LIFETIME_BOUND {
     return value<GetTypeIndex<T>()>();
   }
 
   /// Returns a const reference to the element of type `T`.
   /// @pre `has_value<T>` must be true.
   template <typename T>
-  constexpr const ElementByType<T>& value() const& {
+  constexpr const ElementByType<T>& value() const& PW_ATTRIBUTE_LIFETIME_BOUND {
     return value<GetTypeIndex<T>()>();
   }
 
   /// Returns an rvalue reference to the element of type `T`.
   /// @pre `has_value<T>` must be true.
   template <typename T>
-  constexpr ElementByType<T>&& value() && {
+  constexpr ElementByType<T>&& value() && PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::move(*this).template value<GetTypeIndex<T>()>();
   }
 
   /// Returns a const rvalue reference to the element of type `T`.
   /// @pre `has_value<T>` must be true.
   template <typename T>
-  constexpr const ElementByType<T>&& value() const&& {
+  constexpr const ElementByType<T>&& value()
+      const&& PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::move(*this).template value<GetTypeIndex<T>()>();
   }
 
@@ -394,7 +397,8 @@ class OptionalTuple
   ///
   /// @returns A reference to the newly initialized item.
   template <size_t kIndex, int&... kExplicitGuard, typename... Args>
-  PW_CONSTEXPR_CPP20 ElementType<kIndex>& emplace(Args&&... args) {
+  PW_CONSTEXPR_CPP20 ElementType<kIndex>& emplace(Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return this->template EmplaceElement<kIndex>(std::forward<Args>(args)...);
   }
 
@@ -403,7 +407,8 @@ class OptionalTuple
   ///
   /// @returns A reference to the newly initialized item.
   template <typename T, int&... kExplicitGuard, typename... Args>
-  PW_CONSTEXPR_CPP20 ElementByType<T>& emplace(Args&&... args) {
+  PW_CONSTEXPR_CPP20 ElementByType<T>& emplace(Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace<GetTypeIndex<T>()>(std::forward<Args>(args)...);
   }
 

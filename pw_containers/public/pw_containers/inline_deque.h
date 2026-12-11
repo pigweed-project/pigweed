@@ -24,6 +24,7 @@
 #include "pw_containers/internal/generic_deque.h"
 #include "pw_containers/internal/raw_storage.h"
 #include "pw_containers/internal/traits.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_toolchain/constexpr_tag.h"
 
 namespace pw {
@@ -31,7 +32,7 @@ namespace containers::internal {
 
 // Forward declarations.
 template <typename T, typename SizeType, size_t kCapacity>
-class BasicInlineDequeImpl;
+class PW_ATTRIBUTE_OWNER BasicInlineDequeImpl;
 
 }  // namespace containers::internal
 

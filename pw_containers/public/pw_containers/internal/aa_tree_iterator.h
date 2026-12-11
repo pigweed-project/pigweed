@@ -20,6 +20,7 @@
 
 #include "pw_assert/assert.h"
 #include "pw_containers/internal/aa_tree_item.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::containers::internal {
 
@@ -29,7 +30,7 @@ namespace pw::containers::internal {
 /// This is roughly equivalent to std::bidirectional_iterator<T>, but for
 /// intrusive maps.
 template <typename T = AATreeItem>
-class AATreeIterator {
+class PW_ATTRIBUTE_VIEW AATreeIterator {
  public:
   using difference_type = std::ptrdiff_t;
   using value_type = std::remove_cv_t<T>;

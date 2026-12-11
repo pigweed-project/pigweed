@@ -46,10 +46,10 @@ namespace pw::containers {
 ///   }
 /// @endcode
 template <typename Container, typename Filter>
-class FilteredView {
+class PW_ATTRIBUTE_VIEW FilteredView {
  public:
   // Iterator that only moves to elements that match the provided filter.
-  class iterator {
+  class PW_ATTRIBUTE_VIEW iterator {
    public:
     using difference_type = std::ptrdiff_t;
     using value_type = typename Container::value_type;
@@ -116,11 +116,14 @@ class FilteredView {
 
   using const_iterator = iterator;
 
-  constexpr explicit FilteredView(const Container& container,
+  constexpr explicit FilteredView(const Container& container
+                                  PW_ATTRIBUTE_LIFETIME_BOUND,
                                   const Filter& filter)
       : container_(&container), filter_(filter) {}
 
-  constexpr explicit FilteredView(const Container& container, Filter&& filter)
+  constexpr explicit FilteredView(const Container& container
+                                  PW_ATTRIBUTE_LIFETIME_BOUND,
+                                  Filter&& filter)
       : container_(&container), filter_(std::move(filter)) {}
 
   constexpr FilteredView(FilteredView&&) = default;
@@ -148,8 +151,17 @@ class FilteredView {
 
   bool empty() const { return begin() == end(); }
 
-  iterator begin() const { return iterator(*this); }
-  iterator end() const { return iterator(*this, iterator::kEnd); }
+  /// Returns an iterator to the first matching element.
+  ///
+  /// The returned iterator borrows `*this` (`FilteredView`).
+  iterator begin() const PW_ATTRIBUTE_LIFETIME_BOUND { return iterator(*this); }
+
+  /// Returns an iterator past the last matching element.
+  ///
+  /// The returned iterator borrows `*this` (`FilteredView`).
+  iterator end() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(*this, iterator::kEnd);
+  }
 
  private:
   const Container* container_;

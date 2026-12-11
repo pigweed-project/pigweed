@@ -23,6 +23,7 @@
 #include "pw_containers/internal/intrusive_list_iterator.h"
 #include "pw_containers/internal/intrusive_queue.h"
 #include "pw_containers/intrusive_forward_list.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -30,7 +31,7 @@ namespace pw {
 /// `IntrusiveForwardList` but tracks the tail element to provide O(1)
 /// `push_back` support. It does not support `pop_back()`.
 template <typename T>
-class IntrusiveQueue {
+class PW_ATTRIBUTE_OWNER IntrusiveQueue {
  private:
   using ItemBase = containers::internal::IntrusiveQueueItem;
 
@@ -94,35 +95,49 @@ class IntrusiveQueue {
 
   // Iterators
 
-  iterator before_begin() noexcept {
+  iterator before_begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(generic_queue_.before_begin());
   }
-  const_iterator before_begin() const noexcept {
+  const_iterator before_begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(generic_queue_.before_begin());
   }
-  const_iterator cbefore_begin() const noexcept { return before_begin(); }
+  const_iterator cbefore_begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return before_begin();
+  }
 
-  iterator begin() noexcept { return iterator(generic_queue_.begin()); }
-  const_iterator begin() const noexcept {
+  iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(generic_queue_.begin());
+  }
+  const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(generic_queue_.begin());
   }
-  const_iterator cbegin() const noexcept { return begin(); }
+  const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return begin();
+  }
 
-  iterator end() noexcept { return iterator(generic_queue_.end()); }
-  const_iterator end() const noexcept {
+  iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(generic_queue_.end());
+  }
+  const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(generic_queue_.end());
   }
-  const_iterator cend() const noexcept { return end(); }
+  const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return end();
+  }
 
   // Element access
 
-  reference front() { return static_cast<T&>(*generic_queue_.begin()); }
-  const_reference front() const {
+  reference front() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return static_cast<T&>(*generic_queue_.begin());
+  }
+  const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return static_cast<const T&>(*generic_queue_.begin());
   }
 
-  reference back() { return static_cast<T&>(*generic_queue_.tail()); }
-  const_reference back() const {
+  reference back() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return static_cast<T&>(*generic_queue_.tail());
+  }
+  const_reference back() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return static_cast<const T&>(*generic_queue_.tail());
   }
 
@@ -147,28 +162,31 @@ class IntrusiveQueue {
   void push_back(T& item) { generic_queue_.push_back(item); }
 
   /// Inserts `item` after the specified `pos`.
-  iterator insert_after(iterator pos, T& item) {
+  iterator insert_after(iterator pos, T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(generic_queue_.insert_after(pos.item_, item));
   }
 
   /// Inserts a range after the specified `pos`.
   template <typename Iterator>
-  iterator insert_after(iterator pos, Iterator first, Iterator last) {
+  iterator insert_after(iterator pos, Iterator first, Iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(generic_queue_.insert_after(pos.item_, first, last));
   }
 
   /// Inserts an initializer list after the specified `pos`.
-  iterator insert_after(iterator pos, std::initializer_list<T*> items) {
+  iterator insert_after(iterator pos, std::initializer_list<T*> items)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return insert_after(pos, items.begin(), items.end());
   }
 
   /// Removes the item succeeding `pos`.
-  iterator erase_after(iterator pos) {
+  iterator erase_after(iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(generic_queue_.erase_after(pos.item_));
   }
 
   /// Removes a range of items.
-  iterator erase_after(iterator first, iterator last) {
+  iterator erase_after(iterator first, iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(generic_queue_.erase_after(first.item_, last.item_));
   }
 

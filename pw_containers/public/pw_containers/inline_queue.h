@@ -22,6 +22,7 @@
 #include "pw_containers/internal/generic_queue.h"
 #include "pw_containers/internal/raw_storage.h"
 #include "pw_containers/internal/traits.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 #include "pw_toolchain/constexpr_tag.h"
 
@@ -39,7 +40,7 @@ class BasicInlineQueueImpl;
 /// @{
 
 template <typename T, typename SizeType, size_t kCapacity>
-class BasicInlineQueue;
+class PW_ATTRIBUTE_OWNER BasicInlineQueue;
 
 /// The `InlineQueue` class is similar to `std::queue<T, std::deque>`, except
 /// it is backed by a fixed-size buffer. `InlineQueue`'s must be declared with
@@ -55,7 +56,7 @@ using InlineQueue = BasicInlineQueue<T, uint16_t, kCapacity>;
 template <typename ValueType,
           typename SizeType,
           size_t kCapacity = containers::internal::kGenericSized>
-class BasicInlineQueue
+class PW_ATTRIBUTE_OWNER BasicInlineQueue
     // TODO: b/513051956 - Fix `recursive class relation` error
     /// @cond
     : public BasicInlineQueue<ValueType,
@@ -258,7 +259,8 @@ class BasicInlineQueue<ValueType, SizeType, containers::internal::kGenericSized>
 namespace containers::internal {
 
 template <typename Derived, typename Deque>
-class BasicInlineQueueImpl : public GenericQueue<Derived, Deque> {
+class PW_ATTRIBUTE_OWNER BasicInlineQueueImpl
+    : public GenericQueue<Derived, Deque> {
  private:
   using Base = GenericQueue<Derived, Deque>;
 
@@ -275,29 +277,49 @@ class BasicInlineQueueImpl : public GenericQueue<Derived, Deque> {
 
   // Access
 
-  reference at(size_type index) { return deque().at(index); }
-  const_reference at(size_type index) const { return deque().at(index); }
+  reference at(size_type index) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return deque().at(index);
+  }
+  const_reference at(size_type index) const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return deque().at(index);
+  }
 
-  reference operator[](size_type index) { return deque()[index]; }
-  const_reference operator[](size_type index) const { return deque()[index]; }
+  reference operator[](size_type index) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return deque()[index];
+  }
+  const_reference operator[](size_type index) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return deque()[index];
+  }
 
   std::pair<span<const value_type>, span<const value_type>> contiguous_data()
-      const {
+      const PW_ATTRIBUTE_LIFETIME_BOUND {
     return deque().contiguous_data();
   }
-  std::pair<span<value_type>, span<value_type>> contiguous_data() {
+  std::pair<span<value_type>, span<value_type>> contiguous_data()
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return deque().contiguous_data();
   }
 
   // Iterate
 
-  iterator begin() noexcept { return deque().begin(); }
-  const_iterator begin() const noexcept { return cbegin(); }
-  const_iterator cbegin() const noexcept { return deque().cbegin(); }
+  iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return deque().begin();
+  }
+  const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cbegin();
+  }
+  const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return deque().cbegin();
+  }
 
-  iterator end() noexcept { return deque().end(); }
-  const_iterator end() const noexcept { return cend(); }
-  const_iterator cend() const noexcept { return deque().cend(); }
+  iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND { return deque().end(); }
+  const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return cend();
+  }
+  const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return deque().cend();
+  }
 
  private:
   using Base::deque;

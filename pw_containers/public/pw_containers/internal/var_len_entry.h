@@ -34,6 +34,7 @@
 #include "pw_containers/algorithm.h"
 #include "pw_containers/internal/var_len_entry_iterator.h"  // IWYU pragma: export
 #include "pw_containers/internal/wrap.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 #include "pw_varint/varint.h"
 
@@ -64,7 +65,7 @@ constexpr std::pair<uint32_t, uint32_t> ReadVarLenEntrySize(span<T> bytes,
 
 /// Refers to an entry in-place in the queue. Entries may be discontiguous.
 template <typename T>
-class VarLenEntry {
+class PW_ATTRIBUTE_VIEW VarLenEntry {
  public:
   using element_type = T;
   using value_type = std::remove_cv_t<T>;
@@ -120,11 +121,25 @@ class VarLenEntry {
   /// @param count  Length of the buffer, in bytes.
   constexpr size_t copy(value_type* dest, size_t count) const;
 
-  constexpr iterator begin() const { return iterator(*this, 0); }
-  constexpr const_iterator cbegin() const { return const_iterator(*this, 0); }
+  /// Returns an iterator to the first byte in the entry.
+  ///
+  /// The returned iterator borrows `*this`, so `*this` must outlive it.
+  constexpr iterator begin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(*this, 0);
+  }
+  /// @copydoc begin
+  constexpr const_iterator cbegin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(*this, 0);
+  }
 
-  constexpr iterator end() const { return iterator(*this, size()); }
-  constexpr const_iterator cend() const {
+  /// Returns an iterator past the last byte in the entry.
+  ///
+  /// The returned iterator borrows `*this`, so `*this` must outlive it.
+  constexpr iterator end() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(*this, size());
+  }
+  /// @copydoc end
+  constexpr const_iterator cend() const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(*this, size());
   }
 

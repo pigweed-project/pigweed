@@ -17,6 +17,8 @@
 #include <iterator>
 #include <type_traits>
 
+#include "pw_preprocessor/compiler.h"
+
 namespace pw {
 
 // Forward declaration for friending.
@@ -38,7 +40,7 @@ namespace internal {
 
 // Mixin for iterators that can dereference and compare items.
 template <typename Derived, typename T, typename I>
-class IteratorBase {
+class PW_ATTRIBUTE_VIEW IteratorBase {
  public:
   constexpr const T& operator*() const { return downcast(); }
   constexpr T& operator*() { return downcast(); }

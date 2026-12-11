@@ -24,6 +24,7 @@
 #include "pw_containers/internal/aa_tree.h"
 #include "pw_containers/internal/aa_tree_item.h"
 #include "pw_containers/internal/intrusive_item.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -77,7 +78,7 @@ class DynamicMap;
 /// @tparam   Key         Type to sort items on
 /// @tparam   T           Type of values stored in the map.
 template <typename Key, typename T>
-class IntrusiveMap {
+class PW_ATTRIBUTE_OWNER IntrusiveMap {
  private:
   using GenericIterator = containers::internal::GenericAATree::iterator;
   using Tree = containers::internal::AATree<Key, T>;
@@ -184,13 +185,13 @@ class IntrusiveMap {
   /// Returns a reference to the item associated with the given key.
   ///
   /// @pre The map must contain an item associated with the key.
-  T& at(const key_type& key) {
+  T& at(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     auto iter = tree_.find(key);
     PW_DASSERT(iter != tree_.end());
     return static_cast<T&>(*iter);
   }
 
-  const T& at(const key_type& key) const {
+  const T& at(const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     auto iter = tree_.find(key);
     PW_DASSERT(iter != tree_.end());
     return static_cast<const T&>(*iter);
@@ -198,27 +199,45 @@ class IntrusiveMap {
 
   // Iterators
 
-  iterator begin() noexcept { return iterator(tree_.begin()); }
-  const_iterator begin() const noexcept {
+  iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.begin());
+  }
+  const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.begin());
   }
-  const_iterator cbegin() const noexcept { return begin(); }
+  const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return begin();
+  }
 
-  iterator end() noexcept { return iterator(tree_.end()); }
-  const_iterator end() const noexcept { return const_iterator(tree_.end()); }
-  const_iterator cend() const noexcept { return end(); }
+  iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.end());
+  }
+  const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(tree_.end());
+  }
+  const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return end();
+  }
 
-  reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
-  const_reverse_iterator rbegin() const noexcept {
+  reverse_iterator rbegin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(end());
+  }
+  const_reverse_iterator rbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(end());
   }
-  const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+  const_reverse_iterator crbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rbegin();
+  }
 
-  reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
-  const_reverse_iterator rend() const noexcept {
+  reverse_iterator rend() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(begin());
+  }
+  const_reverse_iterator rend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(begin());
   }
-  const_reverse_iterator crend() const noexcept { return rend(); }
+  const_reverse_iterator crend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rend();
+  }
 
   // Capacity
 
@@ -247,12 +266,12 @@ class IntrusiveMap {
   ///
   /// @returns  A pointer to the inserted item and `true`, or a pointer to the
   ///           existing item with same key and `false`.
-  std::pair<iterator, bool> insert(T& item) {
+  std::pair<iterator, bool> insert(T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = tree_.insert(item);
     return std::make_pair(iterator(result.first), result.second);
   }
 
-  iterator insert(iterator, T& item) {
+  iterator insert(iterator, T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
     // Disregard the hint.
     return insert(item).first;
   }
@@ -270,11 +289,15 @@ class IntrusiveMap {
   /// the removed item..
   ///
   /// The items themselves are not destructed.
-  iterator erase(T& item) { return iterator(tree_.erase_one(item)); }
+  iterator erase(T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.erase_one(item));
+  }
 
-  iterator erase(iterator pos) { return iterator(tree_.erase_one(*pos)); }
+  iterator erase(iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.erase_one(*pos));
+  }
 
-  iterator erase(iterator first, iterator last) {
+  iterator erase(iterator first, iterator last) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(tree_.erase_range(first, last));
   }
 
@@ -296,21 +319,24 @@ class IntrusiveMap {
 
   /// Returns a pointer to an item with the given key, or null if the map does
   /// not contain such an item.
-  iterator find(const key_type& key) { return iterator(tree_.find(key)); }
+  iterator find(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.find(key));
+  }
 
-  const_iterator find(const key_type& key) const {
+  const_iterator find(const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.find(key));
   }
 
   /// Returns a pair of iterators where the first points to the item with the
   /// smallest key that is not less than the given key, and the second points to
   /// the item with the smallest key that is greater than the given key.
-  std::pair<iterator, iterator> equal_range(const key_type& key) {
+  std::pair<iterator, iterator> equal_range(const key_type& key)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = tree_.equal_range(key);
     return std::make_pair(iterator(result.first), iterator(result.second));
   }
   std::pair<const_iterator, const_iterator> equal_range(
-      const key_type& key) const {
+      const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = tree_.equal_range(key);
     return std::make_pair(const_iterator(result.first),
                           const_iterator(result.second));
@@ -318,19 +344,21 @@ class IntrusiveMap {
 
   /// Returns an iterator to the item in the map with the smallest key that is
   /// greater than or equal to the given key, or `end()` if the map is empty.
-  iterator lower_bound(const key_type& key) {
+  iterator lower_bound(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(tree_.lower_bound(key));
   }
-  const_iterator lower_bound(const key_type& key) const {
+  const_iterator lower_bound(const key_type& key) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.lower_bound(key));
   }
 
   /// Returns an iterator to the item in the map with the smallest key that is
   /// strictly greater than the given key, or `end()` if the map is empty.
-  iterator upper_bound(const key_type& key) {
+  iterator upper_bound(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(tree_.upper_bound(key));
   }
-  const_iterator upper_bound(const key_type& key) const {
+  const_iterator upper_bound(const key_type& key) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.upper_bound(key));
   }
 

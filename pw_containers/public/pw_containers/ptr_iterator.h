@@ -17,6 +17,7 @@
 #include <type_traits>
 
 #include "pw_containers/iterator.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw::containers {
 namespace internal {
@@ -24,7 +25,7 @@ namespace internal {
 // Generic PtrIterator for const or non-const iterators. Extended by
 // pw::containers::PtrIterator and pw::containers::ConstPtrIterator.
 template <typename Iterator, typename Container, bool kIsConst = false>
-class PtrIterator {
+class PW_ATTRIBUTE_VIEW PtrIterator {
  public:
   using value_type = typename Container::value_type;
   using difference_type = std::ptrdiff_t;
@@ -72,15 +73,18 @@ class PtrIterator {
     return static_cast<Iterator&>(*this);
   }
 
-  friend constexpr Iterator operator+(Iterator it, difference_type n) {
+  friend constexpr Iterator operator+(Iterator it PW_ATTRIBUTE_LIFETIME_BOUND,
+                                      difference_type n) {
     return it.Add(n);
   }
 
-  friend constexpr Iterator operator+(difference_type n, Iterator it) {
+  friend constexpr Iterator operator+(difference_type n,
+                                      Iterator it PW_ATTRIBUTE_LIFETIME_BOUND) {
     return it.Add(n);
   }
 
-  friend constexpr Iterator operator-(Iterator it, difference_type n) {
+  friend constexpr Iterator operator-(Iterator it PW_ATTRIBUTE_LIFETIME_BOUND,
+                                      difference_type n) {
     return it.Add(-n);
   }
 
@@ -168,7 +172,8 @@ class ConstPtrIterator
   constexpr ConstPtrIterator() = default;
 
   // Implicit conversion from non-const iterators.
-  constexpr ConstPtrIterator(PtrIterator<Container> other)
+  constexpr ConstPtrIterator(PtrIterator<Container> other
+                             PW_ATTRIBUTE_LIFETIME_BOUND)
       : Base(other.operator->()) {}
 
  private:

@@ -23,6 +23,7 @@
 #include "pw_containers/internal/aa_tree.h"
 #include "pw_containers/internal/aa_tree_item.h"
 #include "pw_containers/internal/intrusive_item.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -70,7 +71,7 @@ namespace pw {
 /// @tparam   Key         Type to sort items on
 /// @tparam   T           Type of values stored in the map.
 template <typename Key, typename T>
-class IntrusiveMultiMap {
+class PW_ATTRIBUTE_OWNER IntrusiveMultiMap {
  private:
   using GenericIterator = containers::internal::GenericAATree::iterator;
   using Tree = containers::internal::AATree<Key, T>;
@@ -169,27 +170,45 @@ class IntrusiveMultiMap {
 
   // Iterators
 
-  iterator begin() noexcept { return iterator(tree_.begin()); }
-  const_iterator begin() const noexcept {
+  iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.begin());
+  }
+  const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.begin());
   }
-  const_iterator cbegin() const noexcept { return begin(); }
+  const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return begin();
+  }
 
-  iterator end() noexcept { return iterator(tree_.end()); }
-  const_iterator end() const noexcept { return const_iterator(tree_.end()); }
-  const_iterator cend() const noexcept { return end(); }
+  iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.end());
+  }
+  const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(tree_.end());
+  }
+  const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return end();
+  }
 
-  reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
-  const_reverse_iterator rbegin() const noexcept {
+  reverse_iterator rbegin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(end());
+  }
+  const_reverse_iterator rbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(end());
   }
-  const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+  const_reverse_iterator crbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rbegin();
+  }
 
-  reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
-  const_reverse_iterator rend() const noexcept {
+  reverse_iterator rend() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(begin());
+  }
+  const_reverse_iterator rend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(begin());
   }
-  const_reverse_iterator crend() const noexcept { return rend(); }
+  const_reverse_iterator crend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rend();
+  }
 
   // Capacity
 
@@ -212,9 +231,11 @@ class IntrusiveMultiMap {
   void clear() { tree_.clear(); }
 
   /// Adds the given item to the multimap.
-  iterator insert(T& item) { return iterator(tree_.insert(item).first); }
+  iterator insert(T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.insert(item).first);
+  }
 
-  iterator insert(iterator, T& item) {
+  iterator insert(iterator, T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
     // Disregard the hint.
     return iterator(insert(item));
   }
@@ -232,11 +253,15 @@ class IntrusiveMultiMap {
   /// after the removed item.
   ///
   /// The items themselves are not destructed.
-  iterator erase(T& item) { return iterator(tree_.erase_one(item)); }
+  iterator erase(T& item) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.erase_one(item));
+  }
 
-  iterator erase(iterator pos) { return iterator(tree_.erase_one(*pos)); }
+  iterator erase(iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.erase_one(*pos));
+  }
 
-  iterator erase(iterator first, iterator last) {
+  iterator erase(iterator first, iterator last) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(tree_.erase_range(first, last));
   }
 
@@ -256,20 +281,24 @@ class IntrusiveMultiMap {
 
   /// Returns a pointer to an item with the given key, or null if the multimap
   /// does not contain such an item.
-  iterator find(const Key& key) { return iterator(tree_.find(key)); }
+  iterator find(const Key& key) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(tree_.find(key));
+  }
 
-  const_iterator find(const Key& key) const {
+  const_iterator find(const Key& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.find(key));
   }
 
   /// Returns a pair of iterators where the first points to the item with the
   /// smallest key that is not less than the given key, and the second points to
   /// the item with the smallest key that is greater than the given key.
-  std::pair<iterator, iterator> equal_range(const Key& key) {
+  std::pair<iterator, iterator> equal_range(const Key& key)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = tree_.equal_range(key);
     return std::make_pair(iterator(result.first), iterator(result.second));
   }
-  std::pair<const_iterator, const_iterator> equal_range(const Key& key) const {
+  std::pair<const_iterator, const_iterator> equal_range(const Key& key) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = tree_.equal_range(key);
     return std::make_pair(const_iterator(result.first),
                           const_iterator(result.second));
@@ -278,20 +307,20 @@ class IntrusiveMultiMap {
   /// Returns an iterator to the item in the multimap with the smallest key that
   /// is greater than or equal to the given key, or `end()` if the multimap is
   /// empty.
-  iterator lower_bound(const Key& key) {
+  iterator lower_bound(const Key& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(tree_.lower_bound(key));
   }
-  const_iterator lower_bound(const Key& key) const {
+  const_iterator lower_bound(const Key& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.lower_bound(key));
   }
 
   /// Returns an iterator to the item in the multimap with the smallest key that
   /// is strictly greater than the given key, or `end()` if the multimap is
   /// empty.
-  iterator upper_bound(const Key& key) {
+  iterator upper_bound(const Key& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(tree_.upper_bound(key));
   }
-  const_iterator upper_bound(const Key& key) const {
+  const_iterator upper_bound(const Key& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(tree_.upper_bound(key));
   }
 

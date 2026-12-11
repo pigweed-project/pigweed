@@ -28,12 +28,13 @@
 #include "pw_allocator/unique_ptr.h"
 #include "pw_assert/assert.h"
 #include "pw_containers/storage.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 
 namespace pw {
 
 template <typename T, size_t kInlineCapacity, typename SizeType>
-class FixedLockFreeSpscQueue;
+class PW_ATTRIBUTE_OWNER FixedLockFreeSpscQueue;
 
 /// @submodule{pw_containers,queues}
 
@@ -80,7 +81,7 @@ class FixedLockFreeSpscQueue;
 /// @isrsafe{maybe}
 /// @nmisafe{maybe}
 template <typename T, typename SizeType = size_t>
-class LockFreeSpscQueue {
+class PW_ATTRIBUTE_OWNER LockFreeSpscQueue {
  public:
   /// The type of elements stored in the queue.
   using value_type = T;
@@ -143,7 +144,7 @@ class LockFreeSpscQueue {
   /// @threadsafe{maybe}
   /// @isrsafe{maybe}
   /// @nmisafe{maybe}
-  class WriteTransaction {
+  class PW_ATTRIBUTE_OWNER WriteTransaction {
    public:
     /// Constructs an inactive, empty `WriteTransaction`.
     constexpr WriteTransaction() noexcept = default;
@@ -309,7 +310,8 @@ class LockFreeSpscQueue {
                   std::is_same_v<U, value_type> &&
                   std::is_trivially_default_constructible_v<U> &&
                   std::is_trivially_copyable_v<U>>>
-    [[nodiscard]] span<value_type> contiguous_space() noexcept {
+    [[nodiscard]] span<value_type> contiguous_space() noexcept
+        PW_ATTRIBUTE_LIFETIME_BOUND {
       return write_space().first;
     }
 
@@ -333,7 +335,7 @@ class LockFreeSpscQueue {
                   std::is_trivially_default_constructible_v<U> &&
                   std::is_trivially_copyable_v<U>>>
     [[nodiscard]] std::pair<span<value_type>, span<value_type>>
-    write_space() noexcept {
+    write_space() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
       const size_type avail = remaining_capacity();
       if (avail == 0) {
         return {};
@@ -452,7 +454,7 @@ class LockFreeSpscQueue {
   /// @threadsafe{maybe}
   /// @isrsafe{maybe}
   /// @nmisafe{maybe}
-  class ReadTransaction {
+  class PW_ATTRIBUTE_OWNER ReadTransaction {
    public:
     /// Constructs an inactive, empty `ReadTransaction`.
     constexpr ReadTransaction() noexcept = default;
@@ -506,7 +508,7 @@ class LockFreeSpscQueue {
     /// transaction.
     ///
     /// @pre `!empty()`. Crashes via `PW_ASSERT` if `empty()`.
-    [[nodiscard]] reference front() {
+    [[nodiscard]] reference front() PW_ATTRIBUTE_LIFETIME_BOUND {
       PW_ASSERT(consumed_ < available_);
       return *queue_->SlotPtr(queue_->BufferIndex(current_head_));
     }
@@ -515,14 +517,14 @@ class LockFreeSpscQueue {
     /// transaction.
     ///
     /// @pre `!empty()`. Crashes via `PW_ASSERT` if `empty()`.
-    [[nodiscard]] const_reference front() const {
+    [[nodiscard]] const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
       PW_ASSERT(consumed_ < available_);
       return *queue_->SlotPtr(queue_->BufferIndex(current_head_));
     }
 
     /// Returns a pointer to the next unconsumed element in the transaction, or
     /// `nullptr` if `empty()`.
-    [[nodiscard]] pointer try_peek() noexcept {
+    [[nodiscard]] pointer try_peek() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
       if (consumed_ == available_) {
         return nullptr;
       }
@@ -531,7 +533,8 @@ class LockFreeSpscQueue {
 
     /// Returns a const pointer to the next unconsumed element in the
     /// transaction, or `nullptr` if `empty()`.
-    [[nodiscard]] const_pointer try_peek() const noexcept {
+    [[nodiscard]] const_pointer try_peek() const noexcept
+        PW_ATTRIBUTE_LIFETIME_BOUND {
       if (consumed_ == available_) {
         return nullptr;
       }
@@ -621,7 +624,8 @@ class LockFreeSpscQueue {
     ///
     /// @returns A span of up to `remaining()` contiguous elements before the
     ///     end of the underlying ring buffer.
-    [[nodiscard]] span<value_type> contiguous_data() noexcept {
+    [[nodiscard]] span<value_type> contiguous_data() noexcept
+        PW_ATTRIBUTE_LIFETIME_BOUND {
       return read_space().first;
     }
 
@@ -631,7 +635,8 @@ class LockFreeSpscQueue {
     /// @warning Calling `consume()` immediately destroys consumed elements. Do
     /// not access consumed elements in a previously returned span after calling
     /// `consume()`.
-    [[nodiscard]] span<const value_type> contiguous_data() const noexcept {
+    [[nodiscard]] span<const value_type> contiguous_data() const noexcept
+        PW_ATTRIBUTE_LIFETIME_BOUND {
       return read_space().first;
     }
 
@@ -653,7 +658,7 @@ class LockFreeSpscQueue {
     /// @returns A pair of spans `{first, second}` in FIFO read order whose
     ///     combined size equals `remaining()`.
     [[nodiscard]] std::pair<span<value_type>, span<value_type>>
-    read_space() noexcept {
+    read_space() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
       const size_type avail = remaining();
       if (avail == 0) {
         return {};
@@ -678,7 +683,7 @@ class LockFreeSpscQueue {
     /// not access consumed elements in a previously returned span after calling
     /// `consume()`.
     [[nodiscard]] std::pair<span<const value_type>, span<const value_type>>
-    read_space() const noexcept {
+    read_space() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
       const size_type avail = remaining();
       if (avail == 0) {
         return {};
@@ -769,8 +774,8 @@ class LockFreeSpscQueue {
   /// @threadsafe{yes}
   /// @isrsafe{yes}
   /// @nmisafe{maybe}
-  explicit constexpr LockFreeSpscQueue(
-      span<std::byte> unaligned_buffer) noexcept
+  explicit constexpr LockFreeSpscQueue(span<std::byte> unaligned_buffer
+                                       PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : LockFreeSpscQueue(Aligned::Align(unaligned_buffer)) {}
 
   /// Constructs an empty `LockFreeSpscQueue` using a
@@ -784,7 +789,8 @@ class LockFreeSpscQueue {
   /// @nmisafe{yes}
   template <size_t kAlignment, size_t kSizeBytes>
   explicit constexpr LockFreeSpscQueue(
-      containers::Storage<kAlignment, kSizeBytes>& storage) noexcept
+      containers::Storage<kAlignment, kSizeBytes>& storage
+      PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : LockFreeSpscQueue(Aligned(storage.data(), storage.size())) {
     static_assert(kAlignment >= alignof(value_type));
     static_assert(
@@ -826,7 +832,7 @@ class LockFreeSpscQueue {
   /// @threadsafe{maybe}
   /// @isrsafe{yes}
   /// @nmisafe{maybe}
-  [[nodiscard]] reference front() {
+  [[nodiscard]] reference front() PW_ATTRIBUTE_LIFETIME_BOUND {
     pointer item = try_peek();
     PW_ASSERT(item != nullptr);
     return *item;
@@ -845,7 +851,7 @@ class LockFreeSpscQueue {
   /// @threadsafe{maybe}
   /// @isrsafe{yes}
   /// @nmisafe{maybe}
-  [[nodiscard]] const_reference front() const {
+  [[nodiscard]] const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
     const_pointer item = try_peek();
     PW_ASSERT(item != nullptr);
     return *item;
@@ -868,7 +874,7 @@ class LockFreeSpscQueue {
   /// @threadsafe{maybe}
   /// @isrsafe{yes}
   /// @nmisafe{maybe}
-  [[nodiscard]] pointer try_peek() noexcept {
+  [[nodiscard]] pointer try_peek() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     const size_type head = head_.load(std::memory_order_relaxed);
     const size_type tail = tail_.load(std::memory_order_acquire);
     if (head == tail) {
@@ -889,7 +895,8 @@ class LockFreeSpscQueue {
   /// @threadsafe{maybe}
   /// @isrsafe{yes}
   /// @nmisafe{maybe}
-  [[nodiscard]] const_pointer try_peek() const noexcept {
+  [[nodiscard]] const_pointer try_peek() const noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     const size_type head = head_.load(std::memory_order_relaxed);
     const size_type tail = tail_.load(std::memory_order_acquire);
     if (head == tail) {
@@ -1231,7 +1238,8 @@ class LockFreeSpscQueue {
   /// @threadsafe{maybe}
   /// @isrsafe{yes}
   /// @nmisafe{maybe}
-  [[nodiscard]] WriteTransaction BeginWrite() noexcept {
+  [[nodiscard]] WriteTransaction BeginWrite() noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     const size_type tail = tail_.load(std::memory_order_relaxed);
     const size_type head = head_.load(std::memory_order_acquire);
     const size_type avail =
@@ -1252,7 +1260,8 @@ class LockFreeSpscQueue {
   /// @threadsafe{maybe}
   /// @isrsafe{yes}
   /// @nmisafe{maybe}
-  [[nodiscard]] ReadTransaction BeginRead() noexcept {
+  [[nodiscard]] ReadTransaction BeginRead() noexcept
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     const size_type head = head_.load(std::memory_order_relaxed);
     const size_type tail = tail_.load(std::memory_order_acquire);
     const size_type avail = SizeFromIndices(head, tail);
@@ -1577,7 +1586,7 @@ class LockFreeSpscQueue {
 template <typename T,
           size_t kInlineCapacity = containers::kExternalStorage,
           typename SizeType = typename LockFreeSpscQueue<T>::size_type>
-class FixedLockFreeSpscQueue final
+class PW_ATTRIBUTE_OWNER FixedLockFreeSpscQueue final
     : private containers::StorageBaseFor<T, kInlineCapacity>,
       public LockFreeSpscQueue<T, SizeType> {
  public:
@@ -1685,8 +1694,9 @@ class FixedLockFreeSpscQueue final
 /// dynamically allocated fixed storage buffer. Equivalent to
 /// `pw::FixedQueue<T, containers::kExternalStorage, S>`.
 template <typename T, typename S>
-class FixedLockFreeSpscQueue<T, containers::kExternalStorage, S> final
-    : public LockFreeSpscQueue<T, S> {
+class PW_ATTRIBUTE_OWNER
+FixedLockFreeSpscQueue<T, containers::kExternalStorage, S>
+    final : public LockFreeSpscQueue<T, S> {
  public:
   /// Allocates a buffer large enough to hold `capacity` items and uses it for a
   /// `FixedLockFreeSpscQueue`'s buffer. Crashes if unable to allocate space for
@@ -1702,7 +1712,8 @@ class FixedLockFreeSpscQueue<T, containers::kExternalStorage, S> final
   /// @threadsafe{maybe}
   /// @isrsafe{maybe}
   /// @nmisafe{maybe}
-  static FixedLockFreeSpscQueue Allocate(Allocator& allocator,
+  static FixedLockFreeSpscQueue Allocate(Allocator& allocator
+                                         PW_ATTRIBUTE_LIFETIME_BOUND,
                                          const S capacity) {
     FixedLockFreeSpscQueue queue = TryAllocate(allocator, capacity);
     PW_ASSERT(queue.capacity() == capacity);
@@ -1725,7 +1736,9 @@ class FixedLockFreeSpscQueue<T, containers::kExternalStorage, S> final
   /// @threadsafe{maybe}
   /// @isrsafe{maybe}
   /// @nmisafe{maybe}
-  static FixedLockFreeSpscQueue TryAllocate(Allocator& allocator, S capacity) {
+  static FixedLockFreeSpscQueue TryAllocate(Allocator& allocator
+                                            PW_ATTRIBUTE_LIFETIME_BOUND,
+                                            S capacity) {
     if (capacity == 0 || capacity > LockFreeSpscQueue<T, S>::kMaxCapacity) {
       return FixedLockFreeSpscQueue(Aligned(nullptr, 0u), nullptr);
     }
@@ -1768,7 +1781,7 @@ class FixedLockFreeSpscQueue<T, containers::kExternalStorage, S> final
   /// @isrsafe{yes}
   /// @nmisafe{maybe}
   explicit constexpr FixedLockFreeSpscQueue(
-      span<std::byte> unaligned_buffer) noexcept
+      span<std::byte> unaligned_buffer PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : LockFreeSpscQueue<T, S>(unaligned_buffer), deallocator_(nullptr) {}
 
   /// Constructs an empty `FixedLockFreeSpscQueue` using a
@@ -1785,7 +1798,8 @@ class FixedLockFreeSpscQueue<T, containers::kExternalStorage, S> final
   /// @nmisafe{yes}
   template <size_t kAlignment, size_t kSizeBytes>
   explicit constexpr FixedLockFreeSpscQueue(
-      containers::Storage<kAlignment, kSizeBytes>& buffer) noexcept
+      containers::Storage<kAlignment, kSizeBytes>& buffer
+      PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : LockFreeSpscQueue<T, S>(buffer), deallocator_(nullptr) {}
 
   FixedLockFreeSpscQueue(const FixedLockFreeSpscQueue&) = delete;

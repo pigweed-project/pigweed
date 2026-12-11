@@ -75,6 +75,7 @@ pw_add_library(pw_containers.flat_map INTERFACE
     public
   PUBLIC_DEPS
     pw_assert.assert
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.functional INTERFACE
@@ -142,6 +143,7 @@ pw_add_library(pw_containers._deque_common INTERFACE
     pw_containers._common
     pw_containers.storage
     pw_numeric.checked_arithmetic
+    pw_preprocessor
     pw_span
     pw_third_party.fuchsia.stdcompat
 )
@@ -155,6 +157,7 @@ pw_add_library(pw_containers.dynamic_deque INTERFACE
     pw_containers._deque_common
     pw_allocator
     pw_numeric.saturating_arithmetic
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.dynamic_hash_map INTERFACE
@@ -181,6 +184,7 @@ pw_add_library(pw_containers.dynamic_map INTERFACE
     pw_assert.assert
     pw_containers._common
     pw_containers.intrusive_map
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.inline_deque INTERFACE
@@ -192,6 +196,7 @@ pw_add_library(pw_containers.inline_deque INTERFACE
     pw_assert
     pw_containers._deque_common
     pw_containers._raw_storage
+    pw_preprocessor
     pw_toolchain.constexpr_tag
 )
 
@@ -213,6 +218,7 @@ pw_add_library(pw_containers._queue_common INTERFACE
     public
   PUBLIC_DEPS
     pw_containers._deque_common
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.dynamic_queue INTERFACE
@@ -224,6 +230,7 @@ pw_add_library(pw_containers.dynamic_queue INTERFACE
     pw_allocator
     pw_containers.dynamic_deque
     pw_containers._queue_common
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.inline_queue INTERFACE
@@ -235,6 +242,7 @@ pw_add_library(pw_containers.inline_queue INTERFACE
     pw_containers.inline_deque
     pw_containers._queue_common
     pw_containers._raw_storage
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.iterator INTERFACE
@@ -243,6 +251,8 @@ pw_add_library(pw_containers.iterator INTERFACE
     public/pw_containers/ptr_iterator.h
   PUBLIC_INCLUDES
     public
+  PUBLIC_DEPS
+    pw_preprocessor
 )
 
 pw_add_test(pw_containers.ptr_iterator_test
@@ -274,6 +284,7 @@ pw_add_library(pw_containers._raw_storage INTERFACE
     public
   PUBLIC_DEPS
     pw_containers._tag
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.storage INTERFACE
@@ -297,6 +308,7 @@ pw_add_library(pw_containers.deque INTERFACE
     pw_allocator
     pw_containers._deque_common
     pw_containers.storage
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.queue INTERFACE
@@ -307,6 +319,7 @@ pw_add_library(pw_containers.queue INTERFACE
   PUBLIC_DEPS
     pw_containers.deque
     pw_containers._queue_common
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.lock_free_spsc_queue INTERFACE
@@ -318,6 +331,7 @@ pw_add_library(pw_containers.lock_free_spsc_queue INTERFACE
     pw_allocator
     pw_assert
     pw_containers.storage
+    pw_preprocessor
     pw_span
 )
 
@@ -400,6 +414,7 @@ pw_add_library(pw_containers.var_len_entry_queue INTERFACE
   PUBLIC_DEPS
     pw_containers.generic_var_len_entry_queue
     pw_containers._raw_storage
+    pw_preprocessor
     pw_span
 )
 
@@ -425,6 +440,7 @@ pw_add_library(pw_containers._vector_common INTERFACE
     pw_containers._common
     pw_containers.iterator
     pw_numeric.checked_arithmetic
+    pw_preprocessor
     pw_third_party.fuchsia.stdcompat
 )
 
@@ -436,6 +452,7 @@ pw_add_library(pw_containers.inline_vector INTERFACE
   PUBLIC_DEPS
     pw_containers._raw_storage
     pw_containers._vector_common
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.dynamic_vector INTERFACE
@@ -448,6 +465,7 @@ pw_add_library(pw_containers.dynamic_vector INTERFACE
     pw_assert
     pw_containers._vector_common
     pw_numeric.saturating_arithmetic
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.dynamic_ptr_vector INTERFACE
@@ -458,6 +476,7 @@ pw_add_library(pw_containers.dynamic_ptr_vector INTERFACE
   PUBLIC_DEPS
     pw_allocator
     pw_containers.dynamic_vector
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.wrapped_iterator INTERFACE
@@ -487,6 +506,7 @@ pw_add_library(pw_containers._intrusive_list_common INTERFACE
     public
   PUBLIC_DEPS
     pw_containers.intrusive_item
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.intrusive_forward_list INTERFACE
@@ -497,6 +517,7 @@ pw_add_library(pw_containers.intrusive_forward_list INTERFACE
   PUBLIC_DEPS
     pw_containers.config
     pw_containers._intrusive_list_common
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.intrusive_queue STATIC
@@ -510,6 +531,7 @@ pw_add_library(pw_containers.intrusive_queue STATIC
   PUBLIC_DEPS
     pw_containers.intrusive_forward_list
     pw_containers._intrusive_list_common
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.forward_list INTERFACE
@@ -521,6 +543,7 @@ pw_add_library(pw_containers.forward_list INTERFACE
     pw_containers.intrusive_forward_list
     pw_allocator
     pw_assert.assert
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.intrusive_list INTERFACE
@@ -532,6 +555,7 @@ pw_add_library(pw_containers.intrusive_list INTERFACE
     pw_containers.config
     pw_containers._intrusive_list_common
     pw_containers.legacy_intrusive_list
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.legacy_intrusive_list INTERFACE
@@ -555,6 +579,7 @@ pw_add_library(pw_containers.aa_tree STATIC
     pw_bytes.packed_ptr
     pw_containers.intrusive_item
     pw_function
+    pw_preprocessor
   SOURCES
     aa_tree.cc
     aa_tree_item.cc
@@ -567,6 +592,7 @@ pw_add_library(pw_containers.intrusive_map INTERFACE
     public
   PUBLIC_DEPS
     pw_containers.aa_tree
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.intrusive_multimap INTERFACE
@@ -576,6 +602,7 @@ pw_add_library(pw_containers.intrusive_multimap INTERFACE
     public
   PUBLIC_DEPS
     pw_containers.aa_tree
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.intrusive_multiset INTERFACE
@@ -585,6 +612,7 @@ pw_add_library(pw_containers.intrusive_multiset INTERFACE
     public
   PUBLIC_DEPS
     pw_containers.aa_tree
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.intrusive_set INTERFACE
@@ -594,6 +622,7 @@ pw_add_library(pw_containers.intrusive_set INTERFACE
     public
   PUBLIC_DEPS
     pw_containers.aa_tree
+    pw_preprocessor
 )
 
 pw_add_library(pw_containers.optional_tuple INTERFACE
@@ -609,6 +638,7 @@ pw_add_library(pw_containers.optional_tuple INTERFACE
     pw_containers._tag
     pw_containers.bitset
     pw_polyfill
+    pw_preprocessor
     pw_third_party.fuchsia.stdcompat
 )
 
@@ -1126,6 +1156,41 @@ pw_add_test(pw_containers.optional_tuple_test
     pw_containers.optional_tuple
     pw_polyfill
     pw_unit_test.constexpr
+  GROUPS
+    modules
+    pw_containers
+)
+
+pw_add_test(pw_containers.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_allocator
+    pw_allocator.testing
+    pw_bytes
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_containers._deque_common
+    pw_containers.deque
+    pw_containers.dynamic_deque
+    pw_containers.dynamic_hash_map
+    pw_containers.dynamic_map
+    pw_containers.dynamic_ptr_vector
+    pw_containers.dynamic_vector
+    pw_containers.filtered_view
+    pw_containers.flat_map
+    pw_containers.forward_list
+    pw_containers.inline_deque
+    pw_containers.inline_var_len_entry_queue
+    pw_containers.inline_vector
+    pw_containers.intrusive_forward_list
+    pw_containers.intrusive_list
+    pw_containers.intrusive_map
+    pw_containers.lock_free_spsc_queue
+    pw_containers.optional_tuple
+    pw_containers.queue
+    pw_containers.var_len_entry_queue
+    pw_preprocessor
+    pw_span
   GROUPS
     modules
     pw_containers

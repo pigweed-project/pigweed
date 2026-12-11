@@ -28,6 +28,7 @@
 #include "pw_containers/deque.h"
 #include "pw_containers/internal/generic_queue.h"
 #include "pw_containers/storage.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 
 namespace pw {
@@ -43,8 +44,9 @@ namespace pw {
 /// @tparam SizeType How to store sizes. A smaller size type limits the maximum
 ///     number of items, but requires slightly less memory.
 template <typename T, typename SizeType = uint16_t>
-class Queue : public containers::internal::GenericQueue<Queue<T, SizeType>,
-                                                        Deque<T, SizeType>> {
+class PW_ATTRIBUTE_OWNER Queue
+    : public containers::internal::GenericQueue<Queue<T, SizeType>,
+                                                Deque<T, SizeType>> {
  public:
   /// Constructs an empty `Queue` using the provided buffer for storage.
   ///
@@ -52,14 +54,15 @@ class Queue : public containers::internal::GenericQueue<Queue<T, SizeType>,
   ///     aligned as as `value_type`, an aligned subset of the buffer will be
   ///     used. If the buffer is too small to hold at least one `value_type`,
   ///     the queue's capacity will be 0.
-  explicit constexpr Queue(span<std::byte> unaligned_buffer) noexcept
+  explicit constexpr Queue(span<std::byte> unaligned_buffer
+                           PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Queue(Aligned::Align(unaligned_buffer)) {}
 
   /// Constructs an empty `Queue` using a `pw::containers::Storage` buffer.
   /// This constructor avoids run time alignment checks.
   template <size_t kAlignment, size_t kSizeBytes>
-  explicit constexpr Queue(
-      containers::Storage<kAlignment, kSizeBytes>& storage) noexcept
+  explicit constexpr Queue(containers::Storage<kAlignment, kSizeBytes>& storage
+                           PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : deque_(storage) {}
 
   // Disable copy and move since the queue does not own the buffer.
@@ -104,8 +107,9 @@ class Queue : public containers::internal::GenericQueue<Queue<T, SizeType>,
 template <typename T,
           size_t kInlineCapacity = containers::kExternalStorage,
           typename SizeType = typename Queue<T>::size_type>
-class FixedQueue final : private containers::StorageBaseFor<T, kInlineCapacity>,
-                         public Queue<T, SizeType> {
+class PW_ATTRIBUTE_OWNER FixedQueue final
+    : private containers::StorageBaseFor<T, kInlineCapacity>,
+      public Queue<T, SizeType> {
  public:
   /// Constructs an empty `FixedQueue` with internal, statically allocated
   /// storage.
@@ -157,7 +161,7 @@ class FixedQueue final : private containers::StorageBaseFor<T, kInlineCapacity>,
 /// allocated, but fixed, storage buffer. Equivalent to
 /// @ref FixedDeque.
 template <typename T, typename S>
-class FixedQueue<T, containers::kExternalStorage, S> final
+class PW_ATTRIBUTE_OWNER FixedQueue<T, containers::kExternalStorage, S> final
     : public Queue<T, S> {
  public:
   /// Allocates a buffer large enough to hold `capacity` items and uses it for a
@@ -165,7 +169,8 @@ class FixedQueue<T, containers::kExternalStorage, S> final
   /// items.
   ///
   /// The `FixedQueue` owns the buffer and frees it upon destruction.
-  static FixedQueue Allocate(Allocator& allocator, const S capacity) {
+  static FixedQueue Allocate(Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND,
+                             const S capacity) {
     FixedQueue queue = TryAllocate(allocator, capacity);
     PW_ASSERT(queue.capacity() == capacity);
     return queue;
@@ -177,7 +182,9 @@ class FixedQueue<T, containers::kExternalStorage, S> final
   ///
   /// If allocation succeeds, the `FixedQueue` owns the buffer and frees it upon
   /// destruction.
-  static FixedQueue TryAllocate(Allocator& allocator, S capacity) {
+  static FixedQueue TryAllocate(Allocator& allocator
+                                PW_ATTRIBUTE_LIFETIME_BOUND,
+                                S capacity) {
     const allocator::Layout layout = allocator::Layout::Of<T[]>(capacity);
     std::byte* array = static_cast<std::byte*>(allocator.Allocate(layout));
     if (array == nullptr) {
@@ -203,7 +210,8 @@ class FixedQueue<T, containers::kExternalStorage, S> final
   ///     aligned as as `value_type`, an aligned subset of the buffer will be
   ///     used. If the buffer is too small to hold at least one `value_type`,
   ///     the queue's capacity will be 0.
-  explicit constexpr FixedQueue(span<std::byte> unaligned_buffer) noexcept
+  explicit constexpr FixedQueue(span<std::byte> unaligned_buffer
+                                PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Queue<T, S>(unaligned_buffer), deallocator_(nullptr) {}
 
   /// Constructs an empty `FixedQueue` using a `pw::containers::Storage` buffer.
@@ -212,7 +220,8 @@ class FixedQueue<T, containers::kExternalStorage, S> final
   /// The buffer is unowned and is not freed when the `FixedQueue` is destroyed.
   template <size_t kAlignment, size_t kSizeBytes>
   explicit constexpr FixedQueue(
-      containers::Storage<kAlignment, kSizeBytes>& buffer) noexcept
+      containers::Storage<kAlignment, kSizeBytes>& buffer
+      PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Queue<T, S>(buffer), deallocator_(nullptr) {}
 
   /// Copying is not supported since it can fail.

@@ -82,7 +82,10 @@ cc_library(
     ],
     strip_include_prefix = "public",
     visibility = ["//visibility:private"],
-    deps = [":intrusive_item"],
+    deps = [
+        ":intrusive_item",
+        "//pw_preprocessor",
+    ],
 )
 
 cc_library(
@@ -92,6 +95,7 @@ cc_library(
     deps = [
         ":config",
         ":intrusive_list_common",
+        "//pw_preprocessor",
     ],
 )
 
@@ -103,6 +107,7 @@ cc_library(
         ":intrusive_forward_list",
         "//pw_allocator",
         "//pw_assert:assert",
+        "//pw_preprocessor",
     ],
 )
 
@@ -114,6 +119,7 @@ cc_library(
         ":config",
         ":intrusive_list_common",
         ":legacy_intrusive_list",
+        "//pw_preprocessor",
     ],
 )
 
@@ -128,6 +134,7 @@ cc_library(
     deps = [
         ":intrusive_forward_list",
         ":intrusive_list_common",
+        "//pw_preprocessor",
     ],
 )
 
@@ -157,6 +164,7 @@ cc_library(
         "//pw_assert:assert",
         "//pw_bytes:packed_ptr",
         "//pw_function",
+        "//pw_preprocessor",
     ],
 )
 
@@ -164,28 +172,40 @@ cc_library(
     name = "intrusive_map",
     hdrs = ["public/pw_containers/intrusive_map.h"],
     strip_include_prefix = "public",
-    deps = [":aa_tree"],
+    deps = [
+        ":aa_tree",
+        "//pw_preprocessor",
+    ],
 )
 
 cc_library(
     name = "intrusive_multimap",
     hdrs = ["public/pw_containers/intrusive_multimap.h"],
     strip_include_prefix = "public",
-    deps = [":aa_tree"],
+    deps = [
+        ":aa_tree",
+        "//pw_preprocessor",
+    ],
 )
 
 cc_library(
     name = "intrusive_set",
     hdrs = ["public/pw_containers/intrusive_set.h"],
     strip_include_prefix = "public",
-    deps = [":aa_tree"],
+    deps = [
+        ":aa_tree",
+        "//pw_preprocessor",
+    ],
 )
 
 cc_library(
     name = "intrusive_multiset",
     hdrs = ["public/pw_containers/intrusive_multiset.h"],
     strip_include_prefix = "public",
-    deps = [":aa_tree"],
+    deps = [
+        ":aa_tree",
+        "//pw_preprocessor",
+    ],
 )
 
 cc_library(
@@ -195,7 +215,10 @@ cc_library(
         "public/pw_containers/ptr_iterator.h",
     ],
     strip_include_prefix = "public",
-    deps = ["//pw_polyfill"],
+    deps = [
+        "//pw_polyfill",
+        "//pw_preprocessor",
+    ],
 )
 
 cc_library(
@@ -261,6 +284,7 @@ cc_library(
         "//pw_bytes",
         "//pw_containers:storage",
         "//pw_numeric:checked_arithmetic",
+        "//pw_preprocessor",
         "//pw_span",
         "//third_party/fuchsia:stdcompat",
     ],
@@ -275,6 +299,7 @@ cc_library(
         ":storage",
         "//pw_allocator",
         "//pw_assert:assert",
+        "//pw_preprocessor",
     ],
 )
 
@@ -286,6 +311,7 @@ cc_library(
         ":deque_common",
         "//pw_allocator",
         "//pw_numeric:saturating_arithmetic",
+        "//pw_preprocessor",
     ],
 )
 
@@ -312,6 +338,7 @@ cc_library(
         ":intrusive_map",
         "//pw_allocator",
         "//pw_assert:assert",
+        "//pw_preprocessor",
     ],
 )
 
@@ -323,6 +350,7 @@ cc_library(
         ":deque_common",
         ":raw_storage",
         "//pw_assert:assert",
+        "//pw_preprocessor",
         "//pw_toolchain:constexpr_tag",
     ],
 )
@@ -344,6 +372,7 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":deque_common",
+        "//pw_preprocessor",
     ],
 )
 
@@ -354,6 +383,7 @@ cc_library(
     deps = [
         ":dynamic_deque",
         ":queue_common",
+        "//pw_preprocessor",
     ],
 )
 
@@ -367,6 +397,7 @@ cc_library(
         ":inline_deque",
         ":queue_common",
         ":raw_storage",
+        "//pw_preprocessor",
     ],
 )
 
@@ -377,6 +408,7 @@ cc_library(
     deps = [
         ":deque",
         ":queue_common",
+        "//pw_preprocessor",
     ],
 )
 
@@ -388,6 +420,7 @@ cc_library(
         ":storage",
         "//pw_allocator",
         "//pw_assert:assert",
+        "//pw_preprocessor",
         "//pw_span",
     ],
 )
@@ -452,6 +485,7 @@ cc_library(
     deps = [
         ":generic_var_len_entry_queue",
         ":raw_storage",
+        "//pw_preprocessor",
         "//pw_span",
     ],
 )
@@ -468,6 +502,7 @@ cc_library(
         ":iterator",
         "//pw_assert:assert",
         "//pw_numeric:checked_arithmetic",
+        "//pw_preprocessor",
         "//third_party/fuchsia:stdcompat",
     ],
 )
@@ -495,6 +530,7 @@ cc_library(
     deps = [
         ":raw_storage",
         ":vector_common",
+        "//pw_preprocessor",
     ],
 )
 
@@ -507,6 +543,7 @@ cc_library(
         "//pw_allocator",
         "//pw_assert:assert",
         "//pw_numeric:saturating_arithmetic",
+        "//pw_preprocessor",
     ],
 )
 
@@ -517,6 +554,7 @@ cc_library(
     deps = [
         ":dynamic_vector",
         "//pw_allocator",
+        "//pw_preprocessor",
     ],
 )
 
@@ -534,7 +572,10 @@ cc_library(
     name = "flat_map",
     hdrs = ["public/pw_containers/flat_map.h"],
     strip_include_prefix = "public",
-    deps = ["//pw_assert:assert"],
+    deps = [
+        "//pw_assert:assert",
+        "//pw_preprocessor",
+    ],
 )
 
 cc_library(
@@ -548,7 +589,10 @@ cc_library(
     hdrs = ["public/pw_containers/internal/raw_storage.h"],
     strip_include_prefix = "public",
     visibility = [":__subpackages__"],
-    deps = [":tag"],
+    deps = [
+        ":tag",
+        "//pw_preprocessor",
+    ],
 )
 
 cc_library(
@@ -1071,6 +1115,7 @@ cc_library(
         ":tag",
         "//pw_assert:assert",
         "//pw_polyfill",
+        "//pw_preprocessor",
         "//third_party/fuchsia:stdcompat",
     ],
 )
@@ -1084,6 +1129,39 @@ pw_cc_test(
         ":test_helpers",
         "//pw_polyfill",
         "//pw_unit_test:constexpr",
+    ],
+)
+
+pw_cc_test(
+    name = "lifetime_test",
+    srcs = ["lifetime_test.cc"],
+    has_nc_test = True,
+    deps = [
+        ":deque",
+        ":deque_common",
+        ":dynamic_deque",
+        ":dynamic_hash_map",
+        ":dynamic_map",
+        ":dynamic_ptr_vector",
+        ":dynamic_vector",
+        ":filtered_view",
+        ":flat_map",
+        ":forward_list",
+        ":inline_deque",
+        ":inline_var_len_entry_queue",
+        ":inline_vector",
+        ":intrusive_forward_list",
+        ":intrusive_list",
+        ":intrusive_map",
+        ":lock_free_spsc_queue",
+        ":optional_tuple",
+        ":queue",
+        ":var_len_entry_queue",
+        "//pw_allocator",
+        "//pw_allocator:testing",
+        "//pw_bytes",
+        "//pw_preprocessor",
+        "//pw_span",
     ],
 )
 

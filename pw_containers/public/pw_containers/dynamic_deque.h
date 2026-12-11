@@ -28,6 +28,7 @@
 #include "pw_containers/internal/generic_deque.h"
 #include "pw_containers/internal/traits.h"
 #include "pw_numeric/saturating_arithmetic.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -71,7 +72,7 @@ class GenericQueue;
 /// @warning Calling `clear()` is NOT sufficient; an empty container may still
 /// hold a pointer to an allocated buffer.
 template <typename ValueType, typename SizeType = uint16_t>
-class DynamicDeque
+class PW_ATTRIBUTE_OWNER DynamicDeque
     : public containers::internal::
           GenericDeque<DynamicDeque<ValueType, SizeType>, ValueType, SizeType> {
  private:
@@ -95,7 +96,8 @@ class DynamicDeque
   ///
   /// Since allocations can fail, initialization in the constructor is not
   /// supported.
-  constexpr DynamicDeque(Allocator& allocator) noexcept
+  constexpr DynamicDeque(Allocator& allocator
+                         PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Base(0), allocator_(&allocator), buffer_(nullptr) {}
 
   DynamicDeque(const DynamicDeque&) = delete;
@@ -129,23 +131,26 @@ class DynamicDeque
   // implementation that inserts all items into a temporary DynamicDeque first.
   template <typename InputIt,
             typename = containers::internal::EnableIfInputIterator<InputIt>>
-  iterator insert(const_iterator pos, InputIt first, InputIt last);
+  iterator insert(const_iterator pos, InputIt first, InputIt last)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
-  iterator insert(const_iterator pos, const value_type& value) {
+  iterator insert(const_iterator pos, const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return Base::insert(pos, value);
   }
 
-  iterator insert(const_iterator pos, value_type&& value) {
+  iterator insert(const_iterator pos, value_type&& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return Base::insert(pos, std::move(value));
   }
 
-  iterator insert(const_iterator pos,
-                  size_type count,
-                  const value_type& value) {
+  iterator insert(const_iterator pos, size_type count, const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return Base::insert(pos, count, value);
   }
 
-  iterator insert(const_iterator pos, std::initializer_list<value_type> ilist) {
+  iterator insert(const_iterator pos, std::initializer_list<value_type> ilist)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return Base::insert(pos, ilist);
   }
 

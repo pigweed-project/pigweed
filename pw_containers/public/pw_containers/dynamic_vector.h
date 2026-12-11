@@ -29,6 +29,7 @@
 #include "pw_assert/assert.h"
 #include "pw_containers/internal/generic_vector.h"
 #include "pw_numeric/saturating_arithmetic.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -68,10 +69,11 @@ namespace pw {
 /// @warning Calling `clear()` is NOT sufficient; an empty container may still
 /// hold a pointer to an allocated buffer.
 template <typename ValueType, typename SizeType = uint16_t>
-class DynamicVector : public containers::internal::GenericVector<
-                          DynamicVector<ValueType, SizeType>,
-                          ValueType,
-                          SizeType> {
+class PW_ATTRIBUTE_OWNER DynamicVector
+    : public containers::internal::GenericVector<
+          DynamicVector<ValueType, SizeType>,
+          ValueType,
+          SizeType> {
  private:
   using Base = containers::internal::
       GenericVector<DynamicVector<ValueType, SizeType>, ValueType, SizeType>;
@@ -102,7 +104,8 @@ class DynamicVector : public containers::internal::GenericVector<
   ///
   /// Since allocations can fail, initialization in the constructor is not
   /// supported.
-  explicit constexpr DynamicVector(Allocator& allocator) noexcept
+  explicit constexpr DynamicVector(Allocator& allocator
+                                   PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Base(0), allocator_(&allocator), buffer_(nullptr) {}
 
   DynamicVector(const DynamicVector&) = delete;
@@ -127,7 +130,7 @@ class DynamicVector : public containers::internal::GenericVector<
   ///
   /// @returns A pointer to the first element, or `nullptr` if no buffer is
   /// allocated.
-  pointer data() noexcept {
+  pointer data() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::launder(reinterpret_cast<pointer>(buffer_));
   }
 
@@ -136,7 +139,7 @@ class DynamicVector : public containers::internal::GenericVector<
   ///
   /// @returns A const pointer to the first element, or `nullptr` if no buffer
   /// is allocated.
-  const_pointer data() const noexcept {
+  const_pointer data() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return std::launder(reinterpret_cast<const_pointer>(buffer_));
   }
 

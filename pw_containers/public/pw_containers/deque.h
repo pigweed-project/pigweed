@@ -31,6 +31,7 @@
 #include "pw_containers/internal/pod_deque_internal.h"
 #include "pw_containers/storage.h"
 #include "pw_polyfill/language_feature_macros.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 
 namespace pw {
@@ -56,8 +57,9 @@ namespace pw {
 /// @tparam SizeType How to store sizes. A smaller size type limits the maximum
 ///     number of items, but requires slightly less memory.
 template <typename T, typename SizeType = uint16_t>
-class Deque : public containers::internal::
-                  GenericDeque<Deque<T, SizeType>, T, SizeType> {
+class PW_ATTRIBUTE_OWNER Deque
+    : public containers::internal::
+          GenericDeque<Deque<T, SizeType>, T, SizeType> {
  private:
   using Base =
       containers::internal::GenericDeque<Deque<T, SizeType>, T, SizeType>;
@@ -79,14 +81,15 @@ class Deque : public containers::internal::
   ///     aligned as as `value_type`, an aligned subset of the buffer will be
   ///     used. If the buffer is too small to hold at least one `value_type`,
   ///     the queue's capacity will be 0.
-  explicit constexpr Deque(span<std::byte> unaligned_buffer) noexcept
+  explicit constexpr Deque(span<std::byte> unaligned_buffer
+                           PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Deque(Aligned::Align(unaligned_buffer)) {}
 
   /// Constructs an empty `Deque` using a `pw::containers::Storage` buffer.
   /// This constructor avoids run time alignment checks.
   template <size_t kAlignment, size_t kSizeBytes>
-  explicit constexpr Deque(
-      containers::Storage<kAlignment, kSizeBytes>& buffer) noexcept
+  explicit constexpr Deque(containers::Storage<kAlignment, kSizeBytes>& buffer
+                           PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Deque(Aligned(buffer.data(), buffer.size())) {
     static_assert(kAlignment >= alignof(value_type));
   }
@@ -169,7 +172,7 @@ template <typename T,
               containers::internal::kPodType<T>,
               typename containers::internal::PodDeque<T>::size_type,
               typename Deque<T>::size_type>>
-class FixedDeque final
+class PW_ATTRIBUTE_OWNER FixedDeque final
     : private containers::StorageBaseFor<T, kInlineCapacity>,
       public std::conditional_t<containers::internal::kPodType<T>,
                                 containers::internal::PodDeque<T, S>,
@@ -238,7 +241,7 @@ class FixedDeque final
 /// To statically allocate the buffer, specify the capacity in the `FixedDeque`
 /// declaration or allocate it manually and pass it to the constructor.
 template <typename T, typename S>
-class FixedDeque<T, containers::kExternalStorage, S> final
+class PW_ATTRIBUTE_OWNER FixedDeque<T, containers::kExternalStorage, S> final
     : public Deque<T, S> {
  public:
   /// Allocates a buffer large enough to hold `capacity` items and uses it for a
@@ -246,7 +249,8 @@ class FixedDeque<T, containers::kExternalStorage, S> final
   /// items.
   ///
   /// The `FixedDeque` owns the buffer and frees it upon destruction.
-  static FixedDeque Allocate(Allocator& allocator, const S capacity) {
+  static FixedDeque Allocate(Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND,
+                             const S capacity) {
     FixedDeque deque = TryAllocate(allocator, capacity);
     PW_ASSERT(deque.capacity() == capacity);
     return deque;
@@ -258,7 +262,9 @@ class FixedDeque<T, containers::kExternalStorage, S> final
   ///
   /// If allocation succeeds, the `FixedDeque` owns the buffer and frees it upon
   /// destruction.
-  static FixedDeque TryAllocate(Allocator& allocator, S capacity) {
+  static FixedDeque TryAllocate(Allocator& allocator
+                                PW_ATTRIBUTE_LIFETIME_BOUND,
+                                S capacity) {
     const allocator::Layout layout = allocator::Layout::Of<T[]>(capacity);
     std::byte* array = static_cast<std::byte*>(allocator.Allocate(layout));
     if (array == nullptr) {
@@ -284,7 +290,8 @@ class FixedDeque<T, containers::kExternalStorage, S> final
   ///     aligned as as `value_type`, an aligned subset of the buffer will be
   ///     used. If the buffer is too small to hold at least one `value_type`,
   ///     the queue's capacity will be 0.
-  explicit constexpr FixedDeque(span<std::byte> unaligned_buffer) noexcept
+  explicit constexpr FixedDeque(span<std::byte> unaligned_buffer
+                                PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Deque<T, S>(unaligned_buffer), deallocator_(nullptr) {}
 
   /// Constructs an empty `FixedDeque` using a `pw::containers::Storage` buffer.
@@ -293,7 +300,8 @@ class FixedDeque<T, containers::kExternalStorage, S> final
   /// The buffer is unowned and is not freed when the `FixedDeque` is destroyed.
   template <size_t kAlignment, size_t kSizeBytes>
   explicit constexpr FixedDeque(
-      containers::Storage<kAlignment, kSizeBytes>& buffer) noexcept
+      containers::Storage<kAlignment, kSizeBytes>& buffer
+      PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : Deque<T, S>(buffer), deallocator_(nullptr) {}
 
   /// Copying is not supported since it can fail.

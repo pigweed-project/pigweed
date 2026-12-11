@@ -70,7 +70,7 @@ template <typename Key,
           typename Hash = pw::Hash,
           typename Equal = pw::EqualTo,
           typename SizeType = uint16_t>
-class DynamicHashMap {
+class PW_ATTRIBUTE_OWNER DynamicHashMap {
  private:
   /// Internal node linking vector storage (`index`) and bucket lookups
   /// (`next`).
@@ -174,7 +174,8 @@ class DynamicHashMap {
   ///
   /// Since allocations can fail, initialization in the constructor is not
   /// supported.
-  constexpr explicit DynamicHashMap(Allocator& allocator,
+  constexpr explicit DynamicHashMap(Allocator& allocator
+                                    PW_ATTRIBUTE_LIFETIME_BOUND,
                                     const Hash& hash = Hash(),
                                     const Equal& equal = Equal()) noexcept
       : buckets_(allocator), nodes_(allocator), hash_(hash), equal_(equal) {}
@@ -217,12 +218,18 @@ class DynamicHashMap {
 
   // Iterators
 
-  iterator begin() { return iterator(nodes_.begin()); }
-  const_iterator begin() const { return const_iterator(nodes_.begin()); }
-  const_iterator cbegin() const { return begin(); }
-  iterator end() { return iterator(nodes_.end()); }
-  const_iterator end() const { return const_iterator(nodes_.end()); }
-  const_iterator cend() const { return end(); }
+  iterator begin() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(nodes_.begin());
+  }
+  const_iterator begin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(nodes_.begin());
+  }
+  const_iterator cbegin() const PW_ATTRIBUTE_LIFETIME_BOUND { return begin(); }
+  iterator end() PW_ATTRIBUTE_LIFETIME_BOUND { return iterator(nodes_.end()); }
+  const_iterator end() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(nodes_.end());
+  }
+  const_iterator cend() const PW_ATTRIBUTE_LIFETIME_BOUND { return end(); }
 
   // Capacity
 
@@ -250,7 +257,7 @@ class DynamicHashMap {
   /// @returns An `insert_return_type` on success, or `std::nullopt` if
   ///          allocation fails.
   [[nodiscard]] std::optional<insert_return_type> try_insert(
-      const value_type& value) {
+      const value_type& value) PW_ATTRIBUTE_LIFETIME_BOUND {
     return try_emplace(value.first, value.second);
   }
 
@@ -260,11 +267,12 @@ class DynamicHashMap {
   std::optional<insert_return_type> try_insert(value_type&&) = delete;
 
   /// Inserts a value into the map. Crashes on allocation failure.
-  insert_return_type insert(const value_type& value) {
+  insert_return_type insert(const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace(value.first, value.second);
   }
 
-  insert_return_type insert(value_type&& value) {
+  insert_return_type insert(value_type&& value) PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace(std::move(value.first), std::move(value.second));
   }
 
@@ -285,13 +293,14 @@ class DynamicHashMap {
   /// `std::nullopt` on allocation failure.
   template <typename K, typename... Args>
   [[nodiscard]] std::optional<std::pair<iterator, bool>> try_emplace(
-      K&& key, Args&&... args) {
+      K&& key, Args&&... args) PW_ATTRIBUTE_LIFETIME_BOUND {
     return TryEmplaceImpl(std::forward<K>(key), std::forward<Args>(args)...);
   }
 
   /// Constructs an element in-place. Crashes on allocation failure.
   template <typename K, typename... Args>
-  std::pair<iterator, bool> emplace(K&& key, Args&&... args) {
+  std::pair<iterator, bool> emplace(K&& key, Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result =
         try_emplace(std::forward<K>(key), std::forward<Args>(args)...);
     PW_ASSERT(result.has_value());
@@ -305,14 +314,14 @@ class DynamicHashMap {
   /// the erased position (the last element).
   ///
   /// @returns Iterator following the removed element.
-  iterator erase(iterator pos) {
+  iterator erase(iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(pos != end());
     NodeType* node = &(*pos.it_);
     UnlinkFromBucket(node);
     return EraseFromVector(node->index);
   }
 
-  iterator erase(const_iterator pos) {
+  iterator erase(const_iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
     auto it = iterator(nodes_.begin() + pos.it_->index);
     return erase(it);
   }
@@ -321,7 +330,8 @@ class DynamicHashMap {
   ///
   /// @note This operation iterates backwards and erases to handle the
   /// invalidation caused by "swap-and-pop" erasure.
-  iterator erase(const_iterator first, const_iterator last) {
+  iterator erase(const_iterator first, const_iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     if (first == last) {
       return (first == end()) ? end()
                               : iterator(nodes_.begin() + first.it_->index);
@@ -393,13 +403,13 @@ class DynamicHashMap {
   /// to `key`.
   ///
   /// @pre The key must exist in the map. Crashes if not found.
-  mapped_type& at(const key_type& key) {
+  mapped_type& at(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     auto it = find(key);
     PW_ASSERT(it != end());
     return it->second;
   }
 
-  const mapped_type& at(const key_type& key) const {
+  const mapped_type& at(const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     auto it = find(key);
     PW_ASSERT(it != end());
     return it->second;
@@ -411,7 +421,7 @@ class DynamicHashMap {
   /// @pre The allocation of a new node must succeed. Crashes on failure.
   template <typename U = mapped_type,
             typename = std::enable_if_t<std::is_default_constructible_v<U>>>
-  mapped_type& operator[](const key_type& key) {
+  mapped_type& operator[](const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace(key).first->second;
   }
 
@@ -423,7 +433,7 @@ class DynamicHashMap {
   /// Finds an element with key equivalent to `key`.
   /// @returns Iterator to an element with key equivalent to `key`, or `end()`
   /// if no such element is found.
-  iterator find(const key_type& key) {
+  iterator find(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     NodeType* node = FindImpl(key);
     if (node != nullptr) {
       return iterator(nodes_.begin() + node->index);
@@ -431,7 +441,7 @@ class DynamicHashMap {
     return end();
   }
 
-  const_iterator find(const key_type& key) const {
+  const_iterator find(const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     NodeType* node = FindImpl(key);
     if (node != nullptr) {
       return const_iterator(nodes_.begin() + node->index);
@@ -446,7 +456,8 @@ class DynamicHashMap {
   /// Returns a range containing all elements with the given key in the
   /// container. Since this is a unique map, the range will contain at most one
   /// element.
-  std::pair<iterator, iterator> equal_range(const key_type& key) {
+  std::pair<iterator, iterator> equal_range(const key_type& key)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto it = find(key);
     if (it == end()) {
       return std::make_pair(it, it);
@@ -455,7 +466,7 @@ class DynamicHashMap {
   }
 
   std::pair<const_iterator, const_iterator> equal_range(
-      const key_type& key) const {
+      const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     auto it = find(key);
     if (it == end()) {
       return std::make_pair(it, it);

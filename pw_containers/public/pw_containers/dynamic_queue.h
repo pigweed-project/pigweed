@@ -19,6 +19,7 @@
 #include "pw_allocator/allocator.h"
 #include "pw_containers/dynamic_deque.h"
 #include "pw_containers/internal/generic_queue.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -45,7 +46,7 @@ namespace pw {
 ///
 /// @tparam T The type of elements stored in the queue.
 template <typename T, typename SizeType = uint16_t>
-class DynamicQueue
+class PW_ATTRIBUTE_OWNER DynamicQueue
     : public containers::internal::GenericQueue<DynamicQueue<T, SizeType>,
                                                 DynamicDeque<T, SizeType>> {
  private:
@@ -64,7 +65,8 @@ class DynamicQueue
   using value_type = typename Deque::value_type;
 
   /// Constructs a `DynamicQueue` using the provided allocator.
-  explicit constexpr DynamicQueue(pw::Allocator& allocator)
+  explicit constexpr DynamicQueue(pw::Allocator& allocator
+                                  PW_ATTRIBUTE_LIFETIME_BOUND)
       : deque_(allocator) {}
 
   // Disable copy since it can fail.

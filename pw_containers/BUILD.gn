@@ -83,7 +83,10 @@ pw_source_set("filtered_view") {
 pw_source_set("flat_map") {
   public_configs = [ ":public_include_path" ]
   public = [ "public/pw_containers/flat_map.h" ]
-  public_deps = [ "$dir_pw_assert:assert" ]
+  public_deps = [
+    "$dir_pw_assert:assert",
+    dir_pw_preprocessor,
+  ]
 }
 
 pw_source_set("functional") {
@@ -149,6 +152,7 @@ pw_source_set("deque_common") {
     "$dir_pw_bytes",
     "$dir_pw_numeric:checked_arithmetic",
     dir_pw_assert,
+    dir_pw_preprocessor,
     dir_pw_span,
   ]
 }
@@ -160,6 +164,7 @@ pw_source_set("dynamic_deque") {
     ":deque_common",
     "$dir_pw_numeric:saturating_arithmetic",
     dir_pw_allocator,
+    dir_pw_preprocessor,
   ]
 }
 
@@ -184,6 +189,7 @@ pw_source_set("dynamic_map") {
     ":intrusive_map",
     "$dir_pw_allocator",
     "$dir_pw_assert:assert",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -194,6 +200,7 @@ pw_source_set("inline_deque") {
     ":raw_storage",
     "$dir_pw_toolchain:constexpr_tag",
     dir_pw_assert,
+    dir_pw_preprocessor,
   ]
   public = [ "public/pw_containers/inline_deque.h" ]
 }
@@ -211,7 +218,10 @@ pw_source_set("queue_common") {
   public_configs = [ ":public_include_path" ]
   public = [ "public/pw_containers/internal/generic_queue.h" ]
   visibility = [ ":*" ]
-  public_deps = [ ":deque_common" ]
+  public_deps = [
+    ":deque_common",
+    dir_pw_preprocessor,
+  ]
 }
 
 pw_source_set("dynamic_queue") {
@@ -220,6 +230,7 @@ pw_source_set("dynamic_queue") {
   public_deps = [
     ":dynamic_deque",
     ":queue_common",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -230,12 +241,16 @@ pw_source_set("inline_queue") {
     ":inline_deque",
     ":queue_common",
     ":raw_storage",
+    dir_pw_preprocessor,
   ]
 }
 
 pw_source_set("iterator") {
   public_configs = [ ":public_include_path" ]
-  public_deps = [ dir_pw_polyfill ]
+  public_deps = [
+    dir_pw_polyfill,
+    dir_pw_preprocessor,
+  ]
   public = [
     "public/pw_containers/iterator.h",
     "public/pw_containers/ptr_iterator.h",
@@ -245,7 +260,10 @@ pw_source_set("iterator") {
 pw_source_set("raw_storage") {
   public_configs = [ ":public_include_path" ]
   public = [ "public/pw_containers/internal/raw_storage.h" ]
-  public_deps = [ ":tag" ]
+  public_deps = [
+    ":tag",
+    dir_pw_preprocessor,
+  ]
   visibility = [ ":*" ]
 }
 
@@ -267,6 +285,7 @@ pw_source_set("deque") {
     ":storage",
     dir_pw_allocator,
     dir_pw_assert,
+    dir_pw_preprocessor,
   ]
 }
 
@@ -276,6 +295,7 @@ pw_source_set("queue") {
   public_deps = [
     ":deque",
     ":queue_common",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -286,6 +306,7 @@ pw_source_set("lock_free_spsc_queue") {
     ":storage",
     dir_pw_allocator,
     dir_pw_assert,
+    dir_pw_preprocessor,
     dir_pw_span,
   ]
 }
@@ -364,6 +385,7 @@ pw_source_set("var_len_entry_queue") {
   public_deps = [
     ":generic_var_len_entry_queue",
     ":raw_storage",
+    dir_pw_preprocessor,
     dir_pw_span,
   ]
 }
@@ -389,6 +411,7 @@ pw_source_set("vector_common") {
     "$dir_pigweed/third_party/fuchsia:stdcompat",
     "$dir_pw_numeric:checked_arithmetic",
     dir_pw_assert,
+    dir_pw_preprocessor,
   ]
 }
 
@@ -397,6 +420,7 @@ pw_source_set("inline_vector") {
   public_deps = [
     ":raw_storage",
     ":vector_common",
+    dir_pw_preprocessor,
   ]
   public = [ "public/pw_containers/inline_vector.h" ]
 }
@@ -409,6 +433,7 @@ pw_source_set("dynamic_vector") {
     "$dir_pw_numeric:saturating_arithmetic",
     dir_pw_allocator,
     dir_pw_assert,
+    dir_pw_preprocessor,
   ]
 }
 
@@ -418,6 +443,7 @@ pw_source_set("dynamic_ptr_vector") {
   public_deps = [
     ":dynamic_vector",
     dir_pw_allocator,
+    dir_pw_preprocessor,
   ]
 }
 
@@ -440,7 +466,10 @@ pw_source_set("intrusive_list_common") {
     "public/pw_containers/internal/intrusive_list_item.h",
     "public/pw_containers/internal/intrusive_list_iterator.h",
   ]
-  public_deps = [ ":intrusive_item" ]
+  public_deps = [
+    ":intrusive_item",
+    dir_pw_preprocessor,
+  ]
   visibility = [ ":*" ]
 }
 
@@ -450,6 +479,7 @@ pw_source_set("intrusive_forward_list") {
   public_deps = [
     ":config",
     ":intrusive_list_common",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -460,6 +490,7 @@ pw_source_set("forward_list") {
     ":intrusive_forward_list",
     dir_pw_allocator,
     dir_pw_assert,
+    dir_pw_preprocessor,
   ]
 }
 
@@ -473,6 +504,7 @@ pw_source_set("intrusive_queue") {
   public_deps = [
     ":intrusive_forward_list",
     ":intrusive_list_common",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -483,6 +515,7 @@ pw_source_set("intrusive_list") {
     ":config",
     ":intrusive_list_common",
     ":legacy_intrusive_list",
+    dir_pw_preprocessor,
   ]
 }
 
@@ -505,6 +538,7 @@ pw_source_set("aa_tree") {
     "$dir_pw_bytes:packed_ptr",
     dir_pw_assert,
     dir_pw_function,
+    dir_pw_preprocessor,
   ]
   sources = [
     "aa_tree.cc",
@@ -516,25 +550,37 @@ pw_source_set("aa_tree") {
 pw_source_set("intrusive_map") {
   public_configs = [ ":public_include_path" ]
   public = [ "public/pw_containers/intrusive_map.h" ]
-  public_deps = [ ":aa_tree" ]
+  public_deps = [
+    ":aa_tree",
+    dir_pw_preprocessor,
+  ]
 }
 
 pw_source_set("intrusive_multimap") {
   public_configs = [ ":public_include_path" ]
   public = [ "public/pw_containers/intrusive_multimap.h" ]
-  public_deps = [ ":aa_tree" ]
+  public_deps = [
+    ":aa_tree",
+    dir_pw_preprocessor,
+  ]
 }
 
 pw_source_set("intrusive_set") {
   public_configs = [ ":public_include_path" ]
   public = [ "public/pw_containers/intrusive_set.h" ]
-  public_deps = [ ":aa_tree" ]
+  public_deps = [
+    ":aa_tree",
+    dir_pw_preprocessor,
+  ]
 }
 
 pw_source_set("intrusive_multiset") {
   public_configs = [ ":public_include_path" ]
   public = [ "public/pw_containers/intrusive_multiset.h" ]
-  public_deps = [ ":aa_tree" ]
+  public_deps = [
+    ":aa_tree",
+    dir_pw_preprocessor,
+  ]
 }
 
 pw_source_set("optional_tuple") {
@@ -549,6 +595,7 @@ pw_source_set("optional_tuple") {
     "$dir_pigweed/third_party/fuchsia:stdcompat",
     "$dir_pw_assert:assert",
     dir_pw_polyfill,
+    dir_pw_preprocessor,
   ]
 }
 
@@ -596,6 +643,7 @@ pw_test_group("tests") {
     ":ptr_iterator_test",
     ":optional_tuple_test",
     ":fixed_deque_pod_test",
+    ":lifetime_test",
   ]
   group_deps = [ "examples" ]
 }
@@ -1014,6 +1062,38 @@ pw_test("optional_tuple_test") {
     ":test_helpers",
     "$dir_pw_unit_test:constexpr",
     dir_pw_polyfill,
+  ]
+  negative_compilation_tests = true
+}
+
+pw_test("lifetime_test") {
+  sources = [ "lifetime_test.cc" ]
+  deps = [
+    ":deque",
+    ":deque_common",
+    ":dynamic_deque",
+    ":dynamic_hash_map",
+    ":dynamic_map",
+    ":dynamic_ptr_vector",
+    ":dynamic_vector",
+    ":filtered_view",
+    ":flat_map",
+    ":forward_list",
+    ":inline_deque",
+    ":inline_var_len_entry_queue",
+    ":inline_vector",
+    ":intrusive_forward_list",
+    ":intrusive_list",
+    ":intrusive_map",
+    ":lock_free_spsc_queue",
+    ":optional_tuple",
+    ":queue",
+    ":var_len_entry_queue",
+    "$dir_pw_allocator:testing",
+    dir_pw_allocator,
+    dir_pw_bytes,
+    dir_pw_preprocessor,
+    dir_pw_span,
   ]
   negative_compilation_tests = true
 }

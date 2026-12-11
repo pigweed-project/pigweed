@@ -65,6 +65,7 @@
 #include "pw_assert/assert.h"
 #include "pw_bytes/span.h"
 #include "pw_containers/internal/raw_storage.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 #include "pw_toolchain/constexpr_tag.h"
 
@@ -92,7 +93,7 @@ namespace pw {
 //     a particular size.
 template <typename T,
           size_t kMaxSizeBytes = containers::internal::kGenericSized>
-class BasicInlineVarLenEntryQueue
+class PW_ATTRIBUTE_OWNER BasicInlineVarLenEntryQueue
     // TODO: b/513051956 - Fix `recursive class relation` error
     /// @cond
     : public BasicInlineVarLenEntryQueue<T, containers::internal::kGenericSized>
@@ -157,7 +158,8 @@ class BasicInlineVarLenEntryQueue
 /// may be referred to without the size
 /// (``BasicInlineVarLenEntryQueue<char>&``).
 template <typename T>
-class BasicInlineVarLenEntryQueue<T, containers::internal::kGenericSized>
+class PW_ATTRIBUTE_OWNER
+BasicInlineVarLenEntryQueue<T, containers::internal::kGenericSized>
     : public containers::internal::GenericVarLenEntryQueue<
           BasicInlineVarLenEntryQueue<T, containers::internal::kGenericSized>,
           T> {
@@ -179,13 +181,14 @@ class BasicInlineVarLenEntryQueue<T, containers::internal::kGenericSized>
   /// array. The array MUST be larger than
   /// @c_macro{PW_VARIABLE_LENGTH_ENTRY_QUEUE_HEADER_SIZE_UINT32} (3) elements.
   template <size_t kArraySize>
-  static BasicInlineVarLenEntryQueue& Init(uint32_t (&array)[kArraySize]);
-  static BasicInlineVarLenEntryQueue& Init(uint32_t array[],
-                                           size_t array_size_uint32);
+  static BasicInlineVarLenEntryQueue& Init(
+      PW_ATTRIBUTE_LIFETIME_BOUND uint32_t (&array)[kArraySize]);
+  static BasicInlineVarLenEntryQueue& Init(
+      PW_ATTRIBUTE_LIFETIME_BOUND uint32_t array[], size_t array_size_uint32);
 
   /// Underlying storage of the variable-length entry queue. May be used to
   /// memcpy the queue.
-  span<const T> raw_storage() const;
+  span<const T> raw_storage() const PW_ATTRIBUTE_LIFETIME_BOUND;
 
  protected:
   constexpr BasicInlineVarLenEntryQueue() = default;

@@ -15,6 +15,8 @@
 
 #include <utility>
 
+#include "pw_preprocessor/compiler.h"
+
 namespace pw::containers::internal {
 
 // Generic array-based deque class. Uses CRTP to access the underlying deque and
@@ -22,7 +24,7 @@ namespace pw::containers::internal {
 //
 // Extended by pw::InlineQueue and pw::DynamicQueue.
 template <typename Derived, typename Deque>
-class GenericQueue {
+class PW_ATTRIBUTE_OWNER GenericQueue {
  public:
   using const_iterator = typename Deque::const_iterator;
   using const_pointer = typename Deque::const_pointer;
@@ -36,11 +38,15 @@ class GenericQueue {
 
   // Access
 
-  reference front() { return deque().front(); }
-  const_reference front() const { return deque().front(); }
+  reference front() PW_ATTRIBUTE_LIFETIME_BOUND { return deque().front(); }
+  const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return deque().front();
+  }
 
-  reference back() { return deque().back(); }
-  const_reference back() const { return deque().back(); }
+  reference back() PW_ATTRIBUTE_LIFETIME_BOUND { return deque().back(); }
+  const_reference back() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return deque().back();
+  }
 
   // Size
   [[nodiscard]] bool empty() const noexcept { return deque().empty(); }

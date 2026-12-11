@@ -18,6 +18,7 @@
 
 #include "pw_containers/internal/generic_var_len_entry_queue.h"  // IWYU pragma: export
 #include "pw_containers/internal/raw_storage.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 
 namespace pw {
@@ -39,11 +40,13 @@ namespace pw {
 ///
 /// @tparam   T   Element type of the queue entries.
 template <typename T>
-class BasicVarLenEntryQueue
+class PW_ATTRIBUTE_OWNER BasicVarLenEntryQueue
     : public containers::internal::
           GenericVarLenEntryQueue<BasicVarLenEntryQueue<T>, T> {
  public:
-  constexpr explicit BasicVarLenEntryQueue(span<T> buffer) : buffer_(buffer) {}
+  constexpr explicit BasicVarLenEntryQueue(span<T> buffer
+                                           PW_ATTRIBUTE_LIFETIME_BOUND)
+      : buffer_(buffer) {}
 
  private:
   template <typename, typename>

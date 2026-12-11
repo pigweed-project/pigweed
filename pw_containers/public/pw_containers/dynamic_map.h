@@ -26,6 +26,7 @@
 #include "pw_assert/assert.h"
 #include "pw_containers/internal/traits.h"
 #include "pw_containers/intrusive_map.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -45,7 +46,7 @@ namespace pw {
 ///   structure without additional per-node overhead beyond the user data and
 ///   tree pointers.
 template <typename Key, typename Value>
-class DynamicMap {
+class PW_ATTRIBUTE_OWNER DynamicMap {
  public:
   /// Node is the public handle for extracted elements.
   /// It inherits from IntrusiveMap::Item to be linkable in the tree.
@@ -67,10 +68,16 @@ class DynamicMap {
                      std::forward_as_tuple(std::forward<K>(key)),
                      std::forward_as_tuple(std::forward<Args>(args)...)) {}
 
-    const key_type& key() const { return key_value_.first; }
+    const key_type& key() const PW_ATTRIBUTE_LIFETIME_BOUND {
+      return key_value_.first;
+    }
 
-    mapped_type& mapped() { return key_value_.second; }
-    const mapped_type& mapped() const { return key_value_.second; }
+    mapped_type& mapped() PW_ATTRIBUTE_LIFETIME_BOUND {
+      return key_value_.second;
+    }
+    const mapped_type& mapped() const PW_ATTRIBUTE_LIFETIME_BOUND {
+      return key_value_.second;
+    }
 
     ~Node() = default;
 
@@ -170,7 +177,8 @@ class DynamicMap {
   ///
   /// Since allocations can fail, initialization in the constructor is not
   /// supported.
-  constexpr explicit DynamicMap(Allocator& allocator) noexcept
+  constexpr explicit DynamicMap(Allocator& allocator
+                                PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : allocator_(&allocator), map_() {}
 
   /// Copy construction/assignment is not supported because they require
@@ -204,30 +212,52 @@ class DynamicMap {
 
   // Iterators
 
-  iterator begin() noexcept { return iterator(map_.begin()); }
-  const_iterator begin() const noexcept { return const_iterator(map_.begin()); }
-  const_iterator cbegin() const noexcept { return begin(); }
-  iterator end() noexcept { return iterator(map_.end()); }
-  const_iterator end() const noexcept { return const_iterator(map_.end()); }
-  const_iterator cend() const noexcept { return end(); }
-  reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
-  const_reverse_iterator rbegin() const noexcept {
+  iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(map_.begin());
+  }
+  const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(map_.begin());
+  }
+  const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return begin();
+  }
+  iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(map_.end());
+  }
+  const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(map_.end());
+  }
+  const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return end();
+  }
+  reverse_iterator rbegin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(end());
+  }
+  const_reverse_iterator rbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(end());
   }
-  const_reverse_iterator crbegin() const noexcept { return rbegin(); }
-  reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
-  const_reverse_iterator rend() const noexcept {
+  const_reverse_iterator crbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rbegin();
+  }
+  reverse_iterator rend() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return reverse_iterator(begin());
+  }
+  const_reverse_iterator rend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_reverse_iterator(begin());
   }
-  const_reverse_iterator crend() const noexcept { return rend(); }
+  const_reverse_iterator crend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return rend();
+  }
 
   // Element access
 
   /// Returns a reference to the mapped value of the element with key equivalent
   /// to `key`. If no such element exists, an assertion is triggered.
-  mapped_type& at(const key_type& key) { return map_.at(key).mapped(); }
+  mapped_type& at(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return map_.at(key).mapped();
+  }
 
-  const mapped_type& at(const key_type& key) const {
+  const mapped_type& at(const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     return map_.at(key).mapped();
   }
 
@@ -237,7 +267,7 @@ class DynamicMap {
   /// @pre The allocation of a new node must succeed. Crashes on failure.
   template <typename U = mapped_type,
             typename = std::enable_if_t<std::is_default_constructible_v<U>>>
-  mapped_type& operator[](const key_type& key) {
+  mapped_type& operator[](const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace(key).first->second;
   }
 
@@ -260,7 +290,7 @@ class DynamicMap {
   /// @returns An `insert_return_type` on success, or `std::nullopt` if
   ///          allocation fails.
   [[nodiscard]] std::optional<std::pair<iterator, bool>> try_insert(
-      const value_type& value) {
+      const value_type& value) PW_ATTRIBUTE_LIFETIME_BOUND {
     return try_emplace(value.first, value.second);
   }
 
@@ -270,11 +300,13 @@ class DynamicMap {
   std::optional<std::pair<iterator, bool>> try_insert(value_type&&) = delete;
 
   /// Inserts a value into the map. Crashes on allocation failure.
-  std::pair<iterator, bool> insert(const value_type& value) {
+  std::pair<iterator, bool> insert(const value_type& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace(value.first, value.second);
   }
 
-  std::pair<iterator, bool> insert(value_type&& value) {
+  std::pair<iterator, bool> insert(value_type&& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace(std::move(value.first), std::move(value.second));
   }
 
@@ -294,7 +326,8 @@ class DynamicMap {
   /// Inserts a node into the map.
   /// @returns An `insert_return_type` containing the iterator, success bool,
   ///          and the node itself if insertion failed.
-  insert_return_type insert(UniquePtr<node_type>&& node) {
+  insert_return_type insert(UniquePtr<node_type>&& node)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     if (node == nullptr) {
       return {end(), false, nullptr};
     }
@@ -314,13 +347,14 @@ class DynamicMap {
   ///          `std::nullopt` on allocation failure.
   template <typename K, typename... Args>
   [[nodiscard]] std::optional<std::pair<iterator, bool>> try_emplace(
-      K&& key, Args&&... args) {
+      K&& key, Args&&... args) PW_ATTRIBUTE_LIFETIME_BOUND {
     return TryEmplaceImpl(std::forward<K>(key), std::forward<Args>(args)...);
   }
 
   /// Constructs an element in-place. Crashes on allocation failure.
   template <typename K, typename... Args>
-  std::pair<iterator, bool> emplace(K&& key, Args&&... args) {
+  std::pair<iterator, bool> emplace(K&& key, Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result =
         try_emplace(std::forward<K>(key), std::forward<Args>(args)...);
     PW_ASSERT(result.has_value());
@@ -328,19 +362,19 @@ class DynamicMap {
   }
 
   /// Removes the element at `pos` and deallocates the node.
-  iterator erase(iterator pos) {
+  iterator erase(iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
     node_type* node = &(*pos.it_);
     auto next_it = map_.erase(pos.it_);
     allocator_->Delete(node);
     return iterator(next_it);
   }
 
-  iterator erase(const_iterator pos) {
+  iterator erase(const_iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
     return erase(iterator(typename Map::iterator(pos.it_)));
   }
 
   /// Removes elements in the range `[first, last)`.
-  iterator erase(iterator first, iterator last) {
+  iterator erase(iterator first, iterator last) PW_ATTRIBUTE_LIFETIME_BOUND {
     while (first != last) {
       first = erase(first);
     }
@@ -413,9 +447,11 @@ class DynamicMap {
 
   size_type count(const key_type& key) { return contains(key) ? 1 : 0; }
 
-  iterator find(const key_type& key) { return iterator(map_.find(key)); }
+  iterator find(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(map_.find(key));
+  }
 
-  const_iterator find(const key_type& key) const {
+  const_iterator find(const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(map_.find(key));
   }
 
@@ -423,31 +459,34 @@ class DynamicMap {
     return find(key) != end();
   }
 
-  std::pair<iterator, iterator> equal_range(const key_type& key) {
+  std::pair<iterator, iterator> equal_range(const key_type& key)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = map_.equal_range(key);
     return std::make_pair(iterator(result.first), iterator(result.second));
   }
 
   std::pair<const_iterator, const_iterator> equal_range(
-      const key_type& key) const {
+      const key_type& key) const PW_ATTRIBUTE_LIFETIME_BOUND {
     auto result = map_.equal_range(key);
     return std::make_pair(const_iterator(result.first),
                           const_iterator(result.second));
   }
 
-  iterator lower_bound(const key_type& key) {
+  iterator lower_bound(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(map_.lower_bound(key));
   }
 
-  const_iterator lower_bound(const key_type& key) const {
+  const_iterator lower_bound(const key_type& key) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(map_.lower_bound(key));
   }
 
-  iterator upper_bound(const key_type& key) {
+  iterator upper_bound(const key_type& key) PW_ATTRIBUTE_LIFETIME_BOUND {
     return iterator(map_.upper_bound(key));
   }
 
-  const_iterator upper_bound(const key_type& key) const {
+  const_iterator upper_bound(const key_type& key) const
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(map_.upper_bound(key));
   }
 

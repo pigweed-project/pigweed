@@ -24,6 +24,7 @@
 #include "pw_allocator/allocator.h"
 #include "pw_assert/assert.h"
 #include "pw_containers/intrusive_forward_list.h"
+#include "pw_preprocessor/compiler.h"
 
 namespace pw {
 
@@ -42,7 +43,7 @@ namespace pw {
 ///
 /// @tparam T The type of elements in the list.
 template <typename T>
-class ForwardList {
+class PW_ATTRIBUTE_OWNER ForwardList {
  public:
   using value_type = T;
   using allocator_type = Allocator;
@@ -60,7 +61,7 @@ class ForwardList {
 
   // Iterator wrapper.
   template <bool kIsConst>
-  class Iterator {
+  class PW_ATTRIBUTE_VIEW Iterator {
    public:
     using iterator_category = std::forward_iterator_tag;
     using iterator_concept = std::forward_iterator_tag;
@@ -123,7 +124,8 @@ class ForwardList {
   /// Constructs an empty `ForwardList` backed by the provided allocator.
   ///
   /// @param[in] allocator The allocator to use for node allocations.
-  explicit constexpr ForwardList(Allocator& allocator) noexcept
+  explicit constexpr ForwardList(Allocator& allocator
+                                 PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
       : allocator_(&allocator) {}
 
   /// Destroys the `ForwardList` and deallocates all stored elements.
@@ -149,39 +151,51 @@ class ForwardList {
   // Iterators
 
   /// Returns an iterator to the element before the first element of the list.
-  iterator before_begin() noexcept { return iterator(list_.before_begin()); }
+  iterator before_begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(list_.before_begin());
+  }
 
   /// Returns a const iterator to the element before the first element of the
   /// list.
-  const_iterator before_begin() const noexcept {
+  const_iterator before_begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(const_cast<InternalList&>(list_).before_begin());
   }
 
   /// Returns a const iterator to the element before the first element of the
   /// list.
-  const_iterator cbefore_begin() const noexcept { return before_begin(); }
+  const_iterator cbefore_begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return before_begin();
+  }
 
   /// Returns an iterator to the first element in the list.
-  iterator begin() noexcept { return iterator(list_.begin()); }
+  iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(list_.begin());
+  }
 
   /// Returns a const iterator to the first element in the list.
-  const_iterator begin() const noexcept {
+  const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(const_cast<InternalList&>(list_).begin());
   }
 
   /// Returns a const iterator to the first element in the list.
-  const_iterator cbegin() const noexcept { return begin(); }
+  const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return begin();
+  }
 
   /// Returns an iterator to the end of the list.
-  iterator end() noexcept { return iterator(list_.end()); }
+  iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(list_.end());
+  }
 
   /// Returns a const iterator to the end of the list.
-  const_iterator end() const noexcept {
+  const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return const_iterator(const_cast<InternalList&>(list_).end());
   }
 
   /// Returns a const iterator to the end of the list.
-  const_iterator cend() const noexcept { return end(); }
+  const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+    return end();
+  }
 
   // Allocator & Capacity
 
@@ -199,13 +213,13 @@ class ForwardList {
   // Access
 
   /// Returns a reference to the first element.
-  reference front() noexcept {
+  reference front() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return static_cast<Node&>(list_.front()).item();
   }
 
   /// Returns a const reference to the first element.
-  const_reference front() const noexcept {
+  const_reference front() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(!empty());
     return static_cast<const Node&>(list_.front()).item();
   }
@@ -215,7 +229,7 @@ class ForwardList {
   /// Constructs an element in-place at the beginning of the list.
   /// Crashes if allocation fails.
   template <typename... Args>
-  reference emplace_front(Args&&... args) {
+  reference emplace_front(Args&&... args) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_ASSERT(try_emplace_front(std::forward<Args>(args)...));
     return front();
   }
@@ -290,7 +304,8 @@ class ForwardList {
   ///
   /// @returns An iterator pointing to the newly inserted element.
   template <typename... Args>
-  iterator emplace_after(const_iterator pos, Args&&... args) {
+  iterator emplace_after(const_iterator pos, Args&&... args)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     Node* node = allocator_->New<Node>(std::forward<Args>(args)...);
     PW_ASSERT(node != nullptr);
     return iterator(list_.insert_after(pos.it_, *node));
@@ -311,13 +326,15 @@ class ForwardList {
 
   /// Inserts a copy of `value` after `pos`.
   /// Crashes if allocation fails.
-  iterator insert_after(const_iterator pos, const T& value) {
+  iterator insert_after(const_iterator pos, const T& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace_after(pos, value);
   }
 
   /// Inserts `value` after `pos` via move.
   /// Crashes if allocation fails.
-  iterator insert_after(const_iterator pos, T&& value) {
+  iterator insert_after(const_iterator pos, T&& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return emplace_after(pos, std::move(value));
   }
 
@@ -333,7 +350,8 @@ class ForwardList {
 
   /// Inserts `count` copies of `value` after `pos`.
   /// Crashes if allocation fails.
-  iterator insert_after(const_iterator pos, size_type count, const T& value) {
+  iterator insert_after(const_iterator pos, size_type count, const T& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     iterator it = iterator(pos.it_);
     for (size_type i = 0; i < count; ++i) {
       it = insert_after(it, value);
@@ -362,7 +380,8 @@ class ForwardList {
   /// Crashes if allocation fails.
   template <typename InputIt,
             typename = std::enable_if_t<!std::is_integral_v<InputIt>>>
-  iterator insert_after(const_iterator pos, InputIt first, InputIt last) {
+  iterator insert_after(const_iterator pos, InputIt first, InputIt last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     iterator it = iterator(pos.it_);
     while (first != last) {
       it = insert_after(it, *first++);
@@ -391,7 +410,8 @@ class ForwardList {
 
   /// Inserts elements from `ilist` after `pos`.
   /// Crashes if allocation fails.
-  iterator insert_after(const_iterator pos, std::initializer_list<T> ilist) {
+  iterator insert_after(const_iterator pos, std::initializer_list<T> ilist)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return insert_after(pos, ilist.begin(), ilist.end());
   }
 
@@ -452,7 +472,7 @@ class ForwardList {
   /// Removes the element following `pos`.
   ///
   /// @returns Iterator to the element following the erased element, or `end()`.
-  iterator erase_after(const_iterator pos) {
+  iterator erase_after(const_iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
     PW_DASSERT(std::next(pos.it_) != list_.end());
     Node* node = &static_cast<Node&>(*std::next(pos.it_));
     auto next_it = list_.erase_after(pos.it_);
@@ -463,7 +483,8 @@ class ForwardList {
   /// Removes the elements in the range `(first, last)`.
   ///
   /// @returns Iterator to `last`.
-  iterator erase_after(const_iterator first, const_iterator last) {
+  iterator erase_after(const_iterator first, const_iterator last)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     if (first.it_ == last.it_ && first.it_ != list_.end()) {
       return iterator(last.it_);
     }
