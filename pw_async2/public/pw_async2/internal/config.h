@@ -49,4 +49,40 @@
 #define PW_ASYNC2_CONFIG_ASSERT_LEAKED_WAKES 0
 #endif  // PW_ASYNC2_CONFIG_ASSERT_LEAKED_WAKES
 
+/// Controls whether `pw_async2` disables its compile-time check rejecting
+/// builds with C++ exceptions enabled.
+///
+/// `pw_async2` is not exception-safe and does not support C++ exceptions;
+/// builds should normally compile with exceptions disabled (e.g.,
+/// `-fno-exceptions`). By default (`0`), compiling `pw_async2` headers with
+/// C++ exceptions enabled fails with a `static_assert`.
+///
+/// Set to `1` only as a temporary escape hatch when exceptions cannot yet be
+/// disabled in compiler or tooling flags (such as `bindgen` invocations that
+/// do not forward `-fno-exceptions`).
+///
+/// See [Disabling the exceptions
+/// check](../../pw_async2/guides.html#disabling-the-exceptions-check) for
+/// build-system configuration examples.
+///
+/// Disabled by default (`0`, meaning the compile-time check is active).
+#ifndef PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK
+#define PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK 0
+#endif  // PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK
+
 /// @endsubmodule
+
+// pw_async2 is not exception-safe and does not support C++ exceptions.
+#if !PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
+static_assert(
+    false,
+    "pw_async2 is not exception-safe and does not support C++ exceptions. "
+    "Compile with exceptions disabled (e.g., -fno-exceptions). To "
+    "temporarily bypass this check (e.g., for tooling or during migration), "
+    "set PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK=1 in your module "
+    "configuration. See "
+    "https://pigweed.dev/pw_async2/guides.html#disabling-the-exceptions-check");
+#endif  // defined(__cpp_exceptions) || defined(__EXCEPTIONS) ||
+        // defined(_CPPUNWIND)
+#endif  // !PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK

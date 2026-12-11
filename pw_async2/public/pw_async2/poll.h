@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "lib/stdcompat/type_traits.h"
+#include "pw_async2/internal/config.h"  // IWYU pragma: keep
 #include "pw_async2/internal/poll_internal.h"
 #include "pw_polyfill/language_feature_macros.h"
 #include "pw_preprocessor/compiler.h"

@@ -32,6 +32,38 @@ pw_add_library(pw_async2.assert_leaked_wakes INTERFACE
     PW_ASYNC2_CONFIG_ASSERT_LEAKED_WAKES=1
 )
 
+# Use this for pw_async2_CONFIG to disable the compile-time error when C++
+# exceptions are enabled. Note that pw_async2 is not exception-safe; this is
+# intended only as a temporary escape hatch.
+pw_add_library(pw_async2.disable_exceptions_check INTERFACE
+  PUBLIC_DEFINES
+    PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK=1
+)
+
+pw_add_test(pw_async2.exceptions_check_test
+  SOURCES
+    exceptions_check_test.cc
+  PRIVATE_DEPS
+    pw_async2
+    pw_async2.config
+    pw_compilation_testing._pigweed_only_negative_compilation
+  GROUPS
+    modules
+    pw_async2
+)
+
+pw_add_test(pw_async2.disable_exceptions_check_test
+  SOURCES
+    disable_exceptions_check_test.cc
+  PRIVATE_DEPS
+    pw_async2
+    pw_async2.config
+    pw_async2.disable_exceptions_check
+  GROUPS
+    modules
+    pw_async2
+)
+
 pw_add_test(pw_async2.poll_test
   SOURCES
     poll_test.cc

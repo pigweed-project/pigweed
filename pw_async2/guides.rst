@@ -291,3 +291,133 @@ platforms and constraints.
   information for blocked tasks.
 - :cc:`PW_ASYNC2_CONFIG_ASSERT_LEAKED_WAKES` controls whether unhandled woken
   wakers ("leaked wakes") result in a crash during `Task::RunInDispatcher`.
+- :cc:`PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK` disables the compile-time
+  check that rejects builds with C++ exceptions enabled. See
+  :ref:`module-pw_async2-guides-exceptions` for build-system configuration
+  examples.
+
+.. _module-pw_async2-guides-exceptions:
+
+Disabling the exceptions check
+==============================
+``pw_async2`` is not exception-safe and rejects builds with C++ exceptions
+enabled by default. Where possible, compile with exceptions disabled (for
+example, ``-fno-exceptions`` on Clang/GCC, or pass
+``clang_flags = ["-fno-exceptions"]`` on ``rust_bindgen`` targets).
+
+If you need a temporary escape hatch while updating compiler or tooling flags,
+set :cc:`PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK` to ``1`` in your build
+configuration:
+
+.. tab-set::
+
+   .. tab-item:: Bazel
+      :sync: bazel
+
+      To disable the check via ``@pigweed//pw_async2:config_override``, add
+      the following to your ``.bazelrc``:
+
+      .. code-block:: none
+
+         build --@pigweed//pw_async2:config_override=@pigweed//pw_async2:disable_exceptions_check
+
+      If your project already defines a custom module configuration target
+      (for ``@pigweed//pw_build:default_module_config`` or
+      ``@pigweed//pw_async2:config_override``), add the define to your
+      ``cc_library`` in ``BUILD.bazel``:
+
+      .. code-block:: bazel
+
+         cc_library(
+             name = "my_module_config",
+             defines = [
+                 "PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK=1",
+             ],
+         )
+
+      To bypass the check when compiling ``pw_async2`` headers for a wrapper
+      library and its dependents (such as a ``rust_bindgen`` target), add
+      ``@pigweed//pw_async2:disable_exceptions_check`` to the wrapper's
+      ``deps``. Because ``disable_exceptions_check`` uses ``defines``, this
+      propagates ``PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK=1`` transitively
+      to all dependents of the wrapper (including ``rust_bindgen`` and any C++
+      dependents), and only affects header compilation in those targets (it
+      does not affect compilation of ``@pigweed//pw_async2``'s own source
+      files):
+
+      .. code-block:: bazel
+
+         cc_library(
+             name = "my_bindgen_wrapper",
+             hdrs = ["wrapper.h"],
+             deps = [
+                 "@pigweed//pw_async2",
+                 "@pigweed//pw_async2:disable_exceptions_check",
+             ],
+         )
+
+      To opt out strictly for a single C++ target without propagating to its
+      dependents, set ``local_defines`` on that target instead (this also only
+      affects header compilation in that target):
+
+      .. code-block:: bazel
+
+         cc_library(
+             name = "my_target",
+             srcs = ["my_target.cc"],
+             local_defines = [
+                 "PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK=1",
+             ],
+             deps = ["@pigweed//pw_async2"],
+         )
+
+   .. tab-item:: GN
+      :sync: gn
+
+      To use the prebuilt opt-out target, set ``pw_async2_CONFIG`` in your
+      toolchain or ``args.gn``:
+
+      .. code-block:: py
+
+         pw_async2_CONFIG = "$dir_pw_async2:disable_exceptions_check"
+
+      If your project already defines a custom ``pw_async2_CONFIG`` or
+      ``pw_build_DEFAULT_MODULE_CONFIG`` target, add the define to its public
+      config:
+
+      .. code-block:: py
+
+         config("my_pw_async2_config") {
+           defines = [ "PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK=1" ]
+         }
+
+         pw_source_set("my_module_config") {
+           public_configs = [ ":my_pw_async2_config" ]
+         }
+
+   .. tab-item:: CMake
+      :sync: cmake
+
+      To use the prebuilt opt-out target, set ``pw_async2_CONFIG`` in your
+      ``CMakeLists.txt``:
+
+      .. code-block:: cmake
+
+         pw_set_module_config(pw_async2_CONFIG pw_async2.disable_exceptions_check)
+
+      Or pass it on the CMake command line:
+
+      .. code-block:: console
+
+         $ cmake -B out -Dpw_async2_CONFIG=pw_async2.disable_exceptions_check
+
+      If your project already defines a custom ``pw_async2_CONFIG`` target,
+      add the compile definition to it:
+
+      .. code-block:: cmake
+
+         pw_add_library(my_pw_async2_config INTERFACE
+           PUBLIC_DEFINES
+             PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK=1
+         )
+         pw_set_module_config(pw_async2_CONFIG my_pw_async2_config)

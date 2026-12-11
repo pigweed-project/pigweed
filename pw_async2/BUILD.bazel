@@ -40,6 +40,31 @@ pw_cc_test(
 )
 
 pw_cc_test(
+    name = "exceptions_check_test",
+    srcs = ["exceptions_check_test.cc"],
+    has_nc_test = True,
+    deps = [
+        ":internal",
+        ":pw_async2",
+    ],
+)
+
+pw_cc_test(
+    name = "disable_exceptions_check_test",
+    srcs = ["disable_exceptions_check_test.cc"],
+    copts = select({
+        "@platforms//os:linux": ["-fexceptions"],
+        "@platforms//os:macos": ["-fexceptions"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":disable_exceptions_check",
+        ":internal",
+        ":pw_async2",
+    ],
+)
+
+pw_cc_test(
     name = "await_test",
     srcs = ["await_test.cc"],
     deps = [
@@ -170,6 +195,17 @@ cc_library(
     name = "assert_leaked_wakes",
     defines = [
         "PW_ASYNC2_CONFIG_ASSERT_LEAKED_WAKES=1",
+    ],
+)
+
+# Use this for //pw_async2:config_override to disable the compile-time error
+# when C++ exceptions are enabled. Note that pw_async2 is not exception-safe;
+# this is intended only as a temporary escape hatch (e.g., for tooling or
+# during migration to -fno-exceptions).
+cc_library(
+    name = "disable_exceptions_check",
+    defines = [
+        "PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK=1",
     ],
 )
 

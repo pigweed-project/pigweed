@@ -46,6 +46,40 @@ pw_source_set("assert_leaked_wakes") {
   public_configs = [ ":assert_leaked_wakes_config" ]
 }
 
+config("disable_exceptions_check_config") {
+  defines = [ "PW_ASYNC2_CONFIG_DISABLE_EXCEPTIONS_CHECK=1" ]
+  visibility = [ ":*" ]
+}
+
+# Use this for pw_async2_CONFIG to disable the compile-time error when C++
+# exceptions are enabled. Note that pw_async2 is not exception-safe; this is
+# intended only as a temporary escape hatch.
+pw_source_set("disable_exceptions_check") {
+  public_configs = [ ":disable_exceptions_check_config" ]
+}
+
+pw_test("exceptions_check_test") {
+  enable_if = pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != ""
+  deps = [
+    ":internal",
+    ":pw_async2",
+  ]
+  sources = [ "exceptions_check_test.cc" ]
+  negative_compilation_tests = true
+}
+
+pw_test("disable_exceptions_check_test") {
+  enable_if = pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != ""
+  deps = [
+    ":disable_exceptions_check",
+    ":internal",
+    ":pw_async2",
+  ]
+  sources = [ "disable_exceptions_check_test.cc" ]
+}
+
 pw_test("poll_test") {
   deps = [
     ":pw_async2",
@@ -851,9 +885,11 @@ pw_test_group("tests") {
     ":callback_task_test",
     ":cancellable_task_test",
     ":channel_test",
+    ":disable_exceptions_check_test",
     ":dispatcher_test",
     ":dispatcher_thread_test",
     ":dispatcher_stress_test",
+    ":exceptions_check_test",
     ":future_test",
     ":future_or_value_test",
     ":join_test",
