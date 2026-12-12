@@ -71,6 +71,20 @@ platform(
     parents = [":rp2_common"],
 )
 
+# Reference platform for upstream pw_bloat size reports. Derives from :rp2040
+# with tokenized asserts so size deltas reflect library logic rather than
+# uncompressed assert/check strings.
+platform(
+    name = "rp2040_size_report_base",
+    flags = flags_from_dict({
+        "//pw_assert:assert_backend": "//pw_assert_tokenized:assert_backend",
+        "//pw_assert:assert_backend_impl": "//pw_assert_tokenized:impl",
+        "//pw_assert:check_backend": "//pw_assert_tokenized:check_backend",
+        "//pw_assert:check_backend_impl": "//pw_assert_tokenized:impl",
+    }),
+    parents = [":rp2040"],
+)
+
 # This platform is used for Sapphire size reports. It enables dynamic
 # allocation for pw_function (required by Sapphire's use of pw_async)
 # which is otherwise disabled on the default rp2040 platform.
@@ -84,7 +98,7 @@ platform(
         "//pw_crypto:ecdh_backend": "//pw_crypto:ecdh_mbedtls",
         "//pw_function:config_override": "//pw_function:config_for_host",
     }),
-    parents = [":rp2040"],
+    parents = [":rp2040_size_report_base"],
 )
 
 platform(

@@ -63,7 +63,7 @@ sphinx_docs_library(
 
 alias(
     name = "pw_size_report_platform",
-    actual = "//targets/rp2040",
+    actual = "//targets/rp2040:rp2040_size_report_base",
 )
 
 label_flag(
