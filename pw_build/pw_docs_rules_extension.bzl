@@ -13,7 +13,7 @@
 # the License.
 """Module extension providing a stub @pw_docs_rules for downstream builds.
 
-See https://pigweed.dev/build/dependency_architecture.html for overriding
+See https://pigweed.dev/deps/architecture.html for overriding
 @pw_docs_rules with @sphinxdocs.
 """
 

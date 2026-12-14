@@ -7,7 +7,7 @@ Bazel acts as both a build system and a package manager. This page explains the
 core Bzlmod constructs used to declare, configure, and debug external
 dependencies in a Bazel project. For Pigweed's broader dependency management
 philosophy and architecture, see :ref:`docs-dependencies` and
-:ref:`docs-build-dependency-architecture`.
+:ref:`docs-dependencies-architecture`.
 
 .. _docs-bazel-dependencies-declare:
 

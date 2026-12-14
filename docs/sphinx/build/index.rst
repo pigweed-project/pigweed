@@ -19,12 +19,12 @@ General
       A high-level explanation of Pigweed's approach to build systems.
 
    .. grid-item-card:: :octicon:`shield-check` Dependency architecture
-      :link: docs-build-dependency-architecture
+      :link: docs-dependencies-architecture
       :link-type: ref
       :class-item: sales-pitch-cta-secondary
 
-      Pigweed's architecture for managing Bzlmod, crates.io, PyPI, and CIPD
-      dependencies across online, enterprise, and air-gapped workspaces.
+      Pigweed's modular ``MODULE.bazel`` dependency architecture and
+      external package guides.
 
 -----
 Bazel
@@ -33,7 +33,7 @@ Bazel
 
    .. grid-item-card:: :octicon:`code-square` Install Bazel
       :link: docs-install-bazel
-      :link-type: url
+      :link-type: ref
       :class-item: sales-pitch-cta-secondary
 
       Recommendations on how to install Bazel.
@@ -99,7 +99,7 @@ CMake
 
    self
    Overview <overview>
-   Dependency architecture <dependency_architecture>
+   Dependency architecture <pw://deps/architecture.html>
    bazel/index
    gn/index
    cmake/index

@@ -488,7 +488,7 @@ use_repo(pw_zephyr_config, "kconfig", "zephyr", "zephyr_version")
 # Root-only module files
 # ======================
 # Module overrides (resolve) and dev-only dependencies (dev); see
-# https://pigweed.dev/build/dependency_architecture.html.
+# https://pigweed.dev/deps/architecture.html.
 #
 # Bazel only allows `include()` in the root module and in modules with a
 # non-registry override, so strip these lines when publishing MODULE.bazel to a

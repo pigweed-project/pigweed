@@ -19,7 +19,7 @@
 # Included from //MODULE.bazel. Every dependency, toolchain, and extension here
 # must set `dev_dependency = True` (or use a root-only override) so Bazel
 # ignores it when @pigweed is consumed as a dependency.
-# See https://pigweed.dev/build/dependency_architecture.html.
+# See https://pigweed.dev/deps/architecture.html.
 
 bazel_dep(name = "aspect_bazel_lib", version = "2.22.5", dev_dependency = True)
 

@@ -1,9 +1,13 @@
 {
   "automated_analysis": "./get_started/analysis.html",
   "bazel_compatibility": "./build/bazel/compatibility.html",
+  "build/dependency_architecture": "../deps/architecture.html",
   "build_system": "./build/overview.html",
   "changelog": "./changelog/index.html",
   "concepts/index": "../overview.html",
+  "dependencies/architecture": "../deps/architecture.html",
+  "dependencies/index": "../deps/index.html",
+  "dependencies/roadmap": "../deps/roadmap.html",
   "docs/3p/index": "../../index.html",
   "docs/blog/index": "../../blog/index.html",
   "docs/blog/01-kudzu": "../../blog/01-kudzu.html",

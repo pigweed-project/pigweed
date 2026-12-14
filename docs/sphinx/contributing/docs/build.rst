@@ -109,7 +109,7 @@ Add reStructuredText files to Sphinx
 
    ``@pw_docs_rules`` resolves to ``sphinxdocs`` in upstream Pigweed builds and
    to a ``filegroup`` stub in downstream projects; see
-   :ref:`docs-build-dependency-architecture`.
+   :ref:`docs-dependencies-architecture`.
 
 #. Update ``content`` in ``//docs/sphinx/BUILD.bazel`` to take a dependency on
    your new ``sphinx_docs_library``:

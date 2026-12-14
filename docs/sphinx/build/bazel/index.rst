@@ -10,7 +10,7 @@ more information.
 
    .. grid-item-card:: :octicon:`code-square` Install Bazel
       :link: docs-install-bazel
-      :link-type: url
+      :link-type: ref
       :class-item: sales-pitch-cta-secondary
 
       Recommendations on how to install Bazel.
@@ -65,15 +65,16 @@ Explore other Bazel topics
       A deep-dive into the Bazel patterns Pigweed uses to express that a build
       target is compatible with a platform
 
-.. grid:: 2
+.. grid:: 1
 
-   .. grid-item-card:: :octicon:`shield-check` Dependency architecture
-      :link: docs-build-dependency-architecture
+   .. grid-item-card:: :octicon:`package` External packages and toolchains
+      :link: docs-bazel-ecosystems
       :link-type: ref
       :class-item: sales-pitch-cta-primary
 
-      Explore Pigweed's architecture for managing Bzlmod, crates.io, PyPI, and
-      CIPD dependencies across online, enterprise, and air-gapped environments.
+      Read per-source details and workflows to add, update, override, or
+      remove dependencies across Bzlmod, Rust, Python, Go, Maven, pnpm, CIPD,
+      and SDKs.
 
 .. toctree::
    :maxdepth: 2
@@ -84,7 +85,7 @@ Explore other Bazel topics
    quickstart
    integration/index
    dependencies
-   Dependency architecture <pw://build/dependency_architecture.html>
+   ecosystems/index
    mcu-setup
    compatibility
    ../../third_party/crates_io/docs

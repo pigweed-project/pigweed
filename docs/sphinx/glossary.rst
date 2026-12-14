@@ -77,6 +77,24 @@ Learn more:
 * :ref:`docs-module-structure`
 * :ref:`docs-concepts-embedded-development-libraries`
 
+.. _docs-glossary-pbr:
+
+----------------------------
+Pigweed Bazel Registry (PBR)
+----------------------------
+Pigweed's curated Bazel registry for external Bazel modules. Instead of pulling
+modules directly from the public `Bazel Central Registry (BCR)
+<https://registry.bazel.build/>`__, Pigweed publishes vetted module versions,
+missing ``BUILD.bazel`` overlays, reviewed shared patches, and SHA-256-verified
+archive mirrors in the PBR so downstream builds stay reproducible and auditable
+without forking upstream modules.
+
+Learn more:
+
+* :ref:`docs-dependencies`
+* :ref:`docs-dependencies-architecture`
+* :ref:`docs-bazel-ecosystems-bzlmod`
+
 .. _docs-glossary-committers:
 
 ------------------

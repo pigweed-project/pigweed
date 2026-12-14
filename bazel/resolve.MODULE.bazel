@@ -18,7 +18,7 @@
 #
 # Included from //MODULE.bazel. Bazel ignores module overrides in non-root
 # modules, so nothing here affects projects that depend on @pigweed.
-# See https://pigweed.dev/build/dependency_architecture.html.
+# See https://pigweed.dev/deps/architecture.html.
 
 # TODO: https://pwbug.dev/531678426 - protobuf >= 35.0 uses crate_universe in
 # a non-root module whose lockfile digest check fails under rules_rust 0.70.0.

@@ -209,7 +209,7 @@ This example will override the package configuration used by everyone using
    )
 
    # Override "pigweed.tools" for everyone (if this is the root module)
-   override_repo(cipd, {"pigweed.tools" : "my_override_for_pigweed_tools"})
+   override_repo(cipd, **{"pigweed.tools": "my_override_for_pigweed_tools"})
 
 If the module is not the root module, the ``override_repo`` call is ignored by
 Bazel.

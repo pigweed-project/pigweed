@@ -670,13 +670,13 @@ Dependencies
 External dependency governance, version control, and software supply chain
 security.
 
-Learn more: :doc:`dependencies/index`
+Learn more: :doc:`deps/index`
 
 .. toctree::
    :maxdepth: 1
    :hidden:
 
-   Dependencies <dependencies/index>
+   Dependencies <deps/index>
    build/index
    toolchains/index
    devtools/index
