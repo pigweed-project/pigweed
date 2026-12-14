@@ -490,6 +490,7 @@ int main(int argc, char* argv[]) {
 
     pw::Thread conn_thread(connection_thread_context.options(), conn);
     conn_thread.join();
+    rpc_egress.clear_connection();
   }
 
   PW_LOG_INFO("Main.Run completed");
