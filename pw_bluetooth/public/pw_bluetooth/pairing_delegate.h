@@ -19,11 +19,11 @@
 namespace pw::bluetooth {
 
 // Input Capabilities for pairing exchanges.
-// See Core Spec v5.3 Volume 3, Part C, Section 5.2.2.4, Table 5.3.
+// See Core Spec v5.3, Vol 3, Part C, Section 5.2.2.4 (Table 5.3).
 enum class InputCapability : uint8_t { kNone, kConfirmation, kKeyboard };
 
 // Output Capabilities for pairing exchanges.
-// See Core Spec v5.3 Volume 3, Part C, Section 5.2.2.4, Table 5.4.
+// See Core Spec v5.3, Vol 3, Part C, Section 5.2.2.4 (Table 5.4).
 enum class OutputCapability : uint8_t { kNone, kDisplay };
 
 // Pairing event handler implemented by the API client.

@@ -24,7 +24,7 @@
 namespace pw::bluetooth {
 
 // A 48-bit bluetooth device address (BD_ADDR) in little endian format.
-// See Core Spec v5.3 Volume 2, Part B, Section 1.2.
+// See Core Spec v5.3, Vol 2, Part B, Section 1.2.
 class Address {
  public:
   enum class Type : uint8_t {

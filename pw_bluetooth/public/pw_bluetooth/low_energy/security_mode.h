@@ -20,8 +20,8 @@ namespace pw::bluetooth::low_energy {
 // The LE Security Mode of a BLE device determines the possible security
 // properties of the device. The security mode does not make specific guarantees
 // about the current security properties of a device's connections; it sets
-// restrictions on the allowable security properties. See Core Spec v5.2 Vol. 3,
-// Part C 10.2 for more details.
+// restrictions on the allowable security properties. See Core Spec v5.2, Vol 3,
+// Part C, Section 10.2 for more details.
 enum class SecurityMode : uint8_t {
   // In LE Security Mode 1, communication is secured by encryption, and
   // BLE-based services may specify varying requirements for authentication, key

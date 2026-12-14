@@ -57,7 +57,7 @@ class Host {
   };
 
   /// The security level required for this pairing. This corresponds to the
-  /// security levels defined in the Security Manager Protocol in Core spec
+  /// security levels defined in the Security Manager Protocol in Core Spec
   /// v5.3, Vol 3, Part H, Section 2.3.1
   enum class PairingSecurityLevel : uint8_t {
     /// Encrypted without person-in-the-middle protection (unauthenticated)
@@ -72,7 +72,7 @@ class Host {
   };
 
   /// Whether or not the device should form a bluetooth bond during the pairing
-  /// prodecure. As described in Core Spec v5.2, Vol 3, Part C, Sec 4.3
+  /// procedure. As described in Core Spec v5.2, Vol 3, Part C, Section 4.3.
   enum class BondableMode : uint8_t {
     /// The device will form a bond during pairing with peers
     kBondable,

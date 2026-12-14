@@ -28,7 +28,7 @@
 namespace pw::bluetooth {
 
 // A 128-bit Universally Unique Identifier (UUID).
-// See Core Spec v5.3 Volume 3, Part B, Section 2.5.1.
+// See Core Spec v5.3, Vol 3, Part B, Section 2.5.1.
 //
 // Bluetooth defines 16-bit, 32-bit and 128-bit UUID representations for a
 // 128-bit UUID, all of which are used in the protocol. 16-bit UUIDs values

@@ -49,7 +49,7 @@ class Connection2 {
   struct ConnectionParameters {
     /// The connection interval indicates the frequency of link layer connection
     /// events over which data channel PDUs can be transmitted. See Core Spec
-    /// v6, Vol 6, Part B, Section 4.5.1 for more information on the link
+    /// v6.0, Vol 6, Part B, Section 4.5.1 for more information on the link
     /// layer connection events.
     /// - Range: 0x0006 to 0x0C80
     /// - Time: N * 1.25 ms
@@ -57,12 +57,12 @@ class Connection2 {
     uint16_t interval;
 
     /// The maximum allowed peripheral connection latency in number of
-    /// connection events. See Core Spec v5, Vol 6, Part B, Section 4.5.1.
+    /// connection events. See Core Spec v6.0, Vol 6, Part B, Section 4.5.1.
     /// - Range: 0x0000 to 0x01F3
     uint16_t latency;
 
     /// This defines the maximum time between two received data packet PDUs
-    /// before the connection is considered lost. See Core Spec v6, Vol 6,
+    /// before the connection is considered lost. See Core Spec v6.0, Vol 6,
     /// Part B, Section 4.5.2.
     /// - Range: 0x000A to 0x0C80
     /// - Time: N * 10 ms
@@ -76,7 +76,7 @@ class Connection2 {
     /// Minimum value for the connection interval. This shall be less than or
     /// equal to `max_interval`. The connection interval indicates the frequency
     /// of link layer connection events over which data channel PDUs can be
-    /// transmitted. See Core Spec v6, Vol 6, Part B, Section 4.5.1 for more
+    /// transmitted. See Core Spec v6.0, Vol 6, Part B, Section 4.5.1 for more
     /// information on the link layer connection events.
     /// - Range: 0x0006 to 0x0C80
     /// - Time: N * 1.25 ms
@@ -86,7 +86,7 @@ class Connection2 {
     /// Maximum value for the connection interval. This shall be greater than or
     /// equal to `min_interval`. The connection interval indicates the frequency
     /// of link layer connection events over which data channel PDUs can be
-    /// transmitted.  See Core Spec v6, Vol 6, Part B, Section 4.5.1 for more
+    /// transmitted. See Core Spec v6.0, Vol 6, Part B, Section 4.5.1 for more
     /// information on the link layer connection events.
     /// - Range: 0x0006 to 0x0C80
     /// - Time: N * 1.25 ms
@@ -94,12 +94,12 @@ class Connection2 {
     uint16_t max_interval;
 
     /// Maximum peripheral latency for the connection in number of connection
-    /// events. See Core Spec v6, Vol 6, Part B, Section 4.5.1.
+    /// events. See Core Spec v6.0, Vol 6, Part B, Section 4.5.1.
     /// - Range: 0x0000 to 0x01F3
     uint16_t max_latency;
 
     /// This defines the maximum time between two received data packet PDUs
-    /// before the connection is considered lost. See Core Spec v6, Vol 6,
+    /// before the connection is considered lost. See Core Spec v6.0, Vol 6,
     /// Part B, Section 4.5.2.
     /// - Range: 0x000A to 0x0C80
     /// - Time: N * 10 ms

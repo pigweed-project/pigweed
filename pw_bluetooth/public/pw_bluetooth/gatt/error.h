@@ -17,11 +17,11 @@
 
 namespace pw::bluetooth::gatt {
 
-/// The values correspond with those in Bluetooth 5.2 Vol. 3 Part G Table 3.4,
-/// and Supplement to the Bluetooth Core Specification v9 Part B Table 1.1,
-/// but this is for ease of reference only.  Clients should *not* rely on these
-/// values remaining constant.  Omitted values from the spec are handled
-/// internally and will not be returned to clients.
+/// The values correspond with those in Core Spec v5.2, Vol 3, Part F,
+/// Section 3.4.1.1 (Table 3.4), and Supplement to the Bluetooth Core
+/// Specification v9 Part B Table 1.1, but this is for ease of reference only.
+/// Clients should *not* rely on these values remaining constant. Omitted values
+/// from the spec are handled internally and will not be returned to clients.
 enum class Error : uint16_t {
   // ATT Errors
 

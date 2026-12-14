@@ -171,8 +171,8 @@ class LocalService2 {
   ///
   /// If any of the peers in `parameters.peer_ids` fails to confirm the
   /// indication within the ATT transaction timeout (30 seconds per
-  /// Bluetooth 6.0 Vol. 3 Part F 3.3.3), the link between the peer and the
-  /// local adapter will be closed.
+  /// Core Spec v6.0, Vol 3, Part F, Section 3.3.3), the link between the peer
+  /// and the local adapter will be closed.
   ///
   /// The maximum size of the `parameters.value` field depends on the MTU
   /// negotiated with the peer. A 3-byte header plus the value contents must fit

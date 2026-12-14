@@ -45,4 +45,4 @@ This tool automatically:
 2. **When the topic is outside the Core Specs:**
    * Use the `search_web` tool with `site:bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-62 "term"`.
 3. **Citing the Specification:**
-   * Always provide the Volume, Part, and Section (e.g., "Vol 3, Part H, Section 3.5.1").
+   * Always provide the version, Volume, Part, and Section using the canonical format `Core Spec vX.Y, Vol X, Part Y, Section Z.W` (e.g., `Core Spec v6.2, Vol 3, Part H, Section 3.5.1`).
