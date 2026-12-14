@@ -60,6 +60,25 @@ A simple example illustrating the usage of the Zephyr initiator:
    pw::i2c::ZephyrInitiator kInitiator(kDeviceSpec.bus);
    pw::i2c::Device kI2cDev(kInitiator, Address::SevenBit(kDeviceSpec.addr));
 
+To constant-initialize the initiator with ``constinit``, use
+:cc:`GenericZephyrInitiator <pw::i2c::GenericZephyrInitiator>` and provide a
+:cc:`sync::Mutex <pw::sync::Mutex>`:
+
+.. code-block:: c++
+
+   constexpr struct i2c_dt_spec kDeviceSpec =
+       I2C_DT_SPEC_GET(DT_NODELABEL(my_dev));
+   pw::sync::Mutex kI2cBusMutex;
+   constinit pw::i2c::GenericZephyrInitiator kInitiator(kDeviceSpec.bus,
+                                                        kI2cBusMutex);
+
+.. note::
+
+   While ``kInitiator`` is constant-initialized, ``kI2cBusMutex`` is still
+   dynamically initialized at boot. Do not call ``kInitiator.Enable()`` or
+   perform I2C transfers from other static initializers before dynamic
+   initialization completes.
+
 -----------------
 Responder example
 -----------------

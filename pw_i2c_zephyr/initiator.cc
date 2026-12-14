@@ -21,7 +21,7 @@
 
 namespace pw::i2c {
 
-void ZephyrInitiator::Enable() {
+void GenericZephyrInitiator::Enable() {
   std::lock_guard lock(mutex_);
 
   // Initialize I2C device if it isn't ready (ex. deferred initialization)
@@ -33,10 +33,11 @@ void ZephyrInitiator::Enable() {
   PW_CHECK_INT_EQ(i2c_configure(dev_, config_), 0);
 }
 
-Status ZephyrInitiator::DoWriteReadFor(Address device_address,
-                                       ConstByteSpan tx_buffer,
-                                       ByteSpan rx_buffer,
-                                       chrono::SystemClock::duration timeout) {
+Status GenericZephyrInitiator::DoWriteReadFor(
+    Address device_address,
+    ConstByteSpan tx_buffer,
+    ByteSpan rx_buffer,
+    chrono::SystemClock::duration timeout) {
   if (timeout <= chrono::SystemClock::duration::zero()) {
     return Status::DeadlineExceeded();
   }

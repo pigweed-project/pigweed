@@ -29,8 +29,12 @@ PW_MODIFY_DIAGNOSTIC_CLANG(ignored, "-Wmissing-designated-field-initializers");
 #include <zephyr/fff.h>
 PW_MODIFY_DIAGNOSTICS_POP();
 
+#include <type_traits>
+
 #include "pw_function/function.h"
 #include "pw_i2c/device.h"
+#include "pw_polyfill/language_feature_macros.h"
+#include "pw_sync/mutex.h"
 #include "pw_unit_test/framework.h"
 
 DEFINE_FFF_GLOBALS;
@@ -70,6 +74,66 @@ struct i2c_target_config mock_target_config = {
 ZephyrInitiator kInitiator(DEVICE_DT_GET(DT_NODELABEL(i2c0)));
 Device kI2cDev(kInitiator, Address::SevenBit<kTestAddress>());
 
+sync::Mutex kExternalMutex;
+PW_CONSTINIT GenericZephyrInitiator
+    kConstinitInitiator(DEVICE_DT_GET(DT_NODELABEL(i2c0)), kExternalMutex);
+PW_CONSTINIT Device kConstinitI2cDev(kConstinitInitiator,
+                                     Address::SevenBit<kTestAddress>());
+
+sync::Mutex kBitRateExternalMutex;
+PW_CONSTINIT GenericZephyrInitiator
+    kConstinitBitRateInitiator(DEVICE_DT_GET(DT_NODELABEL(i2c0)),
+                               GenericZephyrInitiator::BitRate::kFast400kHz,
+                               kBitRateExternalMutex);
+PW_CONSTINIT Device kConstinitBitRateI2cDev(kConstinitBitRateInitiator,
+                                            Address::SevenBit<kTestAddress>());
+
+static_assert(!std::is_copy_constructible_v<GenericZephyrInitiator>);
+static_assert(!std::is_copy_assignable_v<GenericZephyrInitiator>);
+static_assert(!std::is_move_constructible_v<GenericZephyrInitiator>);
+static_assert(!std::is_move_assignable_v<GenericZephyrInitiator>);
+static_assert(!std::is_copy_constructible_v<ZephyrInitiator>);
+static_assert(!std::is_copy_assignable_v<ZephyrInitiator>);
+static_assert(!std::is_move_constructible_v<ZephyrInitiator>);
+static_assert(!std::is_move_assignable_v<ZephyrInitiator>);
+
+void VerifyWriteRead(Device& dev) {
+  constexpr uint8_t tx_buffer[] = {0x01, 0x02};
+  uint8_t written_bytes[sizeof(tx_buffer)] = {};
+  uint8_t rx_buffer[] = {0x00, 0x00};
+
+  TargetWriteReceived_fake.custom_fake =
+      [&written_bytes](struct i2c_target_config*, uint8_t value) {
+        const unsigned int index = TargetWriteReceived_fake.call_count - 1;
+        if (index < sizeof(written_bytes)) {
+          written_bytes[index] = value;
+        }
+        return 0;
+      };
+  // The first read byte calls the read requested function, read a 1
+  TargetReadRequested_fake.custom_fake = [](struct i2c_target_config*,
+                                            uint8_t* value) {
+    *value = UINT8_C(1);
+    return 0;
+  };
+  // All following bytes call read processed function, read a 2
+  TargetReadProcessed_fake.custom_fake = [](struct i2c_target_config*,
+                                            uint8_t* value) {
+    *value = UINT8_C(2);
+    return 0;
+  };
+  PW_TEST_ASSERT_OK(dev.WriteReadFor(tx_buffer,
+                                     sizeof(tx_buffer),
+                                     rx_buffer,
+                                     sizeof(rx_buffer),
+                                     pw::chrono::SystemClock::duration::max()));
+  ASSERT_EQ(TargetWriteReceived_fake.call_count, sizeof(tx_buffer));
+  ASSERT_EQ(tx_buffer[0], written_bytes[0]);
+  ASSERT_EQ(tx_buffer[1], written_bytes[1]);
+  ASSERT_EQ(1, rx_buffer[0]);
+  ASSERT_EQ(2, rx_buffer[1]);
+}
+
 class InitiatorTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -85,39 +149,7 @@ class InitiatorTest : public ::testing::Test {
   }
 };
 
-TEST_F(InitiatorTest, WriteRead) {
-  uint8_t tx_buffer[] = {0x01, 0x02, 0x00, 0x00};
-  uint8_t rx_buffer[] = {0x00, 0x00};
-
-  TargetWriteReceived_fake.custom_fake = [&tx_buffer](struct i2c_target_config*,
-                                                      uint8_t value) {
-    // Copy the value to the tail end of the tx buffer (for later asserts)
-    tx_buffer[TargetWriteReceived_fake.call_count + 1] = value;
-    return 0;
-  };
-  // The first read byte calls the read requested function, read a 1
-  TargetReadRequested_fake.custom_fake = [](struct i2c_target_config*,
-                                            uint8_t* value) {
-    *value = UINT8_C(1);
-    return 0;
-  };
-  // All following bytes call read processed function, read a 2
-  TargetReadProcessed_fake.custom_fake = [](struct i2c_target_config*,
-                                            uint8_t* value) {
-    *value = UINT8_C(2);
-    return 0;
-  };
-  ASSERT_EQ(kI2cDev.WriteReadFor(tx_buffer,
-                                 sizeof(rx_buffer),
-                                 rx_buffer,
-                                 sizeof(rx_buffer),
-                                 pw::chrono::SystemClock::duration::max()),
-            pw::OkStatus());
-  ASSERT_EQ(tx_buffer[0], tx_buffer[2]);
-  ASSERT_EQ(tx_buffer[1], tx_buffer[3]);
-  ASSERT_EQ(1, rx_buffer[0]);
-  ASSERT_EQ(2, rx_buffer[1]);
-}
+TEST_F(InitiatorTest, WriteRead) { VerifyWriteRead(kI2cDev); }
 
 TEST_F(InitiatorTest, Write) {
   uint8_t tx_buffer[] = {0x01, 0x02, 0x00, 0x00};
@@ -157,6 +189,28 @@ TEST_F(InitiatorTest, Read) {
             pw::OkStatus());
   ASSERT_EQ(1, rx_buffer[0]);
   ASSERT_EQ(2, rx_buffer[1]);
+}
+
+TEST_F(InitiatorTest, ConstinitGenericInitiatorWriteRead) {
+  VerifyWriteRead(kConstinitI2cDev);
+
+  // The injected mutex is released after the transaction.
+  const bool locked = kExternalMutex.try_lock();
+  ASSERT_TRUE(locked);
+  if (locked) {
+    kExternalMutex.unlock();
+  }
+}
+
+TEST_F(InitiatorTest, ConstinitGenericInitiatorWithBitRateWriteRead) {
+  VerifyWriteRead(kConstinitBitRateI2cDev);
+
+  // The injected mutex is released after the transaction.
+  const bool locked = kBitRateExternalMutex.try_lock();
+  ASSERT_TRUE(locked);
+  if (locked) {
+    kBitRateExternalMutex.unlock();
+  }
 }
 
 }  // namespace
