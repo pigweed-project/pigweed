@@ -48,9 +48,11 @@ exports_files(["README.fuchsia.md"])
 cc_library(
     name = "sources",
     srcs = [
+        "build_info.cc",
         "host.cc",
     ],
     hdrs = [
+        "build_info.h",
         "host.h",
     ],
     # `fuchsia_cc_binary` does not understand Pigweed's sanitizer features, e.g.
@@ -171,6 +173,19 @@ fuchsia_component(
 )
 
 fuchsia_cc_test(
+    name = "build_info_test",
+    srcs = ["build_info_test.cc"],
+    deps = [
+        ":sources",
+        "//pw_bluetooth_sapphire/host/testing",
+        "//pw_bluetooth_sapphire/host/testing:gtest_main",
+        "//pw_log_fuchsia:pw_log_fuchsia_syslog",
+        "@com_google_googletest//:gtest",
+        "@fuchsia_sdk//pkg/inspect",
+    ],
+)
+
+fuchsia_cc_test(
     name = "host_test",
     srcs = ["host_test.cc"],
     death_unittest = True,
@@ -189,7 +204,9 @@ fuchsia_unittest_package(
     package_name = "bt-host-unittests",
     fuchsia_api_level = FUCHSIA_API_LEVEL,
     platform = fuchsia_platforms.x64,
+    resources = [":build_info_resource"],
     unit_tests = [
+        ":build_info_test",
         ":host_test",
     ],
 )
