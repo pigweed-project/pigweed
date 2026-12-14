@@ -270,6 +270,32 @@ func TestIssueTrackerClient_HotlistEntries(t *testing.T) {
 	}
 }
 
+func TestIssueTrackerClient_MoveIssue(t *testing.T) {
+	srv := NewMockIssueTrackerServer(t)
+	client := srv.Client()
+	ctx := t.Context()
+
+	srv.SeedIssue(&BuganizerIssue{
+		IssueID: 200,
+		State:   BuganizerState{ComponentID: 1194524, Status: "NEW", Title: "Misfiled issue"},
+	}, "Initial bug report")
+
+	moved, err := client.MoveIssue(ctx, 200, 2000)
+	if err != nil {
+		t.Fatalf("MoveIssue failed: %v", err)
+	}
+	if moved.State.ComponentID != 2000 {
+		t.Errorf("ComponentID = %d, want 2000", moved.State.ComponentID)
+	}
+	if !slices.Contains(srv.Calls, "POST /v1/issues/200:move") {
+		t.Errorf("calls = %v, want POST /v1/issues/200:move", srv.Calls)
+	}
+
+	if _, err := client.MoveIssue(ctx, 999, 2000); err == nil {
+		t.Error("expected error for nonexistent issue 999, got nil")
+	}
+}
+
 func TestIssueTrackerClient_Comments(t *testing.T) {
 	srv := NewMockIssueTrackerServer(t)
 	client := srv.Client()

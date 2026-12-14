@@ -1296,21 +1296,37 @@ var issueEditCmd = &cobra.Command{
 		}
 
 		updated := current
-		if mod.HasMetadataChanges() {
-			var err error
-			updated, err = client.ModifyIssue(ctx, issueID, mod.BuildRequest())
+		// Move before modifying: a move to a component the caller cannot
+		// write to fails before any other edit is applied.
+		movedCompID := mod.MoveComponentID()
+		if movedCompID > 0 {
+			updated, err = client.MoveIssue(ctx, issueID, movedCompID)
 			if err != nil {
 				return err
 			}
 		}
+		// Report a completed move if a later edit fails, so the caller knows
+		// the issue was partially updated.
+		wrapAfterMove := func(err error) error {
+			if movedCompID <= 0 {
+				return err
+			}
+			return fmt.Errorf("moved issue b/%d to component %d, but failed to apply remaining edits: %w", issueID, movedCompID, err)
+		}
+		if mod.HasMetadataChanges() {
+			updated, err = client.ModifyIssue(ctx, issueID, mod.BuildRequest())
+			if err != nil {
+				return wrapAfterMove(err)
+			}
+		}
 		for _, hid := range mod.AddedHotlistIDs() {
 			if err := client.CreateHotlistEntry(ctx, hid, issueID); err != nil {
-				return err
+				return wrapAfterMove(err)
 			}
 		}
 		for _, hid := range mod.RemovedHotlistIDs() {
 			if err := client.DeleteHotlistEntry(ctx, hid, issueID); err != nil {
-				return err
+				return wrapAfterMove(err)
 			}
 		}
 
@@ -1682,7 +1698,7 @@ func init() {
 	issueEditCmd.Flags().StringSliceVar(&issueEditAddCCs, "add-cc", nil, "Add comma-separated emails (or 'me') to the CC list (ghish-only)")
 	//ghish:flag mode=extension reason="Remove users from the Buganizer CC list"
 	issueEditCmd.Flags().StringSliceVar(&issueEditRemoveCCs, "remove-cc", nil, "Remove comma-separated emails (or 'me') from the CC list (ghish-only)")
-	issueEditCmd.Flags().StringSliceVarP(&issueEditAddLabels, "add-label", "l", nil, "Add priority/severity/type/hotlist labels")
+	issueEditCmd.Flags().StringSliceVarP(&issueEditAddLabels, "add-label", "l", nil, "Add priority/severity/type/component/hotlist labels")
 	issueEditCmd.Flags().StringSliceVar(&issueEditRemoveLabels, "remove-label", nil, "Remove priority/severity/type/hotlist labels")
 	//ghish:flag mode=extension reason="Add issue to Buganizer hotlist ID or alias"
 	issueEditCmd.Flags().StringSliceVar(&issueEditAddHotlists, "add-hotlist", nil, "Add issue to Buganizer hotlist ID or alias (ghish-only)")

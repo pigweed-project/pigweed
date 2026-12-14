@@ -1673,15 +1673,18 @@ func (s *MockGerritServer) OnListBuildersByProject(fn func(req bbListBuildersReq
 
 // MockIssueTrackerServer provides an in-memory Google Issue Tracker v1 REST server for testing.
 type MockIssueTrackerServer struct {
-	Server          *httptest.Server
-	mu              sync.Mutex
-	Issues          map[int64]*BuganizerIssue
-	Comments        map[int64][]BuganizerComment
-	NextIssueID     int64
-	Calls           []string
-	LastQuery       string
-	ForceStatus     int
-	CommentPageSize int
+	Server      *httptest.Server
+	mu          sync.Mutex
+	Issues      map[int64]*BuganizerIssue
+	Comments    map[int64][]BuganizerComment
+	NextIssueID int64
+	Calls       []string
+	LastQuery   string
+	ForceStatus int
+	// ForceStatusSuffix limits ForceStatus to request paths ending in this
+	// suffix (e.g. ":modify"). Empty applies ForceStatus to every request.
+	ForceStatusSuffix string
+	CommentPageSize   int
 }
 
 // NewMockIssueTrackerServer creates and starts a new MockIssueTrackerServer.
@@ -1759,7 +1762,7 @@ func (s *MockIssueTrackerServer) serveHTTP(w http.ResponseWriter, r *http.Reques
 
 	s.Calls = append(s.Calls, fmt.Sprintf("%s %s", r.Method, r.URL.Path))
 
-	if s.ForceStatus != 0 {
+	if s.ForceStatus != 0 && (s.ForceStatusSuffix == "" || strings.HasSuffix(r.URL.Path, s.ForceStatusSuffix)) {
 		w.WriteHeader(s.ForceStatus)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"error": map[string]any{
@@ -1840,6 +1843,37 @@ func (s *MockIssueTrackerServer) serveHTTP(w http.ResponseWriter, r *http.Reques
 	if strings.HasPrefix(r.URL.Path, "/v1/issues/") {
 		rest := strings.TrimPrefix(r.URL.Path, "/v1/issues/")
 
+		// POST /v1/issues/{id}:move
+		if r.Method == http.MethodPost && strings.HasSuffix(rest, ":move") {
+			id, err := strconv.ParseInt(strings.TrimSuffix(rest, ":move"), 10, 64)
+			if err != nil || s.Issues[id] == nil {
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "issue not found"})
+				return
+			}
+			// Decode the wire format independently of MoveIssueRequest so the
+			// test catches field name or encoding regressions.
+			var req struct {
+				ComponentID string `json:"componentId"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				return
+			}
+			compID, err := strconv.ParseInt(req.ComponentID, 10, 64)
+			if err != nil || compID <= 0 {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid componentId"})
+				return
+			}
+			issue := s.Issues[id]
+			issue.State.ComponentID = FlexInt64(compID)
+			issue.ModifiedTime = time.Now().UTC()
+			_ = json.NewEncoder(w).Encode(issue)
+			return
+		}
+
 		// POST /v1/issues/{id}:modify
 		if r.Method == http.MethodPost && strings.HasSuffix(rest, ":modify") {
 			idStr := strings.TrimSuffix(rest, ":modify")
@@ -1861,6 +1895,16 @@ func (s *MockIssueTrackerServer) serveHTTP(w http.ResponseWriter, r *http.Reques
 					"error": map[string]any{
 						"code":    http.StatusBadRequest,
 						"message": "hotlist_ids cannot be modified using ModifyIssue",
+					},
+				})
+				return
+			}
+			if strings.Contains(req.AddMask, "componentId") || strings.Contains(req.RemoveMask, "componentId") {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"error": map[string]any{
+						"code":    http.StatusBadRequest,
+						"message": "component_id cannot be modified using ModifyIssue",
 					},
 				})
 				return
@@ -2097,8 +2141,6 @@ func applyIssueModify(issue *BuganizerIssue, req *ModifyIssueRequest) {
 				issue.State.Severity = req.Add.Severity
 			case "type":
 				issue.State.Type = req.Add.Type
-			case "componentId":
-				issue.State.ComponentID = req.Add.ComponentID
 			case "assignee":
 				issue.State.Assignee = req.Add.Assignee
 			case "canonicalIssueId":

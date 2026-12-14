@@ -252,8 +252,12 @@ Modify the title, description, assignee, or structured Buganizer fields using
    $ ./gh issue edit 315378787 --assignee "reviewer@google.com" \
        --title "pw_rpc: Fix channel packet MTU framing"
 
-   # Update priority, severity, or component using GitHub-style label syntax:
+   # Update priority or severity using GitHub-style label syntax:
    $ ./gh issue edit --add-label priority:P1,severity:S1
+
+   # Move an issue to another component (the label form also accepts
+   # [issue.components] aliases from .ghish.toml):
+   $ ./gh issue edit -C 654321
    $ ./gh issue edit --add-label component:654321
 
    # Add or remove an issue from a Buganizer hotlist (by numeric ID or .ghish.toml alias):
@@ -286,7 +290,8 @@ Modify the title, description, assignee, or structured Buganizer fields using
      - ``--add-label type:BUG`` (``bug``, ``feature``, ``task``, ``cleanup``, ``process``, ``vulnerability``)
    * - ``component:<id|alias>``
      - Component ID (or ``[issue.components]`` alias)
-     - ``--add-label component:123456``
+     - ``--add-label component:123456`` (``issue edit`` moves the issue;
+       components can't be removed)
    * - ``hotlist:<id|alias>``
      - Hotlist IDs (or ``[issue.hotlists]`` alias)
      - ``--add-label hotlist:9876543``

@@ -163,6 +163,11 @@ type ModifyIssueRequest struct {
 	IssueComment *BuganizerComment `json:"issueComment,omitempty"`
 }
 
+// MoveIssueRequest is the payload for POST /v1/issues/{issueId}:move.
+type MoveIssueRequest struct {
+	ComponentID FlexInt64 `json:"componentId"`
+}
+
 // ListIssuesResponse is the payload returned by GET /v1/issues.
 type ListIssuesResponse struct {
 	Issues        []*BuganizerIssue `json:"issues"`
@@ -378,6 +383,18 @@ func (c *IssueTrackerClient) ModifyIssue(ctx context.Context, issueID int64, req
 	return &updated, nil
 }
 
+// MoveIssue moves an issue to another component. ModifyIssue rejects
+// componentId changes, so component moves must use this endpoint.
+func (c *IssueTrackerClient) MoveIssue(ctx context.Context, issueID, componentID int64) (*BuganizerIssue, error) {
+	path := fmt.Sprintf("/issues/%d:move", issueID)
+	req := &MoveIssueRequest{ComponentID: FlexInt64(componentID)}
+	var moved BuganizerIssue
+	if err := c.doJSON(ctx, http.MethodPost, path, req, &moved); err != nil {
+		return nil, err
+	}
+	return &moved, nil
+}
+
 // ListComments retrieves the comments for an issue.
 func (c *IssueTrackerClient) ListComments(ctx context.Context, issueID int64, pageSize int, pageToken string) (*ListIssueCommentsResponse, error) {
 	params := url.Values{}
@@ -505,9 +522,10 @@ func (c *IssueTrackerClient) DeleteHotlistEntry(ctx context.Context, hotlistID, 
 }
 
 // IssueModifier encapsulates Buganizer field masks and state machine transitions (such as NEW <-> ASSIGNED)
-// when building a ModifyIssueRequest, as well as hotlist entry additions and removals.
+// when building a ModifyIssueRequest, as well as component moves and hotlist entry additions and removals.
 type IssueModifier struct {
 	current         *BuganizerIssue
+	moveComponentID int64
 	addState        *BuganizerState
 	removeState     *BuganizerState
 	addMasks        []string
@@ -645,10 +663,9 @@ func (m *IssueModifier) SetType(issueType string) error {
 	return nil
 }
 
-// SetComponent sets the issue component ID.
+// SetComponent queues a move to componentID via MoveIssue.
 func (m *IssueModifier) SetComponent(componentID int64) {
-	m.addState.ComponentID = FlexInt64(componentID)
-	m.addMask("componentId")
+	m.moveComponentID = componentID
 }
 
 // AddLabel parses a GitHub-style label and adds the corresponding Buganizer field or hotlist entry.
@@ -658,10 +675,14 @@ func (m *IssueModifier) AddLabel(label string) error {
 	if err != nil {
 		return err
 	}
-	if field == "hotlistIds" {
+	switch field {
+	case "hotlistIds":
 		for _, hid := range parsed.HotlistIDs {
 			m.addHotlistID(int64(hid))
 		}
+		return nil
+	case "componentId":
+		m.SetComponent(int64(parsed.ComponentID))
 		return nil
 	}
 	_, _ = ApplyLabelToState(m.addState, label)
@@ -676,11 +697,14 @@ func (m *IssueModifier) RemoveLabel(label string) error {
 	if err != nil {
 		return err
 	}
-	if field == "hotlistIds" {
+	switch field {
+	case "hotlistIds":
 		for _, hid := range parsed.HotlistIDs {
 			m.removeHotlistID(int64(hid))
 		}
 		return nil
+	case "componentId":
+		return fmt.Errorf("cannot remove label %q: every issue has exactly one component; move it with -C <component_id> instead", label)
 	}
 	_, _ = ApplyLabelToState(m.removeState, label)
 	m.remMask(field)
@@ -738,6 +762,11 @@ func (m *IssueModifier) HasMetadataChanges() bool {
 	return len(m.addMasks) > 0 || len(m.removeMasks) > 0
 }
 
+// MoveComponentID returns the component ID queued for MoveIssue, or 0 if none.
+func (m *IssueModifier) MoveComponentID() int64 {
+	return m.moveComponentID
+}
+
 // AddedHotlistIDs returns the hotlist IDs queued for addition via CreateHotlistEntry.
 func (m *IssueModifier) AddedHotlistIDs() []int64 {
 	return m.addedHotlists
@@ -748,9 +777,9 @@ func (m *IssueModifier) RemovedHotlistIDs() []int64 {
 	return m.removedHotlists
 }
 
-// HasChanges returns true if any metadata or hotlist edits have been queued.
+// HasChanges returns true if any metadata, component move, or hotlist edits have been queued.
 func (m *IssueModifier) HasChanges() bool {
-	return m.HasMetadataChanges() || len(m.addedHotlists) > 0 || len(m.removedHotlists) > 0
+	return m.HasMetadataChanges() || m.moveComponentID > 0 || len(m.addedHotlists) > 0 || len(m.removedHotlists) > 0
 }
 
 // BuildRequest constructs the ModifyIssueRequest payload.

@@ -215,7 +215,7 @@ Commands:
   `HEAD`; pre-commit, pass `--bug b/<id>` to `./gh pr create -t ...`); resolves
   component via `-C`/`-l`, `.ghish.toml`, or `OWNERS`.
 - **`./gh issue comment [<id>] (-m|-b <msg> | -F <file|->)`**
-- **`./gh issue edit [<id>] [-t <txt>] [--add-assignee <email>] [-l <label>]`**
+- **`./gh issue edit [<id>] [-t <txt>] [--add-assignee <email>] [-l <label>] [-C <id>]`**
 - **`./gh issue close [<id>] [-r <reason>] [--duplicate-of <n>] [-c|-m <msg>]`**
 - **`./gh issue reopen [<id>] [-c|-m <msg>]`**
 

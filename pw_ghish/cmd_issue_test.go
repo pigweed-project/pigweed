@@ -679,6 +679,102 @@ func TestIssueEdit_AddRemoveCC(t *testing.T) {
 	}
 }
 
+func TestIssueEdit_ComponentMove(t *testing.T) {
+	tests := []struct {
+		name          string
+		args          []string
+		wantPosts     []string
+		wantComponent FlexInt64
+		wantPriority  string
+	}{
+		{
+			name:          "component flag only moves without modify",
+			args:          []string{"-C", "2000"},
+			wantPosts:     []string{"POST /v1/issues/890:move"},
+			wantComponent: 2000,
+			wantPriority:  "P2",
+		},
+		{
+			name:          "component label with priority moves then modifies",
+			args:          []string{"--add-label", "component:2000", "--priority", "P1"},
+			wantPosts:     []string{"POST /v1/issues/890:move", "POST /v1/issues/890:modify"},
+			wantComponent: 2000,
+			wantPriority:  "P1",
+		},
+		{
+			name:          "no component edit does not move",
+			args:          []string{"--priority", "P1"},
+			wantPosts:     []string{"POST /v1/issues/890:modify"},
+			wantComponent: 1194524,
+			wantPriority:  "P1",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := NewMockIssueTrackerServer(t)
+			srv.Install(t)
+			srv.SeedIssue(&BuganizerIssue{
+				IssueID: 890,
+				State: BuganizerState{
+					ComponentID: 1194524,
+					Status:      "NEW",
+					Priority:    "P2",
+					Title:       "Misfiled issue",
+				},
+			}, "Description")
+			SetupMockConfig(t, &MockGitRunner{})
+
+			args := append([]string{"issue", "edit", "890"}, tc.args...)
+			if out, err := executeCommand(RootCmd, args...); err != nil {
+				t.Fatalf("issue edit failed: %v\nOutput: %s", err, out)
+			}
+
+			var posts []string
+			for _, call := range srv.Calls {
+				if strings.HasPrefix(call, "POST ") {
+					posts = append(posts, call)
+				}
+			}
+			if diff := cmp.Diff(tc.wantPosts, posts); diff != "" {
+				t.Errorf("POST calls mismatch (-want +got):\n%s", diff)
+			}
+			state := srv.Issues[890].State
+			if state.ComponentID != tc.wantComponent || state.Priority != tc.wantPriority {
+				t.Errorf("(ComponentID, Priority) = (%d, %q), want (%d, %q)",
+					state.ComponentID, state.Priority, tc.wantComponent, tc.wantPriority)
+			}
+		})
+	}
+}
+
+func TestIssueEdit_ComponentMoveThenModifyFails(t *testing.T) {
+	srv := NewMockIssueTrackerServer(t)
+	srv.Install(t)
+	srv.SeedIssue(&BuganizerIssue{
+		IssueID: 890,
+		State:   BuganizerState{ComponentID: 1194524, Status: "NEW", Priority: "P2"},
+	}, "Description")
+	srv.ForceStatus = http.StatusForbidden
+	srv.ForceStatusSuffix = ":modify"
+	SetupMockConfig(t, &MockGitRunner{})
+
+	_, err := executeCommand(RootCmd, "issue", "edit", "890", "-C", "2000", "--priority", "P1")
+	want := "moved issue b/890 to component 2000, but failed to apply remaining edits"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("issue edit error = %v, want it to contain %q", err, want)
+	}
+	if got := srv.Issues[890].State.ComponentID; got != 2000 {
+		t.Errorf("ComponentID = %d, want 2000", got)
+	}
+}
+
+func TestIssueModifier_RemoveComponentLabelFails(t *testing.T) {
+	err := NewIssueModifier(nil).RemoveLabel("component:2000")
+	if err == nil || !strings.Contains(err.Error(), "-C <component_id>") {
+		t.Errorf("RemoveLabel(component:2000) error = %v, want hint to use -C", err)
+	}
+}
+
 func TestIssueModifier_CC(t *testing.T) {
 	mod := NewIssueModifier(&BuganizerIssue{IssueID: 1})
 	for _, email := range []string{"a@example.com", "A@example.com"} {
