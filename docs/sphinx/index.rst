@@ -60,11 +60,11 @@ Get started
 ----------------------
 What's new in Pigweed?
 ----------------------
-.. include:: changelog/2026/10.rst
+.. include:: changelog/2026/11.rst
    :start-after: .. changelog_highlights_start
    :end-before: .. changelog_highlights_end
 
-And more! See :doc:`changelog/2026/10`.
+And more! See :doc:`changelog/2026/11`.
 
 -----------------
 Platform overview
