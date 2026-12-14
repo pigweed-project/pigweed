@@ -24,7 +24,7 @@ bazel_dep(name = "bazel_skylib", version = "1.9.0", dev_dependency = True)
 bazel_dep(name = "platforms", version = "1.1.0", dev_dependency = True)
 
 # LINT.IfChange(protobuf)
-bazel_dep(name = "protobuf", version = "36.2", dev_dependency = True, repo_name = "com_google_protobuf")
+bazel_dep(name = "protobuf", version = "37.0", dev_dependency = True, repo_name = "com_google_protobuf")
 # LINT.ThenChange(//MODULE.bazel:protobuf)
 
 # Exercise root-module tag overrides on @pigweed's pw_cxx_toolchain extension
@@ -60,4 +60,13 @@ register_toolchains(
     "@pigweed//pw_toolchain/host_clang:host_cc_toolchain_macos",
     "@pw_rust_toolchains//:all",
     dev_dependency = True,
+)
+
+single_version_override(
+    module_name = "protobuf",
+    patch_strip = 1,
+    patches = [
+        "//:0004-Mark-protobuf-crate_universe-dev-dependency.patch",
+    ],
+    version = "37.0",
 )
