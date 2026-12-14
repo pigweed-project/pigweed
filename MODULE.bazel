@@ -465,7 +465,7 @@ use_repo(cipd_ext, bloaty = "pigweed.bloaty")
 cipd_ext.require(
     name = "pigweed.buildifier",
     packages = {
-        "infra/3pp/tools/buildifier/${platform}": "version:3@v8.5.1",
+        "infra/3pp/tools/buildifier/${platform}": "version:3@v10.3.0",
     },
 )
 use_repo(cipd_ext, buildifier = "pigweed.buildifier")
