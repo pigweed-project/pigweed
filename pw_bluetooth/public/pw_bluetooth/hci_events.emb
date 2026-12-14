@@ -320,7 +320,7 @@ enum LEChannelSelectionAlgorithm:
   ALGORITHM2 = 0x01
 
 # ========================= HCI Event packets ===========================
-# Core Spec v5.3 Vol 4, Part E, Section 7.7
+# Core Spec v5.3, Vol 4, Part E, Section 7.7
 
 
 struct InquiryCompleteEvent:
@@ -1428,8 +1428,10 @@ struct LERejectCisRequestCommandCompleteEvent:
 
 struct LESetupISODataPathCommandCompleteEvent:
   -- 7.7.14 Command Complete event (7.8.109 LE Setup ISO Data Path command)
-  -- Per Core Spec Vol 4, Part E, Section 4.1 (Table 4.1), parameters other
-  -- than status are not meaningful when status != SUCCESS.
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1, on error the controller
+  -- echoes the command's connection_handle (which may be out of range if the
+  -- command parameter was invalid), so only enforce the range when
+  -- status == SUCCESS.
   [requires: status != hci.StatusCode.SUCCESS || connection_handle <= 0x0EFF]
   let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
   0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
@@ -1761,7 +1763,7 @@ struct ExtendedInquiryResultEvent:
     [requires: -127 <= this <= 20]
 
   $next [+240]                        UInt:8[240]                 extended_inquiry_response
-    -- Extended inquiry response data as defined in Vol 3, Part C, Sec 8
+    -- Extended inquiry response data as defined in Core Spec v7.0, Vol 3, Part C, Section 8
 
 
 struct EncryptionKeyRefreshCompleteEvent:
@@ -1889,7 +1891,7 @@ struct LEMetaEvent:
 struct LEConnectionCompleteSubevent:
   -- 7.7.65.1 LE Connection Complete event
   -- HCI_LE_Connection_Complete
-  -- Per Core Spec Vol 4, Part E, Section 4.5.1 (Table 4.1), parameters other
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1 (Table 4.1), parameters other
   -- than status are not meaningful when status != SUCCESS.
   [requires: status != hci.StatusCode.SUCCESS || (connection_handle <= 0x0EFF && 0x0006 <= connection_interval <= 0x0C80 && peripheral_latency <= 0x01F3 && 0x000A <= supervision_timeout <= 0x0C80)]
   0     [+LEMetaEvent.$size_in_bytes]  LEMetaEvent                  le_meta_event
@@ -1934,7 +1936,7 @@ struct LEAdvertisingReportData:
 
   $next [+data_length]                UInt:8[data_length]     data
     -- |data_length| octets of advertising or scan response data formatted as defined in Core
-    -- Spec [Vol 3] Part C, Section 11. Note: Each element of this array has a variable length.
+    -- Spec v7.0, Vol 3, Part C, Section 11. Note: Each element of this array has a variable length.
 
   $next [+1]                          Int                     rssi
     -- Units: dBm. A value of 0x7F means RSSI is not available.
@@ -2051,7 +2053,7 @@ struct LERemoteConnectionParameterRequestSubevent:
 struct LEEnhancedConnectionCompleteSubeventV1:
   -- 7.7.65.10 LE Enhanced Connection Complete event
   -- HCI_LE_Enhanced_Connection_Complete
-  -- Per Core Spec Vol 4, Part E, Section 4.5.1 (Table 4.1), parameters other
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1 (Table 4.1), parameters other
   -- than status are not meaningful when status != SUCCESS.
   [requires: status != hci.StatusCode.SUCCESS || (connection_handle <= 0x0EFF && 0x0006 <= connection_interval <= 0x0C80 && peripheral_latency <= 0x01F3 && 0x000A <= supervision_timeout <= 0x0C80)]
   0     [+LEMetaEvent.$size_in_bytes]  LEMetaEvent         le_meta_event
@@ -2078,7 +2080,7 @@ struct LEEnhancedConnectionCompleteSubeventV1:
 struct LEEnhancedConnectionCompleteSubeventV2:
   -- 7.7.65.10 LE Enhanced Connection Complete event
   -- HCI_LE_Enhanced_Connection_Complete
-  -- Per Core Spec Vol 4, Part E, Section 4.5.1 (Table 4.1), parameters other
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1 (Table 4.1), parameters other
   -- than status are not meaningful when status != SUCCESS.
   [requires: status != hci.StatusCode.SUCCESS || (connection_handle <= 0x0EFF && 0x0006 <= connection_interval <= 0x0C80 && peripheral_latency <= 0x01F3 && 0x000A <= supervision_timeout <= 0x0C80)]
   0     [+LEMetaEvent.$size_in_bytes]  LEMetaEvent         le_meta_event
@@ -2175,7 +2177,7 @@ struct LEExtendedAdvertisingReportData:
 
   $next [+data_length]                                     UInt:8[data_length]             data
     -- |data_length| octets of advertising or scan response data formatted as defined in
-    -- [Vol 3] Part C, Section 11. Note: Each element of this array has a variable length.
+    -- Core Spec v7.0, Vol 3, Part C, Section 11. Note: Each element of this array has a variable length.
 
 
 struct LEExtendedAdvertisingReportSubevent:
@@ -2407,7 +2409,7 @@ struct LEPeriodicAdvertisingSyncTransferReceivedSubeventV2:
 struct LECISEstablishedSubevent:
   -- 7.7.65.25 LE CIS Established event
   -- HCI_LE_CIS_Established
-  -- Per Core Specification v6.2, Vol 4, Part E, Section 4.5.1 (Table 4.1),
+  -- Per Core Spec v6.2, Vol 4, Part E, Section 4.5.1 (Table 4.1),
   -- parameters other than status (and connection_handle when allocated) are
   -- not meaningful when status != SUCCESS; controllers commonly zero-fill
   -- unused fields on error events. Keep these checks at the struct level rather

@@ -19,7 +19,7 @@
 [$default byte_order: "LittleEndian"]
 [(cpp) namespace: "pw::bluetooth::emboss"]
 # ========================= Data Packet Format =================================
-# Core Spec v6.0 Vol 3, Part A, Section 3
+# Core Spec v6.0, Vol 3, Part A, Section 3
 
 
 struct BasicL2capHeader:
@@ -33,7 +33,7 @@ struct BasicL2capHeader:
 
 
 struct BFrame:
-  -- Defined in Core Spec v6.0 Vol 3, Part A, Section 3.1.
+  -- Defined in Core Spec v6.0, Vol 3, Part A, Section 3.1.
   0     [+BasicL2capHeader.$size_in_bytes]  BasicL2capHeader    header
   let pdu_length = header.pdu_length
   let channel_id = header.channel_id
@@ -55,7 +55,7 @@ struct BFrameHeader:
 
 
 struct FirstKFrame:
-  -- Defined in Core Spec v6.0 Vol 3, Part A, Section 3.4.
+  -- Defined in Core Spec v6.0, Vol 3, Part A, Section 3.4.
   [requires: 0 <= payload_size <= 65533]
   0     [+BasicL2capHeader.$size_in_bytes]  BasicL2capHeader      header
   let pdu_length = header.pdu_length
@@ -70,7 +70,7 @@ struct FirstKFrame:
 
 
 struct SubsequentKFrame:
-  -- Defined in Core Spec v6.0 Vol 3, Part A, Section 3.4.
+  -- Defined in Core Spec v6.0, Vol 3, Part A, Section 3.4.
   [requires: 0 <= payload_size <= 65533]
   0     [+BasicL2capHeader.$size_in_bytes]  BasicL2capHeader      header
   let pdu_length = header.pdu_length
@@ -94,12 +94,12 @@ struct KFramePduHeader:
   $next [+2]  UInt  channel_id
 
 # ====================== Signaling Packet Formats ==============================
-# Core Spec v6.0 Vol 3, Part A, Section 4
+# Core Spec v6.0, Vol 3, Part A, Section 4
 
 
 enum L2capSignalingPacketCode:
   -- Possible values for the Code field of an L2CAP C-frame. See Core Spec v5.4,
-  -- Vol 3, Part A, Table 4.2 for a list of the codes.
+  -- Vol 3, Part A, Section 4 (Table 4.2) for a list of the codes.
   [maximum_bits: 8]
   COMMAND_REJECT_RSP              = 0x01
   CONNECTION_REQ                  = 0x02
@@ -125,7 +125,7 @@ enum L2capSignalingPacketCode:
 
 enum L2capFixedCid:
   -- Possible fixed values for L2CAP channel ID. See Core Spec v6.0, Vol 3,
-  -- Part A, Table 2.1
+  -- Part A, Section 2.1 (Tables 2.1-2.3).
   [maximum_bits: 16]
   ACL_U_SIGNALING         = 0x0001
   CONNECTIONLESS          = 0x0002  # Applicable to ACL-U and APB-U

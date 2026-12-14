@@ -473,7 +473,7 @@ enum DataPathDirection:
     -- Controller to Host
 
 # ========================= HCI Command packets =========================
-# Core Spec v5.3 Vol 4, Part E, Section 7
+# Core Spec v5.3, Vol 4, Part E, Section 7
 
 
 struct GenericHciCommand:
@@ -797,7 +797,7 @@ struct ReadRemoteExtendedFeaturesCommand:
     -- Page of features to read.
     -- Values:
     --  - 0x00 standard features as if requested by Read Remote Supported Features
-    --  - 0x01-0xFF the corresponding features page (see Vol 2, Part C, Sec 3.3).
+    --  - 0x01-0xFF the corresponding features page (see Core Spec v7.0, Vol 2, Part C, Section 3.3).
 
 
 struct ReadRemoteVersionInfoCommand:
@@ -1402,7 +1402,7 @@ struct WriteAutomaticFlushTimeoutCommand:
     [requires: 0x0000 <= this <= 0x0EFF]
 
   $next [+2]         UInt               flush_timeout
-    -- The value for the Flush_Timeout configuration parameter (Core Spec v5.2, Vol 4, Part E, Sec 6.19).
+    -- The value for the Flush_Timeout configuration parameter (Core Spec v5.2, Vol 4, Part E, Section 6.19).
     -- Range: 0x0000 to 0x07FF. 0x0000 indicates infinite flush timeout (no automatic flush).
     -- Time = flush_timeout * 0.625ms.
     -- Time Range: 0.625ms to 1279.375ms.
@@ -1564,7 +1564,7 @@ struct WriteExtendedInquiryResponseCommand:
 
   let eir_size = ExtendedInquiryResponse.$size_in_bytes
   $next [+eir_size]  ExtendedInquiryResponse  extended_inquiry_response
-    -- Extended inquiry response data as defined in Vol 3, Part C, Sec 8
+    -- Extended inquiry response data as defined in Core Spec v7.0, Vol 3, Part C, Section 8
 
 # 7.3.57 Refresh Encryption Key command
 # HCI_Refresh_Encryption_Key

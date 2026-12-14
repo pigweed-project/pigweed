@@ -22,8 +22,7 @@
 
 enum H4PacketType:
   -- The HCI UART Transport Layer defines the following HCI packet indicators as
-  -- defined by the Bluetooth Core Specification Version 5.4, Volume 4, Part A,
-  -- Section 2.
+  -- defined by Core Spec v5.4, Vol 4, Part A, Section 2.
   [maximum_bits: 8]
   # Note UNKNOWN is not part of spec. It is added to detect if unset.
   UNKNOWN   = 0x00

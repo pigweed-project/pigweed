@@ -204,7 +204,7 @@ enum OpCode:
   REMOTE_OOB_EXTENDED_DATA_REQUEST_REPLY                       = 0x0445
     -- Remote OOB Extended Data Request Reply Command (4.1) (BR/EDR)
 
-  ### Link Policy Commands - Core Spec v5.4, Part E, Section 7.2 (OGF 0x02)
+  ### Link Policy Commands - Core Spec v5.4, Vol 4, Part E, Section 7.2 (OGF 0x02)
 
   SNIFF_MODE                                                   = 0x0803
     -- Sniff Mode Command
@@ -215,7 +215,7 @@ enum OpCode:
   SNIFF_SUBRATING                                              = 0x0811
     -- Sniff Subrating Command
 
-  ### Controller & Baseband Commands - Core Spec v5.0 Vol 2, Part E, Section 7.3 (OGF 0x03)
+  ### Controller & Baseband Commands - Core Spec v5.0, Vol 2, Part E, Section 7.3 (OGF 0x03)
 
   SET_EVENT_MASK                                               = 0x0C01
     -- Set Event Mask Command (v1.1)
@@ -373,7 +373,7 @@ enum OpCode:
   WRITE_SECURE_CONNECTIONS_HOST_SUPPORT                        = 0x0C7A
     -- Write Secure Connections Host Support Command (v4.1) (BR/EDR)
 
-  ### Informational Parameters - Core Spec v5.0 Vol 2, Part E, Section 7.4 (OGF 0x04)
+  ### Informational Parameters - Core Spec v5.0, Vol 2, Part E, Section 7.4 (OGF 0x04)
 
   READ_LOCAL_VERSION_INFO                                      = 0x1001
     -- Read Local Version Information Command (v1.1)
@@ -424,7 +424,7 @@ enum OpCode:
   WRITE_SIMPLE_PAIRING_DEBUG_MODE                              = 0x1804
     -- Write Simple Pairing Debug Mode (v2.1 + EDR)
 
-  ### LE Controller Commands - Core Spec v5.0 Vol 2, Part E, Section 7.8 (OGF 0x08)
+  ### LE Controller Commands - Core Spec v5.0, Vol 2, Part E, Section 7.8 (OGF 0x08)
 
   LE_SET_EVENT_MASK                                            = 0x2001
     -- LE Set Event Mask Command (v4.0) (LE)
@@ -754,7 +754,7 @@ enum OpCode:
 
 
 enum EventCode:
-  -- HCI Event Codes. See Core Spec v5.0 Vol 2, Part E, Section 7.7.
+  -- HCI Event Codes. See Core Spec v5.0, Vol 2, Part E, Section 7.7.
   [maximum_bits: 8]
   INQUIRY_COMPLETE                            = 0x01
   INQUIRY_RESULT                              = 0x02
@@ -813,7 +813,7 @@ enum EventCode:
 
 enum LeSubEventCode:
   -- HCI LE Meta event SubEvent codes
-  -- Core Spec v6.0 Vol 4, Part E, Section 7.7.65
+  -- Core Spec v6.0, Vol 4, Part E, Section 7.7.65
   [maximum_bits: 8]
   CONNECTION_COMPLETE                            = 0x01
   ADVERTISING_REPORT                             = 0x02
@@ -1295,7 +1295,7 @@ enum LEAdvertisingFilterPolicy:
 
 enum PageScanRepetitionMode:
   -- The page scan repetition mode, representing a maximum time between Page Scans.
-  -- (See Core Spec v5.0, Volume 2, Part B, Section 8.3.1)
+  -- (See Core Spec v5.0, Vol 2, Part B, Section 8.3.1)
   [maximum_bits: 8]
   R0_ = 0x00  # Continuous Scan
   R1_ = 0x01  # <= 1.28s
@@ -1449,7 +1449,7 @@ struct EventPacket:
 
 
 struct CommandCompleteEvent:
-  -- Core Spec v5.3 Vol 4, Part E, Section 7.7.14
+  -- Core Spec v5.3, Vol 4, Part E, Section 7.7.14
   -- EventHeader.event_code == 0xe
   let hdr_size = EventHeader.$size_in_bytes
   let event_fixed_size = $size_in_bytes-hdr_size
@@ -1463,7 +1463,7 @@ struct CommandCompleteEvent:
 
 struct VendorDebugEvent:
   -- This opcode is reserved for vendor-specific debugging events.
-  -- See Core Spec v5.3 Vol 4, Part E, Section 5.4.4.
+  -- See Core Spec v5.3, Vol 4, Part E, Section 5.4.4.
   let hdr_size = EventHeader.$size_in_bytes
   0     [+hdr_size]  EventHeader  header
   $next [+1]         UInt         subevent_code

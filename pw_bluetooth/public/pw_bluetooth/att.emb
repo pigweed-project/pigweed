@@ -13,8 +13,8 @@
 # the License.
 
 # This file contains Emboss definitions of the protocol data units (PDUs)
-# associated with the Attribute Protocol (ATT) as defined in Vol 3 (Host), Part
-# F of the Bluetooth Core Specification. The Emboss compiler is used to generate
+# associated with the Attribute Protocol (ATT) as defined in Core Spec v7.0,
+# Vol 3, Part F. The Emboss compiler is used to generate
 # a C++ header from this file.
 
 [$default byte_order: "LittleEndian"]
@@ -80,7 +80,7 @@ enum ErrorCode:
   VALUE_NOT_ALLOWED                = 0x13
 
 # ===================== Attribute Protocol PDUs =============================
-# Core Spec v5.4 Vol 3, Part F, Section 3.4
+# Core Spec v5.4, Vol 3, Part F, Section 3.4
 #
 # Many of the ATT packet definitions are parameterized on the size(s) of the
 # attribute value(s) they carry.
@@ -92,7 +92,7 @@ enum ErrorCode:
 # attribute values), the size is either reported in a packet field or assumed to
 # be mutually known by server & client.
 #
-# See Core Spec Vol 3, Part F, Section 3.2 for more details about attributes.
+# See Core Spec v7.0, Vol 3, Part F, Section 3.2 for more details about attributes.
 
 # ============ 3.4.1 Error handling ============
 
