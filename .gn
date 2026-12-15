@@ -18,6 +18,11 @@ import("//build_overrides/pigweed_environment.gni")
 # Generate a compilation database for all targets.
 export_compile_commands = [ ":*" ]
 
+_pip_install_find_links = [ "${pw_env_setup_CIPD_MSRV_PYTHON}/pip_cache" ]
+if (defined(pw_env_setup_PIP_CACHE_DIR)) {
+  _pip_install_find_links += [ pw_env_setup_PIP_CACHE_DIR ]
+}
+
 default_args = {
   # Default all upstream Pigweed toolchains to enable pw::span asserts.
   pw_span_ENABLE_ASSERTS = true
@@ -45,8 +50,9 @@ default_args = {
   # file workflow is implemented.
   pw_build_PYTHON_PIP_INSTALL_REQUIRE_HASHES = false
 
-  pw_build_PYTHON_PIP_INSTALL_FIND_LINKS =
-      [ "${pw_env_setup_CIPD_MSRV_PYTHON}/pip_cache" ]
+  pw_build_PYTHON_PIP_INSTALL_FIND_LINKS = _pip_install_find_links
+
+  pw_build_PYTHON_PIP_INSTALL_OFFLINE = true
 
   pw_toolchain_STATIC_ANALYSIS_INCLUDE_CLEANER_EXCEPTIONS =
       "//pw_toolchain/clang_tidy_include_cleaner_exceptions.txt"
