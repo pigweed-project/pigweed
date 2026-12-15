@@ -126,6 +126,7 @@ pw_py_library(
         "pw_env_setup/__init__.py",
         "pw_env_setup/apply_visitor.py",
         "pw_env_setup/batch_visitor.py",
+        "pw_env_setup/bazel_pip_cache_action.py",
         "pw_env_setup/cipd_setup/__init__.py",
         "pw_env_setup/cipd_setup/update.py",
         "pw_env_setup/cipd_setup/wrapper.py",
@@ -139,6 +140,7 @@ pw_py_library(
         "pw_env_setup/gni_visitor.py",
         "pw_env_setup/json_visitor.py",
         "pw_env_setup/npm_action.py",
+        "pw_env_setup/pigweed_upstream_bazel_pip_cache_action.py",
         "pw_env_setup/python_packages.py",
         "pw_env_setup/shell_visitor.py",
         "pw_env_setup/spinner.py",
@@ -198,6 +200,12 @@ pw_py_library(
         "@pigweed_python_packages//packaging",
         "@pigweed_python_packages//six",
     ],
+)
+
+pw_py_test(
+    name = "bazel_pip_cache_action_test",
+    srcs = ["bazel_pip_cache_action_test.py"],
+    deps = [":pw_env_setup_private"],
 )
 
 pw_py_test(

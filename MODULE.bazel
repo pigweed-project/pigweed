@@ -291,6 +291,8 @@ pip.default(
         "manylinux_*_x86_64",
     ],
 )
+
+# LINT.IfChange(upstream_python_wheels)
 pip.parse(
     envsubst = ["PIGWEED_PIP_INDEX_URL"],
     experimental_index_url = "${PIGWEED_PIP_INDEX_URL:-https://pypi.org/simple}",
@@ -375,6 +377,8 @@ pip.parse(
         "none_any_mcu",
     ],
 )
+
+# LINT.ThenChange(//pw_env_setup/bazel/upstream_wheels/BUILD.bazel:upstream_python_wheels, //pw_env_setup/py/pw_env_setup/pigweed_upstream_bazel_pip_cache_action.py:upstream_python_wheels)
 use_repo(pip, "pigweed_python_packages")
 
 types = use_extension("@rules_mypy//mypy:types.bzl", "types", dev_dependency = True)

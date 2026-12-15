@@ -38,6 +38,7 @@ def pigweed_environment_parser() -> envparse.EnvironmentParser:
     )
     parser.add_var('PW_ENVIRONMENT_ROOT', type=Path)
     parser.add_var('PW_PACKAGE_ROOT', type=Path)
+    parser.add_var('PW_PIP_CACHE_DIR', type=Path)
     parser.add_var('PW_PROJECT_ROOT', type=Path)
     parser.add_var('PW_ROOT', type=Path)
     parser.add_var(
@@ -45,6 +46,7 @@ def pigweed_environment_parser() -> envparse.EnvironmentParser:
         type=envparse.strict_bool,
         default=False,
     )
+    parser.add_var('PW_SKIP_BAZEL_PIP_CACHE')
     parser.add_var('PW_SKIP_BOOTSTRAP')
     parser.add_var('PW_SUBPROCESS', type=envparse.strict_bool, default=False)
     parser.add_var('PW_USE_COLOR', type=envparse.strict_bool, default=True)

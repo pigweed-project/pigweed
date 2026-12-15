@@ -257,36 +257,165 @@ here.
   later steps. Particularly useful for downstream projects with limited CIPD
   access.
 
-  A plugin is specified as a dictionary with two keys: "import_path" and
-  "module_name". The "import_path" is relative to the root of the checkout.
+  A plugin is specified as a dictionary with two keys: ``import_path`` and
+  ``module_name``. The ``import_path`` is relative to the root of the checkout.
 
-  The specified module must provide a "run_actions" method which takes a single
-  argument, "env_vars", which is a pw_env_setup.Environment instance.
+  The specified module must provide a ``run_action`` function which accepts an
+  ``env`` keyword argument containing a ``pw_env_setup.Environment`` instance.
 
-  Sample plugin and pigweed.json blob:
+  Sample plugin and ``pigweed.json`` blob:
 
-.. code-block:: python
+  .. code-block:: py
 
-   """Sample pw_env_setup project action plugin.
+     """Sample pw_env_setup project action plugin.
 
-   A sample/starter project action plugin template for pw_env_setup.
-   """
-   def run_action(**kwargs):
-       """Sample project action."""
-       if "env" not in kwargs:
-           raise ValueError(f"Missing required kwarg 'env', got %{kwargs}")
+     A sample/starter project action plugin template for pw_env_setup.
+     """
 
-       kwargs["env"].prepend("PATH", "PATH_TO_NEW_TOOLS")
-       raise NotImplementedError("Sample project action running!")
 
-.. code-block:: json
+     def run_action(**kwargs):
+         """Sample project action."""
+         if "env" not in kwargs:
+             raise ValueError(f"Missing required kwarg 'env', got %{kwargs}")
 
-   "project_actions" : [
-      {
-       "import_path": "pw_env_setup",
-       "module_name": "sample_project_action"
-      }
-   ],
+         kwargs["env"].prepend("PATH", "PATH_TO_NEW_TOOLS")
+         raise NotImplementedError("Sample project action running!")
+
+  .. code-block:: json
+
+     "project_actions": [
+       {
+         "import_path": "pw_env_setup",
+         "module_name": "sample_project_action"
+       }
+     ]
+
+  **Fetching Python wheels with Bazel**
+
+  Projects that manage Python dependencies with ``rules_python``
+  (``pip.parse``) in Bazel can reuse
+  :cs:`pw_env_setup/py/pw_env_setup/bazel_pip_cache_action.py` to populate a
+  local wheel cache directory (``${_PW_ACTUAL_ENVIRONMENT_ROOT}/pip_cache``)
+  before virtualenv setup. The action exports this directory as
+  ``PW_PIP_CACHE_DIR`` (and ``pw_env_setup_PIP_CACHE_DIR`` in the generated
+  ``.gni`` file), caches builds using a digest of the host platform, Python
+  version, and lockfiles, and skips if ``PW_SKIP_BAZEL_PIP_CACHE`` is set or
+  if Bazel is unavailable on ``PATH``.
+
+  1. **Define Bazel wheel targets**: Configure a ``rules_python`` ``pip.parse``
+     hub (such as ``@my_python_packages``) in ``MODULE.bazel`` for each
+     supported Python version and platform lockfile. Then instantiate
+     :cs:`python_wheels <main:pw_env_setup/bazel/python_wheels.bzl>` targets
+     over the hub's ``all_whl_requirements``. The ``python_wheels`` rule uses a
+     Starlark transition on
+     ``@rules_python//python/config_settings:python_version`` so fetching
+     wheels for a different Python version does not discard the default Bazel
+     analysis cache:
+
+     .. code-block:: bazel
+        :caption: tools/python/BUILD.bazel
+
+        load("@my_python_packages//:requirements.bzl", "all_whl_requirements")
+        load("@pigweed//pw_build:compatibility.bzl", "incompatible_with_mcu")
+        load("@pigweed//pw_env_setup/bazel:python_wheels.bzl", "python_wheels")
+
+        [
+            python_wheels(
+                name = "wheels_" + version.replace(".", ""),
+                srcs = all_whl_requirements,
+                python_version = version,
+                tags = ["manual"],
+                target_compatible_with = incompatible_with_mcu(),
+            )
+            for version in (
+                "3.11",
+                "3.13",
+            )
+        ]
+
+  2. **Create a project action module**: Call ``run_action_impl()`` with your
+     platform lockfiles, supported Python ``<major>.<minor>`` versions, and
+     Bazel target label. Relative lockfile paths resolve against
+     ``PW_PROJECT_ROOT`` (falling back to ``PW_ROOT``), architecture aliases
+     (``amd64``/``x86_64`` and ``arm64``/``aarch64``) are normalized, and
+     ``bazel_target`` accepts a static label, ``{version}`` /
+     ``{version_nodot}`` placeholders, or a callable taking the Python version
+     string:
+
+     .. code-block:: py
+        :caption: tools/python/bazel_pip_cache_action.py
+
+        from pw_env_setup import bazel_pip_cache_action
+
+
+        def run_action(env=None):
+            bazel_pip_cache_action.run_action_impl(
+                env=env,
+                lockfiles_by_platform={
+                    ('linux', 'x86_64'): 'tools/requirements_linux_lock.txt',
+                    ('darwin', 'arm64'): 'tools/requirements_darwin_lock.txt',
+                    ('windows', 'amd64'): 'tools/requirements_windows_lock.txt',
+                },
+                supported_python_versions=('3.11', '3.13'),
+                bazel_target='//tools/python:wheels_{version_nodot}',
+            )
+
+  3. **Wire up** ``pigweed.json`` **and** ``.gn``: Register the action in
+     ``project_actions``, ensure ``bazel`` or ``bazelisk`` is available on
+     ``PATH`` (for example via
+     :cs:`pw_env_setup/py/pw_env_setup/cipd_setup/bazelisk.json`), and point
+     ``pip_install_find_links`` at ``${PW_PIP_CACHE_DIR}``:
+
+     .. code-block:: json
+        :caption: pigweed.json
+
+        {
+          "pw": {
+            "pw_env_setup": {
+              "project_actions": [
+                {
+                  "import_path": "tools/python",
+                  "module_name": "bazel_pip_cache_action"
+                }
+              ],
+              "virtualenv": {
+                "pip_install_find_links": [
+                  "${PW_PIP_CACHE_DIR}"
+                ],
+                "pip_install_offline": true
+              }
+            }
+          }
+        }
+
+     To use the same wheel cache for GN Python builds, pass
+     ``pw_env_setup_PIP_CACHE_DIR`` in ``.gn``:
+
+     .. code-block:: py
+        :caption: .gn
+
+        import("//build_overrides/pigweed_environment.gni")
+
+        _pip_install_find_links = []
+        if (defined(pw_env_setup_PIP_CACHE_DIR)) {
+          _pip_install_find_links += [ pw_env_setup_PIP_CACHE_DIR ]
+        }
+
+        default_args = {
+          pw_build_PYTHON_PIP_INSTALL_FIND_LINKS = _pip_install_find_links
+          pw_build_PYTHON_PIP_INSTALL_OFFLINE = true
+        }
+
+  See Pigweed's own setup for a complete reference:
+
+  - Reusable Bazel rule: :cs:`pw_env_setup/bazel/python_wheels.bzl`
+  - Upstream wheel targets: :cs:`pw_env_setup/bazel/upstream_wheels/BUILD.bazel`
+  - ``pip.parse`` hub setup: :cs:`MODULE.bazel`
+  - Reusable Python helper:
+    :cs:`pw_env_setup/py/pw_env_setup/bazel_pip_cache_action.py`
+  - Upstream project action:
+    :cs:`pw_env_setup/py/pw_env_setup/pigweed_upstream_bazel_pip_cache_action.py`
+  - Bootstrap and GN wiring: :cs:`pigweed.json` and :cs:`.gn`
 
 ``pw.pw_env_setup.virtualenv.gn_args``
   Any necessary GN args to be used when installing Python packages.
@@ -605,6 +734,10 @@ never need to set these.
   The absolute path to the Pigweed repository within ``PW_PROJECT_ROOT``. This
   should be set by the project's bootstrap script.
 
+``PW_SKIP_BAZEL_PIP_CACHE``
+  If set to a non-empty value, skips running Bazel to populate the local wheel
+  cache in :cs:`pw_env_setup/py/pw_env_setup/bazel_pip_cache_action.py`.
+
 Output Variables
 ----------------
 The following environment variables are set by env setup.
@@ -629,6 +762,10 @@ The following environment variables are set by env setup.
 
 ``PW_PACKAGE_ROOT``
   Location that packages installed by ``pw package`` will be installed to.
+
+``PW_PIP_CACHE_DIR``
+  Location of the local Python wheel cache directory populated by the Bazel pip
+  cache project action (also exposed to GN as ``pw_env_setup_PIP_CACHE_DIR``).
 
 ``VIRTUAL_ENV``
   Path to Pigweed's virtualenv.

@@ -98,6 +98,8 @@ class GNIVisitor:
             name = 'pw_env_setup_VIRTUAL_ENV'
         if set.name == 'PW_PACKAGE_ROOT':
             name = 'pw_env_setup_PACKAGE_ROOT'
+        if set.name == 'PW_PIP_CACHE_DIR':
+            name = 'pw_env_setup_PIP_CACHE_DIR'
 
         if name:
             self._variables[name] = self._abspath_to_gn_path(set.value)

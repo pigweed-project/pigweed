@@ -25,6 +25,7 @@ pw_python_package("py") {
     "pw_env_setup/__init__.py",
     "pw_env_setup/apply_visitor.py",
     "pw_env_setup/batch_visitor.py",
+    "pw_env_setup/bazel_pip_cache_action.py",
     "pw_env_setup/cipd_setup/__init__.py",
     "pw_env_setup/cipd_setup/update.py",
     "pw_env_setup/cipd_setup/wrapper.py",
@@ -38,6 +39,7 @@ pw_python_package("py") {
     "pw_env_setup/gni_visitor.py",
     "pw_env_setup/json_visitor.py",
     "pw_env_setup/npm_action.py",
+    "pw_env_setup/pigweed_upstream_bazel_pip_cache_action.py",
     "pw_env_setup/python_packages.py",
     "pw_env_setup/shell_visitor.py",
     "pw_env_setup/spinner.py",
@@ -48,6 +50,7 @@ pw_python_package("py") {
     "pw_env_setup/zephyr_sdk_actions.py",
   ]
   tests = [
+    "bazel_pip_cache_action_test.py",
     "config_file_test.py",
     "cipd_setup_update_test.py",
     "cipd_setup_wrapper_test.py",

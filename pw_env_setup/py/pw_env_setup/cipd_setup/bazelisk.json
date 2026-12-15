@@ -8,6 +8,7 @@
       "path": "fuchsia/third_party/3pp/bazelisk-as-bazel/${platform}",
       "platforms": [
         "linux-amd64",
+        "linux-arm64",
         "mac-amd64",
         "mac-arm64",
         "windows-amd64"
