@@ -498,8 +498,8 @@ func formatChecksStatusBreakdown(passed, running, failed, other int) string {
 
 // deduplicateLatestBuilds filters a list of builds returned by CI providers
 // (which are sorted newest-first) to include only the most recent build attempt
-// per provider and builder name, while preferring an older success over a newer
-// cancellation among equivalent patchsets.
+// per provider, project, bucket, and builder name, while preferring an older
+// success over a newer cancellation among equivalent patchsets.
 //
 // builds can span several code-equivalent patchsets (see EquivalentPatchsets),
 // and LUCI CV still counts a success from an equivalent patchset even if a
@@ -513,7 +513,7 @@ func deduplicateLatestBuilds(builds []bbBuild) []bbBuild {
 		if prov == "" {
 			prov = "buildbucket"
 		}
-		key := prov + ":" + b.Builder.Builder
+		key := prov + ":" + b.Builder.Project + "/" + b.Builder.Bucket + "/" + b.Builder.Builder
 		i, seen := index[key]
 		if !seen {
 			index[key] = len(deduped)

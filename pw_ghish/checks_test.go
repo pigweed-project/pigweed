@@ -1300,6 +1300,11 @@ func TestDeduplicateLatestBuilds(t *testing.T) {
 	build := func(id, builder, status string) bbBuild {
 		return FakeBuild(id, builder, status)
 	}
+	scopedBuild := func(id, project, bucket, builder, status string) bbBuild {
+		b := FakeBuild(id, builder, status, WithBucket(bucket))
+		b.Builder.Project = project
+		return b
+	}
 	tests := []struct {
 		name   string
 		builds []bbBuild
@@ -1329,6 +1334,23 @@ func TestDeduplicateLatestBuilds(t *testing.T) {
 			name:   "running build is not replaced by older success",
 			builds: []bbBuild{build("2", "a", "STARTED"), build("1", "a", "SUCCESS")},
 			want:   []string{"2"},
+		},
+		{
+			name: "same builder name in different projects kept separate",
+			builds: []bbBuild{
+				scopedBuild("2", "proj-a", "try", "lint", "FAILURE"),
+				scopedBuild("1", "proj-b", "try", "lint", "SUCCESS"),
+			},
+			want: []string{"2", "1"},
+		},
+		{
+			name: "same builder name in different buckets kept separate",
+			builds: []bbBuild{
+				scopedBuild("3", "proj-a", "try", "lint", "CANCELED"),
+				scopedBuild("2", "proj-a", "global.try", "lint", "SUCCESS"),
+				scopedBuild("1", "proj-a", "try", "lint", "SUCCESS"),
+			},
+			want: []string{"1", "2"},
 		},
 	}
 	for _, tt := range tests {
