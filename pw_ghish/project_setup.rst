@@ -736,38 +736,32 @@ Configures warm Git worktree slot naming and build cache warmup behavior for
      - Prefix used for physical worktree slot directories in
        ``~/wrk/slots/<prefix>-01..N`` and IDE workspace project names. Trailing
        ``-`` is normalized automatically.
-   * - ``warmup_driver``
-     - ``string``
-     - ``"bazel"``
-     - ``"bazel"``, ``"none"`` *(or* ``"gn"`` *)*
-     - ``ghish.worktree.warmupDriver``
-     - Build cache driver for ``gh wt init`` and ``gh wt gc``. ``"bazel"``
-       configures ``~/.config/ghish/bazelrc.worktrees`` (shared 80 GB
-       auto-GC disk cache + hardlinked repo cache) and GCs orphaned
-       ``_bazel_$USER`` output bases; ``"none"`` (or ``"gn"``) skips Bazel
-       hooks and output base GC.
+   * - ``ide_sync``
+     - ``bool``
+     - ``true``
+     - ``true`` / ``false``
+     - *(user TOML)*
+     - Controls automatic IDE workspace synchronization for ``gh wt``.
 
-``[oncall]`` section
---------------------
-Configures oncall rotation detection for ``gh sense``.
+``[auth]`` section
+------------------
+Configures authentication mode in user TOML configuration.
 
 .. list-table::
    :header-rows: 1
-   :widths: 18 10 14 18 18 22
+   :widths: 18 10 14 24 34
 
    * - Key
      - Type
      - Default
      - Allowed Values
-     - ``git config`` Equivalent
      - Behavior
-   * - ``schedule_file``
+   * - ``mode``
      - ``string``
-     - ``""``
-     - File path
-     - ``ghish.oncall.scheduleFile``
-     - Path to the rotation schedule file inspected by ``gh sense`` to determine
-       whether the current user is on active primary or secondary oncall duty.
+     - ``"auto"``
+     - ``"auto"``, ``"googler"``, ``"community"``, ``"none"``
+     - Overrides automatic authentication mode detection (user TOML only;
+       rejected in repo ``.ghish.toml``).
 
 Overriding settings via ``git config``
 ======================================

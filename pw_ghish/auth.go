@@ -123,7 +123,8 @@ var authModeCache = NewCache[authModeCacheKey, cachedAuthMode]()
 // Precedence:
 //  1. --auth-mode flag (AuthModeFlag)
 //  2. GHISH_AUTH_MODE environment variable
-//  3. Auto-detection (gosso on PATH, /usr/bin/sso-cred-helper present,
+//  3. auth.mode from TOML config (~/.config/ghish/config.toml)
+//  4. Auto-detection (gosso on PATH, /usr/bin/sso-cred-helper present,
 //     @google.com git user.email, or sso:// or rpc:// remote)
 func ResolveAuthMode(ctx context.Context, cfg *Config) (AuthMode, string, error) {
 	if ctx == nil {
@@ -160,6 +161,18 @@ func ResolveAuthMode(ctx context.Context, cfg *Config) (AuthMode, string, error)
 	} else if cacheKey.envMode != "" {
 		rawMode = cacheKey.envMode
 		source = fmt.Sprintf("%s=%s", cmp.Or(cacheKey.envVar, "GHISH_AUTH_MODE"), cacheKey.envMode)
+	} else {
+		pcfg, loadErr := cfg.LoadProjectConfig(ctx)
+		if loadErr != nil {
+			return "", "", loadErr
+		}
+		if pcfg.Auth.Mode != "" && pcfg.Auth.Mode != AuthModeAuto {
+			rawMode = string(pcfg.Auth.Mode)
+			source = fmt.Sprintf("auth.mode=%s", rawMode)
+			if path := userConfigPath(); path != "" {
+				source = fmt.Sprintf("auth.mode=%s (%s)", rawMode, path)
+			}
+		}
 	}
 
 	if rawMode != "" {

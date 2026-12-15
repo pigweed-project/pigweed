@@ -723,16 +723,12 @@ func TestSense_NoSilentFailures(t *testing.T) {
 		"error": "internal Gerrit storage error",
 	})
 
-	repoDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(repoDir, ".ghish.toml"), []byte("[oncall]\nschedule_file = \"/nonexistent/path/to/oncall_schedule.json\"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(.ghish.toml): %v", err)
-	}
 	gitRunner := &MockGitRunner{}
 	SetupMockConfig(t, gitRunner)
-	MockCWD = repoDir
 	gitRunner.OnCommand("branch --show-current", "main\n")
 	gitRunner.OnCommand("rev-parse HEAD", "deadbeef\n")
 	gitRunner.OnCommand("rev-list --left-right --count origin/main...HEAD", "0\t0\n")
+	t.Setenv("GHISH_ONCALL_FILE", "/nonexistent/path/to/oncall_schedule.json")
 
 	// 1. Invalid --profile fails fast.
 	_, err := executeCommand(RootCmd, "sense", "--profile", "unknown-nonexistent-profile")

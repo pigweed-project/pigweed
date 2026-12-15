@@ -356,7 +356,7 @@ func ParseChangeTarget(arg string) ParsedChangeTarget {
 		noScheme = strings.TrimPrefix(noScheme, "goto.google.com/")
 	}
 
-	// 1. Check custom shortlinks from .ghish.toml and built-in Gerrit shortlinks
+	// 1. Check custom shortlinks from TOML config and built-in Gerrit shortlinks
 	// TODO: https://pwbug.dev/485322635 - Support resolving arbitrary
 	// go/<shortlink>/<id> redirects dynamically to discover the target Gerrit
 	// host when not in gerritShortlinkPrefixes.
@@ -781,35 +781,21 @@ func findChangeIDInCommitRange(ctx context.Context, git GitClient, rangeSpec str
 // - If it resolves to a commit-ish accepted by git rev-parse, the commit's Change-Id trailer is returned.
 // Otherwise, it attempts to resolve the active change ID from the local git branch/HEAD commit.
 func ResolveTargetChangeID(ctx context.Context, cmd *cobra.Command, args []string) (string, error) {
+	if _, err := LoadCommandProjectConfig(cmd); err != nil {
+		return "", err
+	}
 	cfg := GetConfig(cmd)
-	if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
-		if cfg != nil {
-			if _, err := cfg.LoadProjectConfig(ctx); err != nil {
-				return "", err
-			}
-		}
+	var target string
+	if len(args) > 0 {
+		target = strings.TrimSpace(args[0])
+	}
+	if target == "" {
 		return ResolveActiveChangeID(ctx, cfg)
 	}
 
-	target := strings.TrimSpace(args[0])
-
-	// If target is already a change number, Change-Id, URL, or built-in shortlink, return it directly
-	// after validating any on-disk .ghish.toml.
+	// If target is already a change number, Change-Id, URL, or shortlink, return it directly.
 	if isChangeIdentifier(target) {
-		if cfg != nil && hasProjectConfigFileOnDisk(cfg.CWD) {
-			if _, err := cfg.LoadProjectConfig(ctx); err != nil {
-				return "", err
-			}
-		}
 		return target, nil
-	}
-	if cfg != nil {
-		if _, err := cfg.LoadProjectConfig(ctx); err != nil {
-			return "", err
-		}
-		if isChangeIdentifier(target) {
-			return target, nil
-		}
 	}
 	if cfg != nil && cfg.Git != nil && !strings.HasPrefix(target, "-") {
 		git := cfg.GitClient()

@@ -177,6 +177,9 @@ func TestNormalizeTrailerWithFormat_And_NormalizeBugFooters(t *testing.T) {
 	if got := FormatBugIDWithFormat(345678, "Bug: fxbug.dev/{id}"); got != "fxbug.dev/345678" {
 		t.Errorf("FormatBugIDWithFormat(345678, 'Bug: fxbug.dev/{id}') = %q, want 'fxbug.dev/345678'", got)
 	}
+	if got := FormatBugIDWithFormat(345678, "Bug: fxbug.dev/<id>"); got != "fxbug.dev/345678" {
+		t.Errorf("FormatBugIDWithFormat(345678, 'Bug: fxbug.dev/<id>') = %q, want 'fxbug.dev/345678'", got)
+	}
 
 	if got := NormalizeTrailerWithFormat("Bug: b/123456, https://b.corp."+"google.com/issues/789012", "Bug: {id}"); got != "Bug: 123456, 789012" {
 		t.Errorf("NormalizeTrailerWithFormat('Bug: {id}') = %q, want 'Bug: 123456, 789012'", got)

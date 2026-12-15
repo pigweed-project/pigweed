@@ -1225,7 +1225,7 @@ func TestChangeWebURL(t *testing.T) {
 		t.Cleanup(func() { HostFlag = oldHostFlag })
 
 		cfg := &Config{
-			gitClient: NewGitClient(mockGit),
+			Git: mockGit,
 		}
 		got := changeWebURL(ctx, cfg, ch)
 		want := "https://fallback-review.googlesource.com/c/pigweed/pigweed/+/497839"
@@ -1249,8 +1249,8 @@ func TestVerifyStackChanges_ExistingHeadFallback(t *testing.T) {
 		mockGit := NewMockGit(t).WithBranch("main").
 			OnCommand("log --reverse --format=%h%x00%s%x00%B%x1e origin/main..HEAD", singleLog)
 		cfg := &Config{
-			Host:      "https://pigweed-review.googlesource.com/a",
-			gitClient: NewGitClient(mockGit),
+			Host: "https://pigweed-review.googlesource.com/a",
+			Git:  mockGit,
 		}
 		cmd := &cobra.Command{Use: "create"}
 		headState := &VerifiedPushState{
@@ -1296,8 +1296,8 @@ func TestVerifyStackChanges_ExistingHeadFallback(t *testing.T) {
 				mockGit := NewMockGit(t).WithBranch("main")
 				tc.setup(mockGit)
 				cfg := &Config{
-					Host:      "https://pigweed-review.googlesource.com/a",
-					gitClient: NewGitClient(mockGit),
+					Host: "https://pigweed-review.googlesource.com/a",
+					Git:  mockGit,
 				}
 				cmd := &cobra.Command{Use: "create"}
 				headState := &VerifiedPushState{

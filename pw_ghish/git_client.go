@@ -302,9 +302,6 @@ type defaultGitClient struct {
 	// defaultBranchProbeKnown.
 	defaultBranchProbe      string
 	defaultBranchProbeKnown bool
-	hasProjCfgCached        bool
-	hasProjCfgCWD           string
-	hasProjCfgVal           bool
 }
 
 func isGitConfigNoMatchError(err error) bool {
@@ -422,9 +419,6 @@ func (c *defaultGitClient) invalidateCacheLocked() {
 	c.prefetchAttempted = false
 	c.defaultBranchProbe = ""
 	c.defaultBranchProbeKnown = false
-	c.hasProjCfgCached = false
-	c.hasProjCfgCWD = ""
-	c.hasProjCfgVal = false
 }
 
 // gitConfigEntry is one key/value pair reported by `git config --get-regexp`.
@@ -524,26 +518,6 @@ func (c *defaultGitClient) ensurePrefetchedLocked(ctx context.Context) bool {
 	return true
 }
 
-func (c *defaultGitClient) hasProjectConfigFile(cwd string) bool {
-	if cwd == "" {
-		return false
-	}
-	c.mu.Lock()
-	if c.hasProjCfgCached && c.hasProjCfgCWD == cwd {
-		val := c.hasProjCfgVal
-		c.mu.Unlock()
-		return val
-	}
-	c.mu.Unlock()
-	val := hasProjectConfigFileOnDisk(cwd)
-	c.mu.Lock()
-	c.hasProjCfgCached = true
-	c.hasProjCfgCWD = cwd
-	c.hasProjCfgVal = val
-	c.mu.Unlock()
-	return val
-}
-
 // NewGitClient wraps runner into a GitClient. If runner is nil, DefaultGitRunner is used.
 func NewGitClient(runner GitRunner) GitClient {
 	if runner == nil {
@@ -576,12 +550,12 @@ func (c *Config) GitClient() GitClient {
 	}
 	configMu.Lock()
 	defer configMu.Unlock()
-	if c.gitClient != nil && c.gitClientRunner == runner {
-		return c.gitClient
+	if c.state.gitClient != nil && c.state.gitClientRunner == runner {
+		return c.state.gitClient
 	}
-	c.gitClient = NewGitClient(runner)
-	c.gitClientRunner = runner
-	return c.gitClient
+	c.state.gitClient = NewGitClient(runner)
+	c.state.gitClientRunner = runner
+	return c.state.gitClient
 }
 
 func (c *defaultGitClient) runLocked(ctx context.Context, stdout, stderr io.Writer, args ...string) error {

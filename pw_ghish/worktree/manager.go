@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -83,6 +84,9 @@ type Manager struct {
 	IDEDriver    IDEIntegrationDriver
 	GerritStatus GerritStatusProvider
 	Now          func() time.Time
+
+	repoCfgDir string
+	repoCfg    *pw_ghish.ProjectConfig
 }
 
 // NewManager constructs a Manager with explicit dependencies.
@@ -115,10 +119,12 @@ func defaultPaths() (poolRoot, projectsDir, primaryRepo string, err error) {
 	projectsDir = filepath.Join(home, "wrk", "projects")
 
 	// Prefer the current working directory's repository if it contains a .ghish.toml.
-	if cwd, cwdErr := os.Getwd(); cwdErr == nil && pw_ghish.HasProjectConfigFileOnDisk(cwd) {
+	if cwd, cwdErr := os.Getwd(); cwdErr == nil {
 		topLevel := pw_ghish.FindGitTopLevelOnDisk(cwd)
 		if _, gitErr := os.Stat(filepath.Join(topLevel, ".git")); gitErr == nil {
-			return poolRoot, projectsDir, topLevel, nil
+			if _, cfgErr := os.Stat(filepath.Join(topLevel, ".ghish.toml")); cfgErr == nil {
+				return poolRoot, projectsDir, topLevel, nil
+			}
 		}
 	}
 
@@ -134,24 +140,36 @@ func defaultPaths() (poolRoot, projectsDir, primaryRepo string, err error) {
 	return poolRoot, projectsDir, primaryRepo, nil
 }
 
-// applyRepoProjectConfig populates SlotPrefix and ShortlinkPrefix on State
-// from the primary repository's .ghish.toml if not already set, and syncs
-// ProjectPrefix onto JetskiIDEDriver.
+// applyRepoProjectConfig populates SlotPrefix on State from the primary
+// repository's TOML configuration if not already set, and syncs ProjectPrefix
+// onto JetskiIDEDriver.
 func (m *Manager) applyRepoProjectConfig(st *State) {
-	if st == nil || st.PrimaryRepo == "" {
+	if st.PrimaryRepo == "" {
 		return
 	}
-	if pcfg, err := pw_ghish.LoadProjectConfig(context.Background(), nil, st.PrimaryRepo); err == nil && pcfg != nil {
-		if st.SlotPrefix == "" && pcfg.Worktree.SlotPrefix != "" {
-			st.SlotPrefix = pcfg.Worktree.SlotPrefix
+	if m.repoCfg == nil || !sameFilesystemPath(m.repoCfgDir, st.PrimaryRepo) {
+		m.repoCfg = nil
+		m.repoCfgDir = ""
+		if loaded, err := pw_ghish.LoadConfig(st.PrimaryRepo); err != nil {
+			slog.Debug("failed to load repository project config", "dir", st.PrimaryRepo, "err", err)
+		} else {
+			m.repoCfgDir = st.PrimaryRepo
+			m.repoCfg = loaded
 		}
-		if st.ShortlinkPrefix == "" && len(pcfg.Gerrit.Shortlinks) > 0 {
-			st.ShortlinkPrefix = slices.Sorted(maps.Keys(pcfg.Gerrit.Shortlinks))[0]
-		}
+	}
+	if m.repoCfg != nil && st.SlotPrefix == "" && m.repoCfg.Worktree.SlotPrefix != "" {
+		st.SlotPrefix = m.repoCfg.Worktree.SlotPrefix
 	}
 	if ide, ok := m.IDEDriver.(*JetskiIDEDriver); ok && ide != nil && ide.ProjectPrefix == "" && st.SlotPrefix != "" {
 		ide.ProjectPrefix = st.EffectiveSlotPrefix()
 	}
+}
+
+func (m *Manager) shortlinkPrefix() string {
+	if m.repoCfg != nil {
+		return m.repoCfg.ShortlinkForHost(m.repoCfg.Gerrit.Host)
+	}
+	return ""
 }
 
 func (m *Manager) effectiveBuildDriver(st *State) BuildEnvDriver {
@@ -1469,7 +1487,7 @@ func (m *Manager) List(ctx context.Context) (*DashboardReport, error) {
 			}
 			isDirty := dirtyMap[proj.Name]
 			ahead := aheadMap[proj.Name]
-			badge, details, action := ComputeStatusBadgeWithShortlink(isDirty, ahead, proj.LastKnownChangeID, cs, gerritOffline, st.ShortlinkPrefix)
+			badge, details, action := ComputeStatusBadgeWithShortlink(isDirty, ahead, proj.LastKnownChangeID, cs, gerritOffline, m.shortlinkPrefix())
 
 			issueID := proj.IssueID
 			if issueID == 0 {

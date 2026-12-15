@@ -15,519 +15,312 @@
 package pw_ghish
 
 import (
-	"context"
-	"io"
+	"bytes"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/spf13/cobra"
 )
 
-func TestParseProjectConfigTOML_AllSectionsAndTypes(t *testing.T) {
-	tomlData := `
-# Top-level comment
+func TestLoadConfig_TwoFilePrecedenceAndMerging(t *testing.T) {
+	writeTestUserConfig(t, `
+[auth]
+mode = "community"
+
+[gerrit.shortlinks]
+"shared/" = "user-review.googlesource.com"
+"userrev" = "personal-review.googlesource.com"
+
+[worktree]
+ide_sync = false
+`)
+
+	repoRoot := t.TempDir()
+	subDir := filepath.Join(repoRoot, "pkg", "sub")
+	gitDir := filepath.Join(repoRoot, ".git")
+	for _, d := range []string{subDir, gitDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repoTOML := `
 [gerrit]
-submodule_policy = "forbid-manual-rolls"
+host = "repo-review.googlesource.com"
+project = "acme/repo"
+remote = "goog"
+default_branch = "dev"
+submodule_policy = "require-pushed"
 forbid_topics = true
 
 [gerrit.shortlinks]
-"acmerev" = "acme-internal-review.googlesource.com"
-"fxr/i" = "turquoise-internal-review.googlesource.com"
+"shared" = "repo-review.googlesource.com"
+"reporev" = "repo-review.googlesource.com"
 
 [ci]
-providers = ["buildbucket"]
-hide_tag_filters = [
-  "hide-in-gerrit:subbuild",
-  "hide-in-gerrit:experimental",
-]
-local_presubmit_hint = "fx test //src/..."
+buildbucket_project = "acme"
+providers = ["buildbucket", "busytown"]
+hide_tag_filters = ["hide-in-gerrit:subbuild"]
+local_presubmit_hint = "./pw presubmit"
 
 [issue]
-default_component = 1234567
-trailer_format = "Fixed: {id}"
+host = "issues.acme.dev"
+default_component = 12345
+trailer_format = "Bug: {id}"
 
 [worktree]
-slot_prefix = "acme-wt-"
+enabled = false
+disabled_hint = "Use 'fx worktree' instead."
+slot_prefix = "ac"
 `
+	if err := os.WriteFile(filepath.Join(repoRoot, ".ghish.toml"), []byte(repoTOML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Subdirectory .ghish.toml files must be ignored (only repo-root is loaded).
+	if err := os.WriteFile(filepath.Join(subDir, ".ghish.toml"), []byte("[gerrit]\nhost = \"subdir-ignored.example.com\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
-	cfg := DefaultProjectConfig()
-	err := ParseProjectConfigTOML("/repo/.ghish.toml", tomlData, cfg)
+	got, err := LoadConfig(subDir)
 	if err != nil {
-		t.Fatalf("ParseProjectConfigTOML failed: %v", err)
+		t.Fatalf("LoadConfig() failed: %v", err)
 	}
-
-	if cfg.Gerrit.SubmodulePolicy != "forbid-manual-rolls" {
-		t.Errorf("SubmodulePolicy = %q, want %q", cfg.Gerrit.SubmodulePolicy, "forbid-manual-rolls")
+	if got.Auth.Mode != AuthModeCommunity {
+		t.Errorf("Auth.Mode = %q, want %q", got.Auth.Mode, AuthModeCommunity)
 	}
-	if !cfg.Gerrit.ForbidTopics {
-		t.Errorf("ForbidTopics = false, want true")
+	if got.Gerrit.Host != "repo-review.googlesource.com" || got.Gerrit.Remote != "goog" || got.Gerrit.DefaultBranch != "dev" || !got.Gerrit.ForbidTopics {
+		t.Errorf("unexpected Gerrit settings: %+v", got.Gerrit)
 	}
 	wantShortlinks := map[string]string{
-		"acmerev": "acme-internal-review.googlesource.com",
-		"fxr/i":   "turquoise-internal-review.googlesource.com",
+		"shared/":  "repo-review.googlesource.com",
+		"userrev/": "personal-review.googlesource.com",
+		"reporev/": "repo-review.googlesource.com",
 	}
-	if !reflect.DeepEqual(cfg.Gerrit.Shortlinks, wantShortlinks) {
-		t.Errorf("Shortlinks = %+v, want %+v", cfg.Gerrit.Shortlinks, wantShortlinks)
+	if diff := cmp.Diff(wantShortlinks, got.Gerrit.Shortlinks); diff != "" {
+		t.Errorf("Shortlinks mismatch (-want +got):\n%s", diff)
 	}
-
-	if !reflect.DeepEqual(cfg.CI.Providers, []string{"buildbucket"}) {
-		t.Errorf("CI.Providers = %v, want [buildbucket]", cfg.CI.Providers)
+	if got.CI.BuildbucketProject != "acme" || !slices.Equal(got.CI.Providers, []string{"buildbucket", "busytown"}) {
+		t.Errorf("unexpected CI settings: %+v", got.CI)
 	}
-	wantHide := []string{"hide-in-gerrit:subbuild", "hide-in-gerrit:experimental"}
-	if !reflect.DeepEqual(cfg.CI.HideTagFilters, wantHide) {
-		t.Errorf("CI.HideTagFilters = %v, want %v", cfg.CI.HideTagFilters, wantHide)
+	if got.Issue.Host != "issues.acme.dev" || got.Issue.DefaultComponent != 12345 || got.Issue.TrailerFormat != "Bug: {id}" {
+		t.Errorf("unexpected Issue settings: %+v", got.Issue)
 	}
-	if cfg.CI.LocalPresubmitHint != "fx test //src/..." {
-		t.Errorf("CI.LocalPresubmitHint = %q, want %q", cfg.CI.LocalPresubmitHint, "fx test //src/...")
-	}
-
-	if cfg.Issue.DefaultComponent != 1234567 {
-		t.Errorf("Issue.DefaultComponent = %d, want 1234567", cfg.Issue.DefaultComponent)
-	}
-	if cfg.Issue.TrailerFormat != "Fixed: {id}" {
-		t.Errorf("Issue.TrailerFormat = %q, want %q", cfg.Issue.TrailerFormat, "Fixed: {id}")
-	}
-
-	if cfg.Worktree.SlotPrefix != "acme-wt-" {
-		t.Errorf("Worktree.SlotPrefix = %q, want %q", cfg.Worktree.SlotPrefix, "acme-wt-")
+	if got.Worktree.Enabled || got.Worktree.IDESync || got.Worktree.SlotPrefix != "ac" {
+		t.Errorf("unexpected Worktree settings: %+v", got.Worktree)
 	}
 }
 
-func TestParseProjectConfigTOML_StrictErrors(t *testing.T) {
+func TestLoadConfig_ScopeAndValidationErrors(t *testing.T) {
 	tests := []struct {
-		name        string
-		toml        string
-		wantFileStr string
-		wantMsg     string
+		name    string
+		scope   configScope
+		toml    string
+		wantErr string
 	}{
-		{
-			name:        "unknown section",
-			toml:        "# comment\n[unknown_section]\nfoo = \"bar\"\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "unknown section",
-		},
-		{
-			name:        "unknown key in gerrit",
-			toml:        "[gerrit]\nforbid_topics = true\nbogus_key = \"val\"\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "unknown key",
-		},
-		{
-			name:        "key outside section",
-			toml:        "forbid_topics = true\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "outside of any [section]",
-		},
-		{
-			name:        "missing equals",
-			toml:        "[ci]\nproviders [\"buildbucket\"]\n",
-			wantFileStr: "/test/.ghish.toml:2:",
-			wantMsg:     "expected",
-		},
-		{
-			name:        "invalid boolean",
-			toml:        "[gerrit]\nforbid_topics = \"yes\"\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "forbid_topics",
-		},
-		{
-			name:        "remote that is a URL, not a remote name",
-			toml:        "[gerrit]\nremote = \"https://example.com/repo\"\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "gerrit.remote",
-		},
-		{
-			name:        "remote that git would read as an option",
-			toml:        "[gerrit]\nremote = \"--receive-pack=evil\"\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "gerrit.remote",
-		},
-		{
-			name:        "invalid integer",
-			toml:        "[issue]\ndefault_component = \"abc\"\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "default_component",
-		},
-		{
-			name:        "invalid submodule_policy",
-			toml:        "[gerrit]\nsubmodule_policy = \"invalid-policy\"\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "submodule_policy",
-		},
-		{
-			name:        "unclosed string",
-			toml:        "[ci]\nlocal_presubmit_hint = \"unterminated\n",
-			wantFileStr: "/test/.ghish.toml:2:",
-			wantMsg:     "string",
-		},
-		{
-			name:        "unclosed array",
-			toml:        "[ci]\nproviders = [\n  \"buildbucket\"\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "end of file",
-		},
-		{
-			name:        "unknown ci provider",
-			toml:        "[ci]\nproviders = [\"bogus\"]\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "providers",
-		},
-		{
-			name:        "empty ci provider entry",
-			toml:        "[ci]\nproviders = [\"\"]\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "providers",
-		},
+		{"syntax error with line", scopeRepo, "[gerrit]\nhost = \"unterminated\n", ":2:"},
+		{"type mismatch", scopeRepo, "[issue]\ndefault_component = \"not-an-int\"\n", "default_component"},
+		{"user-scoped auth.mode in repo", scopeRepo, "[auth]\nmode = \"googler\"\n", "user-scoped"},
+		{"user-scoped mixed-case auth.Mode in repo", scopeRepo, "[auth]\nMode = \"googler\"\n", "user-scoped"},
+		{"user-scoped ide_sync in repo", scopeRepo, "[worktree]\nide_sync = false\n", "user-scoped"},
+		{"repo-scoped gerrit.host in user config", scopeUser, "[gerrit]\nhost = \"example-review.googlesource.com\"\n", "repo-scoped"},
+		{"repo-scoped gerrit.remote in user config", scopeUser, "[gerrit]\nremote = \"goog\"\n", "repo-scoped"},
+		{"repo-scoped worktree.enabled in user config", scopeUser, "[worktree]\nenabled = false\n", "repo-scoped"},
+		{"option-like gerrit.remote", scopeRepo, "[gerrit]\nremote = \"--upload-pack=evil\"\n", "invalid gerrit.remote"},
+		{"invalid submodule_policy", scopeRepo, "[gerrit]\nsubmodule_policy = \"deny\"\n", "invalid gerrit.submodule_policy"},
+		{"invalid ci.providers", scopeRepo, "[ci]\nproviders = [\"luci\"]\n", "invalid ci.providers"},
+		{"invalid issue.host", scopeRepo, "[issue]\nhost = \"issues.acme.dev/extra/path\"\n", "invalid issue.host"},
+		{"empty shortlink host", scopeRepo, "[gerrit.shortlinks]\n\"acmer\" = \"\"\n", "invalid gerrit.shortlinks"},
+		{"empty shortlink prefix", scopeRepo, "[gerrit.shortlinks]\n\" / \" = \"acme-review.googlesource.com\"\n", "invalid gerrit.shortlinks"},
+		{"negative default_component", scopeRepo, "[issue]\ndefault_component = -1\n", "invalid issue.default_component"},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := DefaultProjectConfig()
-			err := ParseProjectConfigTOML("/test/.ghish.toml", tt.toml, cfg)
-			if err == nil {
-				t.Fatalf("Expected error for %s, got nil", tt.name)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repoRoot := t.TempDir()
+			gitDir := filepath.Join(repoRoot, ".git")
+			if err := os.MkdirAll(gitDir, 0o755); err != nil {
+				t.Fatal(err)
 			}
-			errStr := err.Error()
-			if !strings.Contains(errStr, tt.wantFileStr) {
-				t.Errorf("Expected error to contain %q, got: %v", tt.wantFileStr, err)
+			var target string
+			if tc.scope == scopeUser {
+				target = writeTestUserConfig(t, tc.toml)
+			} else {
+				target = filepath.Join(repoRoot, ".ghish.toml")
+				if err := os.WriteFile(target, []byte(tc.toml), 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if !strings.Contains(strings.ToLower(errStr), strings.ToLower(tt.wantMsg)) {
-				t.Errorf("Expected error to contain %q, got: %v", tt.wantMsg, err)
+			_, err := LoadConfig(repoRoot)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) || !strings.Contains(err.Error(), target) {
+				t.Errorf("LoadConfig() err = %v, want substrings %q and %q", err, tc.wantErr, target)
 			}
 		})
 	}
 }
 
-func TestLoadProjectConfig_Hierarchy(t *testing.T) {
-	ctx := context.Background()
+func TestLoadConfig_AllFieldsDeclareValidScope(t *testing.T) {
+	if len(settingScopeByKey) == 0 {
+		t.Fatal("settingScopeByKey is empty")
+	}
+	for key, scope := range settingScopeByKey {
+		if scope != scopeRepo && scope != scopeUser && scope != scopeBoth {
+			t.Errorf("ProjectConfig key %q has scope %q, want %q, %q, or %q", key, scope, scopeRepo, scopeUser, scopeBoth)
+		}
+	}
+}
+
+func TestLoadConfig_NormalizationEmptySliceAndNonGitDir(t *testing.T) {
+	if want := []string{"hide-in-gerrit:subbuild"}; !slices.Equal(DefaultProjectConfig().CI.HideTagFilters, want) {
+		t.Fatalf("default HideTagFilters = %v, want %v", DefaultProjectConfig().CI.HideTagFilters, want)
+	}
+	writeTestUserConfig(t, "[auth]\nmode = \" GOOGLER \"\n")
 	repoRoot := t.TempDir()
-	if err := os.Mkdir(filepath.Join(repoRoot, ".git"), 0755); err != nil {
-		t.Fatalf("failed to create .git dir: %v", err)
-	}
-	subDir := filepath.Join(repoRoot, "components", "sensor")
-	if err := os.MkdirAll(subDir, 0755); err != nil {
-		t.Fatalf("failed to create subdir: %v", err)
+	repoTOML := "[gerrit]\nremote = \" origin \"\n[ci]\nproviders = [\" BuildBucket \"]\nhide_tag_filters = []\n"
+	if err := os.WriteFile(filepath.Join(repoRoot, ".ghish.toml"), []byte(repoTOML), 0o644); err != nil {
+		t.Fatal(err)
 	}
 
-	rootTOML := `
-[gerrit]
-shortlinks = { "acmerev" = "acme-internal-review.googlesource.com" }
-forbid_topics = false
-submodule_policy = "warn-unpushed"
+	got, err := LoadConfig(repoRoot)
+	if err != nil {
+		t.Fatalf("LoadConfig() failed: %v", err)
+	}
+	if got.Auth.Mode != AuthModeGoogler || got.Gerrit.Remote != "origin" || !slices.Equal(got.CI.Providers, []string{"buildbucket"}) {
+		t.Errorf("unnormalized fields: auth=%q remote=%q providers=%q", got.Auth.Mode, got.Gerrit.Remote, got.CI.Providers)
+	}
+	if got.CI.HideTagFilters == nil || len(got.CI.HideTagFilters) != 0 {
+		t.Errorf("HideTagFilters = %#v, want non-nil empty slice", got.CI.HideTagFilters)
+	}
+}
 
-[ci]
-hide_tag_filters = ["hide-in-gerrit:subbuild"]
-local_presubmit_hint = "./pw presubmit"
+func TestLoadConfig_UnknownKeysWarnOnceToStderr(t *testing.T) {
+	repoRoot := t.TempDir()
+	tomlContent := "[gerrit]\nhost = \"example-review.googlesource.com\"\nfuture_flag = true\n[hosts.pigweed]\nremote = \"origin\"\n[[future_items]]\nname = \"x\"\n"
+	if err := os.WriteFile(filepath.Join(repoRoot, ".ghish.toml"), []byte(tomlContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	var stderr bytes.Buffer
+	cmd.SetErr(&stderr)
+	SetConfig(cmd, &Config{CWD: repoRoot, Git: &MockGitRunner{}})
 
-[issue]
-default_component = 1000
-`
-	if err := os.WriteFile(filepath.Join(repoRoot, ".ghish.toml"), []byte(rootTOML), 0644); err != nil {
-		t.Fatalf("failed to write root .ghish.toml: %v", err)
+	if _, err := LoadCommandProjectConfig(cmd); err != nil {
+		t.Fatalf("LoadCommandProjectConfig() failed: %v", err)
+	}
+	if _, err := LoadCommandProjectConfig(cmd); err != nil {
+		t.Fatalf("second LoadCommandProjectConfig() failed: %v", err)
+	}
+	out := stderr.String()
+	for _, wantKey := range []string{"gerrit.future_flag", "hosts.pigweed.remote", "future_items.name"} {
+		if count := strings.Count(out, wantKey); count != 1 {
+			t.Errorf("stderr mentioned %q %d times, want 1\n%s", wantKey, count, out)
+		}
+	}
+	if !strings.Contains(out, GlyphWarn) {
+		t.Errorf("stderr missing %q prefix:\n%s", GlyphWarn, out)
+	}
+}
+
+func TestLoadConfig_AuthModeRecoveryAndHelpers(t *testing.T) {
+	ResetAuthTokenCaches()
+	t.Cleanup(ResetAuthTokenCaches)
+	userCfgPath := writeTestUserConfig(t, "[auth]\nmode = \"bogus\"\n")
+	setAuthModeFlag(t, "")
+	cfg := &Config{Git: &MockGitRunner{}}
+	if _, _, err := ResolveAuthMode(t.Context(), cfg); err == nil || ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), userCfgPath) {
+		t.Fatalf("ResolveAuthMode(bogus) = %v (exit %d), want ExitCodeAuth mentioning %q", err, ExitCodeFor(err), userCfgPath)
+	}
+	setAuthModeFlag(t, "googler")
+	if mode, reason, err := ResolveAuthMode(t.Context(), cfg); err != nil || mode != AuthModeGoogler || reason != "--auth-mode=googler" {
+		t.Errorf("recovery = (%q, %q, %v), want (googler, --auth-mode=googler, nil)", mode, reason, err)
 	}
 
-	subTOML := `
-[gerrit]
-shortlinks = { "sensorrev" = "sensor-review.googlesource.com" }
-forbid_topics = true
-
-[issue]
-default_component = 3000
-`
-	if err := os.WriteFile(filepath.Join(subDir, ".ghish.toml"), []byte(subTOML), 0644); err != nil {
-		t.Fatalf("failed to write subdir .ghish.toml: %v", err)
+	// Malformed .ghish.toml fails fast even for explicit numeric CL targets.
+	badRepo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badRepo, ".ghish.toml"), []byte("[auth]\nmode = \"googler\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	SetConfig(cmd, &Config{CWD: badRepo, Git: &MockGitRunner{}})
+	if _, err := ResolveTargetChangeID(t.Context(), cmd, []string{"12345"}); err == nil || !strings.Contains(err.Error(), "user-scoped") {
+		t.Errorf("ResolveTargetChangeID(bad .ghish.toml) = %v, want user-scoped error", err)
 	}
 
-	mockGit := &MockGitRunner{
-		RunFn: func(ctx context.Context, stdout, stderr io.Writer, args ...string) error {
-			if len(args) >= 2 && args[0] == "rev-parse" && args[1] == "--show-toplevel" {
-				stdout.Write([]byte(repoRoot + "\n"))
-				return nil
+	pcfg := DefaultProjectConfig()
+	pcfg.Issue.Host = "https://issues.pigweed.dev/"
+	if err := pcfg.Validate(); err != nil {
+		t.Fatalf("Validate() failed: %v", err)
+	}
+	if pcfg.Issue.Host != "issues.pigweed.dev" {
+		t.Errorf("normalized Issue.Host = %q, want %q", pcfg.Issue.Host, "issues.pigweed.dev")
+	}
+	if got := pcfg.IssueWebURL(42); got != "https://issues.pigweed.dev/issues/42" {
+		t.Errorf("IssueWebURL(42) = %q", got)
+	}
+	if got, err := ResolveBugTrailerFormat(t.Context(), nil); err != nil || got != "Bug: b/{id}" {
+		t.Errorf("ResolveBugTrailerFormat(nil) = (%q, %v)", got, err)
+	}
+
+	// Custom shortlinks registered by LoadProjectConfig match longest-prefix-first.
+	shortlinkRepo := t.TempDir()
+	shortlinkTOML := "[gerrit.shortlinks]\n\"acmer\" = \"acme-review.googlesource.com\"\n\"acmer/i\" = \"acme-internal-review.googlesource.com\"\n"
+	if err := os.WriteFile(filepath.Join(shortlinkRepo, ".ghish.toml"), []byte(shortlinkTOML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { SetCustomShortlinks(nil) })
+	shortlinkCfg := &Config{CWD: shortlinkRepo, Git: &MockGitRunner{}}
+	loadedShortlinks, err := shortlinkCfg.LoadProjectConfig(t.Context())
+	if err != nil {
+		t.Fatalf("LoadProjectConfig(shortlinks): %v", err)
+	}
+	if got := loadedShortlinks.ShortlinkForHost("acme-review.googlesource.com"); got != "acmer/" {
+		t.Errorf("ShortlinkForHost(acme) = %q, want %q", got, "acmer/")
+	}
+	if got := loadedShortlinks.ShortlinkForHost(""); got != "" {
+		t.Errorf("ShortlinkForHost(\"\") = %q, want empty", got)
+	}
+	if p := ParseChangeTarget("acmer/i/999"); p.Host != "acme-internal-review.googlesource.com" || p.ChangeID != "999" {
+		t.Errorf("ParseChangeTarget(acmer/i/999) = %+v", p)
+	}
+	if p := ParseChangeTarget("go/acmer/123/2"); p.Host != "acme-review.googlesource.com" || p.ChangeID != "123" || p.Revision != "2" {
+		t.Errorf("ParseChangeTarget(go/acmer/123/2) = %+v", p)
+	}
+}
+
+func TestConfig_PreSeededAndConcurrentLoad(t *testing.T) {
+	repoRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repoRoot, ".ghish.toml"), []byte("[gerrit]\nproject = \"from-disk\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	seeded := DefaultProjectConfig()
+	seeded.Gerrit.Project = "pre-seeded"
+	cfg := &Config{CWD: repoRoot, Git: &MockGitRunner{}, ProjectConfig: seeded}
+	got, err := cfg.LoadProjectConfig(t.Context())
+	if err != nil {
+		t.Fatalf("LoadProjectConfig(seeded): %v", err)
+	}
+	if got != seeded || got.Gerrit.Project != "pre-seeded" {
+		t.Errorf("pre-seeded ProjectConfig clobbered: got %+v", got)
+	}
+
+	shared := &Config{CWD: repoRoot, Git: &MockGitRunner{}}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cmd := &cobra.Command{}
+			cmd.SetErr(&bytes.Buffer{})
+			SetConfig(cmd, shared)
+			_ = shared.GitClient()
+			if pcfg, loadErr := shared.LoadProjectConfig(t.Context()); loadErr != nil || pcfg.Gerrit.Project != "from-disk" {
+				t.Errorf("concurrent LoadProjectConfig = (%+v, %v)", pcfg, loadErr)
 			}
-			return nil
-		},
+		}()
 	}
-
-	projCfg, err := LoadProjectConfig(ctx, mockGit, subDir)
-	if err != nil {
-		t.Fatalf("LoadProjectConfig failed: %v", err)
-	}
-
-	// Root submodule_policy preserved
-	if projCfg.Gerrit.SubmodulePolicy != "warn-unpushed" {
-		t.Errorf("SubmodulePolicy = %q, want warn-unpushed", projCfg.Gerrit.SubmodulePolicy)
-	}
-	// Subdir forbid_topics overrides root
-	if !projCfg.Gerrit.ForbidTopics {
-		t.Errorf("ForbidTopics = false, want true from subdir override")
-	}
-	// Shortlinks merged from root and subdir
-	wantShortlinks := map[string]string{
-		"acmerev":   "acme-internal-review.googlesource.com",
-		"sensorrev": "sensor-review.googlesource.com",
-	}
-	if !reflect.DeepEqual(projCfg.Gerrit.Shortlinks, wantShortlinks) {
-		t.Errorf("Shortlinks = %+v, want %+v", projCfg.Gerrit.Shortlinks, wantShortlinks)
-	}
-	if projCfg.CI.LocalPresubmitHint != "./pw presubmit" {
-		t.Errorf("LocalPresubmitHint = %q, want ./pw presubmit", projCfg.CI.LocalPresubmitHint)
-	}
-	if projCfg.Issue.DefaultComponent != 3000 {
-		t.Errorf("DefaultComponent = %d, want 3000 from subdir override", projCfg.Issue.DefaultComponent)
-	}
-}
-
-func TestParseChangeTarget_CustomShortlinksFromProjectConfig(t *testing.T) {
-	ctx := context.Background()
-	repoRoot := t.TempDir()
-	tomlContent := `
-[gerrit]
-shortlinks = { "acmerev" = "acme-internal-review.googlesource.com", "acmer/i/" = "acme-corp-review.googlesource.com" }
-`
-	if err := os.WriteFile(filepath.Join(repoRoot, ".ghish.toml"), []byte(tomlContent), 0644); err != nil {
-		t.Fatalf("failed to write .ghish.toml: %v", err)
-	}
-
-	cfg := &Config{
-		CWD: repoRoot,
-		Git: &MockGitRunner{},
-	}
-	t.Cleanup(func() {
-		SetCustomShortlinks(nil)
-	})
-
-	projCfg, err := cfg.LoadProjectConfig(ctx)
-	if err != nil {
-		t.Fatalf("cfg.LoadProjectConfig failed: %v", err)
-	}
-	if projCfg == nil {
-		t.Fatal("expected non-nil ProjectConfig")
-	}
-
-	got1 := ParseChangeTarget("acmerev/54321/3")
-	want1 := ParsedChangeTarget{
-		Host:     "acme-internal-review.googlesource.com",
-		ChangeID: "54321",
-		Revision: "3",
-	}
-	if got1 != want1 {
-		t.Errorf("ParseChangeTarget(acmerev/54321/3) = %+v, want %+v", got1, want1)
-	}
-
-	got2 := ParseChangeTarget("acmer/i/98765")
-	want2 := ParsedChangeTarget{
-		Host:     "acme-corp-review.googlesource.com",
-		ChangeID: "98765",
-		Revision: "current",
-	}
-	if got2 != want2 {
-		t.Errorf("ParseChangeTarget(acmer/i/98765) = %+v, want %+v", got2, want2)
-	}
-
-	if !isChangeIdentifier("acmerev/54321") {
-		t.Errorf("isChangeIdentifier(acmerev/54321) = false, want true")
-	}
-}
-
-func TestParseProjectConfigTOML_ExtraSectionKeys(t *testing.T) {
-	cfg := DefaultProjectConfig()
-	if !cfg.WorktreeEnabled() {
-		t.Fatal("DefaultProjectConfig().WorktreeEnabled() = false, want true")
-	}
-	tomlContent := `
-[gerrit]
-host = "acme-review.googlesource.com"
-project = "acme/firmware"
-default_branch = "dev"
-
-[ci]
-buildbucket_project = "acme"
-
-[issue]
-host = "issues.acme.dev"
-default_component = 98765
-trailer_format = "Bug: b/{id}"
-
-[worktree]
-enabled = false
-disabled_hint = "Use 'project worktree' instead."
-`
-	if err := ParseProjectConfigTOML("/repo/.ghish.toml", tomlContent, cfg); err != nil {
-		t.Fatalf("ParseProjectConfigTOML failed: %v", err)
-	}
-	if cfg.WorktreeEnabled() {
-		t.Errorf("cfg.WorktreeEnabled() = true, want false")
-	}
-	if cfg.Worktree.DisabledHint != "Use 'project worktree' instead." {
-		t.Errorf("cfg.Worktree.DisabledHint = %q, want %q", cfg.Worktree.DisabledHint, "Use 'project worktree' instead.")
-	}
-	if cfg.Gerrit.Host != "acme-review.googlesource.com" || cfg.Gerrit.Project != "acme/firmware" || cfg.Gerrit.DefaultBranch != "dev" {
-		t.Errorf("unexpected Gerrit config: %+v", cfg.Gerrit)
-	}
-	if cfg.CI.BuildbucketProject != "acme" {
-		t.Errorf("unexpected CI config: %+v", cfg.CI)
-	}
-	if cfg.Issue.Host != "issues.acme.dev" || cfg.Issue.DefaultComponent != 98765 || cfg.Issue.TrailerFormat != "Bug: b/{id}" {
-		t.Errorf("unexpected Issue config: %+v", cfg.Issue)
-	}
-}
-
-func TestMalformedProjectConfig_FailsFastOnCommands(t *testing.T) {
-	repoRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(repoRoot, ".ghish.toml"), []byte("[gerrit]\nunknown_key = true\n"), 0644); err != nil {
-		t.Fatalf("failed to write .ghish.toml: %v", err)
-	}
-
-	SetMockGit(t, nil)
-	oldMockCWD := MockCWD
-	MockCWD = repoRoot
-	t.Cleanup(func() {
-		MockCWD = oldMockCWD
-	})
-
-	_, err := executeCommand(RootCmd, "pr", "view", "12345")
-	if err == nil {
-		t.Fatal("expected error from 'pr view 12345' when .ghish.toml is malformed, got nil")
-	}
-	if !strings.Contains(err.Error(), "unknown key") {
-		t.Errorf("expected error to mention 'unknown key', got: %v", err)
-	}
-}
-
-func TestParseProjectConfigTOML_GerritRemoteAndRequirePushedPolicy(t *testing.T) {
-	cfg := DefaultProjectConfig()
-	tomlContent := `
-[gerrit]
-remote = "goog"
-submodule_policy = "require-pushed"
-`
-	if err := ParseProjectConfigTOML("/repo/.ghish.toml", tomlContent, cfg); err != nil {
-		t.Fatalf("ParseProjectConfigTOML failed: %v", err)
-	}
-	if cfg.Gerrit.Remote != "goog" {
-		t.Errorf("Gerrit.Remote = %q, want %q", cfg.Gerrit.Remote, "goog")
-	}
-	if cfg.Gerrit.SubmodulePolicy != "require-pushed" {
-		t.Errorf("Gerrit.SubmodulePolicy = %q, want %q", cfg.Gerrit.SubmodulePolicy, "require-pushed")
-	}
-
-	// An empty remote means unset, not invalid.
-	empty := DefaultProjectConfig()
-	if err := ParseProjectConfigTOML("/repo/.ghish.toml", "[gerrit]\nremote = \"\"\n", empty); err != nil {
-		t.Errorf("ParseProjectConfigTOML with an empty remote: %v", err)
-	}
-}
-
-func TestParseProjectConfigTOML_CIProvidersValidation(t *testing.T) {
-	validCases := []string{
-		`providers = ["auto"]`,
-		`providers = ["buildbucket"]`,
-		`providers = ["busytown"]`,
-		`providers = ["buildbucket", "busytown"]`,
-	}
-	for _, tc := range validCases {
-		cfg := DefaultProjectConfig()
-		if err := ParseProjectConfigTOML("/repo/.ghish.toml", "[ci]\n"+tc+"\n", cfg); err != nil {
-			t.Errorf("expected %s to succeed, got error: %v", tc, err)
-		}
-	}
-}
-
-func TestFormatBugIDWithFormat_AngleBracketPlaceholder(t *testing.T) {
-	if got := FormatBugIDWithFormat(570137899, "Bug: b/<id>"); got != "b/570137899" {
-		t.Errorf("FormatBugIDWithFormat(570137899, \"Bug: b/<id>\") = %q, want \"b/570137899\"", got)
-	}
-	if got := FormatBugIDWithFormat(570137899, "fxbug.dev/<id>"); got != "fxbug.dev/570137899" {
-		t.Errorf("FormatBugIDWithFormat(570137899, \"fxbug.dev/<id>\") = %q, want \"fxbug.dev/570137899\"", got)
-	}
-}
-
-func TestResolveBugTrailerFormat(t *testing.T) {
-	ctx := t.Context()
-
-	t.Run("nil config", func(t *testing.T) {
-		got, err := ResolveBugTrailerFormat(ctx, nil)
-		if err != nil {
-			t.Fatalf("ResolveBugTrailerFormat(nil) unexpected error: %v", err)
-		}
-		if got != "Bug: b/{id}" {
-			t.Errorf("ResolveBugTrailerFormat(nil) = %q, want %q", got, "Bug: b/{id}")
-		}
-	})
-
-	t.Run("empty config", func(t *testing.T) {
-		got, err := ResolveBugTrailerFormat(ctx, &Config{ProjectConfig: &ProjectConfig{}})
-		if err != nil {
-			t.Fatalf("ResolveBugTrailerFormat(empty) unexpected error: %v", err)
-		}
-		if got != "Bug: b/{id}" {
-			t.Errorf("ResolveBugTrailerFormat(empty) = %q, want %q", got, "Bug: b/{id}")
-		}
-	})
-
-	t.Run("custom trailer_format", func(t *testing.T) {
-		dir := t.TempDir()
-		tomlData := "[issue]\ntrailer_format = \"Bug: fxbug.dev/{id}\"\n"
-		if err := os.WriteFile(filepath.Join(dir, ".ghish.toml"), []byte(tomlData), 0644); err != nil {
-			t.Fatalf("failed to write .ghish.toml: %v", err)
-		}
-		got, err := ResolveBugTrailerFormat(ctx, &Config{CWD: dir, Git: &MockGitRunner{}})
-		if err != nil {
-			t.Fatalf("ResolveBugTrailerFormat(trailer_format) unexpected error: %v", err)
-		}
-		if got != "Bug: fxbug.dev/{id}" {
-			t.Errorf("ResolveBugTrailerFormat(trailer_format) = %q, want %q", got, "Bug: fxbug.dev/{id}")
-		}
-	})
-
-	t.Run("malformed .ghish.toml returns error", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, ".ghish.toml"), []byte("[issue]\nunknown_key = true\n"), 0644); err != nil {
-			t.Fatalf("failed to write .ghish.toml: %v", err)
-		}
-		got, err := ResolveBugTrailerFormat(ctx, &Config{CWD: dir, Git: &MockGitRunner{}})
-		if err == nil {
-			t.Fatalf("ResolveBugTrailerFormat(malformed) = %q, want error", got)
-		}
-	})
-}
-
-func TestLoadProjectConfig_RealGitRunnerUsesFilesystemTopLevel(t *testing.T) {
-	r := newTestGitRepo(t)
-	subDir := filepath.Join(r.WorkDir, "nested", "module")
-	if err := os.MkdirAll(subDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(r.WorkDir, ".ghish.toml"), []byte("[gerrit]\nremote = \"goog\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(subDir, ".ghish.toml"), []byte("[gerrit]\ndefault_branch = \"dev\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	projCfg, err := LoadProjectConfig(t.Context(), &RealGitRunner{Dir: subDir}, subDir)
-	if err != nil {
-		t.Fatalf("LoadProjectConfig with RealGitRunner failed: %v", err)
-	}
-	if projCfg.Gerrit.Remote != "goog" {
-		t.Errorf("Gerrit.Remote = %q, want goog", projCfg.Gerrit.Remote)
-	}
-	if projCfg.Gerrit.DefaultBranch != "dev" {
-		t.Errorf("Gerrit.DefaultBranch = %q, want dev", projCfg.Gerrit.DefaultBranch)
-	}
-}
-
-func TestDefaultProjectConfig_HideTagFiltersAndClear(t *testing.T) {
-	cfg := DefaultProjectConfig()
-	wantDefault := []string{"hide-in-gerrit:subbuild"}
-	if !reflect.DeepEqual(cfg.CI.HideTagFilters, wantDefault) {
-		t.Fatalf("DefaultProjectConfig().CI.HideTagFilters = %v, want %v", cfg.CI.HideTagFilters, wantDefault)
-	}
-	if err := ParseProjectConfigTOML("/repo/.ghish.toml", "[ci]\nhide_tag_filters = []\n", cfg); err != nil {
-		t.Fatalf("ParseProjectConfigTOML failed: %v", err)
-	}
-	if len(cfg.CI.HideTagFilters) != 0 {
-		t.Errorf("CI.HideTagFilters after clearing = %v, want empty", cfg.CI.HideTagFilters)
-	}
+	wg.Wait()
 }

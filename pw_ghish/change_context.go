@@ -80,8 +80,7 @@ func ResolveChangeContext(cmd *cobra.Command, args []string) (*ChangeContext, er
 		return nil, fmt.Errorf("internal error: parsed change ID is empty from %q", targetID)
 	}
 
-	origCfg := GetConfig(cmd)
-	cfg := origCfg
+	cfg := GetConfig(cmd)
 	if cfg == nil {
 		cfg = &Config{Git: DefaultGitRunner}
 	}
@@ -94,17 +93,11 @@ func ResolveChangeContext(cmd *cobra.Command, args []string) (*ChangeContext, er
 		host = parsed.Host
 	}
 
-	if origCfg == nil || host != cfg.Host {
-		if origCfg != nil {
-			configMu.Lock()
-			cfgCopy := *cfg
-			configMu.Unlock()
-			if !isLoopbackHost(host) {
-				cfgCopy.Profile = nil
-			}
-			cfg = &cfgCopy
+	if host != cfg.Host {
+		cfg = cfg.withHost(host)
+		if !isLoopbackHost(host) {
+			cfg.Profile = nil
 		}
-		cfg.Host = host
 	}
 	if ctx.Value(configKey) != cfg {
 		ctx = context.WithValue(ctx, configKey, cfg)

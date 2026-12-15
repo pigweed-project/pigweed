@@ -26,6 +26,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -687,6 +688,26 @@ var hermeticAuthEnvVars = []string{
 	// TODO: b/586589869 - Remove legacy env vars after rollout.
 	"GH_ISH_INVOKED_AS",
 	"GH_ISH_ONCALL_FILE",
+}
+
+// writeTestUserConfig isolates XDG_CONFIG_HOME to a temp directory for t and
+// writes content to <xdg>/ghish/config.toml (when non-empty), returning its
+// path.
+func writeTestUserConfig(t testing.TB, content string) string {
+	t.Helper()
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	cfgDir := filepath.Join(xdg, "ghish")
+	path := filepath.Join(cfgDir, "config.toml")
+	if content != "" {
+		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+			t.Fatalf("MkdirAll(%s): %v", cfgDir, err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("WriteFile(%s): %v", path, err)
+		}
+	}
+	return path
 }
 
 func hermeticCacheEnv() cacheEnv {

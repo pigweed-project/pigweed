@@ -313,7 +313,7 @@ func TestWTCommands_DisabledInProjectConfig(t *testing.T) {
 		if pw_ghish.ExitCodeFor(err) != pw_ghish.ExitCodeFailure {
 			t.Errorf("ExitCodeFor(err) = %d, want %d (%v)", pw_ghish.ExitCodeFor(err), pw_ghish.ExitCodeFailure, err)
 		}
-		for _, want := range []string{"disabled for this repository", "Use 'fx worktree' instead."} {
+		for _, want := range []string{"disabled for this repository", "Use 'fx worktree' instead.", ".ghish.toml"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("error missing %q:\n%s", want, err.Error())
 			}
@@ -339,6 +339,9 @@ func TestWTCommands_DisabledInProjectConfig(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), "Alternative:") {
 			t.Errorf("expected no Alternative section when disabled_hint is unset, got:\n%s", err.Error())
+		}
+		if !strings.Contains(err.Error(), ".ghish.toml") {
+			t.Errorf("expected .ghish.toml reason, got:\n%s", err.Error())
 		}
 	})
 

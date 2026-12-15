@@ -122,15 +122,14 @@ func (s *Slot) UpsertLease(agentID string, mode LeaseMode, now time.Time) {
 
 // State represents the persistent JSON registry stored at ~/.config/ghish/worktrees.json.
 type State struct {
-	Version         int                 `json:"version"`
-	PoolRoot        string              `json:"pool_root"`
-	ProjectsDir     string              `json:"projects_dir"`
-	PrimaryRepo     string              `json:"primary_repo"`
-	SlotCount       int                 `json:"slot_count"`
-	SlotPrefix      string              `json:"slot_prefix,omitempty"`
-	ShortlinkPrefix string              `json:"shortlink_prefix,omitempty"`
-	Projects        map[string]*Project `json:"projects"`
-	Slots           map[string]*Slot    `json:"slots"`
+	Version     int                 `json:"version"`
+	PoolRoot    string              `json:"pool_root"`
+	ProjectsDir string              `json:"projects_dir"`
+	PrimaryRepo string              `json:"primary_repo"`
+	SlotCount   int                 `json:"slot_count"`
+	SlotPrefix  string              `json:"slot_prefix,omitempty"`
+	Projects    map[string]*Project `json:"projects"`
+	Slots       map[string]*Slot    `json:"slots"`
 }
 
 // EffectiveSlotPrefix returns the normalized slot prefix (without a trailing '-')

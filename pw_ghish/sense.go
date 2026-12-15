@@ -22,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"os"
 	"os/user"
@@ -323,58 +322,25 @@ type senseProjectMeta struct {
 }
 
 func resolveSenseProjectMeta(ctx context.Context, cfg *Config, projCfg *ProjectConfig) senseProjectMeta {
-	remote := "origin"
-	defBranch := "main"
-	if cfg != nil {
-		if r := strings.TrimSpace(cfg.ResolveRemote(ctx)); r != "" {
-			remote = r
-		}
-		if b := strings.TrimSpace(cfg.ResolveDefaultBranch(ctx)); b != "" {
-			defBranch = b
-		}
-	}
+	remote := cmp.Or(cfg.ResolveRemote(ctx), "origin")
+	defBranch := cmp.Or(cfg.ResolveDefaultBranch(ctx), "main")
 
 	profileName := "generic"
-	var profile ProjectProfile
-	if cfg != nil {
-		profile = cfg.GetProfile(ctx)
-		if profile != nil && profile.Name() != "" {
-			profileName = profile.Name()
-		}
+	profile := cfg.GetProfile(ctx)
+	if profile != nil && profile.Name() != "" {
+		profileName = profile.Name()
 	}
 
-	gHost := ""
-	if cfg != nil {
-		gHost = CanonicalGerritHost(cfg.GerritHost(ctx))
-	}
+	gHost := CanonicalGerritHost(cfg.GerritHost(ctx))
 	if gHost == "" && profile != nil {
 		gHost = CanonicalGerritHost(profile.DefaultGerritHost())
 	}
 
-	clShortlink := ""
-	if projCfg != nil && len(projCfg.Gerrit.Shortlinks) > 0 {
-		for _, pfx := range slices.Sorted(maps.Keys(projCfg.Gerrit.Shortlinks)) {
-			host := projCfg.Gerrit.Shortlinks[pfx]
-			if gHost == "" || CanonicalGerritHost(host) == gHost {
-				clShortlink = strings.TrimRight(strings.TrimSpace(pfx), "/") + "/"
-				break
-			}
-		}
-	}
-	if clShortlink == "" {
-		clShortlink = defaultGerritShortlinks[gHost]
-	}
-
 	projectLabel := ""
-	if projCfg != nil && strings.TrimSpace(projCfg.Gerrit.Project) != "" {
-		projectLabel = strings.TrimSpace(projCfg.Gerrit.Project)
+	if projCfg.Gerrit.Project != "" {
+		projectLabel = projCfg.Gerrit.Project
 	} else if profileName != "" && profileName != "generic" {
 		projectLabel = strings.ToUpper(profileName[:1]) + profileName[1:]
-	}
-
-	localHint := ""
-	if projCfg != nil && strings.TrimSpace(projCfg.CI.LocalPresubmitHint) != "" {
-		localHint = strings.TrimSpace(projCfg.CI.LocalPresubmitHint)
 	}
 
 	return senseProjectMeta{
@@ -382,9 +348,9 @@ func resolveSenseProjectMeta(ctx context.Context, cfg *Config, projCfg *ProjectC
 		remote:            remote,
 		defaultBranch:     defBranch,
 		baseRef:           remote + "/" + defBranch,
-		clShortlinkPrefix: clShortlink,
+		clShortlinkPrefix: projCfg.ShortlinkForHost(gHost),
 		projectLabel:      projectLabel,
-		localCheckHint:    localHint,
+		localCheckHint:    projCfg.CI.LocalPresubmitHint,
 	}
 }
 
@@ -401,9 +367,8 @@ func (m senseProjectMeta) clRef(num int) string {
 }
 
 func (m senseProjectMeta) issueWebURL(ctx context.Context, cfg *Config, projCfg *ProjectConfig, issueID int64) string {
-	if projCfg != nil && strings.TrimSpace(projCfg.Issue.Host) != "" {
-		h := strings.TrimRight(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(projCfg.Issue.Host), "https://"), "http://"), "/")
-		return fmt.Sprintf("https://%s/issues/%d", h, issueID)
+	if projCfg.Issue.Host != defaultIssueHost {
+		return projCfg.IssueWebURL(issueID)
 	}
 	if cfg != nil {
 		if p := cfg.GetProfile(ctx); p != nil {
@@ -412,7 +377,7 @@ func (m senseProjectMeta) issueWebURL(ctx context.Context, cfg *Config, projCfg 
 			}
 		}
 	}
-	return fmt.Sprintf("https://issuetracker.google.com/issues/%d", issueID)
+	return projCfg.IssueWebURL(issueID)
 }
 
 func (m senseProjectMeta) clWebURL(ctx context.Context, cfg *Config, gHost, project string, number int) string {
@@ -590,20 +555,15 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 		return nil, fmt.Errorf("internal error: git runner is not initialized")
 	}
 
-	// Fail fast on malformed .ghish.toml
+	// Fail fast on malformed TOML configuration
 	projCfg, err := cfg.LoadProjectConfig(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if projCfg == nil {
-		projCfg = DefaultProjectConfig()
-	}
 
 	cwd := cfg.CWD
 	if cwd == "" {
-		if wd, wdErr := os.Getwd(); wdErr == nil {
-			cwd = wd
-		}
+		cwd, _ = defaultWorkingDir()
 	}
 
 	meta := resolveSenseProjectMeta(ctx, cfg, projCfg)
@@ -655,11 +615,13 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 		candidateIssues []SenseIssueSummary
 	)
 
+	worktreesEnabled := projCfg.Worktree.Enabled
+
 	// 1. Worktree sensing (instant local state load unless includeFleet is true)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if RegisteredWorkspaceIntegration != nil && RegisteredWorkspaceIntegration.IsEnabled() {
+		if worktreesEnabled && RegisteredWorkspaceIntegration != nil && RegisteredWorkspaceIntegration.IsEnabled() {
 			res, wErr := RegisteredWorkspaceIntegration.SenseWorktrees(ctx, cwd, targetBugID, targetCLNum, targetCID, includeFleet)
 			if wErr != nil {
 				warnings.addf("worktree sensing failed: %v", wErr)
@@ -680,7 +642,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		oncallSt = senseOncall(ctx, cfg, projCfg, warnings)
+		oncallSt = senseOncall(ctx, cfg, warnings)
 	}()
 
 	// Local git state compares HEAD with the base branch, so it waits for the
@@ -776,7 +738,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 
 	// Cross-link target CL Change-Id with local worktrees if not already matched
 	if targetSt != nil {
-		if wtSenseRes != nil && wtSenseRes.TargetMatch == nil && targetSt.CL != nil && targetSt.CL.ChangeID != "" && RegisteredWorkspaceIntegration != nil && RegisteredWorkspaceIntegration.IsEnabled() {
+		if worktreesEnabled && wtSenseRes != nil && wtSenseRes.TargetMatch == nil && targetSt.CL != nil && targetSt.CL.ChangeID != "" && RegisteredWorkspaceIntegration != nil && RegisteredWorkspaceIntegration.IsEnabled() {
 			if retryRes, rErr := RegisteredWorkspaceIntegration.SenseWorktrees(ctx, cwd, 0, targetSt.CL.Number, targetSt.CL.ChangeID, false); rErr != nil {
 				warnings.addf("worktree target cross-link failed: %v", rErr)
 			} else if retryRes != nil && retryRes.TargetMatch != nil {
@@ -2053,14 +2015,11 @@ func enrichCommentsWithLocalCode(cwd string, items []UnresolvedComment) []Unreso
 	return out
 }
 
-func senseOncall(ctx context.Context, cfg *Config, projCfg *ProjectConfig, warnings *senseWarnCollector) SenseOncallState {
+func senseOncall(ctx context.Context, cfg *Config, warnings *senseWarnCollector) SenseOncallState {
 	userEmail, userLogin := resolveCurrentUserIdentity(ctx, cfg)
 	res := SenseOncallState{UserLogin: userLogin, UserEmail: userEmail}
 
 	scheduleFile := strings.TrimSpace(Getenv("GHISH_ONCALL_FILE"))
-	if scheduleFile == "" && projCfg != nil {
-		scheduleFile = strings.TrimSpace(projCfg.Oncall.ScheduleFile)
-	}
 	if scheduleFile == "" {
 		return res
 	}

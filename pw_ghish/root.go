@@ -18,6 +18,7 @@ package pw_ghish
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -38,12 +39,17 @@ var (
 	ProfileFlag string
 )
 
-// configMu guards lazy field initialization on Config instances so Config
-// remains safe to copy by value (e.g., `cfgCopy := *cfg`) without copying a
-// sync.Mutex.
+// configMu guards Config's internal runtime state (loaded ProjectConfig cache,
+// warning writer, and cached GitClient) so Config remains safe to copy via
+// withHost without copying a sync.Mutex.
 var configMu sync.Mutex
 
-// Config holds the configuration for the CLI.
+// Config holds the configuration for a CLI invocation.
+//
+// Exported fields are caller-provided inputs and are never overwritten by
+// Config methods (a non-nil ProjectConfig acts as an explicit override).
+// Mutable runtime state lives in state and is accessed solely through
+// Config's locked helper methods.
 type Config struct {
 	Host          string
 	Remote        string
@@ -51,26 +57,84 @@ type Config struct {
 	CWD           string
 	Profile       ProjectProfile
 	ProjectConfig *ProjectConfig
-	loadedCWD     string
 
+	state configState
+}
+
+type configState struct {
+	loaded          *loadedProjectConfig
+	errW            io.Writer
 	gitClient       GitClient
 	gitClientRunner GitRunner
 }
 
-func (c *Config) cachedProjectConfig() (*ProjectConfig, bool) {
-	configMu.Lock()
-	defer configMu.Unlock()
-	if c.ProjectConfig != nil && c.loadedCWD == c.CWD {
-		return c.ProjectConfig, true
-	}
-	return c.ProjectConfig, false
+type loadedProjectConfig struct {
+	cwd    string
+	cfg    *ProjectConfig
+	warned bool
 }
 
-func (c *Config) setProjectConfig(projCfg *ProjectConfig, cwd string) {
+// defaultWorkingDir returns the process working directory. Hermetic unit tests
+// stub this in TestMain so commands don't inherit the host checkout's CWD.
+var defaultWorkingDir = os.Getwd
+
+func (c *Config) setDefaultErrWriter(w io.Writer) {
+	if w == nil {
+		return
+	}
 	configMu.Lock()
-	c.ProjectConfig = projCfg
-	c.loadedCWD = cwd
+	if c.state.errW == nil {
+		c.state.errW = w
+	}
 	configMu.Unlock()
+}
+
+func (c *Config) withHost(host string) *Config {
+	configMu.Lock()
+	cp := *c
+	configMu.Unlock()
+	cp.Host = host
+	return &cp
+}
+
+func (c *Config) getLoadedProjectConfig(cwd string) (*ProjectConfig, io.Writer) {
+	configMu.Lock()
+	defer configMu.Unlock()
+	loaded := c.state.loaded
+	if loaded == nil || loaded.cwd != cwd {
+		return nil, nil
+	}
+	var warnW io.Writer
+	if !loaded.warned && c.state.errW != nil && len(loaded.cfg.Warnings) > 0 {
+		loaded.warned = true
+		warnW = c.state.errW
+	}
+	return loaded.cfg, warnW
+}
+
+func (c *Config) storeLoadedProjectConfig(projCfg *ProjectConfig, cwd string) (*ProjectConfig, io.Writer) {
+	configMu.Lock()
+	defer configMu.Unlock()
+	loaded := c.state.loaded
+	if loaded == nil || loaded.cwd != cwd {
+		loaded = &loadedProjectConfig{cwd: cwd, cfg: projCfg}
+		c.state.loaded = loaded
+	}
+	var warnW io.Writer
+	if !loaded.warned && c.state.errW != nil && len(loaded.cfg.Warnings) > 0 {
+		loaded.warned = true
+		warnW = c.state.errW
+	}
+	return loaded.cfg, warnW
+}
+
+func writeConfigWarnings(w io.Writer, warnings []string) {
+	if w == nil {
+		return
+	}
+	for _, msg := range warnings {
+		fmt.Fprintf(w, "%s %s\n", GlyphWarn, msg)
+	}
 }
 
 func (c *Config) cachedProfile() ProjectProfile {
@@ -86,45 +150,13 @@ func (c *Config) setProfile(p ProjectProfile) ProjectProfile {
 	return p
 }
 
-func (c *Config) hasProjectConfigFile() bool {
-	if c == nil || c.CWD == "" {
-		return false
-	}
-	if dc, ok := c.GitClient().(*defaultGitClient); ok {
-		return dc.hasProjectConfigFile(c.CWD)
-	}
-	return hasProjectConfigFileOnDisk(c.CWD)
-}
-
-func (c *Config) projectConfigIfPresent(ctx context.Context) *ProjectConfig {
-	if c == nil {
-		return nil
-	}
-	if projCfg, _ := c.cachedProjectConfig(); projCfg != nil {
-		return projCfg
-	}
-	if !c.hasProjectConfigFile() {
-		return nil
-	}
-	loaded, err := c.LoadProjectConfig(ctx)
-	if err != nil {
-		slog.Warn("failed to load .ghish.toml project config", "cwd", c.CWD, "err", err)
-		return nil
-	}
-	return loaded
-}
-
 // ConfiguredDefaultBranch returns any explicitly configured default branch from
-// ProjectConfig (.ghish.toml) without running full remote HEAD / ref
-// verification probes.
+// ProjectConfig without running remote HEAD / ref verification probes.
 func (c *Config) ConfiguredDefaultBranch(ctx context.Context) string {
 	if c == nil {
 		return ""
 	}
-	if projCfg := c.projectConfigIfPresent(ctx); projCfg != nil {
-		return strings.TrimSpace(projCfg.Gerrit.DefaultBranch)
-	}
-	return ""
+	return c.GetProjectConfig(ctx).Gerrit.DefaultBranch
 }
 
 // ResolveRemote determines the active git remote name for this repository.
@@ -135,10 +167,8 @@ func (c *Config) ResolveRemote(ctx context.Context) string {
 	if r := strings.TrimSpace(c.Remote); r != "" {
 		return r
 	}
-	if projCfg := c.projectConfigIfPresent(ctx); projCfg != nil {
-		if r := strings.TrimSpace(projCfg.Gerrit.Remote); r != "" {
-			return r
-		}
+	if r := c.GetProjectConfig(ctx).Gerrit.Remote; r != "" {
+		return r
 	}
 	return c.GitClient().ResolveRemote(ctx)
 }
@@ -148,41 +178,46 @@ func (c *Config) ResolveDefaultBranch(ctx context.Context) string {
 	if c == nil {
 		return "main"
 	}
-	if projCfg := c.projectConfigIfPresent(ctx); projCfg != nil {
-		if b := strings.TrimSpace(projCfg.Gerrit.DefaultBranch); b != "" {
-			return b
-		}
+	if b := c.GetProjectConfig(ctx).Gerrit.DefaultBranch; b != "" {
+		return b
 	}
 	return c.GitClient().ResolveDefaultBranch(ctx)
 }
 
-// LoadProjectConfig loads and caches the declarative ProjectConfig from `.ghish.toml`
-// and registers any custom Gerrit shortlinks.
+// LoadProjectConfig loads and caches the declarative ProjectConfig from the
+// 2-file TOML stack and registers any custom Gerrit shortlinks.
 func (c *Config) LoadProjectConfig(ctx context.Context) (*ProjectConfig, error) {
 	if c == nil {
-		return DefaultProjectConfig(), nil
+		return LoadConfig("")
 	}
-	if projCfg, validForCWD := c.cachedProjectConfig(); projCfg != nil && validForCWD {
+	if c.ProjectConfig != nil {
+		SetCustomShortlinks(c.ProjectConfig.Gerrit.Shortlinks)
+		return c.ProjectConfig, nil
+	}
+	cwd := c.CWD
+	if cwd == "" {
+		cwd, _ = defaultWorkingDir()
+	}
+	if projCfg, warnW := c.getLoadedProjectConfig(cwd); projCfg != nil {
 		SetCustomShortlinks(projCfg.Gerrit.Shortlinks)
+		writeConfigWarnings(warnW, projCfg.Warnings)
 		return projCfg, nil
 	}
-	gitRunner := c.Git
-	if _, isReal := asRealGitRunner(gitRunner); isReal {
-		gitRunner = c.GitClient()
-	}
-	projCfg, err := LoadProjectConfig(ctx, gitRunner, c.CWD)
+	projCfg, err := LoadConfig(cwd)
 	if err != nil {
 		return nil, err
 	}
-	c.setProjectConfig(projCfg, c.CWD)
+	projCfg, warnW := c.storeLoadedProjectConfig(projCfg, cwd)
 	SetCustomShortlinks(projCfg.Gerrit.Shortlinks)
+	writeConfigWarnings(warnW, projCfg.Warnings)
 	return projCfg, nil
 }
 
 // GetProjectConfig returns the loaded ProjectConfig, or DefaultProjectConfig() if loading fails.
 func (c *Config) GetProjectConfig(ctx context.Context) *ProjectConfig {
 	projCfg, err := c.LoadProjectConfig(ctx)
-	if err != nil || projCfg == nil {
+	if err != nil {
+		slog.Warn("failed to load project config; using defaults", "err", err)
 		return DefaultProjectConfig()
 	}
 	return projCfg
@@ -224,11 +259,14 @@ func SetConfig(cmd *cobra.Command, cfg *Config) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if cfg != nil && cfg.ProjectConfig != nil {
-		SetCustomShortlinks(cfg.ProjectConfig.Gerrit.Shortlinks)
-	} else {
-		SetCustomShortlinks(nil)
+	var shortlinks map[string]string
+	if cfg != nil {
+		cfg.setDefaultErrWriter(cmd.ErrOrStderr())
+		if cfg.ProjectConfig != nil {
+			shortlinks = cfg.ProjectConfig.Gerrit.Shortlinks
+		}
 	}
+	SetCustomShortlinks(shortlinks)
 	cmd.SetContext(context.WithValue(ctx, configKey, cfg))
 }
 
@@ -419,7 +457,7 @@ var RootCmd = &cobra.Command{
 				return err
 			}
 		}
-		cwd, err := os.Getwd()
+		cwd, err := defaultWorkingDir()
 		if err != nil {
 			cwd = os.Getenv("PWD")
 		}
@@ -631,8 +669,8 @@ func (c *Config) GerritURL(ctx context.Context) (string, error) {
 	var host string
 	rawHost := c.Host
 	if rawHost == "" {
-		if projCfg, err := c.LoadProjectConfig(ctx); err == nil && projCfg != nil && strings.TrimSpace(projCfg.Gerrit.Host) != "" {
-			rawHost = strings.TrimSpace(projCfg.Gerrit.Host)
+		if projCfg, err := c.LoadProjectConfig(ctx); err == nil && projCfg.Gerrit.Host != "" {
+			rawHost = projCfg.Gerrit.Host
 		}
 	}
 	if rawHost != "" {

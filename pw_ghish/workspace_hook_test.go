@@ -29,6 +29,7 @@ type mockWorkspaceIntegration struct {
 	pathIssues    map[string]int64
 	issueStatuses map[int64]WorkspaceIssueStatus
 	developedIDs  []int64
+	senseCalls    int
 	senseResult   *WorkspaceSenseResult
 }
 
@@ -60,6 +61,7 @@ func (m *mockWorkspaceIntegration) DevelopIssueInWorktree(ctx context.Context, i
 }
 
 func (m *mockWorkspaceIntegration) SenseWorktrees(ctx context.Context, cwd string, targetIssueID int64, targetCLNumber int, targetChangeID string, includeFleet bool) (*WorkspaceSenseResult, error) {
+	m.senseCalls++
 	if m.senseResult != nil {
 		return m.senseResult, nil
 	}
@@ -248,6 +250,13 @@ func TestIssueDevelop_WithWorktreeFlag_DisabledInProjectConfig(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error missing %q:\n%s", want, err.Error())
 		}
+	}
+
+	if _, err := executeCommand(RootCmd, "sense", "--json"); err != nil {
+		t.Fatalf("gh sense --json failed: %v", err)
+	}
+	if mockWT.senseCalls != 0 {
+		t.Errorf("expected SenseWorktrees not to be called when [worktree] enabled = false, got %d calls", mockWT.senseCalls)
 	}
 }
 

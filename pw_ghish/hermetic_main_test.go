@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -44,12 +45,13 @@ func TestMain(m *testing.M) {
 	for _, v := range hermeticAuthEnvVars {
 		os.Unsetenv(v)
 	}
-	hermeticConfigDir, err := os.MkdirTemp("", "ghish-hermetic-xdg-config-*")
+	hermeticHomeDir, err := os.MkdirTemp("", "ghish-hermetic-home-*")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hermetic test: MkdirTemp: %v\n", err)
 		os.Exit(1)
 	}
-	os.Setenv("XDG_CONFIG_HOME", hermeticConfigDir)
+	os.Setenv("HOME", hermeticHomeDir)
+	os.Setenv("XDG_CONFIG_HOME", filepath.Join(hermeticHomeDir, ".config"))
 	// Clear coding-agent variables so that --agent's auto-detection behaves
 	// the same whether or not tests run under an agent.
 	for _, v := range agentEnvVars {
@@ -67,6 +69,9 @@ func TestMain(m *testing.M) {
 	}
 	runtimeGOOS = "linux"
 	lsbReleasePath = "/nonexistent/hermetic-lsb-release"
+	// Keep commands from walking up out of pw_ghish/ into the host checkout's
+	// .ghish.toml unless a test explicitly sets Config.CWD or MockCWD.
+	defaultWorkingDir = func() (string, error) { return "", nil }
 	setCacheEnv(hermeticCacheEnv())
 	DefaultGitRunner = failClosedGitRunner{}
 	failClosed := failClosedAuthResolvers()
@@ -90,7 +95,7 @@ func TestMain(m *testing.M) {
 		logRefusals: true,
 	}
 	code := m.Run()
-	_ = os.RemoveAll(hermeticConfigDir)
+	_ = os.RemoveAll(hermeticHomeDir)
 	os.Exit(code)
 }
 

@@ -1166,13 +1166,13 @@ func TestOAuthTokenCommand_AutoConfiguresSSOCredHelper(t *testing.T) {
 func TestGerritGooglerAuthError(t *testing.T) {
 	t.Run("Google host without sso-cred-helper", func(t *testing.T) {
 		WithHermeticAuth(t, AuthResolvers{})
-		err := gerritGooglerAuthError("GHISH_AUTH_MODE=googler", "https://pigweed-review.googlesource.com",
+		err := gerritGooglerAuthError("auth.mode=googler (~/.config/ghish/config.toml)", "https://pigweed-review.googlesource.com",
 			errors.New("luci-auth not found (searched PATH, /x/luci-auth)"))
 		if ExitCodeFor(err) != ExitCodeAuth {
 			t.Errorf("exit code = %d, want %d", ExitCodeFor(err), ExitCodeAuth)
 		}
 		for _, want := range []string{
-			"GHISH_AUTH_MODE=googler",
+			"auth.mode=googler (~/.config/ghish/config.toml)",
 			"pigweed-review.googlesource.com",
 			"luci-auth not found (searched PATH, /x/luci-auth)",
 			luciAuthLoginCommand(AuthModeGoogler),
@@ -1189,7 +1189,7 @@ func TestGerritGooglerAuthError(t *testing.T) {
 
 	t.Run("Google host with sso-cred-helper", func(t *testing.T) {
 		WithHermeticAuth(t, AuthResolvers{LookPath: onPath(ssoCredHelperPath, ssoCredHelperPath)})
-		err := gerritGooglerAuthError("GHISH_AUTH_MODE=googler", "https://pigweed-review.googlesource.com",
+		err := gerritGooglerAuthError("auth.mode=googler (~/.config/ghish/config.toml)", "https://pigweed-review.googlesource.com",
 			errors.New("luci-auth: expired"))
 		if !strings.Contains(err.Error(), "Run 'gcert' (with sso-cred-helper)") {
 			t.Errorf("expected gcert remediation with sso-cred-helper, got: %v", err)
@@ -1198,7 +1198,7 @@ func TestGerritGooglerAuthError(t *testing.T) {
 
 	t.Run("non-Google host advises community mode without gcert or luci-auth", func(t *testing.T) {
 		WithHermeticAuth(t, AuthResolvers{LookPath: onPath(ssoCredHelperPath, ssoCredHelperPath)})
-		err := gerritGooglerAuthError("GHISH_AUTH_MODE=googler", "https://gerrit.example.org", errNonGoogleGerritHost)
+		err := gerritGooglerAuthError("auth.mode=googler (~/.config/ghish/config.toml)", "https://gerrit.example.org", errNonGoogleGerritHost)
 		if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "--auth-mode=community") {
 			t.Errorf("gerritGooglerAuthError(non-Google) = %v, want ExitCodeAuth advising --auth-mode=community", err)
 		}

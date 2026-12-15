@@ -14,7 +14,7 @@
 
 // This file verifies that pw_ghish's Sphinx documentation (`pw_ghish/*.rst`)
 // stays synchronized with the Go implementation, checking that every
-// `.ghish.toml` struct tag in `tomlProjectConfig` is documented in
+// `.ghish.toml` struct tag in `ProjectConfig` is documented in
 // `project_setup.rst` and that every non-hidden Cobra command/subcommand is
 // documented in its corresponding `.rst` reference page.
 
@@ -29,9 +29,9 @@ import (
 	"testing"
 )
 
-// TestDocSync_ProjectConfigTOMLKeysDocumented reflects over tomlProjectConfig
-// in project_config.go and verifies that every non-alias `.ghish.toml` section
-// and key is documented in pw_ghish/project_setup.rst.
+// TestDocSync_ProjectConfigTOMLKeysDocumented reflects over ProjectConfig in
+// project_config.go and verifies that every section and key is documented in
+// pw_ghish/project_setup.rst.
 func TestDocSync_ProjectConfigTOMLKeysDocumented(t *testing.T) {
 	setupRSTBytes, err := os.ReadFile("project_setup.rst")
 	if err != nil {
@@ -39,16 +39,16 @@ func TestDocSync_ProjectConfigTOMLKeysDocumented(t *testing.T) {
 	}
 	setupRST := string(setupRSTBytes)
 
-	rootType := reflect.TypeOf(tomlProjectConfig{})
+	rootType := reflect.TypeFor[ProjectConfig]()
 	for i := range rootType.NumField() {
 		secField := rootType.Field(i)
 		secTag, _, _ := strings.Cut(secField.Tag.Get("toml"), ",")
-		if secTag == "" {
+		if secTag == "" || secTag == "-" {
 			continue
 		}
 
 		if !strings.Contains(setupRST, "["+secTag+"]") && !strings.Contains(setupRST, "["+secTag+".") {
-			t.Errorf("project_setup.rst is missing documentation for .ghish.toml section [%s]", secTag)
+			t.Errorf("project_setup.rst is missing documentation for TOML config section [%s]", secTag)
 		}
 
 		secType := secField.Type
@@ -58,11 +58,11 @@ func TestDocSync_ProjectConfigTOMLKeysDocumented(t *testing.T) {
 		for j := range secType.NumField() {
 			f := secType.Field(j)
 			keyTag, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
-			if keyTag == "" {
+			if keyTag == "" || keyTag == "-" {
 				continue
 			}
 			if !strings.Contains(setupRST, keyTag) {
-				t.Errorf("project_setup.rst is missing documentation for .ghish.toml key %q (in [%s])", keyTag, secTag)
+				t.Errorf("project_setup.rst is missing documentation for TOML config key %q (in [%s])", keyTag, secTag)
 			}
 		}
 	}

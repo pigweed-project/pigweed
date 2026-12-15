@@ -850,7 +850,6 @@ func TestResolveIssueComponent_Cascade(t *testing.T) {
 		Git:           &MockGitRunner{},
 		CWD:           repoRoot,
 		ProjectConfig: pcfg,
-		loadedCWD:     repoRoot,
 	}
 
 	// 1. Explicit flag wins

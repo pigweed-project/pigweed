@@ -258,9 +258,7 @@ func resolveGerritGitRemote(ctx context.Context, gc GitClient, cfg *Config, remo
 		}
 	}
 	if ok && info.project == "" {
-		if projCfg := cfg.projectConfigIfPresent(ctx); projCfg != nil {
-			info.project = strings.Trim(strings.TrimSpace(projCfg.Gerrit.Project), "/")
-		}
+		info.project = cfg.GetProjectConfig(ctx).Gerrit.Project
 	}
 	return info, ok && info.project != ""
 }

@@ -16,6 +16,7 @@ package pw_ghish
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -528,12 +529,7 @@ func executePush(ctx context.Context, cmd *cobra.Command, cfg *Config, branch st
 	profile := cfg.GetProfile(ctx)
 	refStr := profile.FormatPushRef(branch, pushOpts)
 
-	remote := "origin"
-	if strings.TrimSpace(cfg.Remote) != "" {
-		remote = strings.TrimSpace(cfg.Remote)
-	} else if cfg.ProjectConfig != nil && strings.TrimSpace(cfg.ProjectConfig.Gerrit.Remote) != "" {
-		remote = strings.TrimSpace(cfg.ProjectConfig.Gerrit.Remote)
-	}
+	remote := cmp.Or(strings.TrimSpace(cfg.Remote), cfg.GetProjectConfig(ctx).Gerrit.Remote, "origin")
 
 	pushArgs := []string{"push"}
 	if noVerify {
@@ -1026,22 +1022,18 @@ func RequestedTopic(opts PushOptions) string {
 }
 
 // CheckTopicAllowed verifies that setting a Gerrit topic is permitted by the
-// repository's configuration (.ghish.toml) and by the change's
+// repository's TOML configuration and by the change's
 // SubmitRequirements (such as Topics-Not-Supported).
 func CheckTopicAllowed(ctx context.Context, cfg *Config, existing *ChangeInfo, topic string, commandHint string) error {
-	var projCfg *ProjectConfig
-	if cfg != nil {
-		var err error
-		projCfg, err = cfg.LoadProjectConfig(ctx)
-		if err != nil {
-			return err
-		}
+	projCfg, err := cfg.LoadProjectConfig(ctx)
+	if err != nil {
+		return err
 	}
 	topic = strings.TrimSpace(topic)
 	if topic == "" {
 		return nil
 	}
-	if projCfg != nil && projCfg.Gerrit.ForbidTopics {
+	if projCfg.Gerrit.ForbidTopics {
 		return formatTopicsNotSupportedError(topic, "project configuration (forbid_topics = true)", commandHint)
 	}
 	if existing != nil {

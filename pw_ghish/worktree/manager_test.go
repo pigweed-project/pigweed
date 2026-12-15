@@ -631,6 +631,13 @@ slot_prefix = "acme-wt-"
 	if !strings.Contains(report.MountedProjects[0].Details, "acmerev/88123 (Merged)") {
 		t.Errorf("expected details to contain 'acmerev/88123 (Merged)', got %q", report.MountedProjects[0].Details)
 	}
+	rawState, err := os.ReadFile(mgr.Store.StateFilePath)
+	if err != nil {
+		t.Fatalf("ReadFile(worktrees.json): %v", err)
+	}
+	if strings.Contains(string(rawState), "shortlink_prefix") {
+		t.Errorf("shortlink_prefix was persisted into worktrees.json:\n%s", rawState)
+	}
 }
 
 func TestManager_UnmanagedWorktreeBranchCollisionAutoSuffixes(t *testing.T) {

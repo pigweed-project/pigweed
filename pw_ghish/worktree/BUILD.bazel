@@ -50,6 +50,7 @@ go_test(
         "audit_fixes_test.go",
         "bazel_driver_test.go",
         "cmd_test.go",
+        "hermetic_test.go",
         "ide_driver_test.go",
         "integration_test.go",
         "issue_integration_test.go",

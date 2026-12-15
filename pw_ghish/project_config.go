@@ -15,16 +15,16 @@
 package pw_ghish
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -32,275 +32,86 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ProjectConfig represents the merged declarative configuration from `.ghish.toml`
-// files (from the repository root down to the working directory).
-type ProjectConfig struct {
-	Gerrit   GerritProjectConfig   `json:"gerrit"`
-	CI       CIProjectConfig       `json:"ci"`
-	Issue    IssueProjectConfig    `json:"issue"`
-	Worktree WorktreeProjectConfig `json:"worktree"`
-	Oncall   OncallProjectConfig   `json:"oncall"`
-}
-
-// GerritProjectConfig holds `[gerrit]` configuration settings.
-type GerritProjectConfig struct {
-	Host            string            `json:"host,omitempty"`
-	Project         string            `json:"project,omitempty"`
-	Remote          string            `json:"remote,omitempty"`
-	DefaultBranch   string            `json:"default_branch,omitempty"`
-	Shortlinks      map[string]string `json:"shortlinks,omitempty"`
-	SubmodulePolicy string            `json:"submodule_policy,omitempty"`
-	ForbidTopics    bool              `json:"forbid_topics,omitempty"`
-}
-
-// CIProjectConfig holds `[ci]` configuration settings.
-type CIProjectConfig struct {
-	BuildbucketProject string   `json:"buildbucket_project,omitempty"`
-	Providers          []string `json:"providers,omitempty"`
-	HideTagFilters     []string `json:"hide_tag_filters,omitempty"`
-	LocalPresubmitHint string   `json:"local_presubmit_hint,omitempty"`
-}
-
-// IssueProjectConfig holds `[issue]` configuration settings.
-type IssueProjectConfig struct {
-	Host             string `json:"host,omitempty"`
-	DefaultComponent int64  `json:"default_component,omitempty"`
-	TrailerFormat    string `json:"trailer_format,omitempty"`
-}
-
-// WorktreeProjectConfig holds `[worktree]` configuration settings.
-type WorktreeProjectConfig struct {
-	Enabled      *bool  `json:"enabled,omitempty"`
-	DisabledHint string `json:"disabled_hint,omitempty"`
-	SlotPrefix   string `json:"slot_prefix,omitempty"`
-}
-
-// OncallProjectConfig holds `[oncall]` configuration settings.
-type OncallProjectConfig struct {
-	ScheduleFile string `json:"schedule_file,omitempty"`
-}
-
-func cfgBoolPtr(v bool) *bool {
-	return &v
-}
-
-// DefaultProjectConfig returns a ProjectConfig initialized with default settings.
-func DefaultProjectConfig() *ProjectConfig {
-	return &ProjectConfig{
-		Gerrit: GerritProjectConfig{
-			Shortlinks:      make(map[string]string),
-			SubmodulePolicy: "allow",
-		},
-		CI: CIProjectConfig{
-			HideTagFilters: []string{"hide-in-gerrit:subbuild"},
-		},
-		Worktree: WorktreeProjectConfig{
-			Enabled: cfgBoolPtr(true),
-		},
-	}
-}
-
-// LoadCommandProjectConfig loads the repository ProjectConfig for cmd,
-// returning DefaultProjectConfig() only when cmd has no Config attached,
-// and propagating any .ghish.toml parse error.
-func LoadCommandProjectConfig(cmd *cobra.Command) (*ProjectConfig, error) {
-	if cmd == nil {
-		return DefaultProjectConfig(), nil
-	}
-	cfg := GetConfig(cmd)
-	if cfg == nil {
-		cfg = &Config{Git: DefaultGitRunner}
-	}
-	ctx := cmd.Context()
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return cfg.LoadProjectConfig(ctx)
-}
-
-// WorktreeEnabled returns whether `gh wt` / `gh worktree` commands are enabled
-// for the repository (default true).
-func (c *ProjectConfig) WorktreeEnabled() bool {
-	if c.Worktree.Enabled == nil {
-		return true
-	}
-	return *c.Worktree.Enabled
-}
-
-// CheckWorktreeEnabled verifies that `[worktree] enabled` is not set to false
-// in `.ghish.toml`.
-func CheckWorktreeEnabled(cmd *cobra.Command) error {
-	cfg := GetConfig(cmd)
-	if cfg == nil {
-		return nil
-	}
-	pcfg, err := LoadProjectConfigFromDisk(cfg.CWD)
-	if err != nil {
-		return err
-	}
-	if pcfg.WorktreeEnabled() {
-		return nil
-	}
-	msg := "worktree commands ('gh wt' / 'gh worktree' / 'gh issue develop --worktree') are disabled for this repository.\n\n" +
-		"Why: '[worktree] enabled = false' is configured in .ghish.toml."
-	if hint := strings.TrimSpace(pcfg.Worktree.DisabledHint); hint != "" {
-		msg += "\n\nAlternative:\n  " + hint
-	}
-	return fmt.Errorf("%s", msg)
-}
-
-var (
-	customShortlinksMu sync.RWMutex
-	customShortlinks   []gerritShortlink
+const (
+	defaultIssueHost        = "issuetracker.google.com"
+	defaultBugTrailerFormat = "Bug: b/{id}"
 )
 
-// SetCustomShortlinks replaces the active custom shortlink mappings used by ParseChangeTarget.
-func SetCustomShortlinks(shortlinks map[string]string) {
-	customShortlinksMu.Lock()
-	defer customShortlinksMu.Unlock()
-	if len(shortlinks) == 0 {
-		customShortlinks = nil
-		return
-	}
-	list := make([]gerritShortlink, 0, len(shortlinks))
-	for prefix, host := range shortlinks {
-		p := strings.TrimSpace(prefix)
-		h := CanonicalGerritHost(host)
-		if p == "" || h == "" {
-			continue
-		}
-		if !strings.HasSuffix(p, "/") {
-			p += "/"
-		}
-		list = append(list, gerritShortlink{prefix: p, host: h})
-	}
-	// Sort longest prefix first so more specific prefixes (e.g. "acmer/i/") match before shorter ones ("acmer/").
-	slices.SortFunc(list, func(a, b gerritShortlink) int {
-		if c := cmp.Compare(len(b.prefix), len(a.prefix)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.prefix, b.prefix)
-	})
-	customShortlinks = list
+type configScope string
+
+const (
+	scopeRepo configScope = "repo"
+	scopeUser configScope = "user"
+	scopeBoth configScope = "both"
+)
+
+// ProjectConfig is the canonical declarative configuration for ghish.
+//
+// Configuration loads from two fixed TOML files, merged over DefaultProjectConfig:
+//  1. User preferences: ~/.config/ghish/config.toml (user-scoped and "both" keys)
+//  2. Repository policy: <repo-root>/.ghish.toml (repo-scoped and "both" keys)
+//
+// Every TOML field carries a scope tag of "user", "repo", or "both".
+// User config rejects "repo" keys so personal settings cannot hijack Git
+// auto-detection in other repositories; checked-in .ghish.toml rejects "user"
+// keys.
+type ProjectConfig struct {
+	Auth     AuthSettings     `toml:"auth"`
+	Gerrit   GerritSettings   `toml:"gerrit"`
+	CI       CISettings       `toml:"ci"`
+	Issue    IssueSettings    `toml:"issue"`
+	Worktree WorktreeSettings `toml:"worktree"`
+
+	// Warnings holds non-fatal load diagnostics (such as unknown TOML keys).
+	Warnings []string `toml:"-"`
 }
 
-func getCustomShortlinks() []gerritShortlink {
-	customShortlinksMu.RLock()
-	defer customShortlinksMu.RUnlock()
-	if len(customShortlinks) == 0 {
-		return nil
-	}
-	out := make([]gerritShortlink, len(customShortlinks))
-	copy(out, customShortlinks)
-	return out
+type AuthSettings struct {
+	Mode AuthMode `toml:"mode" scope:"user"`
 }
 
-// LoadProjectConfig loads and merges `.ghish.toml` files from the git repository root
-// down to startDir.
-func LoadProjectConfig(ctx context.Context, git GitRunner, startDir string) (*ProjectConfig, error) {
-	cfg := DefaultProjectConfig()
-
-	topLevel := ""
-	realGit, isReal := asRealGitRunner(git)
-	if isReal {
-		if startDir == "" {
-			if realGit != nil && realGit.Dir != "" {
-				startDir = realGit.Dir
-			} else if wd, err := os.Getwd(); err == nil {
-				startDir = wd
-			}
-		}
-		if startDir != "" {
-			if absStart, err := filepath.Abs(startDir); err == nil {
-				startDir = absStart
-			}
-			cand := findGitTopLevelOnDisk(startDir)
-			if _, err := os.Stat(filepath.Join(cand, ".git")); err == nil {
-				topLevel = cand
-			}
-		}
-	}
-
-	if topLevel == "" && git != nil {
-		var out bytes.Buffer
-		if err := git.Run(ctx, &out, io.Discard, "rev-parse", "--show-toplevel"); err == nil {
-			topLevel = strings.TrimSpace(out.String())
-		}
-	}
-
-	if startDir == "" {
-		if isReal {
-			if realGit != nil && realGit.Dir != "" {
-				startDir = realGit.Dir
-			} else if wd, err := os.Getwd(); err == nil {
-				startDir = wd
-			}
-		} else if topLevel != "" {
-			startDir = topLevel
-		}
-	} else if git != nil {
-		if !isReal && topLevel == "" {
-			if wd, err := os.Getwd(); err == nil && filepath.Clean(startDir) == filepath.Clean(wd) {
-				startDir = ""
-			}
-		}
-	}
-
-	if startDir != "" {
-		if absStart, err := filepath.Abs(startDir); err == nil {
-			startDir = absStart
-		}
-		if topLevel != "" {
-			if absTop, err := filepath.Abs(topLevel); err == nil {
-				topLevel = absTop
-			}
-			if rel, err := filepath.Rel(topLevel, startDir); err != nil || strings.HasPrefix(rel, "..") {
-				topLevel = findGitTopLevelOnDisk(startDir)
-			}
-		} else {
-			topLevel = findGitTopLevelOnDisk(startDir)
-		}
-
-		if err := loadProjectConfigTOML(topLevel, startDir, cfg); err != nil {
-			return nil, err
-		}
-	}
-
-	return cfg, nil
+type GerritSettings struct {
+	Host            string            `toml:"host" scope:"repo"`
+	Project         string            `toml:"project" scope:"repo"`
+	Remote          string            `toml:"remote" scope:"repo"`
+	DefaultBranch   string            `toml:"default_branch" scope:"repo"`
+	Shortlinks      map[string]string `toml:"shortlinks" scope:"both"`
+	SubmodulePolicy string            `toml:"submodule_policy" scope:"repo"`
+	ForbidTopics    bool              `toml:"forbid_topics" scope:"repo"`
 }
 
-// LoadProjectConfigFromDisk loads and merges `.ghish.toml` files from the
-// nearest git root down to startDir without spawning any `git` subprocesses.
-func LoadProjectConfigFromDisk(startDir string) (*ProjectConfig, error) {
-	cfg := DefaultProjectConfig()
-	if startDir == "" {
-		return cfg, nil
-	}
-	if absStart, err := filepath.Abs(startDir); err == nil {
-		startDir = absStart
-	}
-	topLevel := findGitTopLevelOnDisk(startDir)
-	if err := loadProjectConfigTOML(topLevel, startDir, cfg); err != nil {
-		return nil, err
-	}
-	return cfg, nil
+type CISettings struct {
+	BuildbucketProject string   `toml:"buildbucket_project" scope:"repo"`
+	Providers          []string `toml:"providers" scope:"repo"`
+	HideTagFilters     []string `toml:"hide_tag_filters" scope:"repo"`
+	LocalPresubmitHint string   `toml:"local_presubmit_hint" scope:"repo"`
 }
 
-func loadProjectConfigTOML(topLevel, startDir string, dst *ProjectConfig) error {
-	for _, dir := range collectConfigDirs(topLevel, startDir) {
-		tomlPath := filepath.Join(dir, ".ghish.toml")
-		data, err := os.ReadFile(tomlPath)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return fmt.Errorf("failed to read %s: %w", tomlPath, err)
-		}
-		if err := ParseProjectConfigTOML(tomlPath, string(data), dst); err != nil {
-			return err
-		}
+type IssueSettings struct {
+	Host             string `toml:"host" scope:"repo"`
+	DefaultComponent int64  `toml:"default_component" scope:"repo"`
+	TrailerFormat    string `toml:"trailer_format" scope:"repo"`
+}
+
+type WorktreeSettings struct {
+	Enabled      bool   `toml:"enabled" scope:"repo"`
+	DisabledHint string `toml:"disabled_hint" scope:"repo"`
+	SlotPrefix   string `toml:"slot_prefix" scope:"repo"`
+	IDESync      bool   `toml:"ide_sync" scope:"user"`
+}
+
+// DefaultProjectConfig returns canonical defaults with initialized maps.
+func DefaultProjectConfig() *ProjectConfig {
+	return &ProjectConfig{
+		Auth:   AuthSettings{Mode: AuthModeAuto},
+		Gerrit: GerritSettings{Shortlinks: make(map[string]string), SubmodulePolicy: "allow"},
+		CI: CISettings{
+			Providers:      []string{"auto"},
+			HideTagFilters: []string{"hide-in-gerrit:subbuild"},
+		},
+		Issue:    IssueSettings{Host: defaultIssueHost, TrailerFormat: defaultBugTrailerFormat},
+		Worktree: WorktreeSettings{Enabled: true, IDESync: true},
 	}
-	return nil
 }
 
 // FindGitTopLevelOnDisk walks upward from startDir to find the nearest ancestor
@@ -323,161 +134,201 @@ func findGitTopLevelOnDisk(startDir string) string {
 	}
 }
 
-// HasProjectConfigFileOnDisk reports whether a .ghish.toml file exists on disk
-// between the git repository root and startDir.
-func HasProjectConfigFileOnDisk(startDir string) bool {
-	return hasProjectConfigFileOnDisk(startDir)
+// IssueBaseURL returns the web base URL for the configured issue tracker host.
+func (c *ProjectConfig) IssueBaseURL() string {
+	return "https://" + c.Issue.Host
 }
 
-func hasProjectConfigFileOnDisk(startDir string) bool {
-	if startDir == "" {
-		return false
+func (c *ProjectConfig) IssueWebURL(issueID int64) string {
+	return fmt.Sprintf("%s/issues/%d", c.IssueBaseURL(), issueID)
+}
+
+// ShortlinkForHost returns the preferred shortlink prefix (with trailing "/")
+// for gerritHost from configured shortlinks, falling back to built-in shortlinks.
+func (c *ProjectConfig) ShortlinkForHost(gerritHost string) string {
+	targetHost := CanonicalGerritHost(gerritHost)
+	if targetHost == "" {
+		return ""
 	}
-	if absStart, err := filepath.Abs(startDir); err == nil {
-		startDir = absStart
-	}
-	topLevel := findGitTopLevelOnDisk(startDir)
-	for _, dir := range collectConfigDirs(topLevel, startDir) {
-		if _, err := os.Stat(filepath.Join(dir, ".ghish.toml")); err == nil {
-			return true
+	for _, prefix := range slices.Sorted(maps.Keys(c.Gerrit.Shortlinks)) {
+		if c.Gerrit.Shortlinks[prefix] == targetHost {
+			return prefix
 		}
 	}
-	return false
+	return defaultGerritShortlinks[targetHost]
 }
 
-func collectConfigDirs(topLevel, startDir string) []string {
-	if topLevel == "" {
-		return []string{startDir}
+func normalizeIssueHost(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return defaultIssueHost, nil
 	}
-	rel, err := filepath.Rel(topLevel, startDir)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return []string{startDir}
+	toParse := trimmed
+	if !strings.Contains(toParse, "://") {
+		toParse = "https://" + toParse
 	}
-	if rel == "." {
-		return []string{topLevel}
+	parsed, err := url.Parse(toParse)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+		(parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("invalid issue.host %q: expected a hostname (e.g. %q)", raw, defaultIssueHost)
 	}
-	parts := strings.Split(rel, string(filepath.Separator))
-	dirs := make([]string, 0, len(parts)+1)
-	curr := topLevel
-	dirs = append(dirs, curr)
-	for _, part := range parts {
-		if part == "" || part == "." {
-			continue
+	return strings.ToLower(parsed.Host), nil
+}
+
+func normalizeShortlink(rawPrefix, rawHost string) (string, string, error) {
+	prefix := strings.TrimRight(strings.TrimSpace(rawPrefix), "/")
+	if prefix == "" {
+		return "", "", fmt.Errorf("invalid gerrit.shortlinks entry %q: prefix must not be empty", rawPrefix)
+	}
+	host := CanonicalGerritHost(rawHost)
+	if host == "" {
+		return "", "", fmt.Errorf("invalid gerrit.shortlinks[%q] %q: host must not be empty", rawPrefix, rawHost)
+	}
+	return prefix + "/", host, nil
+}
+
+// Validate normalizes string fields, defaults, and shortlinks in place and
+// checks typed invariants. Auth.Mode is normalized here and validated by
+// ResolveAuthMode so CLI --auth-mode can override an invalid auth.mode in TOML.
+func (c *ProjectConfig) Validate() error {
+	c.Auth.Mode = AuthMode(strings.ToLower(strings.TrimSpace(string(c.Auth.Mode))))
+	if c.Auth.Mode == "" {
+		c.Auth.Mode = AuthModeAuto
+	}
+	c.Gerrit.Host = strings.TrimSpace(c.Gerrit.Host)
+	c.Gerrit.Project = strings.Trim(strings.TrimSpace(c.Gerrit.Project), "/")
+	c.Gerrit.Remote = strings.TrimSpace(c.Gerrit.Remote)
+	c.Gerrit.DefaultBranch = strings.TrimSpace(c.Gerrit.DefaultBranch)
+	if c.Gerrit.Remote != "" && !isValidRemoteName(c.Gerrit.Remote) {
+		return fmt.Errorf("invalid gerrit.remote %q: must be a git remote name", c.Gerrit.Remote)
+	}
+	normalized := make(map[string]string, len(c.Gerrit.Shortlinks))
+	for rawPrefix, rawHost := range c.Gerrit.Shortlinks {
+		prefix, host, err := normalizeShortlink(rawPrefix, rawHost)
+		if err != nil {
+			return err
 		}
-		curr = filepath.Join(curr, part)
-		dirs = append(dirs, curr)
+		normalized[prefix] = host
 	}
-	return dirs
-}
-
-type tomlProjectConfig struct {
-	Gerrit   tomlGerritConfig   `toml:"gerrit"`
-	CI       tomlCIConfig       `toml:"ci"`
-	Issue    tomlIssueConfig    `toml:"issue"`
-	Worktree tomlWorktreeConfig `toml:"worktree"`
-	Oncall   tomlOncallConfig   `toml:"oncall"`
-}
-
-type tomlGerritConfig struct {
-	Host            *string           `toml:"host"`
-	Project         *string           `toml:"project"`
-	Remote          *string           `toml:"remote"`
-	DefaultBranch   *string           `toml:"default_branch"`
-	Shortlinks      map[string]string `toml:"shortlinks"`
-	SubmodulePolicy *string           `toml:"submodule_policy"`
-	ForbidTopics    *bool             `toml:"forbid_topics"`
-}
-
-type tomlCIConfig struct {
-	BuildbucketProject *string   `toml:"buildbucket_project"`
-	Providers          *[]string `toml:"providers"`
-	HideTagFilters     *[]string `toml:"hide_tag_filters"`
-	LocalPresubmitHint *string   `toml:"local_presubmit_hint"`
-}
-
-type tomlIssueConfig struct {
-	Host             *string `toml:"host"`
-	DefaultComponent any     `toml:"default_component"`
-	TrailerFormat    *string `toml:"trailer_format"`
-}
-
-type tomlWorktreeConfig struct {
-	Enabled      *bool   `toml:"enabled"`
-	DisabledHint *string `toml:"disabled_hint"`
-	SlotPrefix   *string `toml:"slot_prefix"`
-}
-
-type tomlOncallConfig struct {
-	ScheduleFile *string `toml:"schedule_file"`
-}
-
-func validateSubmodulePolicy(policy string) error {
-	switch policy {
+	c.Gerrit.Shortlinks = normalized
+	c.Gerrit.SubmodulePolicy = strings.ToLower(strings.TrimSpace(c.Gerrit.SubmodulePolicy))
+	if c.Gerrit.SubmodulePolicy == "" {
+		c.Gerrit.SubmodulePolicy = "allow"
+	}
+	switch c.Gerrit.SubmodulePolicy {
 	case "allow", "warn-unpushed", "require-pushed", "forbid-manual-rolls":
-		return nil
 	default:
-		return fmt.Errorf("must be one of \"allow\", \"warn-unpushed\", \"require-pushed\", or \"forbid-manual-rolls\", got %q", policy)
+		return fmt.Errorf("invalid gerrit.submodule_policy %q", c.Gerrit.SubmodulePolicy)
 	}
-}
-
-func validateCIProviders(providers []string) error {
-	for _, p := range providers {
+	c.CI.BuildbucketProject = strings.TrimSpace(c.CI.BuildbucketProject)
+	c.CI.LocalPresubmitHint = strings.TrimSpace(c.CI.LocalPresubmitHint)
+	for i, p := range c.CI.Providers {
 		norm := strings.ToLower(strings.TrimSpace(p))
 		switch norm {
 		case "auto", "buildbucket", "busytown":
+			c.CI.Providers[i] = norm
 		default:
-			return fmt.Errorf("must be one of \"auto\", \"buildbucket\", or \"busytown\", got %q", p)
+			return fmt.Errorf("invalid ci.providers entry %q: must be auto, buildbucket, or busytown", p)
 		}
+	}
+	issueHost, err := normalizeIssueHost(c.Issue.Host)
+	if err != nil {
+		return err
+	}
+	c.Issue.Host = issueHost
+	c.Issue.TrailerFormat = strings.TrimSpace(c.Issue.TrailerFormat)
+	if c.Issue.TrailerFormat == "" {
+		c.Issue.TrailerFormat = defaultBugTrailerFormat
+	}
+	c.Worktree.SlotPrefix = strings.TrimSpace(c.Worktree.SlotPrefix)
+	c.Worktree.DisabledHint = strings.TrimSpace(c.Worktree.DisabledHint)
+	if c.Issue.DefaultComponent < 0 {
+		return fmt.Errorf("invalid issue.default_component %d: must be non-negative", c.Issue.DefaultComponent)
 	}
 	return nil
 }
 
-func parseComponentValue(val any) (int64, error) {
-	switch v := val.(type) {
-	case int64:
-		return v, nil
-	case string:
-		cleaned := strings.ReplaceAll(strings.TrimSpace(v), "_", "")
-		n, err := strconv.ParseInt(cleaned, 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("expected integer, got %q", v)
+var settingScopeByKey = buildSettingScopes()
+
+// buildSettingScopes reflects over ProjectConfig's `toml` and `scope` struct
+// tags once at init to build a "section.key" -> configScope lookup table, so
+// applyTOMLFile can enforce user vs. repo scope boundaries without maintaining
+// a separate hardcoded map that could drift from the struct.
+func buildSettingScopes() map[string]configScope {
+	scopes := make(map[string]configScope)
+	configType := reflect.TypeFor[ProjectConfig]()
+	for i := range configType.NumField() {
+		section := configType.Field(i)
+		sectionTag, _, _ := strings.Cut(section.Tag.Get("toml"), ",")
+		if sectionTag == "" || sectionTag == "-" || section.Type.Kind() != reflect.Struct {
+			continue
 		}
-		return n, nil
-	default:
-		return 0, fmt.Errorf("expected integer, got %T", val)
+		for j := range section.Type.NumField() {
+			field := section.Type.Field(j)
+			fieldTag, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+			if fieldTag == "" || fieldTag == "-" {
+				continue
+			}
+			scopes[sectionTag+"."+fieldTag] = configScope(field.Tag.Get("scope"))
+		}
 	}
+	return scopes
 }
 
-func applyTOMLIssueSection(filePath, section string, src tomlIssueConfig, dst *IssueProjectConfig) error {
-	if src.Host != nil {
-		dst.Host = *src.Host
+func userConfigPath() string {
+	if dir := ResolveUserConfigDir("", false); dir != "" {
+		return filepath.Join(dir, "config.toml")
 	}
-	if src.DefaultComponent != nil {
-		n, err := parseComponentValue(src.DefaultComponent)
-		if err != nil {
-			return fmt.Errorf("%s: invalid value for %s.default_component: %w", filePath, section, err)
-		}
-		dst.DefaultComponent = n
-	}
-	if src.TrailerFormat != nil {
-		dst.TrailerFormat = *src.TrailerFormat
-	}
-	return nil
+	return ""
 }
 
-// ParseProjectConfigTOML parses a `.ghish.toml` document into dst, returning an
-// error if any syntax error, unknown section/key, or invalid value type is
-// encountered.
-func ParseProjectConfigTOML(filePath, content string, dst *ProjectConfig) error {
-	if dst == nil {
-		return fmt.Errorf("%s: destination ProjectConfig is nil", filePath)
+// LoadConfig loads, merges, normalizes, and validates the two-file pure-TOML
+// configuration stack: user (~/.config/ghish/config.toml) and repository
+// (<repo-root>/.ghish.toml discovered by walking up from cwd to .git).
+// Passing an empty cwd loads only the user config (skipping repository lookup).
+func LoadConfig(cwd string) (*ProjectConfig, error) {
+	dst := DefaultProjectConfig()
+	loadFile := func(path string, fileScope configScope) error {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return fmt.Errorf("failed to read %s: %w", path, err)
+		}
+		if err := applyTOMLFile(path, string(data), fileScope, dst); err != nil {
+			return err
+		}
+		if err := dst.Validate(); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		return nil
 	}
-	if dst.Gerrit.Shortlinks == nil {
-		dst.Gerrit.Shortlinks = make(map[string]string)
+	if path := userConfigPath(); path != "" {
+		if err := loadFile(path, scopeUser); err != nil {
+			return nil, err
+		}
 	}
+	if cwd != "" {
+		if abs, err := filepath.Abs(cwd); err == nil {
+			cwd = abs
+		}
+		repoRoot := findGitTopLevelOnDisk(cwd)
+		if err := loadFile(filepath.Join(repoRoot, ".ghish.toml"), scopeRepo); err != nil {
+			return nil, err
+		}
+	}
+	return dst, nil
+}
 
-	var raw tomlProjectConfig
-	md, err := toml.Decode(content, &raw)
+func applyTOMLFile(filePath, content string, fileScope configScope, dst *ProjectConfig) error {
+	// Decode newly defined shortlinks separately so normalizing keys (adding a
+	// trailing "/") lets repo entries deterministically override user entries
+	// even if one includes "/" and the other omits it.
+	prevShortlinks := dst.Gerrit.Shortlinks
+	dst.Gerrit.Shortlinks = nil
+
+	md, err := toml.Decode(content, dst)
 	if err != nil {
 		var pe toml.ParseError
 		if errors.As(err, &pe) && pe.Position.Line > 0 {
@@ -485,100 +336,118 @@ func ParseProjectConfigTOML(filePath, content string, dst *ProjectConfig) error 
 		}
 		return fmt.Errorf("%s: %w", filePath, err)
 	}
-
-	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		k := undecoded[0]
-		switch k[0] {
-		case "gerrit", "ci", "issue", "worktree", "oncall":
-			return fmt.Errorf("%s: unknown key %q in section [%s]", filePath, strings.Join(k[1:], "."), k[0])
-		default:
-			if len(k) == 1 && md.Type(k[0]) != "Hash" {
-				return fmt.Errorf("%s: key %q outside of any [section]", filePath, k[0])
+	newShortlinks := dst.Gerrit.Shortlinks
+	dst.Gerrit.Shortlinks = prevShortlinks
+	for rawPrefix, rawHost := range newShortlinks {
+		prefix, host, normErr := normalizeShortlink(rawPrefix, rawHost)
+		if normErr != nil {
+			return fmt.Errorf("%s: %w", filePath, normErr)
+		}
+		dst.Gerrit.Shortlinks[prefix] = host
+	}
+	for _, unknownKey := range md.Undecoded() {
+		dst.Warnings = append(dst.Warnings, fmt.Sprintf("%s: ignoring unknown config key %q", filePath, unknownKey.String()))
+	}
+	for _, tomlKey := range md.Keys() {
+		// md.Keys() includes top-level section headers like [gerrit] (len 1);
+		// only "section.field" settings (len 2) and map entries (len 3) carry a scope.
+		if len(tomlKey) < 2 {
+			continue
+		}
+		// BurntSushi/toml decodes struct fields case-insensitively and emits
+		// 3-segment keys for map tables (e.g. ["gerrit", "shortlinks", "pwrev"]),
+		// so lowercase the first two segments to match settingScopeByKey.
+		key := strings.ToLower(tomlKey[0] + "." + tomlKey[1])
+		switch settingScopeByKey[key] {
+		case scopeUser:
+			if fileScope == scopeRepo {
+				return fmt.Errorf("%s: key %q is user-scoped and cannot be set in .ghish.toml (move it to ~/.config/ghish/config.toml)", filePath, key)
 			}
-			return fmt.Errorf("%s: unknown section [%s]", filePath, k[0])
+		case scopeRepo:
+			if fileScope == scopeUser {
+				return fmt.Errorf("%s: key %q is repo-scoped and cannot be set in %s (set it in <repo-root>/.ghish.toml)", filePath, key, filepath.Base(filePath))
+			}
 		}
 	}
-
-	if raw.Gerrit.Host != nil {
-		dst.Gerrit.Host = *raw.Gerrit.Host
-	}
-	if raw.Gerrit.Project != nil {
-		dst.Gerrit.Project = *raw.Gerrit.Project
-	}
-	if raw.Gerrit.Remote != nil {
-		// An empty remote means unset.
-		if r := strings.TrimSpace(*raw.Gerrit.Remote); r != "" && !isValidRemoteName(r) {
-			return fmt.Errorf("%s: invalid value for gerrit.remote: must be a git remote name, got %q", filePath, *raw.Gerrit.Remote)
-		}
-		dst.Gerrit.Remote = *raw.Gerrit.Remote
-	}
-	if raw.Gerrit.DefaultBranch != nil {
-		dst.Gerrit.DefaultBranch = *raw.Gerrit.DefaultBranch
-	}
-	for k, v := range raw.Gerrit.Shortlinks {
-		dst.Gerrit.Shortlinks[k] = v
-	}
-	if raw.Gerrit.SubmodulePolicy != nil {
-		if err := validateSubmodulePolicy(*raw.Gerrit.SubmodulePolicy); err != nil {
-			return fmt.Errorf("%s: invalid value for gerrit.submodule_policy: %w", filePath, err)
-		}
-		dst.Gerrit.SubmodulePolicy = *raw.Gerrit.SubmodulePolicy
-	}
-	if raw.Gerrit.ForbidTopics != nil {
-		dst.Gerrit.ForbidTopics = *raw.Gerrit.ForbidTopics
-	}
-
-	if raw.CI.BuildbucketProject != nil {
-		dst.CI.BuildbucketProject = *raw.CI.BuildbucketProject
-	}
-	if raw.CI.Providers != nil {
-		if err := validateCIProviders(*raw.CI.Providers); err != nil {
-			return fmt.Errorf("%s: invalid value for ci.providers: %w", filePath, err)
-		}
-		dst.CI.Providers = *raw.CI.Providers
-	}
-	if raw.CI.HideTagFilters != nil {
-		dst.CI.HideTagFilters = *raw.CI.HideTagFilters
-	}
-	if raw.CI.LocalPresubmitHint != nil {
-		dst.CI.LocalPresubmitHint = *raw.CI.LocalPresubmitHint
-	}
-
-	if err := applyTOMLIssueSection(filePath, "issue", raw.Issue, &dst.Issue); err != nil {
-		return err
-	}
-
-	if raw.Worktree.Enabled != nil {
-		dst.Worktree.Enabled = cfgBoolPtr(*raw.Worktree.Enabled)
-	}
-	if raw.Worktree.DisabledHint != nil {
-		dst.Worktree.DisabledHint = *raw.Worktree.DisabledHint
-	}
-	if raw.Worktree.SlotPrefix != nil {
-		dst.Worktree.SlotPrefix = *raw.Worktree.SlotPrefix
-	}
-
-	if raw.Oncall.ScheduleFile != nil {
-		dst.Oncall.ScheduleFile = *raw.Oncall.ScheduleFile
-	}
-
 	return nil
 }
 
-const defaultBugTrailerFormat = "Bug: b/{id}"
+func LoadCommandProjectConfig(cmd *cobra.Command) (*ProjectConfig, error) {
+	if cmd == nil {
+		return DefaultProjectConfig(), nil
+	}
+	cfg := GetConfig(cmd)
+	if cfg == nil {
+		cfg = &Config{}
+	}
+	cfg.setDefaultErrWriter(cmd.ErrOrStderr())
+	return cfg.LoadProjectConfig(cmd.Context())
+}
 
-// ResolveBugTrailerFormat returns the configured bug trailer template from
-// `.ghish.toml` (`issue.trailer_format`), falling back to
-// `"Bug: b/{id}"` when unset.
+// CheckWorktreeEnabled returns an actionable error if worktree commands are
+// disabled in this repository's configuration.
+func CheckWorktreeEnabled(cmd *cobra.Command) error {
+	cfg := GetConfig(cmd)
+	if cfg == nil {
+		return nil
+	}
+	cfg.setDefaultErrWriter(cmd.ErrOrStderr())
+	pcfg, err := cfg.LoadProjectConfig(cmd.Context())
+	if err != nil {
+		return err
+	}
+	if pcfg.Worktree.Enabled {
+		return nil
+	}
+	msg := "worktree commands ('gh wt' / 'gh worktree' / 'gh issue develop --worktree') are disabled for this repository.\n\n" +
+		"Why: '[worktree] enabled = false' is configured in .ghish.toml."
+	if pcfg.Worktree.DisabledHint != "" {
+		msg += "\n\nAlternative:\n  " + pcfg.Worktree.DisabledHint
+	}
+	return errors.New(msg)
+}
+
 func ResolveBugTrailerFormat(ctx context.Context, cfg *Config) (string, error) {
 	pcfg, err := cfg.LoadProjectConfig(ctx)
 	if err != nil {
 		return "", err
 	}
-	if pcfg != nil {
-		if fmtStr := strings.TrimSpace(pcfg.Issue.TrailerFormat); fmtStr != "" {
-			return fmtStr, nil
-		}
+	return pcfg.Issue.TrailerFormat, nil
+}
+
+var (
+	customShortlinksMu sync.RWMutex
+	customShortlinks   []gerritShortlink
+)
+
+// SetCustomShortlinks replaces the active custom shortlink mappings used by ParseChangeTarget.
+func SetCustomShortlinks(shortlinks map[string]string) {
+	customShortlinksMu.Lock()
+	defer customShortlinksMu.Unlock()
+	if len(shortlinks) == 0 {
+		customShortlinks = nil
+		return
 	}
-	return defaultBugTrailerFormat, nil
+	list := make([]gerritShortlink, 0, len(shortlinks))
+	for rawPrefix, rawHost := range shortlinks {
+		prefix, host, err := normalizeShortlink(rawPrefix, rawHost)
+		if err != nil {
+			continue
+		}
+		list = append(list, gerritShortlink{prefix: prefix, host: host})
+	}
+	// Sort longest prefix first so more specific prefixes (e.g. "acmer/i/") match before shorter ones ("acmer/").
+	slices.SortFunc(list, func(a, b gerritShortlink) int {
+		if c := cmp.Compare(len(b.prefix), len(a.prefix)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.prefix, b.prefix)
+	})
+	customShortlinks = list
+}
+
+func getCustomShortlinks() []gerritShortlink {
+	customShortlinksMu.RLock()
+	defer customShortlinksMu.RUnlock()
+	return slices.Clone(customShortlinks)
 }
