@@ -22,7 +22,7 @@ bazel_dep(name = "zephyr")
 git_override(
     module_name = "zephyr",
     # ROLL: Warning: this is automatically updated by
-    # ROLL: https://cr-buildbucket.appspot.com/build/8662825751810235073
-    commit = "2feea54ffb1a82642def520464e296fd0dfc8725",
+    # ROLL: https://cr-buildbucket.appspot.com/build/8662385736736603281
+    commit = "74b091df4b4e5c7ab7c07c1d7c77fb5021a4c282",
     remote = "https://pigweed.googlesource.com/third_party/github/zephyrproject-rtos/zephyr",
 )
