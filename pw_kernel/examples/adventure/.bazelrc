@@ -12,9 +12,6 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
-# Common flags
-common --experimental_isolated_extension_usages
-
 # Default to C++17 to ensure compatibility.
 common --@pigweed//pw_toolchain/cc:cxx_standard=17
 

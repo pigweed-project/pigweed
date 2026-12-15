@@ -48,14 +48,6 @@ use_repo(pw_rust, "pw_rust_toolchains")
 pw_rust_crates = use_extension("@pigweed//pw_build:pw_rust_crates_extension.bzl", "pw_rust_crates_extension")
 use_repo(pw_rust_crates, "rust_crates")
 
-crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate", isolate = True)
-crate.from_cargo(
-    name = "crates_no_std",
-    cargo_lockfile = "@pigweed//third_party/crates_io/crates_no_std:Cargo.lock",
-    manifests = ["@pigweed//third_party/crates_io/crates_no_std:Cargo.toml"],
-)
-use_repo(crate, "crates_no_std")
-
 # Import qemu CIPD repo for test runfiles
 cipd_ext = use_extension("@pigweed//pw_env_setup/bazel/cipd:defs.bzl", "cipd")
 use_repo(cipd_ext, qemu = "pigweed.qemu")
