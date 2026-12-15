@@ -167,7 +167,7 @@ class ExtendedLowEnergyAdvertiser final : public LowEnergyAdvertiser {
 
   inspect::Node node_;
 
-  BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(ExtendedLowEnergyAdvertiser);
+  BT_DISALLOW_COPY_ASSIGN_AND_MOVE(ExtendedLowEnergyAdvertiser);
 };
 
 }  // namespace bt::hci

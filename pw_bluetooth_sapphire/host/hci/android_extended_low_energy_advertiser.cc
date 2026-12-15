@@ -50,6 +50,9 @@ AndroidExtendedLowEnergyAdvertiser::AndroidExtendedLowEnergyAdvertiser(
 }
 
 AndroidExtendedLowEnergyAdvertiser::~AndroidExtendedLowEnergyAdvertiser() {
+  WeakSelf::InvalidatePtrs();
+  LowEnergyAdvertiser::InvalidateWeakPtrs();
+
   // This object is probably being destroyed because the stack is shutting down,
   // in which case the HCI layer may have already been destroyed.
   if (!hci().is_alive() || !hci()->command_channel()) {
@@ -406,20 +409,22 @@ void AndroidExtendedLowEnergyAdvertiser::StartAdvertising(
 
 void AndroidExtendedLowEnergyAdvertiser::StopAdvertising(
     fit::function<void(Result<>)> result_cb) {
-  StopAdvertisingInternal(std::move(result_cb));
+  op_queue_ = {};
+  if (!StopAdvertisingInternal(std::move(result_cb))) {
+    return;
+  }
   advertising_handle_map_.Clear();
 
+  auto self = GetWeakPtr();
   std::unordered_map<uint64_t, PendingStart> pending_starts;
   pending_starts.swap(pending_starts_);
   for (auto& item : pending_starts) {
     item.second.result_callback(fit::error(std::make_tuple(
         Error(HostError::kCanceled), std::optional<AdvertisementId>())));
+    if (!self.is_alive()) {
+      return;
+    }
   }
-
-  // std::queue doesn't have a clear method so we have to resort to this
-  // tomfoolery :(
-  decltype(op_queue_) empty;
-  std::swap(op_queue_, empty);
 }
 
 void AndroidExtendedLowEnergyAdvertiser::StopAdvertising(
@@ -438,7 +443,9 @@ void AndroidExtendedLowEnergyAdvertiser::StopAdvertising(
     return;
   }
 
-  StopAdvertisingInternal(advertisement_id, std::move(result_cb));
+  if (!StopAdvertisingInternal(advertisement_id, std::move(result_cb))) {
+    return;
+  }
   advertising_handle_map_.Erase(advertisement_id);
 }
 

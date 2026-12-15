@@ -26,6 +26,9 @@ namespace bt::hci {
 namespace pwemb = pw::bluetooth::emboss;
 
 LegacyLowEnergyAdvertiser::~LegacyLowEnergyAdvertiser() {
+  weak_self_.InvalidatePtrs();
+  LowEnergyAdvertiser::InvalidateWeakPtrs();
+
   // This object is probably being destroyed because the stack is shutting down,
   // in which case the HCI layer may have already been destroyed.
   if (!hci().is_alive() || !hci()->command_channel()) {
@@ -227,8 +230,9 @@ void LegacyLowEnergyAdvertiser::StartAdvertising(
   // If the TX Power Level is requested, read it from the controller, update the
   // data buf, and proceed with starting advertising.
   //
-  // If advertising was canceled during the TX power level read (either
-  // |starting_| was reset or the |result_callback| was moved), return early.
+  // If advertising was canceled during the TX power level read (including a
+  // cancel-then-restart sequence), return early without consuming a newer
+  // request's staged parameters.
   if (options.include_adv_tx_power_level ||
       options.include_scan_rsp_tx_power_level) {
     AdvertisingData data_copy;
@@ -237,6 +241,7 @@ void LegacyLowEnergyAdvertiser::StartAdvertising(
     AdvertisingData scan_rsp_copy;
     scan_rsp.Copy(&scan_rsp_copy);
 
+    const AdvertisementId request_id = active_advertisement_id_.value();
     staged_params_ = StagedParams{address,
                                   std::move(data_copy),
                                   std::move(scan_rsp_copy),
@@ -244,23 +249,34 @@ void LegacyLowEnergyAdvertiser::StartAdvertising(
                                   std::move(connect_callback),
                                   std::move(result_cb_wrapper)};
 
-    auto power_cb = [this](auto, const hci::EventPacket& event) mutable {
-      PW_CHECK(staged_params_.has_value());
-      if (!starting_ || !staged_params_.value().result_callback) {
+    auto power_cb = [self = weak_self_.GetWeakPtr(), request_id](
+                        auto, const hci::EventPacket& event) mutable {
+      if (!self.is_alive()) {
+        return;
+      }
+
+      if (!self->starting_ || self->active_advertisement_id_ != request_id ||
+          !self->staged_params_.has_value() ||
+          !self->staged_params_.value().result_callback) {
         bt_log(
             INFO, "hci-le", "Advertising canceled during TX Power Level read.");
+        if (self->active_advertisement_id_ == request_id) {
+          self->staged_params_.reset();
+        }
         return;
       }
+
+      auto staged_params = std::move(self->staged_params_.value());
+      self->staged_params_.reset();
 
       if (HCI_IS_ERROR(event, WARN, "hci-le", "read TX power level failed")) {
-        staged_params_.value().result_callback(fit::error(std::make_tuple(
+        staged_params.result_callback(fit::error(std::make_tuple(
             event.ToResult().error_value(), std::optional<AdvertisementId>())));
-        staged_params_ = {};
+        if (self.is_alive()) {
+          self->OnCurrentOperationComplete();
+        }
         return;
       }
-
-      auto staged_params = std::move(staged_params_.value());
-      staged_params_ = {};
 
       // Update the advertising and scan response data with the TX power level.
       auto view = event.view<
@@ -274,18 +290,27 @@ void LegacyLowEnergyAdvertiser::StartAdvertising(
         staged_params.scan_rsp.SetTxPower(tx_power);
       }
 
-      StartAdvertisingInternal(staged_params.address,
-                               staged_params.data,
-                               staged_params.scan_rsp,
-                               staged_params.options,
-                               std::move(staged_params.connect_callback),
-                               std::move(staged_params.result_callback));
+      self->StartAdvertisingInternal(staged_params.address,
+                                     staged_params.data,
+                                     staged_params.scan_rsp,
+                                     staged_params.options,
+                                     std::move(staged_params.connect_callback),
+                                     std::move(staged_params.result_callback));
     };
 
-    hci()
-        ->command_channel()
-        ->SendCommand(BuildReadAdvertisingTxPower(), std::move(power_cb))
-        .IgnoreError();
+    auto cmd_res = hci()->command_channel()->SendCommand(
+        BuildReadAdvertisingTxPower(), std::move(power_cb));
+    if (!cmd_res.ok()) {
+      bt_log(WARN, "hci-le", "failed to send read TX power level command");
+      auto self = weak_self_.GetWeakPtr();
+      auto staged_params = std::move(staged_params_.value());
+      staged_params_.reset();
+      staged_params.result_callback(fit::error(std::make_tuple(
+          Error(HostError::kFailed), std::optional<AdvertisementId>())));
+      if (self.is_alive()) {
+        self->OnCurrentOperationComplete();
+      }
+    }
     return;
   }
 
@@ -299,7 +324,10 @@ void LegacyLowEnergyAdvertiser::StartAdvertising(
 
 void LegacyLowEnergyAdvertiser::StopAdvertising(
     fit::function<void(Result<>)> result_cb) {
-  StopAdvertisingInternal(std::move(result_cb));
+  op_queue_ = {};
+  if (!StopAdvertisingInternal(std::move(result_cb))) {
+    return;
+  }
   ResetAdvertisingState();
 }
 
@@ -314,10 +342,16 @@ void LegacyLowEnergyAdvertiser::StopAdvertising(
   }
 
   if (!hci_cmd_runner().IsReady()) {
+    auto self = weak_self_.GetWeakPtr();
     hci_cmd_runner().Cancel();
+    if (!self.is_alive()) {
+      return;
+    }
   }
 
-  StopAdvertisingInternal(advertisement_id, std::move(result_cb));
+  if (!StopAdvertisingInternal(advertisement_id, std::move(result_cb))) {
+    return;
+  }
   ResetAdvertisingState();
 }
 
@@ -349,6 +383,7 @@ void LegacyLowEnergyAdvertiser::ResetAdvertisingState() {
   starting_ = false;
   local_address_ = DeviceAddress();
   active_advertisement_id_.reset();
+  staged_params_.reset();
 }
 
 void LegacyLowEnergyAdvertiser::OnCurrentOperationComplete() {

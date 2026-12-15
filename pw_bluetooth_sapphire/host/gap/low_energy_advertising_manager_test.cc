@@ -131,7 +131,9 @@ class FakeLowEnergyAdvertiser final : public hci::LowEnergyAdvertiser {
 
   void StopAdvertising(
       fit::function<void(hci::Result<>)> result_cb = nullptr) override {
-    StopAdvertisingInternal(std::move(result_cb));
+    if (!StopAdvertisingInternal(std::move(result_cb))) {
+      return;
+    }
   }
   void StopAdvertising(AdvertisementId adv_id,
                        fit::function<void(hci::Result<>)>) override {

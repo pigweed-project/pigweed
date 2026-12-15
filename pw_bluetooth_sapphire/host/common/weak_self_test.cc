@@ -126,6 +126,39 @@ TEST_F(WeakSelfTest, InvalidatePtrs) {
   EXPECT_DEATH_IF_SUPPORTED(ptr.get(), "destroyed");
 }
 
+TEST_F(WeakSelfTest, InvalidatePtrsBeforeGetWeakPtr) {
+  FunctionTester test(0xBA, dispatcher());
+  test.InvalidatePtrs();
+
+  auto ptr = test.GetWeakPtr();
+  EXPECT_FALSE(ptr.is_alive());
+  EXPECT_DEATH_IF_SUPPORTED(ptr.get(), "unassigned or invalidated");
+
+  int target = 0;
+  DynamicWeakManager<int> manager(&target);
+  EXPECT_FALSE(manager.HasWeakRef());
+  manager.InvalidateAll();
+  EXPECT_FALSE(manager.HasWeakRef());
+  std::optional<pw::IntrusivePtr<WeakRef>> ref = manager.GetWeakRef();
+  ASSERT_TRUE(ref.has_value());
+  EXPECT_EQ(*ref, nullptr);
+  EXPECT_FALSE(manager.HasWeakRef());
+}
+
+TEST_F(WeakSelfTest, InvalidatePtrsAfterGetWeakPtr) {
+  FunctionTester test(0xBA, dispatcher());
+  auto ptr1 = test.GetWeakPtr();
+  EXPECT_TRUE(ptr1.is_alive());
+
+  test.InvalidatePtrs();
+  EXPECT_FALSE(ptr1.is_alive());
+  EXPECT_DEATH_IF_SUPPORTED(ptr1.get(), "destroyed");
+
+  auto ptr2 = test.GetWeakPtr();
+  EXPECT_FALSE(ptr2.is_alive());
+  EXPECT_DEATH_IF_SUPPORTED(ptr2.get(), "unassigned or invalidated");
+}
+
 class StaticTester;
 
 class OnlyTwoStaticManager {

@@ -18,6 +18,7 @@
 #include <memory>
 
 #include "pw_async/dispatcher.h"
+#include "pw_bluetooth_sapphire/internal/host/common/weak_self.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/constants.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/advertising_handle_map.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/local_address_delegate.h"
@@ -350,14 +351,25 @@ class LowEnergyAdvertiser : public LocalAddressClient {
                                 ConnectionCallback connect_callback,
                                 StartAdvertisingInternalCallback callback);
 
-  // Unconditionally stop all advertising (all checks muts be performed in the
-  // methods that call this one).
-  void StopAdvertisingInternal(fit::function<void(Result<>)> result_cb);
+  // Unconditionally stop all advertising (all checks must be performed in the
+  // methods that call this one). Returns true if |this| is still alive after
+  // any synchronous callbacks or command cancellations, or false if |this| was
+  // destroyed or is being destroyed.
+  [[nodiscard]] bool StopAdvertisingInternal(
+      fit::function<void(Result<>)> result_cb);
 
-  // Unconditionally stop advertising (all checks muts be performed in the
-  // methods that call this one).
-  void StopAdvertisingInternal(AdvertisementId advertisement_id,
-                               fit::function<void(Result<>)> result_cb);
+  // Unconditionally stop advertising (all checks must be performed in the
+  // methods that call this one). Returns true if |this| is still alive after
+  // any synchronous callbacks, or false if |this| was destroyed or is being
+  // destroyed.
+  [[nodiscard]] bool StopAdvertisingInternal(
+      AdvertisementId advertisement_id,
+      fit::function<void(Result<>)> result_cb);
+
+  // Invalidates weak pointers to |this|. Subclass destructors should call this
+  // before calling StopAdvertising() so canceling in-flight commands does not
+  // invoke user callbacks or OnCurrentOperationComplete() mid-destruction.
+  void InvalidateWeakPtrs() { weak_self_.InvalidatePtrs(); }
 
   // Handle shared housekeeping tasks when an incoming connection is completed
   // (e.g. clean up internal state, call callbacks, etc)
@@ -410,7 +422,11 @@ class LowEnergyAdvertiser : public LocalAddressClient {
 
   uint16_t max_advertising_data_length_ = hci_spec::kMaxLEAdvertisingDataLength;
 
-  BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(LowEnergyAdvertiser);
+  // Keep this as the last member to make sure that all weak pointers are
+  // invalidated before other members get destroyed.
+  WeakSelf<LowEnergyAdvertiser> weak_self_{this};
+
+  BT_DISALLOW_COPY_ASSIGN_AND_MOVE(LowEnergyAdvertiser);
 };
 
 }  // namespace hci

@@ -14,6 +14,7 @@
 
 #include "pw_bluetooth_sapphire/internal/host/hci/low_energy_advertiser.h"
 
+#include "pw_bluetooth_sapphire/internal/host/hci-spec/vendor_protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/android_extended_low_energy_advertiser.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/extended_low_energy_advertiser.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/legacy_low_energy_advertiser.h"
@@ -1683,6 +1684,320 @@ TYPED_TEST(LowEnergyAdvertiserTest, ExtendedPdusReturnsErrorWhenNotSupported) {
   ASSERT_TRUE(status);
   ASSERT_TRUE(status->is_error());
   EXPECT_TRUE(status->error_value().is(HostError::kNotSupported));
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest, DestroyInStartAdvertisingSuccessCallback) {
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  std::optional<Result<AdvertisementId>> status;
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       nullptr,
+                                       [&](Result<AdvertisementId> result) {
+                                         status = result;
+                                         this->DestroyAdvertiser();
+                                       });
+  this->RunUntilIdle();
+
+  ASSERT_TRUE(status.has_value());
+  EXPECT_TRUE(status->is_ok());
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest, DestroyInStartAdvertisingErrorCallback) {
+  this->test_device()->SetDefaultResponseStatus(
+      pwemb::OpCode::LE_SET_ADVERTISING_PARAMETERS,
+      pwemb::StatusCode::COMMAND_DISALLOWED);
+  this->test_device()->SetDefaultResponseStatus(
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+      pwemb::StatusCode::COMMAND_DISALLOWED);
+  this->test_device()->SetDefaultAndroidResponseStatus(
+      hci_spec::vendor::android::kLEMultiAdvt,
+      hci_spec::vendor::android::kLEMultiAdvtSetAdvtParamSubopcode,
+      pw::bluetooth::emboss::StatusCode::COMMAND_DISALLOWED);
+
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  std::optional<Result<AdvertisementId>> status;
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       nullptr,
+                                       [&](Result<AdvertisementId> result) {
+                                         status = result;
+                                         this->DestroyAdvertiser();
+                                       });
+  this->RunUntilIdle();
+
+  ASSERT_TRUE(status.has_value());
+  EXPECT_TRUE(status->is_error());
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest,
+           DestroyInStartAdvertisingEnableErrorCallback) {
+  this->test_device()->SetDefaultResponseStatus(
+      pwemb::OpCode::LE_SET_ADVERTISING_ENABLE,
+      pwemb::StatusCode::COMMAND_DISALLOWED);
+  this->test_device()->SetDefaultResponseStatus(
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_ENABLE,
+      pwemb::StatusCode::COMMAND_DISALLOWED);
+  this->test_device()->SetDefaultAndroidResponseStatus(
+      hci_spec::vendor::android::kLEMultiAdvt,
+      hci_spec::vendor::android::kLEMultiAdvtEnableSubopcode,
+      pw::bluetooth::emboss::StatusCode::COMMAND_DISALLOWED);
+
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  std::optional<Result<AdvertisementId>> status;
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       nullptr,
+                                       [&](Result<AdvertisementId> result) {
+                                         status = result;
+                                         this->DestroyAdvertiser();
+                                       });
+  this->RunUntilIdle();
+
+  ASSERT_TRUE(status.has_value());
+  EXPECT_TRUE(status->is_error());
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest, DestroyInStopAdvertisingCallback) {
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       nullptr,
+                                       this->MakeExpectSuccessCallback());
+  this->RunUntilIdle();
+  auto start_status = this->TakeLastStatus();
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_ok());
+
+  std::optional<Result<>> stop_status;
+  this->advertiser()->StopAdvertising(start_status->value(),
+                                      [&](Result<> result) {
+                                        stop_status = result;
+                                        this->DestroyAdvertiser();
+                                      });
+  this->RunUntilIdle();
+
+  ASSERT_TRUE(stop_status.has_value());
+  EXPECT_TRUE(stop_status->is_ok());
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest, DestroyInStopAllAdvertisingCallback) {
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       nullptr,
+                                       this->MakeExpectSuccessCallback());
+  this->RunUntilIdle();
+  auto start_status = this->TakeLastStatus();
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_ok());
+
+  std::optional<Result<>> stop_status;
+  this->advertiser()->StopAdvertising([&](Result<> result) {
+    stop_status = result;
+    this->DestroyAdvertiser();
+  });
+  this->RunUntilIdle();
+
+  ASSERT_TRUE(stop_status.has_value());
+  EXPECT_TRUE(stop_status->is_ok());
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest, DestroyInCanceledStartAdvertisingCallback) {
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  std::optional<Result<AdvertisementId>> start_status;
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       nullptr,
+                                       [&](Result<AdvertisementId> result) {
+                                         start_status = result;
+                                         this->DestroyAdvertiser();
+                                       });
+
+  // Cancel the in-flight StartAdvertising synchronously via StopAdvertising().
+  this->advertiser()->StopAdvertising();
+
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_error());
+  EXPECT_EQ(Error(HostError::kCanceled), start_status->error_value());
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest, DestroyInStopAdvertisingWhenIdleCallback) {
+  std::optional<Result<>> stop_status;
+  this->advertiser()->StopAdvertising([&](Result<> result) {
+    stop_status = result;
+    this->DestroyAdvertiser();
+  });
+
+  ASSERT_TRUE(stop_status.has_value());
+  EXPECT_TRUE(stop_status->is_ok());
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest,
+           DestroyInStopAdvertisingRunCommandsFailureCallback) {
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       nullptr,
+                                       this->MakeExpectSuccessCallback());
+  this->RunUntilIdle();
+  auto start_status = this->TakeLastStatus();
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_ok());
+
+  // Destroying the transport causes SequentialCommandRunner::RunCommands() to
+  // fail synchronously.
+  this->DeleteTransport();
+
+  std::optional<Result<>> stop_status;
+  this->advertiser()->StopAdvertising(start_status->value(),
+                                      [&](Result<> result) {
+                                        stop_status = result;
+                                        this->DestroyAdvertiser();
+                                      });
+
+  ASSERT_TRUE(stop_status.has_value());
+  ASSERT_TRUE(stop_status->is_error());
+  EXPECT_EQ(Error(HostError::kFailed), stop_status->error_value());
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest,
+           DestroyWhileStartAdvertisingInFlightDoesNotInvokeCallback) {
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  bool cb_called = false;
+  this->advertiser()->StartAdvertising(
+      kPublicAddress, ad, scan_data, options, nullptr, [&](auto) {
+        cb_called = true;
+      });
+
+  this->DestroyAdvertiser();
+  this->RunUntilIdle();
+
+  EXPECT_FALSE(cb_called);
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TYPED_TEST(LowEnergyAdvertiserTest, StopAllClearsQueuedStartBeforeCancel) {
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       nullptr,
+                                       this->MakeExpectSuccessCallback());
+  this->RunUntilIdle();
+  auto start_status = this->TakeLastStatus();
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_ok());
+
+  // Start stopping so hci_cmd_runner is busy, queue a StartAdvertising behind
+  // it, then cancel everything via StopAdvertising().
+  this->advertiser()->StopAdvertising(start_status->value());
+
+  bool queued_start_called = false;
+  this->advertiser()->StartAdvertising(
+      kPublicAddress, ad, scan_data, options, nullptr, [&](auto) {
+        queued_start_called = true;
+      });
+
+  this->advertiser()->StopAdvertising();
+  this->RunUntilIdle();
+
+  EXPECT_FALSE(queued_start_called);
+  EXPECT_FALSE(this->advertiser()->IsAdvertising());
 }
 
 }  // namespace

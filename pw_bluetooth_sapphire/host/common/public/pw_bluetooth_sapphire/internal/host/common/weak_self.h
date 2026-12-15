@@ -135,7 +135,14 @@ class DynamicWeakManager {
 
   ~DynamicWeakManager() { InvalidateAll(); }
 
+  // Returns the shared WeakRef for the managed object, lazily allocating one if
+  // needed. Once invalidated, returns an engaged std::optional holding a null
+  // IntrusivePtr (rather than std::nullopt, which WeakSelf::GetWeakPtr() treats
+  // as an unavailable or exhausted ref).
   std::optional<pw::IntrusivePtr<RefType>> GetWeakRef() {
+    if (self_ptr_ == nullptr) {
+      return pw::IntrusivePtr<RefType>(nullptr);
+    }
     if (weak_ptr_ref_ == nullptr) {
       weak_ptr_ref_ = pw::IntrusivePtr<RefType>(new RefType(self_ptr_));
     }
@@ -146,6 +153,7 @@ class DynamicWeakManager {
     if (weak_ptr_ref_) {
       weak_ptr_ref_->maybe_unset(self_ptr_);
     }
+    self_ptr_ = nullptr;
   }
 
   bool HasWeakRef() const { return weak_ptr_ref_ != nullptr; }
@@ -177,7 +185,7 @@ class WeakPtr {
 
   bool is_alive() const { return ptr_ && ptr_->is_alive(); }
   T& get() const {
-    PW_CHECK(ptr_, "tried to get never-assigned weak pointer");
+    PW_CHECK(ptr_, "tried to get unassigned or invalidated weak pointer");
     return *static_cast<T*>(ptr_->get());
   }
 
@@ -256,9 +264,9 @@ class WeakSelf {
   using WeakPtr = WeakPtr<T, WeakPtrManager>;
 
   // Invalidates all the WeakPtrs that have been vended before now (they will
-  // return false for is_alive) and prevents any new pointers from being vended.
-  // This is effectively the same as calling the destructor, but can be done
-  // early.
+  // return false for is_alive) and causes any subsequent GetWeakPtr() calls to
+  // return dead WeakPtrs (with is_alive() == false). This is effectively the
+  // same as calling the destructor, but can be done early.
   void InvalidatePtrs() { manager_.InvalidateAll(); }
 
   WeakPtr GetWeakPtr() {

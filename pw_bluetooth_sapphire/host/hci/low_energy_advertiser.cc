@@ -307,12 +307,15 @@ void LowEnergyAdvertiser::StartAdvertisingInternal(
   // setup HCI commands in the result callback here. SequentialCommandRunner
   // doesn't allow enqueuing commands within a callback (during a run).
   hci_cmd_runner_->RunCommands(
-      [this,
+      [self = weak_self_.GetWeakPtr(),
        advertisement_id = set_adv_params->advertisement_id,
        address,
        options,
        result_cb = std::move(result_callback),
        connect_cb = std::move(connect_callback)](hci::Result<> result) mutable {
+        if (!self.is_alive()) {
+          return;
+        }
         if (bt_is_error(
                 result,
                 WARN,
@@ -322,15 +325,17 @@ void LowEnergyAdvertiser::StartAdvertisingInternal(
                 bt_str(advertisement_id))) {
           result_cb(fit::error(std::make_tuple(
               result.error_value(), std::optional(advertisement_id))));
-          OnCurrentOperationComplete();
+          if (self.is_alive()) {
+            self->OnCurrentOperationComplete();
+          }
           return;
         }
 
-        StartAdvertisingInternalStep2(advertisement_id,
-                                      address,
-                                      options,
-                                      std::move(connect_cb),
-                                      std::move(result_cb));
+        self->StartAdvertisingInternalStep2(advertisement_id,
+                                            address,
+                                            options,
+                                            std::move(connect_cb),
+                                            std::move(result_cb));
       });
 }
 
@@ -365,28 +370,34 @@ void LowEnergyAdvertiser::StartAdvertisingInternalStep2(
   hci_cmd_runner_->QueueCommand(enable_packet);
 
   staged_parameters_.reset();
-  hci_cmd_runner_->RunCommands([this,
-                                advertisement_id,
-                                result_cb = std::move(result_callback),
-                                connect_cb = std::move(connect_callback)](
-                                   Result<> result) mutable {
-    if (bt_is_error(result,
-                    WARN,
-                    "hci-le",
-                    "failed to start advertising for %s",
-                    bt_str(advertisement_id))) {
-      result_cb(fit::error(std::make_tuple(result.error_value(),
-                                           std::optional(advertisement_id))));
-    } else {
-      bt_log(INFO,
-             "hci-le",
-             "advertising enabled for %s",
-             bt_str(advertisement_id));
-      connection_callbacks_.emplace(advertisement_id, std::move(connect_cb));
-      result_cb(fit::ok(advertisement_id));
-    }
-    OnCurrentOperationComplete();
-  });
+  hci_cmd_runner_->RunCommands(
+      [self = weak_self_.GetWeakPtr(),
+       advertisement_id,
+       result_cb = std::move(result_callback),
+       connect_cb = std::move(connect_callback)](Result<> result) mutable {
+        if (!self.is_alive()) {
+          return;
+        }
+        if (bt_is_error(result,
+                        WARN,
+                        "hci-le",
+                        "failed to start advertising for %s",
+                        bt_str(advertisement_id))) {
+          result_cb(fit::error(std::make_tuple(
+              result.error_value(), std::optional(advertisement_id))));
+        } else {
+          bt_log(INFO,
+                 "hci-le",
+                 "advertising enabled for %s",
+                 bt_str(advertisement_id));
+          self->connection_callbacks_.emplace(advertisement_id,
+                                              std::move(connect_cb));
+          result_cb(fit::ok(advertisement_id));
+        }
+        if (self.is_alive()) {
+          self->OnCurrentOperationComplete();
+        }
+      });
 }
 
 // We have StopAdvertising(address) so one would naturally think to implement
@@ -397,10 +408,15 @@ void LowEnergyAdvertiser::StartAdvertisingInternalStep2(
 // new ones. Called in quick succession, StopAdvertising(address) won't have a
 // chance to finish its previous HCI commands before being cancelled. Instead,
 // we must enqueue them all at once and then run them together.
-void LowEnergyAdvertiser::StopAdvertisingInternal(
+bool LowEnergyAdvertiser::StopAdvertisingInternal(
     fit::function<void(Result<>)> result_cb) {
+  auto self = weak_self_.GetWeakPtr();
+  const bool was_alive = self.is_alive();
   if (!hci_cmd_runner_->IsReady()) {
     hci_cmd_runner_->Cancel();
+    if (was_alive && !self.is_alive()) {
+      return false;
+    }
   }
 
   for (auto itr = connection_callbacks_.begin();
@@ -421,25 +437,32 @@ void LowEnergyAdvertiser::StopAdvertisingInternal(
 
   if (hci_cmd_runner_->HasQueuedCommands()) {
     hci_cmd_runner_->RunCommands(
-        [this, cb = std::move(result_cb)](hci::Result<> result) {
+        [self, cb = std::move(result_cb)](hci::Result<> result) {
+          if (!self.is_alive()) {
+            return;
+          }
           bt_log(INFO, "hci-le", "advertising stopped: %s", bt_str(result));
           if (cb) {
             cb(result);
           }
-          OnCurrentOperationComplete();
+          if (self.is_alive()) {
+            self->OnCurrentOperationComplete();
+          }
         });
   } else if (result_cb) {
     result_cb(fit::ok());
   }
+  return self.is_alive();
 }
 
-void LowEnergyAdvertiser::StopAdvertisingInternal(
+bool LowEnergyAdvertiser::StopAdvertisingInternal(
     AdvertisementId advertisement_id, fit::function<void(Result<>)> result_cb) {
+  auto self = weak_self_.GetWeakPtr();
   if (!IsAdvertising(advertisement_id)) {
     if (result_cb) {
       result_cb(ToResult(HostError::kFailed));
     }
-    return;
+    return self.is_alive();
   }
 
   bool success = EnqueueStopAdvertisingCommands(advertisement_id);
@@ -451,11 +474,16 @@ void LowEnergyAdvertiser::StopAdvertisingInternal(
     if (result_cb) {
       result_cb(ToResult(HostError::kInvalidParameters));
     }
-    return;
+    return self.is_alive();
   }
 
+  connection_callbacks_.erase(advertisement_id);
+
   hci_cmd_runner_->RunCommands(
-      [this, advertisement_id, cb = std::move(result_cb)](Result<> result) {
+      [self, advertisement_id, cb = std::move(result_cb)](Result<> result) {
+        if (!self.is_alive()) {
+          return;
+        }
         bt_log(INFO,
                "hci-le",
                "advertising stopped for %s: %s",
@@ -464,10 +492,11 @@ void LowEnergyAdvertiser::StopAdvertisingInternal(
         if (cb) {
           cb(result);
         }
-        OnCurrentOperationComplete();
+        if (self.is_alive()) {
+          self->OnCurrentOperationComplete();
+        }
       });
-
-  connection_callbacks_.erase(advertisement_id);
+  return self.is_alive();
 }
 
 bool LowEnergyAdvertiser::EnqueueStopAdvertisingCommands(

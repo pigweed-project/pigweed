@@ -14,6 +14,7 @@
 
 #pragma once
 #include "pw_async/dispatcher.h"
+#include "pw_bluetooth_sapphire/internal/host/common/weak_self.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/advertising_handle_map.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/low_energy_advertiser.h"
 
@@ -118,7 +119,11 @@ class LegacyLowEnergyAdvertiser final : public LowEnergyAdvertiser {
   AdvertisementId::value_t next_advertisement_id_ = 1;
   std::queue<fit::closure> op_queue_;
 
-  BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(LegacyLowEnergyAdvertiser);
+  // Keep this as the last member to make sure that all weak pointers are
+  // invalidated before other members get destroyed.
+  WeakSelf<LegacyLowEnergyAdvertiser> weak_self_{this};
+
+  BT_DISALLOW_COPY_ASSIGN_AND_MOVE(LegacyLowEnergyAdvertiser);
 };
 
 }  // namespace bt::hci

@@ -36,6 +36,8 @@ ExtendedLowEnergyAdvertiser::ExtendedLowEnergyAdvertiser(
 }
 
 ExtendedLowEnergyAdvertiser::~ExtendedLowEnergyAdvertiser() {
+  InvalidateWeakPtrs();
+
   // This object is probably being destroyed because the stack is shutting down,
   // in which case the HCI layer may have already been destroyed.
   if (!hci().is_alive() || !hci()->command_channel()) {
@@ -592,13 +594,11 @@ void ExtendedLowEnergyAdvertiser::StartAdvertising(
 
 void ExtendedLowEnergyAdvertiser::StopAdvertising(
     fit::function<void(Result<>)> result_cb) {
-  StopAdvertisingInternal(std::move(result_cb));
+  op_queue_ = {};
+  if (!StopAdvertisingInternal(std::move(result_cb))) {
+    return;
+  }
   advertising_handle_map_.Clear();
-
-  // std::queue doesn't have a clear method so we have to resort to this
-  // tomfoolery :(
-  decltype(op_queue_) empty;
-  std::swap(op_queue_, empty);
 }
 
 void ExtendedLowEnergyAdvertiser::StopAdvertising(
@@ -618,7 +618,9 @@ void ExtendedLowEnergyAdvertiser::StopAdvertising(
     return;
   }
 
-  StopAdvertisingInternal(advertisement_id, std::move(result_cb));
+  if (!StopAdvertisingInternal(advertisement_id, std::move(result_cb))) {
+    return;
+  }
   advertising_handle_map_.Erase(advertisement_id);
 }
 

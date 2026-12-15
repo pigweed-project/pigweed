@@ -14,6 +14,8 @@
 
 #include "pw_bluetooth_sapphire/internal/host/hci/legacy_low_energy_advertiser.h"
 
+#include <lib/fit/defer.h>
+
 #include "pw_bluetooth_sapphire/internal/host/common/advertising_data.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
 #include "pw_bluetooth_sapphire/internal/host/common/macros.h"
@@ -73,6 +75,8 @@ class LegacyLowEnergyAdvertiserTest : public TestingBase {
   }
 
   LegacyLowEnergyAdvertiser* advertiser() const { return advertiser_.get(); }
+
+  void DestroyAdvertiser() { advertiser_.reset(); }
 
   ResultFunction<AdvertisementId> MakeExpectSuccessCallback() {
     return [this](Result<AdvertisementId> status) {
@@ -576,7 +580,7 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartAdvertisingReadScanRspTxPowerFails) {
 
   // Simulate failure for Read TX Power operation.
   test_device()->SetDefaultResponseStatus(
-      hci_spec::kLEReadAdvertisingChannelTxPower,
+      pwemb::OpCode::LE_READ_ADVERTISING_CHANNEL_TX_POWER,
       pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE);
 
   advertiser()->StartAdvertising(kRandomAddress,
@@ -608,7 +612,7 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartAdvertisingReadTxPowerFails) {
 
   // Simulate failure for Read TX Power operation.
   test_device()->SetDefaultResponseStatus(
-      hci_spec::kLEReadAdvertisingChannelTxPower,
+      pwemb::OpCode::LE_READ_ADVERTISING_CHANNEL_TX_POWER,
       pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE);
 
   advertiser()->StartAdvertising(kRandomAddress,
@@ -758,6 +762,510 @@ TEST_F(LegacyLowEnergyAdvertiserTest, StartAndStopSendsEnableCommandTwiceOnly) {
   expected_enables = {true, false};
   EXPECT_EQ(test_device()->legacy_advertising_state().enable_history,
             expected_enables);
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest, DestroyWhileTxPowerReadInFlight) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data = GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  test_device()->set_tx_power_level_read_response_flag(/*respond=*/false);
+  bool cb_called = false;
+  advertiser()->StartAdvertising(
+      kPublicAddress, ad, scan_data, options, nullptr, [&](auto) {
+        cb_called = true;
+      });
+  RunUntilIdle();
+
+  DestroyAdvertiser();
+
+  // Controller responds to TX power read after advertiser destruction; weak
+  // pointer prevents use-after-free and no advertising commands are sent.
+  test_device()->set_tx_power_level_read_response_flag(/*respond=*/true);
+  test_device()->OnLEReadAdvertisingChannelTxPower();
+  RunUntilIdle();
+
+  EXPECT_FALSE(cb_called);
+  EXPECT_FALSE(test_device()->legacy_advertising_state().enabled);
+  EXPECT_TRUE(test_device()->legacy_advertising_state().enable_history.empty());
+  EXPECT_EQ(FakeController::ExtendedOperationType::kUnknown,
+            test_device()->advertising_procedure());
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest, DestroyInTxPowerReadFailureCallback) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  test_device()->SetDefaultResponseStatus(
+      pwemb::OpCode::LE_READ_ADVERTISING_CHANNEL_TX_POWER,
+      pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE);
+
+  std::optional<Result<AdvertisementId>> status;
+  advertiser()->StartAdvertising(kPublicAddress,
+                                 ad,
+                                 scan_data,
+                                 options,
+                                 nullptr,
+                                 [&](Result<AdvertisementId> result) {
+                                   status = result;
+                                   DestroyAdvertiser();
+                                 });
+  RunUntilIdle();
+
+  ASSERT_TRUE(status.has_value());
+  EXPECT_TRUE(status->is_error());
+  EXPECT_FALSE(advertiser());
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest, StopWhileTxPowerReadInFlight) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  test_device()->set_tx_power_level_read_response_flag(/*respond=*/false);
+  bool cb_called = false;
+  advertiser()->StartAdvertising(
+      kPublicAddress, ad, scan_data, options, nullptr, [&](auto) {
+        cb_called = true;
+      });
+  RunUntilIdle();
+
+  advertiser()->StopAdvertising();
+  RunUntilIdle();
+
+  // Controller replies to the canceled TX power read; callback should ignore
+  // it cleanly without crashing or starting advertising.
+  test_device()->set_tx_power_level_read_response_flag(/*respond=*/true);
+  test_device()->OnLEReadAdvertisingChannelTxPower();
+  RunUntilIdle();
+
+  EXPECT_FALSE(cb_called);
+  EXPECT_FALSE(advertiser()->IsAdvertising());
+  EXPECT_FALSE(test_device()->legacy_advertising_state().enabled);
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest,
+       StopThenStartWithTxPowerWhileTxPowerReadInFlight) {
+  AdvertisingData first_ad = GetExampleData();
+  AdvertisingData second_ad;
+  EXPECT_TRUE(second_ad.SetLocalName("second"));
+  AdvertisingData scan_data;
+
+  const AdvertisingIntervalRange first_interval = kTestInterval;
+  AdvertisingOptions first_options(first_interval,
+                                   kDefaultNoAdvFlags,
+                                   /*extended_pdu=*/false,
+                                   /*anonymous=*/false,
+                                   /*include_adv_tx_power_level=*/true,
+                                   /*include_scan_rsp_tx_power_level=*/false);
+  const AdvertisingIntervalRange second_interval(kTestInterval.min() + 1,
+                                                 kTestInterval.max() - 1);
+  AdvertisingOptions second_options(second_interval,
+                                    kDefaultNoAdvFlags,
+                                    /*extended_pdu=*/false,
+                                    /*anonymous=*/false,
+                                    /*include_adv_tx_power_level=*/true,
+                                    /*include_scan_rsp_tx_power_level=*/false);
+
+  test_device()->set_tx_power_level_read_response_flag(/*respond=*/false);
+  bool first_cb_called = false;
+  advertiser()->StartAdvertising(
+      kPublicAddress, first_ad, scan_data, first_options, nullptr, [&](auto) {
+        first_cb_called = true;
+      });
+  RunUntilIdle();
+
+  // Cancel the first request while its TX power read is still pending, then
+  // immediately start a second request that also asks for TX power. Because
+  // CommandChannel serializes commands with the same opcode, the second TX
+  // power read remains queued until the first completes.
+  advertiser()->StopAdvertising();
+
+  std::optional<Result<AdvertisementId>> second_result;
+  advertiser()->StartAdvertising(
+      kPublicAddress,
+      second_ad,
+      scan_data,
+      second_options,
+      nullptr,
+      [&](Result<AdvertisementId> result) { second_result = result; });
+  RunUntilIdle();
+
+  // Complete the first (canceled) TX power read; once it completes,
+  // CommandChannel dispatches the queued second read and FakeController replies
+  // to it. The first callback must ignore the canceled request without crashing
+  // or consuming the second request's staged_params_.
+  test_device()->set_tx_power_level_read_response_flag(/*respond=*/true);
+  test_device()->OnLEReadAdvertisingChannelTxPower();
+  RunUntilIdle();
+
+  EXPECT_FALSE(first_cb_called);
+  ASSERT_TRUE(second_result.has_value());
+  EXPECT_TRUE(second_result->is_ok());
+  EXPECT_TRUE(advertiser()->IsAdvertising());
+  EXPECT_TRUE(test_device()->legacy_advertising_state().enabled);
+  EXPECT_EQ(second_interval.min(),
+            test_device()->legacy_advertising_state().interval_min);
+  EXPECT_EQ(second_interval.max(),
+            test_device()->legacy_advertising_state().interval_max);
+
+  second_ad.SetTxPower(0x9);
+  DynamicByteBuffer expected_ad(
+      second_ad.CalculateBlockSize(/*include_flags=*/true));
+  second_ad.WriteBlock(&expected_ad, kDefaultNoAdvFlags);
+  EXPECT_TRUE(ContainersEqual(
+      test_device()->legacy_advertising_state().advertised_view(),
+      expected_ad));
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest,
+       StopThenStartWithoutTxPowerWhileTxPowerReadInFlight) {
+  AdvertisingData first_ad = GetExampleData();
+  AdvertisingData second_ad;
+  EXPECT_TRUE(second_ad.SetLocalName("second"));
+  AdvertisingData scan_data;
+
+  const AdvertisingIntervalRange first_interval = kTestInterval;
+  AdvertisingOptions first_options(first_interval,
+                                   kDefaultNoAdvFlags,
+                                   /*extended_pdu=*/false,
+                                   /*anonymous=*/false,
+                                   /*include_adv_tx_power_level=*/true,
+                                   /*include_scan_rsp_tx_power_level=*/false);
+  const AdvertisingIntervalRange second_interval(kTestInterval.min() + 1,
+                                                 kTestInterval.max() - 1);
+  AdvertisingOptions second_options(second_interval,
+                                    kDefaultNoAdvFlags,
+                                    /*extended_pdu=*/false,
+                                    /*anonymous=*/false,
+                                    /*include_adv_tx_power_level=*/false,
+                                    /*include_scan_rsp_tx_power_level=*/false);
+
+  test_device()->set_tx_power_level_read_response_flag(/*respond=*/false);
+  bool first_cb_called = false;
+  advertiser()->StartAdvertising(
+      kPublicAddress, first_ad, scan_data, first_options, nullptr, [&](auto) {
+        first_cb_called = true;
+      });
+  RunUntilIdle();
+
+  // Hold the SetAdvertisingParameters response so the second request's
+  // SequentialCommandRunner is actively running when the first (canceled)
+  // TX power read finishes.
+  fit::closure resume_set_params;
+  test_device()->pause_responses_for_opcode(
+      static_cast<hci_spec::OpCode>(
+          pwemb::OpCode::LE_SET_ADVERTISING_PARAMETERS),
+      [&resume_set_params](fit::closure resume) {
+        resume_set_params = std::move(resume);
+      });
+  auto clear_pause = fit::defer([this] {
+    test_device()->clear_pause_listener_for_opcode(
+        static_cast<hci_spec::OpCode>(
+            pwemb::OpCode::LE_SET_ADVERTISING_PARAMETERS));
+  });
+
+  advertiser()->StopAdvertising();
+
+  std::optional<Result<AdvertisementId>> second_result;
+  advertiser()->StartAdvertising(
+      kPublicAddress,
+      second_ad,
+      scan_data,
+      second_options,
+      nullptr,
+      [&](Result<AdvertisementId> result) { second_result = result; });
+  RunUntilIdle();
+  ASSERT_FALSE(second_result.has_value());
+
+  // Deliver the stale TX power read while the second start is still in flight;
+  // it must be ignored without re-entering StartAdvertisingInternal.
+  test_device()->set_tx_power_level_read_response_flag(/*respond=*/true);
+  test_device()->OnLEReadAdvertisingChannelTxPower();
+  RunUntilIdle();
+
+  EXPECT_FALSE(first_cb_called);
+  ASSERT_TRUE(resume_set_params);
+  resume_set_params();
+  RunUntilIdle();
+
+  EXPECT_FALSE(first_cb_called);
+  ASSERT_TRUE(second_result.has_value());
+  EXPECT_TRUE(second_result->is_ok());
+  EXPECT_TRUE(advertiser()->IsAdvertising());
+  EXPECT_TRUE(test_device()->legacy_advertising_state().enabled);
+  EXPECT_EQ(second_interval.min(),
+            test_device()->legacy_advertising_state().interval_min);
+  EXPECT_EQ(second_interval.max(),
+            test_device()->legacy_advertising_state().interval_max);
+
+  DynamicByteBuffer expected_ad(
+      second_ad.CalculateBlockSize(/*include_flags=*/true));
+  second_ad.WriteBlock(&expected_ad, kDefaultNoAdvFlags);
+  EXPECT_TRUE(ContainersEqual(
+      test_device()->legacy_advertising_state().advertised_view(),
+      expected_ad));
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest,
+       DestroyInStartAdvertisingWithTxPowerSuccessCallback) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  std::optional<Result<AdvertisementId>> status;
+  advertiser()->StartAdvertising(kPublicAddress,
+                                 ad,
+                                 scan_data,
+                                 options,
+                                 nullptr,
+                                 [&](Result<AdvertisementId> result) {
+                                   status = result;
+                                   DestroyAdvertiser();
+                                 });
+  RunUntilIdle();
+
+  ASSERT_TRUE(status.has_value());
+  EXPECT_TRUE(status->is_ok());
+  EXPECT_FALSE(advertiser());
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest,
+       TxPowerSendCommandFailureReportsErrorAndResetsState) {
+  transport()->command_channel()->DeactivateForTesting();
+
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  std::optional<Result<AdvertisementId>> status;
+  advertiser()->StartAdvertising(
+      kPublicAddress,
+      ad,
+      scan_data,
+      options,
+      nullptr,
+      [&](Result<AdvertisementId> result) { status = result; });
+
+  ASSERT_TRUE(status.has_value());
+  ASSERT_TRUE(status->is_error());
+  EXPECT_EQ(Error(HostError::kFailed), status->error_value());
+  EXPECT_FALSE(advertiser()->IsAdvertising());
+  EXPECT_TRUE(advertiser()->AllowsRandomAddressChange());
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest,
+       DestroyInTxPowerSendCommandFailureCallback) {
+  transport()->command_channel()->DeactivateForTesting();
+
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  std::optional<Result<AdvertisementId>> status;
+  advertiser()->StartAdvertising(kPublicAddress,
+                                 ad,
+                                 scan_data,
+                                 options,
+                                 nullptr,
+                                 [&](Result<AdvertisementId> result) {
+                                   status = result;
+                                   DestroyAdvertiser();
+                                 });
+
+  ASSERT_TRUE(status.has_value());
+  ASSERT_TRUE(status->is_error());
+  EXPECT_EQ(Error(HostError::kFailed), status->error_value());
+  EXPECT_FALSE(advertiser());
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest, TxPowerReadErrorDrainsOpQueue) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions plain_options(kTestInterval,
+                                   kDefaultNoAdvFlags,
+                                   /*extended_pdu=*/false,
+                                   /*anonymous=*/false,
+                                   /*include_adv_tx_power_level=*/false,
+                                   /*include_scan_rsp_tx_power_level=*/false);
+  AdvertisingOptions tx_power_options(
+      kTestInterval,
+      kDefaultNoAdvFlags,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/true,
+      /*include_scan_rsp_tx_power_level=*/false);
+
+  // Start advertising so a subsequent StopAdvertising occupies hci_cmd_runner.
+  advertiser()->StartAdvertising(kPublicAddress,
+                                 ad,
+                                 scan_data,
+                                 plain_options,
+                                 nullptr,
+                                 MakeExpectSuccessCallback());
+  RunUntilIdle();
+  auto start_status = last_status();
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_ok());
+
+  test_device()->SetDefaultResponseStatus(
+      pwemb::OpCode::LE_READ_ADVERTISING_CHANNEL_TX_POWER,
+      pwemb::StatusCode::HARDWARE_FAILURE);
+
+  // StopAdvertising occupies hci_cmd_runner until RunUntilIdle(), so both
+  // StartAdvertising calls below are queued in op_queue_.
+  advertiser()->StopAdvertising(start_status->value());
+
+  std::optional<Result<AdvertisementId>> first_queued_status;
+  advertiser()->StartAdvertising(
+      kPublicAddress,
+      ad,
+      scan_data,
+      tx_power_options,
+      nullptr,
+      [&](Result<AdvertisementId> result) { first_queued_status = result; });
+
+  std::optional<Result<AdvertisementId>> second_queued_status;
+  advertiser()->StartAdvertising(
+      kPublicAddress,
+      ad,
+      scan_data,
+      plain_options,
+      nullptr,
+      [&](Result<AdvertisementId> result) { second_queued_status = result; });
+
+  RunUntilIdle();
+
+  ASSERT_TRUE(first_queued_status.has_value());
+  EXPECT_TRUE(first_queued_status->is_error());
+  ASSERT_TRUE(second_queued_status.has_value());
+  EXPECT_TRUE(second_queued_status->is_ok());
+  EXPECT_TRUE(advertiser()->IsAdvertising());
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest, TxPowerSendCommandFailureDrainsOpQueue) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions plain_options(kTestInterval,
+                                   kDefaultNoAdvFlags,
+                                   /*extended_pdu=*/false,
+                                   /*anonymous=*/false,
+                                   /*include_adv_tx_power_level=*/false,
+                                   /*include_scan_rsp_tx_power_level=*/false);
+  AdvertisingOptions tx_power_options(
+      kTestInterval,
+      kDefaultNoAdvFlags,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/true,
+      /*include_scan_rsp_tx_power_level=*/false);
+
+  advertiser()->StartAdvertising(kPublicAddress,
+                                 ad,
+                                 scan_data,
+                                 plain_options,
+                                 nullptr,
+                                 MakeExpectSuccessCallback());
+  RunUntilIdle();
+  auto start_status = last_status();
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_ok());
+
+  // When StopAdvertising completes, deactivate CommandChannel inside its
+  // callback so it is inactive right before OnCurrentOperationComplete() pops
+  // the queued StartAdvertising operations.
+  advertiser()->StopAdvertising(start_status->value(), [&](Result<> result) {
+    EXPECT_TRUE(result.is_ok());
+    transport()->command_channel()->DeactivateForTesting();
+  });
+
+  std::optional<Result<AdvertisementId>> first_queued_status;
+  advertiser()->StartAdvertising(
+      kPublicAddress,
+      ad,
+      scan_data,
+      tx_power_options,
+      nullptr,
+      [&](Result<AdvertisementId> result) { first_queued_status = result; });
+
+  std::optional<Result<AdvertisementId>> second_queued_status;
+  advertiser()->StartAdvertising(
+      kPublicAddress,
+      ad,
+      scan_data,
+      plain_options,
+      nullptr,
+      [&](Result<AdvertisementId> result) { second_queued_status = result; });
+
+  RunUntilIdle();
+
+  ASSERT_TRUE(first_queued_status.has_value());
+  ASSERT_TRUE(first_queued_status->is_error());
+  EXPECT_EQ(Error(HostError::kFailed), first_queued_status->error_value());
+  ASSERT_TRUE(second_queued_status.has_value());
+  EXPECT_TRUE(second_queued_status->is_error());
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest,
+       DestroyInCanceledStartCallbackFromStopById) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  std::optional<Result<AdvertisementId>> start_status;
+  advertiser()->StartAdvertising(kPublicAddress,
+                                 ad,
+                                 scan_data,
+                                 options,
+                                 nullptr,
+                                 [&](Result<AdvertisementId> result) {
+                                   start_status = result;
+                                   DestroyAdvertiser();
+                                 });
+
+  // Cancel the in-flight StartAdvertising by ID before RunUntilIdle().
+  advertiser()->StopAdvertising(AdvertisementId(1));
+
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_error());
+  EXPECT_EQ(Error(HostError::kCanceled), start_status->error_value());
+  EXPECT_FALSE(advertiser());
 }
 
 }  // namespace

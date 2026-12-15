@@ -157,7 +157,7 @@ class AndroidExtendedLowEnergyAdvertiser final
 
   inspect::Node node_;
 
-  BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(AndroidExtendedLowEnergyAdvertiser);
+  BT_DISALLOW_COPY_ASSIGN_AND_MOVE(AndroidExtendedLowEnergyAdvertiser);
 };
 
 }  // namespace bt::hci

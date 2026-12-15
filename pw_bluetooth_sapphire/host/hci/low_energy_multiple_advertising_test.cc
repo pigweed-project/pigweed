@@ -89,6 +89,8 @@ class LowEnergyMultipleAdvertisingTest : public TestingBase {
 
   T* advertiser() const { return advertiser_.get(); }
 
+  void DestroyAdvertiser() { advertiser_.reset(); }
+
   ResultFunction<AdvertisementId> MakeExpectSuccessCallback() {
     return [this](Result<AdvertisementId> status) {
       last_status_ = status;
@@ -1227,6 +1229,72 @@ TEST_F(AndroidLowEnergyMultipleAdvertisingTest,
 
   this->test_device()->clear_pause_listener_for_opcode(
       hci_spec::kLEReadAdvertisingChannelTxPower);
+}
+
+TEST_F(AndroidLowEnergyMultipleAdvertisingTest,
+       DestroyInPendingStartCanceledCallback) {
+  this->test_device()->set_num_supported_advertising_sets(1);
+
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*init_extended_pdu=*/false,
+                             /*init_anonymous=*/false,
+                             /*init_include_adv_tx_power_level=*/true,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
+
+  this->test_device()->set_tx_power_level_read_response_flag(/*respond=*/false);
+
+  std::optional<Result<AdvertisementId>> start_status;
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       /*connect_callback=*/nullptr,
+                                       [&](Result<AdvertisementId> result) {
+                                         start_status = result;
+                                         this->DestroyAdvertiser();
+                                       });
+  this->RunUntilIdle();
+  ASSERT_FALSE(start_status.has_value());
+
+  // Stopping all advertising cancels pending TX power reads synchronously.
+  this->advertiser()->StopAdvertising();
+
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_error());
+  EXPECT_EQ(Error(HostError::kCanceled), start_status->error_value());
+  EXPECT_EQ(nullptr, this->advertiser());
+}
+
+TEST_F(AndroidLowEnergyMultipleAdvertisingTest,
+       DestroyWhileInitialTxPowerReadInFlight) {
+  this->test_device()->set_num_supported_advertising_sets(1);
+
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData scan_data = this->GetExampleData();
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*init_extended_pdu=*/false,
+                             /*init_anonymous=*/false,
+                             /*init_include_adv_tx_power_level=*/true,
+                             /*init_include_scan_rsp_tx_power_level=*/false);
+
+  bool cb_called = false;
+  this->advertiser()->StartAdvertising(kPublicAddress,
+                                       ad,
+                                       scan_data,
+                                       options,
+                                       /*connect_callback=*/nullptr,
+                                       [&](auto) { cb_called = true; });
+
+  this->DestroyAdvertiser();
+  EXPECT_FALSE(cb_called);
+
+  this->RunUntilIdle();
+  EXPECT_FALSE(cb_called);
+  EXPECT_EQ(nullptr, this->advertiser());
 }
 
 }  // namespace

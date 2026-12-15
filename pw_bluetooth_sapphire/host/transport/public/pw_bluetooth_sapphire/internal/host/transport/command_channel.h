@@ -269,6 +269,10 @@ class CommandChannel final {
   void AttachInspect(inspect::Node& parent,
                      const std::string& name = kInspectNodeName);
 
+  // Deactivates the CommandChannel so subsequent SendCommand calls fail
+  // synchronously.
+  void DeactivateForTesting() { active_ = false; }
+
   using WeakPtr = WeakSelf<CommandChannel>::WeakPtr;
   WeakPtr GetWeakPtr() { return weak_ptr_factory_.GetWeakPtr(); }
 
