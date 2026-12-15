@@ -248,6 +248,7 @@ go_test(
         "//:.agents/skills/ghish/SKILL.md",
         "//:.agents/skills/manual-cli-test/SKILL.md",
         "//:.agents/skills/worktree/SKILL.md",
+        "//:.ghish.toml",
         "//:AGENTS.md",
         "//pw_ghish/worktree:srcs",
     ],

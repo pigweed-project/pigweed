@@ -324,3 +324,21 @@ func TestConfig_PreSeededAndConcurrentLoad(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestRootGhishTOML_Valid(t *testing.T) {
+	rootTOMLPath := filepath.Join("..", ".ghish.toml")
+	data, err := os.ReadFile(rootTOMLPath)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%q): %v", rootTOMLPath, err)
+	}
+	dst := DefaultProjectConfig()
+	if err := applyTOMLFile(rootTOMLPath, string(data), scopeRepo, dst); err != nil {
+		t.Fatalf("root .ghish.toml applyTOMLFile failed: %v", err)
+	}
+	if err := dst.Validate(); err != nil {
+		t.Fatalf("root .ghish.toml Validate failed: %v", err)
+	}
+	if len(dst.Warnings) != 0 {
+		t.Errorf("root .ghish.toml warnings = %v, want none", dst.Warnings)
+	}
+}
