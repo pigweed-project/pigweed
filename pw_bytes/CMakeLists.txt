@@ -162,3 +162,16 @@ pw_add_test(pw_bytes.units_test
     modules
     pw_bytes
 )
+
+pw_add_test(pw_bytes.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_bytes
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_preprocessor
+    pw_span
+  GROUPS
+    modules
+    pw_bytes
+)

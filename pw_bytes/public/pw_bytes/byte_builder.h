@@ -37,12 +37,12 @@ namespace pw {
 /// A ByteBuilder does not own the buffer it writes to. It can be used to write
 /// bytes to any buffer. The ByteBuffer template class, defined below,
 /// allocates a buffer alongside a ByteBuilder.
-class ByteBuilder {
+class PW_ATTRIBUTE_VIEW ByteBuilder {
  public:
   /// iterator class will allow users of ByteBuilder and ByteBuffer to access
   /// the data stored in the buffer. It has the functionality of C++'s
   /// random access iterator.
-  class iterator {
+  class PW_ATTRIBUTE_VIEW iterator {
    public:
     using difference_type = ptrdiff_t;
     using value_type = std::byte;
@@ -206,7 +206,8 @@ class ByteBuilder {
   using const_iterator = iterator;
 
   /// Creates an empty ByteBuilder.
-  constexpr ByteBuilder(ByteSpan buffer) : buffer_(buffer), size_(0) {}
+  constexpr ByteBuilder(ByteSpan buffer PW_ATTRIBUTE_LIFETIME_BOUND)
+      : buffer_(buffer), size_(0) {}
 
   /// Disallow copy/assign to avoid confusion about where the bytes is actually
   /// stored. ByteBuffers may be copied into one another.
@@ -277,15 +278,16 @@ class ByteBuilder {
   const std::byte& back() const { return buffer_[size() - 1]; }
 
   /// Appends the provided byte count times.
-  ByteBuilder& append(size_t count, std::byte b);
+  ByteBuilder& append(size_t count, std::byte b) PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends count bytes from 'bytes' to the end of the ByteBuilder. If count
   /// exceeds the remaining space in the ByteBuffer, no bytes will be appended
   /// and the status is set to RESOURCE_EXHAUSTED.
-  ByteBuilder& append(const void* bytes, size_t count);
+  ByteBuilder& append(const void* bytes, size_t count)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends bytes from a byte span that calls the pointer/length version.
-  ByteBuilder& append(ConstByteSpan bytes) {
+  ByteBuilder& append(ConstByteSpan bytes) PW_ATTRIBUTE_LIFETIME_BOUND {
     return append(bytes.data(), bytes.size());
   }
 
@@ -294,40 +296,51 @@ class ByteBuilder {
   void resize(size_t new_size);
 
   /// Put methods for inserting different 8-bit ints
-  ByteBuilder& PutUint8(uint8_t val) { return WriteInOrder(val); }
+  ByteBuilder& PutUint8(uint8_t val) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return WriteInOrder(val);
+  }
 
-  ByteBuilder& PutInt8(int8_t val) { return WriteInOrder(val); }
+  ByteBuilder& PutInt8(int8_t val) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return WriteInOrder(val);
+  }
 
   /// Put methods for inserting different 16-bit ints
-  ByteBuilder& PutUint16(uint16_t value, endian order = endian::little) {
+  ByteBuilder& PutUint16(uint16_t value, endian order = endian::little)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return WriteInOrder(bytes::ConvertOrderTo(order, value));
   }
 
-  ByteBuilder& PutInt16(int16_t value, endian order = endian::little) {
+  ByteBuilder& PutInt16(int16_t value, endian order = endian::little)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return PutUint16(static_cast<uint16_t>(value), order);
   }
 
   /// Put methods for inserting different 32-bit ints
-  ByteBuilder& PutUint32(uint32_t value, endian order = endian::little) {
+  ByteBuilder& PutUint32(uint32_t value, endian order = endian::little)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return WriteInOrder(bytes::ConvertOrderTo(order, value));
   }
 
-  ByteBuilder& PutInt32(int32_t value, endian order = endian::little) {
+  ByteBuilder& PutInt32(int32_t value, endian order = endian::little)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return PutUint32(static_cast<uint32_t>(value), order);
   }
 
   /// Put methods for inserting different 64-bit ints
-  ByteBuilder& PutUint64(uint64_t value, endian order = endian::little) {
+  ByteBuilder& PutUint64(uint64_t value, endian order = endian::little)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return WriteInOrder(bytes::ConvertOrderTo(order, value));
   }
 
-  ByteBuilder& PutInt64(int64_t value, endian order = endian::little) {
+  ByteBuilder& PutInt64(int64_t value, endian order = endian::little)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return PutUint64(static_cast<uint64_t>(value), order);
   }
 
  protected:
   /// Functions to support ByteBuffer copies.
-  constexpr ByteBuilder(const ByteSpan& buffer, const ByteBuilder& other)
+  constexpr ByteBuilder(const ByteSpan& buffer PW_ATTRIBUTE_LIFETIME_BOUND,
+                        const ByteBuilder& other)
       : buffer_(buffer), size_(other.size_), status_(other.status_) {}
 
   void CopySizeAndStatus(const ByteBuilder& other) {
@@ -350,7 +363,7 @@ class ByteBuilder {
 
 /// ByteBuffers declare a buffer along with a ByteBuilder.
 template <size_t kSizeBytes>
-class ByteBuffer : public ByteBuilder {
+class PW_ATTRIBUTE_OWNER ByteBuffer : public ByteBuilder {
  public:
   ByteBuffer() : ByteBuilder(buffer_) {}
 
@@ -373,7 +386,8 @@ class ByteBuffer : public ByteBuilder {
   }
 
   template <size_t kOtherSizeBytes>
-  ByteBuffer& assign(const ByteBuffer<kOtherSizeBytes>& other) {
+  ByteBuffer& assign(const ByteBuffer<kOtherSizeBytes>& other)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     static_assert(ByteBuffer<kOtherSizeBytes>::max_size() <= max_size(),
                   "A ByteBuffer cannot be copied into a smaller buffer");
     CopySizeAndStatus(other);
@@ -387,6 +401,38 @@ class ByteBuffer : public ByteBuilder {
   /// ByteBuffers are not movable: the underlying data must be copied.
   ByteBuffer& operator=(ByteBuffer&& other) = delete;
 
+  // Shadow inherited ByteBuilder accessors to bind returned pointers,
+  // iterators, and references to ByteBuffer's inline storage. Note that
+  // calling inherited accessors through a ByteBuilder& base reference does not
+  // bind to the derived ByteBuffer.
+  const std::byte* data() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return ByteBuilder::data();
+  }
+
+  const_iterator begin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return ByteBuilder::begin();
+  }
+
+  const_iterator cbegin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return ByteBuilder::cbegin();
+  }
+
+  const_iterator end() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return ByteBuilder::end();
+  }
+
+  const_iterator cend() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return ByteBuilder::cend();
+  }
+
+  const std::byte& front() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return ByteBuilder::front();
+  }
+
+  const std::byte& back() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return ByteBuilder::back();
+  }
+
   /// Returns the maximum length of the bytes that can be inserted in the bytes
   /// buffer.
   static constexpr size_t max_size() { return kSizeBytes; }
@@ -394,7 +440,7 @@ class ByteBuffer : public ByteBuilder {
   /// Returns a ByteBuffer<kSizeBytes>& instead of a generic ByteBuilder& for
   /// append calls.
   template <typename... Args>
-  ByteBuffer& append(Args&&... args) {
+  ByteBuffer& append(Args&&... args) PW_ATTRIBUTE_LIFETIME_BOUND {
     ByteBuilder::append(std::forward<Args>(args)...);
     return *this;
   }
@@ -408,7 +454,9 @@ class ByteBuffer : public ByteBuilder {
   std::array<std::byte, kSizeBytes> buffer_;
 };
 
-constexpr ByteBuilder::iterator operator+(int n, ByteBuilder::iterator it) {
+constexpr ByteBuilder::iterator operator+(int n,
+                                          ByteBuilder::iterator it
+                                          PW_ATTRIBUTE_LIFETIME_BOUND) {
   return it + n;
 }
 

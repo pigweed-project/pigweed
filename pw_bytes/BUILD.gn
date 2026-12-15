@@ -78,6 +78,7 @@ pw_test_group("tests") {
     ":bit_test",
     ":byte_builder_test",
     ":endian_test",
+    ":lifetime_test",
     ":packed_ptr_test",
     ":span_test",
     ":suffix_test",
@@ -138,4 +139,14 @@ pw_test("suffix_test") {
 pw_test("units_test") {
   deps = [ ":pw_bytes" ]
   sources = [ "units_test.cc" ]
+}
+
+pw_test("lifetime_test") {
+  deps = [
+    ":pw_bytes",
+    dir_pw_preprocessor,
+    dir_pw_span,
+  ]
+  sources = [ "lifetime_test.cc" ]
+  negative_compilation_tests = true
 }

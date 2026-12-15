@@ -153,6 +153,17 @@ pw_cc_test(
     deps = [":pw_bytes"],
 )
 
+pw_cc_test(
+    name = "lifetime_test",
+    srcs = ["lifetime_test.cc"],
+    has_nc_test = True,
+    deps = [
+        ":pw_bytes",
+        "//pw_preprocessor",
+        "//pw_span",
+    ],
+)
+
 # DOCSTAG: [doxygen]
 filegroup(
     name = "doxygen",
