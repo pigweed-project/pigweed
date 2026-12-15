@@ -123,8 +123,7 @@ var authModeCache = NewCache[authModeCacheKey, cachedAuthMode]()
 // Precedence:
 //  1. --auth-mode flag (AuthModeFlag)
 //  2. GHISH_AUTH_MODE environment variable
-//  3. git config ghish.authmode (from cfg, or ctx when cfg is nil)
-//  4. Auto-detection (gosso on PATH, /usr/bin/sso-cred-helper present,
+//  3. Auto-detection (gosso on PATH, /usr/bin/sso-cred-helper present,
 //     @google.com git user.email, or sso:// or rpc:// remote)
 func ResolveAuthMode(ctx context.Context, cfg *Config) (AuthMode, string, error) {
 	if ctx == nil {
@@ -161,11 +160,6 @@ func ResolveAuthMode(ctx context.Context, cfg *Config) (AuthMode, string, error)
 	} else if cacheKey.envMode != "" {
 		rawMode = cacheKey.envMode
 		source = fmt.Sprintf("%s=%s", cmp.Or(cacheKey.envVar, "GHISH_AUTH_MODE"), cacheKey.envMode)
-	} else if cfg != nil && cfg.Git != nil {
-		if v := cfg.GetProjectConfig(ctx).AuthMode; v != "" {
-			rawMode = v
-			source = fmt.Sprintf("git config ghish.authmode=%s", rawMode)
-		}
 	}
 
 	if rawMode != "" {

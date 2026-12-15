@@ -510,13 +510,17 @@ func TestIssue_FailFastOnInvalidConfig(t *testing.T) {
 	SetupMockConfig(t, gitRunner)
 	SetTestProfile(t, "pigweed")
 
-	// 1. Invalid git config ghish.issue.defaultComponent must fail fast (no silent fallback to pigweed default)
-	gitRunner.OnCommand("config --get-regexp ^ghish\\.", "ghish.issue.defaultcomponent invalid-id\n")
-	_, errBadComp := executeCommand(RootCmd, "issue", "list")
-	if errBadComp == nil || !strings.Contains(errBadComp.Error(), "invalid git config ghish.issue.defaultcomponent") {
-		t.Errorf("expected invalid ghish.issue.defaultcomponent error, got: %v", errBadComp)
+	// 1. Invalid .ghish.toml issue.default_component must fail fast (no silent fallback to pigweed default)
+	badDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badDir, ".ghish.toml"), []byte("[issue]\ndefault_component = \"invalid-id\"\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile(.ghish.toml): %v", err)
 	}
-	gitRunner.OnCommand("config --get-regexp ^ghish\\.", "")
+	MockCWD = badDir
+	_, errBadComp := executeCommand(RootCmd, "issue", "list")
+	if errBadComp == nil || !strings.Contains(errBadComp.Error(), "default_component") {
+		t.Errorf("expected invalid issue.default_component error, got: %v", errBadComp)
+	}
+	MockCWD = ""
 
 	// 2. --assignee me when user.email is unconfigured must fail fast
 	_, errNoEmail := executeCommand(RootCmd, "issue", "list", "--assignee", "me")

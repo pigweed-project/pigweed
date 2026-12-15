@@ -590,7 +590,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 		return nil, fmt.Errorf("internal error: git runner is not initialized")
 	}
 
-	// Fail fast on malformed .ghish.toml or invalid git config ghish.*
+	// Fail fast on malformed .ghish.toml
 	projCfg, err := cfg.LoadProjectConfig(ctx)
 	if err != nil {
 		return nil, err

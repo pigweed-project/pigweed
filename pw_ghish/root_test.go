@@ -124,7 +124,7 @@ func TestNewGerritClient_MemoizesAuthMode(t *testing.T) {
 	t.Cleanup(func() { AuthModeFlag = oldModeFlag })
 	t.Setenv("GHISH_AUTH_MODE", "")
 
-	mockGit := NewMockGit(t).OnCommand("config --get-regexp ^ghish\\.", "ghish.authmode googler\n")
+	mockGit := NewMockGit(t).OnCommand("config --get user.email", "alice@google.com\n")
 	cmd := &cobra.Command{}
 	cmd.SetContext(t.Context())
 	SetConfig(cmd, &Config{Host: "pigweed-review.googlesource.com", Git: mockGit})

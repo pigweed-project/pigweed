@@ -356,7 +356,7 @@ func ParseChangeTarget(arg string) ParsedChangeTarget {
 		noScheme = strings.TrimPrefix(noScheme, "goto.google.com/")
 	}
 
-	// 1. Check custom shortlinks from .ghish.toml / git config and built-in Gerrit shortlinks
+	// 1. Check custom shortlinks from .ghish.toml and built-in Gerrit shortlinks
 	// TODO: https://pwbug.dev/485322635 - Support resolving arbitrary
 	// go/<shortlink>/<id> redirects dynamically to discover the target Gerrit
 	// host when not in gerritShortlinkPrefixes.

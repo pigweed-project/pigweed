@@ -33,16 +33,13 @@ import (
 )
 
 // ProjectConfig represents the merged declarative configuration from `.ghish.toml`
-// files (from the repository root down to the working directory) and `git config`
-// (`ghish.*`) overrides.
+// files (from the repository root down to the working directory).
 type ProjectConfig struct {
-	Gerrit       GerritProjectConfig   `json:"gerrit"`
-	CI           CIProjectConfig       `json:"ci"`
-	Issue        IssueProjectConfig    `json:"issue"`
-	Worktree     WorktreeProjectConfig `json:"worktree"`
-	Oncall       OncallProjectConfig   `json:"oncall"`
-	AuthMode     string                `json:"auth_mode,omitempty"`
-	BlockRawPush bool                  `json:"block_raw_push,omitempty"`
+	Gerrit   GerritProjectConfig   `json:"gerrit"`
+	CI       CIProjectConfig       `json:"ci"`
+	Issue    IssueProjectConfig    `json:"issue"`
+	Worktree WorktreeProjectConfig `json:"worktree"`
+	Oncall   OncallProjectConfig   `json:"oncall"`
 }
 
 // GerritProjectConfig holds `[gerrit]` configuration settings.
@@ -105,7 +102,7 @@ func DefaultProjectConfig() *ProjectConfig {
 
 // LoadCommandProjectConfig loads the repository ProjectConfig for cmd,
 // returning DefaultProjectConfig() only when cmd has no Config attached,
-// and propagating any .ghish.toml or git config parse error.
+// and propagating any .ghish.toml parse error.
 func LoadCommandProjectConfig(cmd *cobra.Command) (*ProjectConfig, error) {
 	if cmd == nil {
 		return DefaultProjectConfig(), nil
@@ -131,22 +128,13 @@ func (c *ProjectConfig) WorktreeEnabled() bool {
 }
 
 // CheckWorktreeEnabled verifies that `[worktree] enabled` is not set to false
-// in `.ghish.toml` (allowing a local `git config ghish.worktree.enabled true`
-// override). It reads `.ghish.toml` from disk first so enabled repositories
-// incur zero `git config` subprocess overhead.
+// in `.ghish.toml`.
 func CheckWorktreeEnabled(cmd *cobra.Command) error {
 	cfg := GetConfig(cmd)
 	if cfg == nil {
 		return nil
 	}
-	diskCfg, err := LoadProjectConfigFromDisk(cfg.CWD)
-	if err != nil {
-		return err
-	}
-	if diskCfg.WorktreeEnabled() {
-		return nil
-	}
-	pcfg, err := LoadCommandProjectConfig(cmd)
+	pcfg, err := LoadProjectConfigFromDisk(cfg.CWD)
 	if err != nil {
 		return err
 	}
@@ -158,7 +146,6 @@ func CheckWorktreeEnabled(cmd *cobra.Command) error {
 	if hint := strings.TrimSpace(pcfg.Worktree.DisabledHint); hint != "" {
 		msg += "\n\nAlternative:\n  " + hint
 	}
-	msg += "\n\nTo re-enable locally:\n  git config --local ghish.worktree.enabled true"
 	return fmt.Errorf("%s", msg)
 }
 
@@ -209,7 +196,7 @@ func getCustomShortlinks() []gerritShortlink {
 }
 
 // LoadProjectConfig loads and merges `.ghish.toml` files from the git repository root
-// down to startDir, and applies `git config ghish.*` overrides on top.
+// down to startDir.
 func LoadProjectConfig(ctx context.Context, git GitRunner, startDir string) (*ProjectConfig, error) {
 	cfg := DefaultProjectConfig()
 
@@ -279,17 +266,11 @@ func LoadProjectConfig(ctx context.Context, git GitRunner, startDir string) (*Pr
 		}
 	}
 
-	if err := applyGitConfigFromRunner(ctx, git, cfg); err != nil {
-		return nil, err
-	}
-
 	return cfg, nil
 }
 
 // LoadProjectConfigFromDisk loads and merges `.ghish.toml` files from the
 // nearest git root down to startDir without spawning any `git` subprocesses.
-// Callers that also need `git config ghish.*` overrides should use
-// LoadCommandProjectConfig.
 func LoadProjectConfigFromDisk(startDir string) (*ProjectConfig, error) {
 	cfg := DefaultProjectConfig()
 	if startDir == "" {
@@ -584,155 +565,10 @@ func ParseProjectConfigTOML(filePath, content string, dst *ProjectConfig) error 
 	return nil
 }
 
-func normalizeGitConfigSubkey(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
-	s = strings.ReplaceAll(s, "_", "")
-	s = strings.ReplaceAll(s, "-", "")
-	return s
-}
-
-func splitCSV(val string) []string {
-	parts := strings.Split(val, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// applyGitConfigOverrides applies line-format `git config --get-regexp`
-// output ("key value" per line) on top of dst.
-func applyGitConfigOverrides(output string, dst *ProjectConfig) error {
-	return applyGitConfigEntries(parseGitConfigLines(output), dst)
-}
-
-// applyGitConfigEntries applies `ghish.*` git config entries on top of dst.
-func applyGitConfigEntries(entries []gitConfigEntry, dst *ProjectConfig) error {
-	for _, e := range entries {
-		key, val := e.key, strings.TrimSpace(e.val)
-		if !strings.HasPrefix(key, "ghish.") {
-			continue
-		}
-		rest := strings.TrimPrefix(key, "ghish.")
-
-		if strings.HasPrefix(rest, "gerrit.shortlinks.") {
-			prefix := strings.TrimPrefix(rest, "gerrit.shortlinks.")
-			if prefix != "" && val != "" {
-				dst.Gerrit.Shortlinks[prefix] = val
-			}
-			continue
-		}
-		if strings.HasPrefix(rest, "shortlink.") {
-			prefix := strings.TrimPrefix(rest, "shortlink.")
-			if prefix != "" && val != "" {
-				dst.Gerrit.Shortlinks[prefix] = val
-			}
-			continue
-		}
-
-		switch strings.ToLower(rest) {
-		case "authmode":
-			dst.AuthMode = val
-			continue
-		case "blockrawpush":
-			dst.BlockRawPush = strings.EqualFold(val, "true")
-			continue
-		}
-
-		section, subkey, found := strings.Cut(rest, ".")
-		if !found {
-			continue
-		}
-		normKey := normalizeGitConfigSubkey(subkey)
-
-		switch strings.ToLower(section) {
-		case "gerrit":
-			switch normKey {
-			case "host":
-				dst.Gerrit.Host = val
-			case "project":
-				dst.Gerrit.Project = val
-			case "remote":
-				if r := strings.TrimSpace(val); r != "" && !isValidRemoteName(r) {
-					return fmt.Errorf("invalid git config %s=%q: must be a git remote name", key, val)
-				}
-				dst.Gerrit.Remote = val
-			case "defaultbranch":
-				dst.Gerrit.DefaultBranch = val
-			case "submodulepolicy":
-				if err := validateSubmodulePolicy(val); err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				dst.Gerrit.SubmodulePolicy = val
-			case "forbidtopics":
-				b, err := strconv.ParseBool(val)
-				if err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				dst.Gerrit.ForbidTopics = b
-			}
-
-		case "ci":
-			switch normKey {
-			case "buildbucketproject":
-				dst.CI.BuildbucketProject = val
-			case "providers":
-				arr := splitCSV(val)
-				if err := validateCIProviders(arr); err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				dst.CI.Providers = arr
-			case "hidetagfilters":
-				dst.CI.HideTagFilters = splitCSV(val)
-			case "localpresubmithint":
-				dst.CI.LocalPresubmitHint = val
-			}
-
-		case "issue":
-			switch normKey {
-			case "host":
-				dst.Issue.Host = val
-			case "defaultcomponent":
-				n, err := strconv.ParseInt(val, 10, 64)
-				if err != nil || n <= 0 {
-					return fmt.Errorf("invalid git config %s=%q: must be a positive integer component ID", key, val)
-				}
-				dst.Issue.DefaultComponent = n
-			case "trailerformat":
-				dst.Issue.TrailerFormat = val
-			}
-
-		case "worktree":
-			switch normKey {
-			case "enabled":
-				b, err := strconv.ParseBool(val)
-				if err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				dst.Worktree.Enabled = cfgBoolPtr(b)
-			case "disabledhint":
-				dst.Worktree.DisabledHint = val
-			case "slotprefix":
-				dst.Worktree.SlotPrefix = val
-			}
-
-		case "oncall":
-			switch normKey {
-			case "schedulefile":
-				dst.Oncall.ScheduleFile = val
-			}
-		}
-	}
-	return nil
-}
-
 const defaultBugTrailerFormat = "Bug: b/{id}"
 
 // ResolveBugTrailerFormat returns the configured bug trailer template from
-// `.ghish.toml` / `git config` (`issue.trailer_format`), falling back to
+// `.ghish.toml` (`issue.trailer_format`), falling back to
 // `"Bug: b/{id}"` when unset.
 func ResolveBugTrailerFormat(ctx context.Context, cfg *Config) (string, error) {
 	pcfg, err := cfg.LoadProjectConfig(ctx)

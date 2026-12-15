@@ -199,7 +199,7 @@ func TestParseProjectConfigTOML_StrictErrors(t *testing.T) {
 	}
 }
 
-func TestLoadProjectConfig_HierarchyAndGitConfigOverrides(t *testing.T) {
+func TestLoadProjectConfig_Hierarchy(t *testing.T) {
 	ctx := context.Background()
 	repoRoot := t.TempDir()
 	if err := os.Mkdir(filepath.Join(repoRoot, ".git"), 0755); err != nil {
@@ -245,14 +245,6 @@ default_component = 3000
 				stdout.Write([]byte(repoRoot + "\n"))
 				return nil
 			}
-			if len(args) >= 3 && args[0] == "config" && args[1] == "--get-regexp" {
-				stdout.Write([]byte(strings.Join([]string{
-					"ghish.ci.localpresubmithint bazelisk test //components/sensor/...",
-					"ghish.gerrit.shortlinks.gitrev git-override-review.googlesource.com",
-					"ghish.issue.defaultcomponent 4000",
-				}, "\n") + "\n"))
-				return nil
-			}
 			return nil
 		},
 	}
@@ -270,21 +262,19 @@ default_component = 3000
 	if !projCfg.Gerrit.ForbidTopics {
 		t.Errorf("ForbidTopics = false, want true from subdir override")
 	}
-	// Shortlinks merged from root, subdir, and git config
+	// Shortlinks merged from root and subdir
 	wantShortlinks := map[string]string{
 		"acmerev":   "acme-internal-review.googlesource.com",
 		"sensorrev": "sensor-review.googlesource.com",
-		"gitrev":    "git-override-review.googlesource.com",
 	}
 	if !reflect.DeepEqual(projCfg.Gerrit.Shortlinks, wantShortlinks) {
 		t.Errorf("Shortlinks = %+v, want %+v", projCfg.Gerrit.Shortlinks, wantShortlinks)
 	}
-	// Git config overrides local_presubmit_hint and default_component
-	if projCfg.CI.LocalPresubmitHint != "bazelisk test //components/sensor/..." {
-		t.Errorf("LocalPresubmitHint = %q, want git config override", projCfg.CI.LocalPresubmitHint)
+	if projCfg.CI.LocalPresubmitHint != "./pw presubmit" {
+		t.Errorf("LocalPresubmitHint = %q, want ./pw presubmit", projCfg.CI.LocalPresubmitHint)
 	}
-	if projCfg.Issue.DefaultComponent != 4000 {
-		t.Errorf("DefaultComponent = %d, want 4000 from git config override", projCfg.Issue.DefaultComponent)
+	if projCfg.Issue.DefaultComponent != 3000 {
+		t.Errorf("DefaultComponent = %d, want 3000 from subdir override", projCfg.Issue.DefaultComponent)
 	}
 }
 
@@ -372,15 +362,6 @@ disabled_hint = "Use 'project worktree' instead."
 	if cfg.Worktree.DisabledHint != "Use 'project worktree' instead." {
 		t.Errorf("cfg.Worktree.DisabledHint = %q, want %q", cfg.Worktree.DisabledHint, "Use 'project worktree' instead.")
 	}
-	if err := applyGitConfigOverrides("ghish.worktree.enabled true\nghish.worktree.disabledhint Custom hint\n", cfg); err != nil {
-		t.Fatalf("applyGitConfigOverrides failed: %v", err)
-	}
-	if !cfg.WorktreeEnabled() || cfg.Worktree.DisabledHint != "Custom hint" {
-		t.Errorf("after git config override: enabled=%v hint=%q, want true / Custom hint", cfg.WorktreeEnabled(), cfg.Worktree.DisabledHint)
-	}
-	if err := applyGitConfigOverrides("ghish.worktree.enabled notabool\n", cfg); err == nil {
-		t.Errorf("expected error for invalid ghish.worktree.enabled value, got nil")
-	}
 	if cfg.Gerrit.Host != "acme-review.googlesource.com" || cfg.Gerrit.Project != "acme/firmware" || cfg.Gerrit.DefaultBranch != "dev" {
 		t.Errorf("unexpected Gerrit config: %+v", cfg.Gerrit)
 	}
@@ -431,16 +412,6 @@ submodule_policy = "require-pushed"
 		t.Errorf("Gerrit.SubmodulePolicy = %q, want %q", cfg.Gerrit.SubmodulePolicy, "require-pushed")
 	}
 
-	if err := applyGitConfigOverrides("ghish.gerrit.remote partner\n", cfg); err != nil {
-		t.Fatalf("applyGitConfigOverrides failed: %v", err)
-	}
-	if cfg.Gerrit.Remote != "partner" {
-		t.Errorf("Gerrit.Remote after git config override = %q, want %q", cfg.Gerrit.Remote, "partner")
-	}
-	if err := applyGitConfigOverrides("ghish.gerrit.remote --upload-pack=evil\n", cfg); err == nil || !strings.Contains(err.Error(), "ghish.gerrit.remote") {
-		t.Errorf("applyGitConfigOverrides with an option-like remote = %v, want an invalid-remote error", err)
-	}
-
 	// An empty remote means unset, not invalid.
 	empty := DefaultProjectConfig()
 	if err := ParseProjectConfigTOML("/repo/.ghish.toml", "[gerrit]\nremote = \"\"\n", empty); err != nil {
@@ -460,11 +431,6 @@ func TestParseProjectConfigTOML_CIProvidersValidation(t *testing.T) {
 		if err := ParseProjectConfigTOML("/repo/.ghish.toml", "[ci]\n"+tc+"\n", cfg); err != nil {
 			t.Errorf("expected %s to succeed, got error: %v", tc, err)
 		}
-	}
-
-	cfg := DefaultProjectConfig()
-	if err := applyGitConfigOverrides("ghish.ci.providers bogus\n", cfg); err == nil {
-		t.Errorf("expected git config ghish.ci.providers=bogus to fail validation, got nil")
 	}
 }
 

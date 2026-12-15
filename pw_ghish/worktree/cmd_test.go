@@ -16,10 +16,8 @@ package worktree
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -294,20 +292,6 @@ func TestWTList_Compact4ColumnTableUnder100Cols(t *testing.T) {
 	}
 }
 
-type stubConfigGitRunner struct {
-	configOutput string
-}
-
-func (s *stubConfigGitRunner) Run(_ context.Context, stdout, _ io.Writer, args ...string) error {
-	if len(args) >= 2 && args[0] == "config" && args[1] == "--get-regexp" {
-		if s.configOutput != "" && stdout != nil {
-			_, _ = io.WriteString(stdout, s.configOutput)
-		}
-		return nil
-	}
-	return nil
-}
-
 func TestWTCommands_DisabledInProjectConfig(t *testing.T) {
 	t.Run("disabled_with_hint", func(t *testing.T) {
 		mgr, _, _, _ := setupTestManager(t, 1)
@@ -317,10 +301,7 @@ func TestWTCommands_DisabledInProjectConfig(t *testing.T) {
 		}
 
 		cmd := NewCommand(mgr)
-		pw_ghish.SetConfig(cmd, &pw_ghish.Config{
-			CWD: repoDir,
-			Git: &stubConfigGitRunner{},
-		})
+		pw_ghish.SetConfig(cmd, &pw_ghish.Config{CWD: repoDir})
 		var out bytes.Buffer
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
@@ -332,7 +313,7 @@ func TestWTCommands_DisabledInProjectConfig(t *testing.T) {
 		if pw_ghish.ExitCodeFor(err) != pw_ghish.ExitCodeFailure {
 			t.Errorf("ExitCodeFor(err) = %d, want %d (%v)", pw_ghish.ExitCodeFor(err), pw_ghish.ExitCodeFailure, err)
 		}
-		for _, want := range []string{"disabled for this repository", "Use 'fx worktree' instead.", "ghish.worktree.enabled true"} {
+		for _, want := range []string{"disabled for this repository", "Use 'fx worktree' instead."} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("error missing %q:\n%s", want, err.Error())
 			}
@@ -347,10 +328,7 @@ func TestWTCommands_DisabledInProjectConfig(t *testing.T) {
 		}
 
 		cmd := NewCommand(mgr)
-		pw_ghish.SetConfig(cmd, &pw_ghish.Config{
-			CWD: repoDir,
-			Git: &stubConfigGitRunner{},
-		})
+		pw_ghish.SetConfig(cmd, &pw_ghish.Config{CWD: repoDir})
 		var out bytes.Buffer
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
@@ -361,30 +339,6 @@ func TestWTCommands_DisabledInProjectConfig(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), "Alternative:") {
 			t.Errorf("expected no Alternative section when disabled_hint is unset, got:\n%s", err.Error())
-		}
-		if !strings.Contains(err.Error(), "ghish.worktree.enabled true") {
-			t.Errorf("expected re-enable hint, got:\n%s", err.Error())
-		}
-	})
-
-	t.Run("reenabled_via_git_config", func(t *testing.T) {
-		mgr, _, _, _ := setupTestManager(t, 1)
-		repoDir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(repoDir, ".ghish.toml"), []byte("[worktree]\nenabled = false\ndisabled_hint = \"Use 'fx worktree' instead.\"\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(.ghish.toml): %v", err)
-		}
-
-		cmd := NewCommand(mgr)
-		pw_ghish.SetConfig(cmd, &pw_ghish.Config{
-			CWD: repoDir,
-			Git: &stubConfigGitRunner{configOutput: "ghish.worktree.enabled true\n"},
-		})
-		var out bytes.Buffer
-		cmd.SetOut(&out)
-		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"list"})
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("expected wt list to succeed when re-enabled via git config, got: %v", err)
 		}
 	})
 

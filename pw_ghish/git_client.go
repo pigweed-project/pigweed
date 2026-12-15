@@ -133,7 +133,7 @@ func asRealGitRunner(git GitRunner) (*RealGitRunner, bool) {
 	return nil, false
 }
 
-const prefetchedGitConfigRegexp = `^(ghish|remote|branch|user|init)\.`
+const prefetchedGitConfigRegexp = `^(remote|branch|user|init)\.`
 
 func isRepoLocalGitEnvKey(key string) bool {
 	switch key {
@@ -292,9 +292,6 @@ type defaultGitClient struct {
 	configCache              map[string]configCacheEntry
 	prefetchedCommonSections bool
 	prefetchedRemotes        []string
-	// prefetchedEntries are the `git config --get-regexp` results that
-	// seeded configCache, reused by LoadProjectConfig so the pass runs once.
-	prefetchedEntries []gitConfigEntry
 	// prefetchAttempted records that the lazy prefetch already ran (even if
 	// it failed) so a failing git does not retry it on every lookup.
 	prefetchAttempted bool
@@ -321,7 +318,7 @@ func hasPrefetchedSectionPrefix(key string) bool {
 		return false
 	}
 	switch strings.ToLower(key[:dot]) {
-	case "ghish", "remote", "branch", "user", "init":
+	case "remote", "branch", "user", "init":
 		return true
 	default:
 		return false
@@ -422,7 +419,6 @@ func (c *defaultGitClient) invalidateCacheLocked() {
 	c.configCache = nil
 	c.prefetchedCommonSections = false
 	c.prefetchedRemotes = nil
-	c.prefetchedEntries = nil
 	c.prefetchAttempted = false
 	c.defaultBranchProbe = ""
 	c.defaultBranchProbeKnown = false
@@ -431,38 +427,10 @@ func (c *defaultGitClient) invalidateCacheLocked() {
 	c.hasProjCfgVal = false
 }
 
-func (c *defaultGitClient) invalidateCache() {
-	c.mu.Lock()
-	c.invalidateCacheLocked()
-	c.mu.Unlock()
-}
-
-var errGitConfigKeyUnset = errors.New("git config key not set")
-
 // gitConfigEntry is one key/value pair reported by `git config --get-regexp`.
 type gitConfigEntry struct {
 	key string
 	val string
-}
-
-// parseGitConfigLines parses newline-delimited `git config --get-regexp`
-// output ("key value" per line). Values containing newlines cannot be
-// represented; real git prefetches use parseGitConfigNUL instead.
-func parseGitConfigLines(raw string) []gitConfigEntry {
-	var entries []gitConfigEntry
-	for _, rawLine := range strings.Split(raw, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" {
-			continue
-		}
-		key, val, _ := strings.Cut(line, " ")
-		key = strings.TrimSpace(key)
-		if key == "" {
-			continue
-		}
-		entries = append(entries, gitConfigEntry{key: key, val: strings.TrimSpace(val)})
-	}
-	return entries
 }
 
 // parseGitConfigNUL parses `git config -z --get-regexp` output: records are
@@ -498,19 +466,6 @@ func canonicalGitConfigKey(key string) string {
 	return strings.ToLower(key[:first]) + key[first:last] + strings.ToLower(key[last:])
 }
 
-// seedPrefetchedGitConfig seeds the cache from line-format
-// `git config --get-regexp` output.
-func (c *defaultGitClient) seedPrefetchedGitConfig(rawOutput string) {
-	c.seedPrefetchedGitConfigEntries(parseGitConfigLines(rawOutput))
-}
-
-// seedPrefetchedGitConfigEntries seeds the cache from a completed prefetch.
-func (c *defaultGitClient) seedPrefetchedGitConfigEntries(entries []gitConfigEntry) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.seedPrefetchedGitConfigLocked(entries)
-}
-
 func (c *defaultGitClient) seedPrefetchedGitConfigLocked(entries []gitConfigEntry) {
 	if c.configCache == nil {
 		c.configCache = make(map[string]configCacheEntry)
@@ -535,29 +490,26 @@ func (c *defaultGitClient) seedPrefetchedGitConfigLocked(entries []gitConfigEntr
 	}
 	c.prefetchedCommonSections = true
 	c.prefetchAttempted = true
-	c.prefetchedEntries = slices.Clone(entries)
 }
 
 // ensurePrefetchedLocked runs the shared `git config -z --get-regexp`
 // prefetch (prefetchedGitConfigRegexp) the first time a prefetched-section
-// key is needed, so remote/branch/user lookups issued before
-// LoadProjectConfig (e.g. GetProfile or auth-mode detection) cost one
-// subprocess in total instead of one per key. It returns the prefetched
-// entries and whether the cache is seeded. Only real git runners prefetch;
-// mock runners keep per-key lookups.
+// key is needed, so remote/branch/user lookups cost one subprocess in total
+// instead of one per key. It reports whether the cache is seeded. Only real
+// git runners prefetch; mock runners keep per-key lookups.
 //
 // Best-effort contract: if the prefetch fails, lookups fall back to per-key
 // `git config --get` and the prefetch is not retried until the cache is
 // invalidated.
-func (c *defaultGitClient) ensurePrefetchedLocked(ctx context.Context) ([]gitConfigEntry, bool) {
+func (c *defaultGitClient) ensurePrefetchedLocked(ctx context.Context) bool {
 	if c.prefetchedCommonSections {
-		return c.prefetchedEntries, true
+		return true
 	}
 	if c.prefetchAttempted {
-		return nil, false
+		return false
 	}
 	if _, isReal := c.runner.(*RealGitRunner); !isReal {
-		return nil, false
+		return false
 	}
 	c.prefetchAttempted = true
 	var out, stderr bytes.Buffer
@@ -566,17 +518,10 @@ func (c *defaultGitClient) ensurePrefetchedLocked(ctx context.Context) ([]gitCon
 		// OK: the prefetch is an optimization; per-key lookups still work.
 		slog.Debug("git config prefetch failed; falling back to per-key lookups",
 			"err", err, "stderr", strings.TrimSpace(stderr.String()))
-		return nil, false
+		return false
 	}
 	c.seedPrefetchedGitConfigLocked(parseGitConfigNUL(out.String()))
-	return c.prefetchedEntries, true
-}
-
-// ensurePrefetched is the locking wrapper of ensurePrefetchedLocked.
-func (c *defaultGitClient) ensurePrefetched(ctx context.Context) ([]gitConfigEntry, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.ensurePrefetchedLocked(ctx)
+	return true
 }
 
 func (c *defaultGitClient) hasProjectConfigFile(cwd string) bool {
@@ -597,66 +542,6 @@ func (c *defaultGitClient) hasProjectConfigFile(cwd string) bool {
 	c.hasProjCfgVal = val
 	c.mu.Unlock()
 	return val
-}
-
-func applyGitConfigFromRunner(ctx context.Context, git GitRunner, cfg *ProjectConfig) error {
-	if git == nil {
-		return nil
-	}
-	_, isReal := asRealGitRunner(git)
-	if dc, ok := git.(*defaultGitClient); ok && isReal {
-		if entries, seeded := dc.ensurePrefetched(ctx); seeded {
-			return applyGitConfigEntries(entries, cfg)
-		}
-	}
-	var out bytes.Buffer
-	args := []string{"config", "--get-regexp", `^ghish\.`}
-	if isReal {
-		args = []string{"config", "-z", "--get-regexp", prefetchedGitConfigRegexp}
-	}
-	runErr := git.Run(ctx, &out, io.Discard, args...)
-	var entries []gitConfigEntry
-	if isReal {
-		entries = parseGitConfigNUL(out.String())
-	} else {
-		entries = parseGitConfigLines(out.String())
-	}
-	if isReal && (runErr == nil || isGitConfigNoMatchError(runErr)) {
-		if dc, ok := git.(*defaultGitClient); ok {
-			dc.seedPrefetchedGitConfigEntries(entries)
-		}
-	}
-	if runErr == nil {
-		return applyGitConfigEntries(entries, cfg)
-	}
-	return nil
-}
-
-func (c *defaultGitClient) seedProjectConfigDefaults(projCfg *ProjectConfig) {
-	if projCfg == nil {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.configCache == nil {
-		c.configCache = make(map[string]configCacheEntry)
-	}
-	if _, ok := c.configCache["ghish.gerrit.remote"]; !ok && strings.TrimSpace(projCfg.Gerrit.Remote) == "" {
-		c.configCache["ghish.gerrit.remote"] = configCacheEntry{err: errGitConfigKeyUnset}
-	}
-	if _, ok := c.configCache["ghish.gerrit.defaultbranch"]; !ok && strings.TrimSpace(projCfg.Gerrit.DefaultBranch) == "" {
-		c.configCache["ghish.gerrit.defaultbranch"] = configCacheEntry{err: errGitConfigKeyUnset}
-	}
-}
-
-func (c *defaultGitClient) configuredDefaultBranch(ctx context.Context) string {
-	if v, err := c.configGetCached(ctx, "ghish.gerrit.defaultbranch"); err == nil {
-		v = strings.TrimSpace(v)
-		if v != "" && !strings.Contains(v, "://") {
-			return v
-		}
-	}
-	return ""
 }
 
 // NewGitClient wraps runner into a GitClient. If runner is nil, DefaultGitRunner is used.
@@ -806,11 +691,10 @@ func isValidRemoteName(s string) bool {
 }
 
 // ResolveRemote resolves the Gerrit git remote name in priority order:
-// 1. git config ghish.gerrit.remote
-// 2. current branch tracking remote (branch.<cur>.remote or @{u} prefix)
-// 3. "origin" if present in `git remote`
-// 4. common Gerrit remotes ("goog", "aosp", "partner") or first remote in `git remote`
-// 5. fallback "origin"
+// 1. current branch tracking remote (branch.<cur>.remote or @{u} prefix)
+// 2. "origin" if present in `git remote`
+// 3. common Gerrit remotes ("goog", "aosp", "partner") or first remote in `git remote`
+// 4. fallback "origin"
 func (c *defaultGitClient) ResolveRemote(ctx context.Context) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -828,11 +712,8 @@ func (c *defaultGitClient) resolveRemoteLocked(ctx context.Context) string {
 
 func (c *defaultGitClient) resolveRemoteUncachedLocked(ctx context.Context) string {
 	// One `git config --get-regexp` pass answers every config question below
-	// (ghish.gerrit.remote, branch.<cur>.remote, and the remote.* list).
+	// (branch.<cur>.remote and the remote.* list).
 	c.ensurePrefetchedLocked(ctx)
-	if v, err := c.configGetLocked(ctx, "ghish.gerrit.remote"); err == nil && isValidRemoteName(v) {
-		return strings.TrimSpace(v)
-	}
 
 	if curBranch, err := c.currentBranchLocked(ctx); err == nil {
 		curBranch = strings.TrimSpace(curBranch)
@@ -894,12 +775,11 @@ func (c *defaultGitClient) resolveRemoteUncachedLocked(ctx context.Context) stri
 }
 
 // ResolveDefaultBranch resolves the repository's default upstream branch in priority order:
-// 1. git config ghish.gerrit.defaultbranch
-// 2. current branch's tracked upstream merge target (branch.<cur>.merge when branch.<cur>.remote is set and target != cur)
-// 3. git symbolic-ref refs/remotes/<remote>/HEAD
-// 4. git config init.defaultBranch
-// 5. refs/heads/main, refs/remotes/<remote>/main, and legacy default branch refs
-// 6. fallback "main"
+// 1. current branch's tracked upstream merge target (branch.<cur>.merge when branch.<cur>.remote is set and target != cur)
+// 2. git symbolic-ref refs/remotes/<remote>/HEAD
+// 3. git config init.defaultBranch
+// 4. refs/heads/main, refs/remotes/<remote>/main, and legacy default branch refs
+// 5. fallback "main"
 func (c *defaultGitClient) ResolveDefaultBranch(ctx context.Context) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -916,13 +796,6 @@ func (c *defaultGitClient) resolveDefaultBranchLocked(ctx context.Context) strin
 }
 
 func (c *defaultGitClient) resolveDefaultBranchUncachedLocked(ctx context.Context) string {
-	if v, err := c.configGetLocked(ctx, "ghish.gerrit.defaultbranch"); err == nil {
-		v = strings.TrimSpace(v)
-		if v != "" && !strings.Contains(v, "://") {
-			return v
-		}
-	}
-
 	if curBranch, err := c.currentBranchLocked(ctx); err == nil {
 		curBranch = strings.TrimSpace(curBranch)
 		if curBranch != "" && curBranch != "HEAD" && !strings.Contains(curBranch, "://") {
@@ -1133,7 +1006,7 @@ func (c *defaultGitClient) configGetLocked(ctx context.Context, key string) (str
 		return entry.val, entry.err
 	}
 	if hasPrefetchedSectionPrefix(key) && !c.prefetchedCommonSections {
-		if _, ok := c.ensurePrefetchedLocked(ctx); ok {
+		if c.ensurePrefetchedLocked(ctx) {
 			if entry, ok := c.configCache[cacheKey]; ok {
 				return entry.val, entry.err
 			}

@@ -684,16 +684,6 @@ func TestGitClient_CommitAmendMessage_Guarded(t *testing.T) {
 func TestResolveRemote_PriorityOrder(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("prefers ghish.gerrit.remote git config", func(t *testing.T) {
-		mock := &MockGitRunner{}
-		mock.OnCommand("config --get ghish.gerrit.remote", "partner\n").
-			OnCommand("remote", "origin\ngoog\npartner\n")
-		client := NewGitClient(mock)
-		if got := client.ResolveRemote(ctx); got != "partner" {
-			t.Errorf("ResolveRemote() = %q, want %q", got, "partner")
-		}
-	})
-
 	t.Run("prefers current branch tracking remote", func(t *testing.T) {
 		mock := &MockGitRunner{}
 		mock.WithBranch("my-feature").
@@ -746,15 +736,6 @@ func TestResolveRemote_PriorityOrder(t *testing.T) {
 
 func TestResolveDefaultBranch_PriorityOrder(t *testing.T) {
 	ctx := context.Background()
-
-	t.Run("prefers ghish.gerrit.defaultbranch git config", func(t *testing.T) {
-		mock := &MockGitRunner{}
-		mock.OnCommand("config --get ghish.gerrit.defaultbranch", "release-v2\n")
-		client := NewGitClient(mock)
-		if got := client.ResolveDefaultBranch(ctx); got != "release-v2" {
-			t.Errorf("ResolveDefaultBranch() = %q, want %q", got, "release-v2")
-		}
-	})
 
 	t.Run("uses symbolic-ref refs/remotes/<remote>/HEAD", func(t *testing.T) {
 		mock := &MockGitRunner{}
@@ -1643,13 +1624,12 @@ func TestSeedPrefetchedGitConfig(t *testing.T) {
 	}
 
 	dc := NewGitClient(mock).(*defaultGitClient)
-	dc.seedPrefetchedGitConfig(strings.Join([]string{
-		"user.email erahm@google.com",
-		"init.defaultbranch main",
-		"branch.MyFeature.remote goog",
-		"remote.goog.url https://pigweed.googlesource.com/pigweed/pigweed",
-		"ghish.authmode googler",
-	}, "\n"))
+	dc.seedPrefetchedGitConfigLocked(parseGitConfigNUL(strings.Join([]string{
+		"user.email\nerahm@google.com",
+		"init.defaultbranch\nmain",
+		"branch.MyFeature.remote\ngoog",
+		"remote.goog.url\nhttps://pigweed.googlesource.com/pigweed/pigweed",
+	}, "\x00") + "\x00"))
 
 	// Hits in prefetched sections (both exact subsection case and case-insensitive key) must spawn 0 subprocesses.
 	if got, err := dc.configGetCached(ctx, "user.email"); err != nil || got != "erahm@google.com" {
@@ -1667,7 +1647,6 @@ func TestSeedPrefetchedGitConfig(t *testing.T) {
 
 	// Negative lookups in prefetched sections must fail immediately without spawning git.
 	for _, missingKey := range []string{
-		"ghish.gerrit.remote",
 		"branch.other.remote",
 		"remote.origin.url",
 		"user.signingkey",

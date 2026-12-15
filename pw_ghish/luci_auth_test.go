@@ -384,7 +384,7 @@ func TestBearerTokenStrategy_Prepare(t *testing.T) {
 		var failToken bool
 		wantCfg := &Config{
 			Host: "pigweed-review.googlesource.com",
-			Git:  (&MockGitRunner{}).OnCommand("config --get-regexp ^ghish\\.", "ghish.authmode googler\n"),
+			Git:  (&MockGitRunner{}).OnCommand("config --get user.email", "alice@google.com\n"),
 		}
 		s := NewDynamicBearerStrategy(
 			"token",
@@ -409,26 +409,27 @@ func TestBearerTokenStrategy_Prepare(t *testing.T) {
 		if gotCfg != wantCfg {
 			t.Errorf("token ctx config = %v, want %v", gotCfg, wantCfg)
 		}
-		if gotMode != AuthModeGoogler || gotReason != "git config ghish.authmode=googler" {
-			t.Errorf("token ResolveAuthMode(ctx) = (%q, %q), want (googler, git config ghish.authmode=googler)", gotMode, gotReason)
+		if gotMode != AuthModeGoogler || gotReason != "auto-detected (git user.email alice@google.com)" {
+			t.Errorf("token ResolveAuthMode(ctx) = (%q, %q), want (googler, auto-detected (git user.email alice@google.com))", gotMode, gotReason)
 		}
 
 		// Verify modeAwareBearerToken observes cfg via ResolveAuthMode when token fails.
 		failToken = true
 		reqErr := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://trusted.example/x", nil)
 		err := s.Prepare(t.Context(), reqErr)
-		if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "git config ghish.authmode=googler") {
-			t.Errorf("Prepare() with failing token under cfg googler mode = %v, want ExitCodeAuth mentioning git config ghish.authmode=googler", err)
+		if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "alice@google.com") {
+			t.Errorf("Prepare() with failing token under cfg googler mode = %v, want ExitCodeAuth mentioning alice@google.com", err)
 		}
 
-		// Verify cfg with ghish.authmode=none disables auth without calling token().
+		// Verify GHISH_AUTH_MODE=none disables auth without calling token().
 		ResetAuthTokenCaches()
+		t.Setenv("GHISH_AUTH_MODE", "none")
 		var tokenCalls int
 		noneStrategy := NewDynamicBearerStrategy(
 			"token",
 			func(u *url.URL) bool { return urlHostIn(u, "trusted.example") },
 			modeAwareBearerToken("Test service", &Config{
-				Git: (&MockGitRunner{}).OnCommand("config --get-regexp ^ghish\\.", "ghish.authmode none\n"),
+				Git: &MockGitRunner{},
 			}, false, func(context.Context) (string, error) {
 				tokenCalls++
 				return "tok", nil
@@ -741,7 +742,7 @@ func TestBuildbucketProvider_PropagatesCfgToLUCIAuth(t *testing.T) {
 
 	cfg := &Config{
 		Host: "pigweed-review.googlesource.com",
-		Git:  (&MockGitRunner{}).OnCommand("config --get-regexp ^ghish\\.", "ghish.authmode googler\n"),
+		Git:  (&MockGitRunner{}).OnCommand("config --get user.email", "alice@google.com\n"),
 	}
 
 	var mu sync.Mutex
@@ -820,11 +821,11 @@ func TestBuildbucketProvider_PropagatesCfgToLUCIAuth(t *testing.T) {
 		}
 	}
 
-	// Because p.Cfg propagates git config ghish.authmode=googler, missing token fails with ExitCodeAuth.
+	// Because p.Cfg propagates git user.email alice@google.com (googler), missing token fails with ExitCodeAuth.
 	failToken = true
 	_, err = prov.SearchBuilds(t.Context(), "pigweed-review.googlesource.com", 123, 1, change)
-	if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "git config ghish.authmode=googler") {
-		t.Errorf("SearchBuilds with failing token = %v, want ExitCodeAuth mentioning git config ghish.authmode=googler", err)
+	if ExitCodeFor(err) != ExitCodeAuth || !strings.Contains(err.Error(), "alice@google.com") {
+		t.Errorf("SearchBuilds with failing token = %v, want ExitCodeAuth mentioning alice@google.com", err)
 	}
 }
 

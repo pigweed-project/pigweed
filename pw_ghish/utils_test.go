@@ -19,6 +19,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -927,8 +929,6 @@ func TestResolveActiveChangeID(t *testing.T) {
 				case "branch --show-current":
 					stdout.Write([]byte("my-feature\n"))
 					return nil
-				case "config --get ghish.gerrit.defaultbranch":
-					return fmt.Errorf("exit status 1")
 				case "log -1 --format=%B":
 					stdout.Write([]byte("feat: Fast path\n\nChange-Id: Ic7c9a23e0aeef1af97a936896bfbf8a17cd5f96e\n"))
 					return nil
@@ -948,10 +948,14 @@ func TestResolveActiveChangeID(t *testing.T) {
 	})
 
 	t.Run("on custom default branch with 0 commits ahead", func(t *testing.T) {
+		repoDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(repoDir, ".ghish.toml"), []byte("[gerrit]\ndefault_branch = \"develop\"\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile(.ghish.toml): %v", err)
+		}
 		cfg := &Config{
+			CWD: repoDir,
 			Git: (&MockGitRunner{}).
 				WithBranch("develop").
-				OnCommand("config --get ghish.gerrit.defaultbranch", "develop\n").
 				OnCommand("rev-list --count origin/develop..HEAD", "0\n"),
 		}
 		_, err := ResolveActiveChangeID(ctx, cfg)

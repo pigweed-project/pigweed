@@ -160,15 +160,6 @@ func TestResolveRemote_RealRepo(t *testing.T) {
 			extraCalls: []string{"git branch --show-current"},
 		},
 		{
-			name: "ghish.gerrit.remote override wins",
-			setup: func(t *testing.T, dir string) {
-				runTestGit(t, dir, "remote", "add", "origin", "https://example.com/o")
-				runTestGit(t, dir, "config", "branch.main.remote", "origin")
-				runTestGit(t, dir, "config", "ghish.gerrit.remote", "aosp")
-			},
-			want: "aosp",
-		},
-		{
 			name: "detached HEAD uses remote list",
 			setup: func(t *testing.T, dir string) {
 				runTestGit(t, dir, "remote", "add", "partner", "https://example.com/p")
@@ -355,13 +346,15 @@ func TestGitDir_OnDiskMatchesRevParse(t *testing.T) {
 
 // TestConfigPrefetch_SharedAcrossProfileAndProjectConfig checks that a config
 // lookup issued before LoadProjectConfig (as GetProfile does) triggers the
-// single shared prefetch, which LoadProjectConfig then reuses.
+// single shared prefetch while LoadProjectConfig reads .ghish.toml from disk.
 func TestConfigPrefetch_SharedAcrossProfileAndProjectConfig(t *testing.T) {
 	isolateGitEnv(t)
 	dir := initTestRepo(t)
 	runTestGit(t, dir, "config", "--unset", "user.email")
 	runTestGit(t, dir, "remote", "add", "origin", "https://example.com/o")
-	runTestGit(t, dir, "config", "ghish.gerrit.defaultbranch", "trunk")
+	if err := os.WriteFile(filepath.Join(dir, ".ghish.toml"), []byte("[gerrit]\ndefault_branch = \"trunk\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cfg := &Config{Git: &RealGitRunner{Dir: dir}, CWD: dir}
 
 	var projCfg *ProjectConfig
@@ -377,7 +370,7 @@ func TestConfigPrefetch_SharedAcrossProfileAndProjectConfig(t *testing.T) {
 		t.Fatalf("LoadProjectConfig() failed: %v", err)
 	}
 	if got := projCfg.Gerrit.DefaultBranch; got != "trunk" {
-		t.Errorf("ProjectConfig.Gerrit.DefaultBranch = %q, want %q from the shared prefetch", got, "trunk")
+		t.Errorf("ProjectConfig.Gerrit.DefaultBranch = %q, want %q from .ghish.toml", got, "trunk")
 	}
 	want := []string{prefetchCall, "git branch --show-current"}
 	if diff := cmp.Diff(want, calls); diff != "" {
@@ -386,27 +379,20 @@ func TestConfigPrefetch_SharedAcrossProfileAndProjectConfig(t *testing.T) {
 }
 
 func TestParseGitConfigNUL(t *testing.T) {
-	raw := "ghish.gerrit.remote\ngoog\x00" +
-		"ghish.issue.note\nline one\nghish.gerrit.host evil.example.com\x00" +
+	raw := "remote.goog.url\nhttps://example.com/repo\x00" +
+		"branch.Foo.description\nline one\nremote.origin.url evil.example.com\x00" +
 		"http.sslverify\x00" +
 		"branch.Foo.remote\norigin\x00"
 	want := []gitConfigEntry{
-		{key: "ghish.gerrit.remote", val: "goog"},
+		{key: "remote.goog.url", val: "https://example.com/repo"},
 		// A newline inside a value must not inject a fake key.
-		{key: "ghish.issue.note", val: "line one\nghish.gerrit.host evil.example.com"},
+		{key: "branch.Foo.description", val: "line one\nremote.origin.url evil.example.com"},
 		// Valueless keys have no newline separator.
 		{key: "http.sslverify", val: ""},
 		{key: "branch.Foo.remote", val: "origin"},
 	}
 	if diff := cmp.Diff(want, parseGitConfigNUL(raw), cmp.AllowUnexported(gitConfigEntry{})); diff != "" {
 		t.Errorf("parseGitConfigNUL() mismatch (-want +got):\n%s", diff)
-	}
-	cfg := DefaultProjectConfig()
-	if err := applyGitConfigEntries(parseGitConfigNUL(raw), cfg); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Gerrit.Host != "" || cfg.Gerrit.Remote != "goog" {
-		t.Errorf("applyGitConfigEntries: Gerrit.Host=%q Remote=%q, want no injected host and remote goog", cfg.Gerrit.Host, cfg.Gerrit.Remote)
 	}
 }
 
@@ -417,7 +403,7 @@ func TestCanonicalGitConfigKey(t *testing.T) {
 		"BRANCH.foo.REMOTE":        "branch.foo.remote",
 		"remote.My.Remote.URL":     "remote.My.Remote.url",
 		"init.defaultBranch":       "init.defaultbranch",
-		"ghish.gerrit.remote":      "ghish.gerrit.remote",
+		"remote.goog.url":          "remote.goog.url",
 		"extensions.refStorage":    "extensions.refstorage",
 		"url.https://X/.insteadOf": "url.https://X/.insteadof",
 	} {
@@ -451,29 +437,5 @@ func TestConfigPrefetch_SubsectionsAreCaseSensitive(t *testing.T) {
 	}
 	if got, err := client.configGetCached(t.Context(), "branch.FOO.remote"); err == nil {
 		t.Errorf("configGetCached(branch.FOO.remote) = %q, want not found (subsection is case-sensitive)", got)
-	}
-}
-
-// TestLoadProjectConfig_RetriesAfterFailedLazyPrefetch checks that a failed
-// lazy prefetch does not make LoadProjectConfig drop ghish.* overrides.
-func TestLoadProjectConfig_RetriesAfterFailedLazyPrefetch(t *testing.T) {
-	isolateGitEnv(t)
-	dir := initTestRepo(t)
-	runTestGit(t, dir, "config", "ghish.gerrit.defaultbranch", "trunk")
-	dc := NewGitClientInDir(dir).(*defaultGitClient)
-	// Simulate an earlier lazy prefetch that failed.
-	dc.mu.Lock()
-	dc.prefetchAttempted = true
-	dc.mu.Unlock()
-
-	projCfg, err := LoadProjectConfig(t.Context(), dc, dir)
-	if err != nil {
-		t.Fatalf("LoadProjectConfig() failed: %v", err)
-	}
-	if got := projCfg.Gerrit.DefaultBranch; got != "trunk" {
-		t.Errorf("Gerrit.DefaultBranch = %q, want %q after retrying the prefetch", got, "trunk")
-	}
-	if got, err := dc.configGetCached(t.Context(), "ghish.gerrit.defaultbranch"); err != nil || got != "trunk" {
-		t.Errorf("configGetCached after retry = (%q, %v), want trunk from the seeded cache", got, err)
 	}
 }

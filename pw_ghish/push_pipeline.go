@@ -1026,7 +1026,7 @@ func RequestedTopic(opts PushOptions) string {
 }
 
 // CheckTopicAllowed verifies that setting a Gerrit topic is permitted by the
-// repository's configuration (.ghish.toml / git config) and by the change's
+// repository's configuration (.ghish.toml) and by the change's
 // SubmitRequirements (such as Topics-Not-Supported).
 func CheckTopicAllowed(ctx context.Context, cfg *Config, existing *ChangeInfo, topic string, commandHint string) error {
 	var projCfg *ProjectConfig

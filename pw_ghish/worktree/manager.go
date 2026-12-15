@@ -135,7 +135,7 @@ func defaultPaths() (poolRoot, projectsDir, primaryRepo string, err error) {
 }
 
 // applyRepoProjectConfig populates SlotPrefix and ShortlinkPrefix on State
-// from the primary repository's .ghish.toml / git config if not already set, and syncs
+// from the primary repository's .ghish.toml if not already set, and syncs
 // ProjectPrefix onto JetskiIDEDriver.
 func (m *Manager) applyRepoProjectConfig(st *State) {
 	if st == nil || st.PrimaryRepo == "" {

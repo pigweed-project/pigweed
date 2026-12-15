@@ -123,7 +123,7 @@ func ParseOwnersComponent(content string) (int64, bool) {
 // ResolveIssueComponent resolves the Buganizer component ID using the multi-tier cascade:
 //  1. Explicit --component / -C flag (explicitFlag > 0)
 //  2. Nearest OWNERS file (# COMPONENT: <id> or # Buganizer component: <id>)
-//  3. [issue] default_component in .ghish.toml / git config
+//  3. [issue] default_component in .ghish.toml
 //  4. ProjectProfile.DefaultComponentID()
 func ResolveIssueComponent(ctx context.Context, cfg *Config, explicitFlag int64, modifiedPaths []string) (int64, error) {
 	if explicitFlag > 0 {
@@ -993,8 +993,8 @@ var issueCreateCmd = &cobra.Command{
 				"Remediation:\n" +
 				"  1. Specify a component ID via flag:\n" +
 				"     gh issue create -C <component_id> -t ...\n" +
-				"  2. Or set a default repository component ID in git config:\n" +
-				"     git config ghish.issue.defaultComponent <component_id>")
+				"  2. Or set [issue] default_component in .ghish.toml:\n" +
+				"     default_component = <component_id>")
 		}
 
 		if issueCreateAssignee != "" {

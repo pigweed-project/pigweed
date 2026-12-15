@@ -296,10 +296,7 @@ func isOptionalDiscoveryProbe(args []string) bool {
 	case "config":
 		if len(args) == 3 && args[1] == "--get" {
 			k := args[2]
-			return strings.HasPrefix(k, "ghish.") || strings.HasPrefix(k, "branch.") || k == "init.defaultBranch"
-		}
-		if len(args) == 3 && args[1] == "--get-regexp" && args[2] == `^ghish\.` {
-			return true
+			return strings.HasPrefix(k, "branch.") || k == "init.defaultBranch"
 		}
 	case "rev-parse":
 		if len(args) >= 2 {

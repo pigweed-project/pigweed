@@ -115,17 +115,14 @@ func (c *Config) projectConfigIfPresent(ctx context.Context) *ProjectConfig {
 }
 
 // ConfiguredDefaultBranch returns any explicitly configured default branch from
-// ProjectConfig (.ghish.toml) or git config ghish.gerrit.defaultbranch without
-// running full remote HEAD / ref verification probes.
+// ProjectConfig (.ghish.toml) without running full remote HEAD / ref
+// verification probes.
 func (c *Config) ConfiguredDefaultBranch(ctx context.Context) string {
 	if c == nil {
 		return ""
 	}
 	if projCfg := c.projectConfigIfPresent(ctx); projCfg != nil {
 		return strings.TrimSpace(projCfg.Gerrit.DefaultBranch)
-	}
-	if dc, ok := c.GitClient().(*defaultGitClient); ok {
-		return dc.configuredDefaultBranch(ctx)
 	}
 	return ""
 }
@@ -160,7 +157,7 @@ func (c *Config) ResolveDefaultBranch(ctx context.Context) string {
 }
 
 // LoadProjectConfig loads and caches the declarative ProjectConfig from `.ghish.toml`
-// and `git config ghish.*`, and registers any custom Gerrit shortlinks.
+// and registers any custom Gerrit shortlinks.
 func (c *Config) LoadProjectConfig(ctx context.Context) (*ProjectConfig, error) {
 	if c == nil {
 		return DefaultProjectConfig(), nil
@@ -179,9 +176,6 @@ func (c *Config) LoadProjectConfig(ctx context.Context) (*ProjectConfig, error) 
 	}
 	c.setProjectConfig(projCfg, c.CWD)
 	SetCustomShortlinks(projCfg.Gerrit.Shortlinks)
-	if dc, ok := c.GitClient().(*defaultGitClient); ok {
-		dc.seedProjectConfigDefaults(projCfg)
-	}
 	return projCfg, nil
 }
 
