@@ -167,6 +167,7 @@ if (dir_pw_third_party_chre == "") {
         "$dir_pw_third_party_chre/core/wakeup_stats_manager.cc",
         "$dir_pw_third_party_chre/util/message_proxy.cc",
         "$dir_pw_third_party_chre/util/message_proxy_transport.cc",
+        "$dir_pw_third_party_chre/util/pigweed/default_pw_allocator.cc",
         "$dir_pw_third_party_chre/util/system/duplicate_message_detector.cc",
         "$dir_pw_third_party_chre/util/system/message_hub.cc",
         "$dir_pw_third_party_chre/util/system/service_helpers.cc",
