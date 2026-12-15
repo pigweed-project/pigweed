@@ -42,6 +42,22 @@ bool ParseUuids(const BufferView& data,
   return true;
 }
 
+BufferView TrimSupplementData(const ByteBuffer& data) {
+  size_t offset = 0;
+  while (offset < data.size()) {
+    size_t tlv_len = data[offset];
+    if (tlv_len == 0) {
+      break;
+    }
+    size_t struct_size = tlv_len + 1;
+    if (struct_size > data.size() - offset) {
+      break;
+    }
+    offset += struct_size;
+  }
+  return data.view(0, offset);
+}
+
 UUIDElemSize SizeForType(DataType type) {
   PW_MODIFY_DIAGNOSTICS_PUSH();
   PW_MODIFY_DIAGNOSTIC(ignored, "-Wswitch-enum");
@@ -79,23 +95,9 @@ SupplementDataReader::SupplementDataReader(const ByteBuffer& data)
   }
 
   // Do a validity check.
-  BufferView tmp(remaining_);
-  while (tmp.size()) {
-    size_t tlv_len = tmp[0];
-
-    // A struct can have 0 as its length. In that case its valid to terminate.
-    if (!tlv_len)
-      break;
-
-    // The full struct includes the length octet itself.
-    size_t struct_size = tlv_len + 1;
-    if (struct_size > tmp.size()) {
-      is_valid_ = false;
-      break;
-    }
-
-    tmp = tmp.view(struct_size);
-  }
+  BufferView trimmed = TrimSupplementData(remaining_);
+  is_valid_ =
+      trimmed.size() == remaining_.size() || remaining_[trimmed.size()] == 0;
 }
 
 bool SupplementDataReader::GetNextField(DataType* out_type,

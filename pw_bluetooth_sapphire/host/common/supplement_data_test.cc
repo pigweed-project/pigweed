@@ -153,5 +153,79 @@ TEST(SupplementDataTest, WriteFieldAndVerifyContents) {
   EXPECT_FALSE(reader.GetNextField(&type, &value));
 }
 
+TEST(SupplementDataTest, TrimEmptyBuffer) {
+  BufferView empty;
+  BufferView trimmed = TrimSupplementData(empty);
+  EXPECT_EQ(0u, trimmed.size());
+}
+
+TEST(SupplementDataTest, TrimValidSingleTlv) {
+  StaticByteBuffer bytes(0x02, 0x01, 0x06);
+  EXPECT_TRUE(ContainersEqual(bytes, TrimSupplementData(bytes)));
+}
+
+TEST(SupplementDataTest, TrimValidMultipleTlvs) {
+  StaticByteBuffer bytes(0x02, 0x01, 0x06, 0x05, 0x09, 'T', 'e', 's', 't');
+  EXPECT_TRUE(ContainersEqual(bytes, TrimSupplementData(bytes)));
+}
+
+TEST(SupplementDataTest, TrimValidZeroLengthAdData) {
+  // Length == 1 represents an AD Type with zero octets of AD Data.
+  StaticByteBuffer bytes(0x01, 0x03, 0x02, 0x01, 0x06);
+  EXPECT_TRUE(ContainersEqual(bytes, TrimSupplementData(bytes)));
+}
+
+TEST(SupplementDataTest, TrimValidMaxLengthTlv) {
+  // Length == 0xFF spans 256 octets total (1 length + 1 type + 254 data).
+  StaticByteBuffer<256> bytes;
+  bytes.Fill(0xAA);
+  bytes[0] = 0xFF;
+  bytes[1] = static_cast<uint8_t>(DataType::kManufacturerSpecificData);
+  EXPECT_TRUE(ContainersEqual(bytes, TrimSupplementData(bytes)));
+}
+
+TEST(SupplementDataTest, TrimTrailingZeroPadding) {
+  StaticByteBuffer bytes(0x02, 0x01, 0x06, 0x00, 0x00, 0x00);
+  StaticByteBuffer expected(0x02, 0x01, 0x06);
+  EXPECT_TRUE(ContainersEqual(expected, TrimSupplementData(bytes)));
+}
+
+TEST(SupplementDataTest, TrimStopsAtFirstZeroBeforeNonZeroBytes) {
+  // A 0x00 length octet starts the non-significant tail; subsequent bytes must
+  // not be spliced in.
+  StaticByteBuffer bytes(0x02, 0x01, 0x06, 0x00, 0x02, 0x09, 'A');
+  StaticByteBuffer expected(0x02, 0x01, 0x06);
+  EXPECT_TRUE(ContainersEqual(expected, TrimSupplementData(bytes)));
+}
+
+TEST(SupplementDataTest, TrimAllZeroBuffer) {
+  StaticByteBuffer bytes(0x00, 0x00, 0x00, 0x00);
+  EXPECT_EQ(0u, TrimSupplementData(bytes).size());
+}
+
+TEST(SupplementDataTest, TrimPreservesLeadingTlvsBeforeTruncatedTail) {
+  // Second TLV declares length 0x05 (6 bytes) but only 3 bytes remain.
+  StaticByteBuffer bytes(0x02, 0x01, 0x06, 0x05, 0x09, 'T');
+  StaticByteBuffer expected(0x02, 0x01, 0x06);
+  EXPECT_TRUE(ContainersEqual(expected, TrimSupplementData(bytes)));
+}
+
+TEST(SupplementDataTest, TrimPreservesLeadingTlvBeforeLoneTrailingLength) {
+  // Lone trailing 0x01 needs 2 bytes ([0x01][type]) but only 1 byte remains.
+  StaticByteBuffer bytes(0x02, 0x01, 0x06, 0x01);
+  StaticByteBuffer expected(0x02, 0x01, 0x06);
+  EXPECT_TRUE(ContainersEqual(expected, TrimSupplementData(bytes)));
+}
+
+TEST(SupplementDataTest, TrimTruncatedAtOffsetZeroReturnsEmpty) {
+  StaticByteBuffer bytes(0x05, 0x09, 'A', 'B');
+  EXPECT_EQ(0u, TrimSupplementData(bytes).size());
+}
+
+TEST(SupplementDataTest, TrimLoneLengthAtOffsetZeroReturnsEmpty) {
+  StaticByteBuffer bytes(0x01);
+  EXPECT_EQ(0u, TrimSupplementData(bytes).size());
+}
+
 }  // namespace
 }  // namespace bt

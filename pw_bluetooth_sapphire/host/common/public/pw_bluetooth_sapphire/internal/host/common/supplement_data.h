@@ -68,6 +68,18 @@ bool ParseUuids(const BufferView& data,
                 UUIDElemSize uuid_size,
                 UuidFunction func);
 
+// Returns a prefix view of `data` containing only complete, non-empty
+// Advertising / Scan Response / EIR TLV structures
+// (`[1-octet Length >= 1][1-octet AD Type][Length - 1 octets AD Data]`).
+//
+// Stops at the first zero-length octet (the non-significant zero-padding tail
+// per Core Spec v7.0, Vol 3, Part C, Section 11) or at the first structure
+// whose declared length exceeds the remaining bytes in `data`.
+//
+// The returned BufferView borrows `data`'s backing storage and must not
+// outlive `data`.
+BufferView TrimSupplementData(const ByteBuffer& data);
+
 // Convenience classes for reading and writing the contents
 // of Advertising Data, Scan Response Data, or Extended Inquiry Response Data
 // payloads. The format in which data is stored looks like the following:
