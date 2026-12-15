@@ -135,7 +135,8 @@ Status StreamDecoder::Next() {
 StreamDecoder::BytesReader StreamDecoder::GetBytesReader() {
   Status status = CheckOkToRead(WireType::kDelimited);
 
-  if (reader_.ConservativeReadLimit() < delimited_field_size_) {
+  if (reader_.ConservativeReadLimit() < delimited_field_size_ ||
+      RemainingBytes() < delimited_field_size_) {
     status.Update(Status::DataLoss());
   }
 
@@ -154,7 +155,8 @@ StreamDecoder::BytesReader StreamDecoder::GetBytesReader() {
 StreamDecoder StreamDecoder::GetNestedDecoder() {
   Status status = CheckOkToRead(WireType::kDelimited);
 
-  if (reader_.ConservativeReadLimit() < delimited_field_size_) {
+  if (reader_.ConservativeReadLimit() < delimited_field_size_ ||
+      RemainingBytes() < delimited_field_size_) {
     status.Update(Status::DataLoss());
   }
 
@@ -413,7 +415,8 @@ StatusWithSize StreamDecoder::ReadDelimitedField(span<std::byte> out) {
     return StatusWithSize(0);
   }
 
-  if (reader_.ConservativeReadLimit() < delimited_field_size_) {
+  if (reader_.ConservativeReadLimit() < delimited_field_size_ ||
+      RemainingBytes() < delimited_field_size_) {
     status_ = Status::DataLoss();
     return StatusWithSize(status_, 0);
   }
@@ -448,7 +451,8 @@ StatusWithSize StreamDecoder::ReadPackedFixedField(span<std::byte> out,
     return StatusWithSize(0);
   }
 
-  if (reader_.ConservativeReadLimit() < delimited_field_size_) {
+  if (reader_.ConservativeReadLimit() < delimited_field_size_ ||
+      RemainingBytes() < delimited_field_size_) {
     status_ = Status::DataLoss();
     return StatusWithSize(status_, 0);
   }
@@ -493,7 +497,8 @@ StatusWithSize StreamDecoder::ReadPackedVarintField(span<std::byte> out,
     return StatusWithSize(status, 0);
   }
 
-  if (reader_.ConservativeReadLimit() < delimited_field_size_) {
+  if (reader_.ConservativeReadLimit() < delimited_field_size_ ||
+      RemainingBytes() < delimited_field_size_) {
     status_ = Status::DataLoss();
     return StatusWithSize(status_, 0);
   }

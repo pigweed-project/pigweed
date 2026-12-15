@@ -1089,6 +1089,96 @@ TEST(StreamDecoder, Decode_WithLength_SkipsToEnd) {
   EXPECT_EQ(reader.Tell(), 13u);
 }
 
+// clang-format off
+// A delimited field whose declared size extends past the decoder's bounds
+// (length 4), but not past the end of the underlying stream.
+constexpr uint8_t kFieldPastDecoderBounds[] = {
+  // type=bytes, k=1, length=4
+  0x0a, 0x04,
+  0x01, 0x02,
+  // Bytes beyond the range of the protobuf.
+  0x03, 0x04,
+};
+// clang-format on
+
+TEST(StreamDecoder, Decode_WithLength_ReadBytesPastBounds_ReturnsDataLoss) {
+  stream::MemoryReader reader(as_bytes(span(kFieldPastDecoderBounds)));
+  StreamDecoder decoder(reader, /*length=*/4u);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  std::array<std::byte, 8> buffer{};
+  EXPECT_EQ(decoder.ReadBytes(buffer).status(), Status::DataLoss());
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
+TEST(StreamDecoder,
+     Decode_WithLength_ReadPackedFixedPastBounds_ReturnsDataLoss) {
+  stream::MemoryReader reader(as_bytes(span(kFieldPastDecoderBounds)));
+  StreamDecoder decoder(reader, /*length=*/4u);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  std::array<uint32_t, 2> values{};
+  EXPECT_EQ(decoder.ReadPackedFixed32(values).status(), Status::DataLoss());
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
+TEST(StreamDecoder,
+     Decode_WithLength_ReadPackedVarintPastBounds_ReturnsDataLoss) {
+  stream::MemoryReader reader(as_bytes(span(kFieldPastDecoderBounds)));
+  StreamDecoder decoder(reader, /*length=*/4u);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  std::array<uint32_t, 8> values{};
+  const StatusWithSize result = decoder.ReadPackedUint32(values);
+  EXPECT_EQ(result.status(), Status::DataLoss());
+  EXPECT_EQ(result.size(), 0u);
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
+TEST(StreamDecoder, Decode_WithLength_BytesReaderPastBounds_ReturnsDataLoss) {
+  stream::MemoryReader reader(as_bytes(span(kFieldPastDecoderBounds)));
+  StreamDecoder decoder(reader, /*length=*/4u);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  {
+    StreamDecoder::BytesReader bytes = decoder.GetBytesReader();
+    std::array<std::byte, 4> buffer{};
+    EXPECT_EQ(bytes.Read(buffer).status(), Status::DataLoss());
+  }
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
+TEST(StreamDecoder, Decode_Nested_FieldPastParentBounds_ReturnsDataLoss) {
+  // clang-format off
+  constexpr uint8_t encoded_proto[] = {
+    // Submessage key=1, length=4
+    0x0a, 0x04,
+      // Submessage key=1, length=4, but only 2 bytes remain in the parent.
+      0x0a, 0x04,
+      // type=uint32, k=1, v=1
+      0x08, 0x01,
+    // End submessage
+    // type=uint32, k=2, v=2
+    0x10, 0x02,
+  };
+  // clang-format on
+
+  stream::MemoryReader reader(as_bytes(span(encoded_proto)));
+  StreamDecoder decoder(reader);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  {
+    StreamDecoder nested = decoder.GetNestedDecoder();
+    ASSERT_EQ(nested.Next(), OkStatus());
+    {
+      StreamDecoder double_nested = nested.GetNestedDecoder();
+      EXPECT_EQ(double_nested.Next(), Status::DataLoss());
+    }
+    EXPECT_EQ(nested.Next(), Status::DataLoss());
+  }
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
 TEST(StreamDecoder, RepeatedField) {
   // clang-format off
   constexpr uint8_t encoded_proto[] = {
