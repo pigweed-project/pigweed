@@ -404,8 +404,6 @@ func init() {
 	statusCmd.Flags().StringVar(&statusJSON, "json", "", "Output JSON with specified fields")
 	statusCmd.Flags().StringVarP(&statusTemplateStr, "template", "t", "", "Format output using a Go template")
 	statusCmd.Flags().BoolVarP(&statusAll, "all", "A", false, "Show all open changes (bypasses 30-day time filter)")
-	statusCmd.Flags().StringVar(&buildbucketHost, "buildbucket-host", "cr-buildbucket.appspot.com", "Buildbucket host to query")
-	statusCmd.Flags().MarkHidden("buildbucket-host")
 	PrCmd.AddCommand(statusCmd)
 }
 

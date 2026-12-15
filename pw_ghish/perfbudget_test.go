@@ -21,7 +21,6 @@
 package pw_ghish
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,8 +32,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/spf13/cobra"
 )
 
 // countSubprocesses runs fn and returns the number of commands constructed
@@ -217,7 +214,6 @@ func isolatePerfGitEnv(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", globalCfg)
 	t.Setenv("GIT_DEFAULT_REF_FORMAT", "files")
-	t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "")
 }
 
 // perfChangeID is the Change-Id trailer of HEAD in the perf fixture repo; the
@@ -282,18 +278,6 @@ func TestPerfBudget_Commands(t *testing.T) {
 				FakeBuild("87654321001", "linux-bazel", "SUCCESS"),
 				FakeBuild("87654321002", "linux-gn", "FAILURE"),
 			)
-			// Use the real (network-free) git-config quota project lookup
-			// instead of the mocks' canned provider so its git calls are
-			// counted too.
-			prevNewIT := NewIssueTrackerClientForCommand
-			NewIssueTrackerClientForCommand = func(ctx context.Context, cmd *cobra.Command) (*IssueTrackerClient, error) {
-				c, err := prevNewIT(ctx, cmd)
-				if c != nil {
-					c.QuotaProjectProvider = ConfiguredIssueTrackerQuotaProject
-				}
-				return c, err
-			}
-			t.Cleanup(func() { NewIssueTrackerClientForCommand = prevNewIT })
 			res := f.Run(t, b.args)
 			if res.Err != nil && !b.allowErr {
 				t.Fatalf("executeCommand(%v) failed: %v\nOutput:\n%s", b.args, res.Err, res.Out)

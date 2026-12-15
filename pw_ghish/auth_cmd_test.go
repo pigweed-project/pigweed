@@ -47,7 +47,6 @@ func TestAuthStatus_AllHealthyGoogler(t *testing.T) {
 			return "it-tok", "luci-auth token", nil
 		},
 	})
-	t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "pigweed-infra")
 
 	output, err := executeCommand(RootCmd, "auth", "status", "--auth-mode", "googler")
 	if err != nil {
@@ -60,7 +59,6 @@ func TestAuthStatus_AllHealthyGoogler(t *testing.T) {
 		"(LUCI Buildbucket & LogDog)",
 		"issuetracker.corp.googleapis.com (Google Issue Tracker)",
 		"gosso + luci-auth token",
-		"quota project: pigweed-infra",
 		"Verdict: authenticated (googler mode; all required services healthy)",
 		"Next:    gh pr status",
 	} {

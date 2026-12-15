@@ -342,10 +342,6 @@ var runConsoleCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		bbHost, err := effectiveBuildbucketHost(cmd, projCfg)
-		if err != nil {
-			return err
-		}
 
 		defaultProj := ""
 		if selectorsNeedDefaultProject(args, runConsoleOpts.projects) {
@@ -358,7 +354,7 @@ var runConsoleCmd = &cobra.Command{
 
 		httpClient := getLUCIHTTPClient()
 		miloClient := NewLUCIClient(effectiveMiloHost(), httpClient)
-		bbClient := NewLUCIClient(bbHost, httpClient)
+		bbClient := NewLUCIClient(buildbucketHost, httpClient)
 
 		discovered, err := DiscoverLUCIConsoleBuilders(ctx, miloClient, bbClient, plan, runConsoleOpts.experimental, cmd.ErrOrStderr())
 		if err != nil {
@@ -407,7 +403,4 @@ func registerRunConsoleFlags() {
 	//ghish:flag mode=extension reason="Hidden test/custom LUCI Milo host override"
 	runConsoleCmd.Flags().StringVar(&miloHost, "milo-host", defaultMiloHost, "LUCI Milo host to query (ghish-only)")
 	_ = runConsoleCmd.Flags().MarkHidden("milo-host")
-	//ghish:flag mode=extension reason="Hidden test/custom Buildbucket host override"
-	runConsoleCmd.Flags().StringVar(&buildbucketHost, "buildbucket-host", "cr-buildbucket.appspot.com", "Buildbucket host to query (ghish-only)")
-	_ = runConsoleCmd.Flags().MarkHidden("buildbucket-host")
 }

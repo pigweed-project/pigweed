@@ -28,7 +28,6 @@ func TestParseProjectConfigTOML_AllSectionsAndTypes(t *testing.T) {
 	tomlData := `
 # Top-level comment
 [gerrit]
-scope_list_to_project = false
 submodule_policy = "forbid-manual-rolls"
 forbid_topics = true
 
@@ -42,24 +41,14 @@ hide_tag_filters = [
   "hide-in-gerrit:subbuild",
   "hide-in-gerrit:experimental",
 ]
-skip_retry_tag_filters = ["skip-retry-in-gerrit:subbuild"]
-preferred_logs = ["failure summary", "stdout", "stderr"]
-include_summary_markdown = false
 local_presubmit_hint = "fx test //src/..."
 
 [issue]
 default_component = 1234567
-quota_project = "acme-quota-project"
 trailer_format = "Fixed: {id}"
-use_owners_components = false
-
-[issue.path_components]
-"src/audio/" = 7654321
-"src/video/" = 9998887
 
 [worktree]
 slot_prefix = "acme-wt-"
-warmup_driver = "bazel"
 `
 
 	cfg := DefaultProjectConfig()
@@ -68,9 +57,6 @@ warmup_driver = "bazel"
 		t.Fatalf("ParseProjectConfigTOML failed: %v", err)
 	}
 
-	if cfg.ScopeListToProject() != false {
-		t.Errorf("ScopeListToProject() = true, want false")
-	}
 	if cfg.Gerrit.SubmodulePolicy != "forbid-manual-rolls" {
 		t.Errorf("SubmodulePolicy = %q, want %q", cfg.Gerrit.SubmodulePolicy, "forbid-manual-rolls")
 	}
@@ -92,15 +78,6 @@ warmup_driver = "bazel"
 	if !reflect.DeepEqual(cfg.CI.HideTagFilters, wantHide) {
 		t.Errorf("CI.HideTagFilters = %v, want %v", cfg.CI.HideTagFilters, wantHide)
 	}
-	if !reflect.DeepEqual(cfg.CI.SkipRetryTagFilters, []string{"skip-retry-in-gerrit:subbuild"}) {
-		t.Errorf("CI.SkipRetryTagFilters = %v, want [skip-retry-in-gerrit:subbuild]", cfg.CI.SkipRetryTagFilters)
-	}
-	if !reflect.DeepEqual(cfg.CI.PreferredLogs, []string{"failure summary", "stdout", "stderr"}) {
-		t.Errorf("CI.PreferredLogs = %v", cfg.CI.PreferredLogs)
-	}
-	if cfg.IncludeSummaryMarkdown() != false {
-		t.Errorf("IncludeSummaryMarkdown() = true, want false")
-	}
 	if cfg.CI.LocalPresubmitHint != "fx test //src/..." {
 		t.Errorf("CI.LocalPresubmitHint = %q, want %q", cfg.CI.LocalPresubmitHint, "fx test //src/...")
 	}
@@ -108,28 +85,12 @@ warmup_driver = "bazel"
 	if cfg.Issue.DefaultComponent != 1234567 {
 		t.Errorf("Issue.DefaultComponent = %d, want 1234567", cfg.Issue.DefaultComponent)
 	}
-	if cfg.Issue.QuotaProject != "acme-quota-project" {
-		t.Errorf("Issue.QuotaProject = %q, want %q", cfg.Issue.QuotaProject, "acme-quota-project")
-	}
 	if cfg.Issue.TrailerFormat != "Fixed: {id}" {
 		t.Errorf("Issue.TrailerFormat = %q, want %q", cfg.Issue.TrailerFormat, "Fixed: {id}")
-	}
-	if cfg.UseOwnersComponents() != false {
-		t.Errorf("UseOwnersComponents() = true, want false")
-	}
-	wantPaths := map[string]int64{
-		"src/audio/": 7654321,
-		"src/video/": 9998887,
-	}
-	if !reflect.DeepEqual(cfg.Issue.PathComponents, wantPaths) {
-		t.Errorf("Issue.PathComponents = %+v, want %+v", cfg.Issue.PathComponents, wantPaths)
 	}
 
 	if cfg.Worktree.SlotPrefix != "acme-wt-" {
 		t.Errorf("Worktree.SlotPrefix = %q, want %q", cfg.Worktree.SlotPrefix, "acme-wt-")
-	}
-	if cfg.Worktree.WarmupDriver != "bazel" {
-		t.Errorf("Worktree.WarmupDriver = %q, want %q", cfg.Worktree.WarmupDriver, "bazel")
 	}
 }
 
@@ -207,12 +168,6 @@ func TestParseProjectConfigTOML_StrictErrors(t *testing.T) {
 			wantMsg:     "end of file",
 		},
 		{
-			name:        "malformed path_components glob",
-			toml:        "[issue.path_components]\n\"src/[unclosed\" = 12345\n",
-			wantFileStr: "/test/.ghish.toml:",
-			wantMsg:     "glob",
-		},
-		{
 			name:        "unknown ci provider",
 			toml:        "[ci]\nproviders = [\"bogus\"]\n",
 			wantFileStr: "/test/.ghish.toml:",
@@ -267,7 +222,6 @@ local_presubmit_hint = "./pw presubmit"
 
 [issue]
 default_component = 1000
-path_components = { "components/" = 2000 }
 `
 	if err := os.WriteFile(filepath.Join(repoRoot, ".ghish.toml"), []byte(rootTOML), 0644); err != nil {
 		t.Fatalf("failed to write root .ghish.toml: %v", err)
@@ -280,7 +234,6 @@ forbid_topics = true
 
 [issue]
 default_component = 3000
-path_components = { "components/sensor/" = 3001 }
 `
 	if err := os.WriteFile(filepath.Join(subDir, ".ghish.toml"), []byte(subTOML), 0644); err != nil {
 		t.Fatalf("failed to write subdir .ghish.toml: %v", err)
@@ -332,14 +285,6 @@ path_components = { "components/sensor/" = 3001 }
 	}
 	if projCfg.Issue.DefaultComponent != 4000 {
 		t.Errorf("DefaultComponent = %d, want 4000 from git config override", projCfg.Issue.DefaultComponent)
-	}
-	// PathComponents merged from root and subdir
-	wantPaths := map[string]int64{
-		"components/":        2000,
-		"components/sensor/": 3001,
-	}
-	if !reflect.DeepEqual(projCfg.Issue.PathComponents, wantPaths) {
-		t.Errorf("PathComponents = %+v, want %+v", projCfg.Issue.PathComponents, wantPaths)
 	}
 }
 
@@ -407,15 +352,12 @@ project = "acme/firmware"
 default_branch = "dev"
 
 [ci]
-buildbucket_host = "cr-buildbucket.appspot.com"
-try_buckets = ["acme/try", "acme/ci"]
+buildbucket_project = "acme"
 
-[bugs]
-system = "buganizer"
-prefix = "b/"
+[issue]
 host = "issues.acme.dev"
-default_component_id = 98765
-require_trailer = true
+default_component = 98765
+trailer_format = "Bug: b/{id}"
 
 [worktree]
 enabled = false
@@ -442,10 +384,10 @@ disabled_hint = "Use 'project worktree' instead."
 	if cfg.Gerrit.Host != "acme-review.googlesource.com" || cfg.Gerrit.Project != "acme/firmware" || cfg.Gerrit.DefaultBranch != "dev" {
 		t.Errorf("unexpected Gerrit config: %+v", cfg.Gerrit)
 	}
-	if cfg.CI.BuildbucketHost != "cr-buildbucket.appspot.com" || !reflect.DeepEqual(cfg.CI.TryBuckets, []string{"acme/try", "acme/ci"}) {
+	if cfg.CI.BuildbucketProject != "acme" {
 		t.Errorf("unexpected CI config: %+v", cfg.CI)
 	}
-	if cfg.Issue.System != "buganizer" || cfg.Issue.Prefix != "b/" || cfg.Issue.Host != "issues.acme.dev" || cfg.Issue.DefaultComponent != 98765 || cfg.Issue.TrailerFormat != "Bug: b/{id}" {
+	if cfg.Issue.Host != "issues.acme.dev" || cfg.Issue.DefaultComponent != 98765 || cfg.Issue.TrailerFormat != "Bug: b/{id}" {
 		t.Errorf("unexpected Issue config: %+v", cfg.Issue)
 	}
 }
@@ -512,7 +454,6 @@ func TestParseProjectConfigTOML_CIProvidersValidation(t *testing.T) {
 		`providers = ["buildbucket"]`,
 		`providers = ["busytown"]`,
 		`providers = ["buildbucket", "busytown"]`,
-		`providers = ["luci", "treehugger", "android-build"]`,
 	}
 	for _, tc := range validCases {
 		cfg := DefaultProjectConfig()
@@ -527,141 +468,12 @@ func TestParseProjectConfigTOML_CIProvidersValidation(t *testing.T) {
 	}
 }
 
-func TestParseProjectConfigTOML_WarmupDriverValidationAndAngleBracketPlaceholder(t *testing.T) {
-	for _, validDriver := range []string{"bazel", "none", "gn"} {
-		cfg := DefaultProjectConfig()
-		if err := ParseProjectConfigTOML("/repo/.ghish.toml", "[worktree]\nwarmup_driver = \""+validDriver+"\"\n", cfg); err != nil {
-			t.Errorf("expected warmup_driver=%q to succeed, got: %v", validDriver, err)
-		}
-	}
-
-	cfg := DefaultProjectConfig()
-	if err := ParseProjectConfigTOML("/repo/.ghish.toml", "[worktree]\nwarmup_driver = \"cmake-bogus\"\n", cfg); err == nil {
-		t.Errorf("expected invalid worktree.warmup_driver to fail validation, got nil")
-	}
-	if err := applyGitConfigOverrides("ghish.worktree.warmupDriver cmake-bogus\n", cfg); err == nil {
-		t.Errorf("expected invalid git config ghish.worktree.warmupDriver to fail validation, got nil")
-	}
-
+func TestFormatBugIDWithFormat_AngleBracketPlaceholder(t *testing.T) {
 	if got := FormatBugIDWithFormat(570137899, "Bug: b/<id>"); got != "b/570137899" {
 		t.Errorf("FormatBugIDWithFormat(570137899, \"Bug: b/<id>\") = %q, want \"b/570137899\"", got)
 	}
 	if got := FormatBugIDWithFormat(570137899, "fxbug.dev/<id>"); got != "fxbug.dev/570137899" {
 		t.Errorf("FormatBugIDWithFormat(570137899, \"fxbug.dev/<id>\") = %q, want \"fxbug.dev/570137899\"", got)
-	}
-}
-
-func TestParseProjectConfigTOML_DocumentedCookbookRecipes(t *testing.T) {
-	recipes := map[string]string{
-		"luci_monorepo": `
-[gerrit]
-host = "pigweed-review.googlesource.com"
-project = "pigweed/pigweed"
-remote = "origin"
-default_branch = "main"
-scope_list_to_project = true
-submodule_policy = "warn-unpushed"
-
-[gerrit.shortlinks]
-"pwrev" = "pigweed-review.googlesource.com"
-"pwrev/i" = "pigweed-internal-review.googlesource.com"
-
-[ci]
-providers = ["buildbucket"]
-buildbucket_host = "cr-buildbucket.appspot.com"
-try_buckets = ["pigweed/try"]
-hide_tag_filters = ["hide-in-gerrit:subbuild"]
-skip_retry_tag_filters = ["skip-retry-in-gerrit:subbuild"]
-preferred_logs = ["failure summary", "stdout", "stderr"]
-include_summary_markdown = true
-local_presubmit_hint = "./pw presubmit"
-
-[issue]
-system = "buganizer"
-prefix = "b/"
-host = "issues.pigweed.dev"
-default_component = 1194524
-trailer_format = "Bug: b/{id}"
-use_owners_components = true
-
-[issue.path_components]
-"pw_bluetooth_sapphire/**" = 1456789
-"pw_kernel/**" = 1456790
-
-[worktree]
-slot_prefix = "pw-"
-warmup_driver = "bazel"
-`,
-		"android_busytown": `
-[gerrit]
-host = "googleplex-android-review.googlesource.com"
-project = "platform/external/myproject"
-remote = "goog"
-default_branch = "main"
-scope_list_to_project = true
-submodule_policy = "forbid-manual-rolls"
-
-[gerrit.shortlinks]
-"ag" = "googleplex-android-review.googlesource.com"
-
-[ci]
-providers = ["busytown"]
-include_summary_markdown = true
-local_presubmit_hint = "atest MyProjectTests"
-
-[issue]
-system = "buganizer"
-prefix = "b/"
-host = "issuetracker.google.com"
-default_component = 1357924
-trailer_format = "Bug: {id}"
-use_owners_components = true
-
-[worktree]
-slot_prefix = "and-"
-warmup_driver = "none"
-`,
-		"dual_stack": `
-[gerrit]
-host = "partner-android-review.googlesource.com"
-project = "device/google/firmware"
-remote = "partner"
-default_branch = "main"
-scope_list_to_project = true
-
-[ci]
-providers = ["buildbucket", "busytown"]
-buildbucket_host = "cr-buildbucket.appspot.com"
-try_buckets = ["firmware/try"]
-hide_tag_filters = ["hide-in-gerrit:subbuild"]
-skip_retry_tag_filters = ["skip-retry-in-gerrit:subbuild"]
-
-[issue]
-default_component = 1928374
-trailer_format = "Bug: b/{id}"
-`,
-		"superproject_subdir": `
-[gerrit]
-remote = "partner"
-forbid_topics = false
-
-[ci]
-local_presubmit_hint = "bazelisk test //vendor/sensor/..."
-
-[issue]
-default_component = 2000200
-[issue.path_components]
-"vendor/sensor/dsp/**" = 2000201
-`,
-	}
-
-	for name, content := range recipes {
-		t.Run(name, func(t *testing.T) {
-			cfg := DefaultProjectConfig()
-			if err := ParseProjectConfigTOML("/repo/.ghish.toml", content, cfg); err != nil {
-				t.Fatalf("ParseProjectConfigTOML(%s) failed: %v", name, err)
-			}
-		})
 	}
 }
 
@@ -688,32 +500,18 @@ func TestResolveBugTrailerFormat(t *testing.T) {
 		}
 	})
 
-	t.Run("issue prefix fallback", func(t *testing.T) {
+	t.Run("custom trailer_format", func(t *testing.T) {
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, ".ghish.toml"), []byte("[issue]\nprefix = \"fxb/\"\n"), 0644); err != nil {
-			t.Fatalf("failed to write .ghish.toml: %v", err)
-		}
-		got, err := ResolveBugTrailerFormat(ctx, &Config{CWD: dir, Git: &MockGitRunner{}})
-		if err != nil {
-			t.Fatalf("ResolveBugTrailerFormat(prefix) unexpected error: %v", err)
-		}
-		if got != "Bug: fxb/{id}" {
-			t.Errorf("ResolveBugTrailerFormat(prefix) = %q, want %q", got, "Bug: fxb/{id}")
-		}
-	})
-
-	t.Run("trailer_format overrides prefix", func(t *testing.T) {
-		dir := t.TempDir()
-		tomlData := "[issue]\nprefix = \"fxb/\"\ntrailer_format = \"Bug: fxbug.dev/{id}\"\n"
+		tomlData := "[issue]\ntrailer_format = \"Bug: fxbug.dev/{id}\"\n"
 		if err := os.WriteFile(filepath.Join(dir, ".ghish.toml"), []byte(tomlData), 0644); err != nil {
 			t.Fatalf("failed to write .ghish.toml: %v", err)
 		}
 		got, err := ResolveBugTrailerFormat(ctx, &Config{CWD: dir, Git: &MockGitRunner{}})
 		if err != nil {
-			t.Fatalf("ResolveBugTrailerFormat(trailer_format+prefix) unexpected error: %v", err)
+			t.Fatalf("ResolveBugTrailerFormat(trailer_format) unexpected error: %v", err)
 		}
 		if got != "Bug: fxbug.dev/{id}" {
-			t.Errorf("ResolveBugTrailerFormat(trailer_format+prefix) = %q, want %q", got, "Bug: fxbug.dev/{id}")
+			t.Errorf("ResolveBugTrailerFormat(trailer_format) = %q, want %q", got, "Bug: fxbug.dev/{id}")
 		}
 	})
 

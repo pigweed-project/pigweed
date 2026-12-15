@@ -151,7 +151,7 @@ func isolateRootCmdForTest(t *testing.T) {
 
 // testPreservedFlags names the flags whose package variables tests assign
 // directly; see resetAllFlags.
-var testPreservedFlags = map[string]bool{"host": true, "profile": true, "buildbucket-host": true, "milo-host": true}
+var testPreservedFlags = map[string]bool{"host": true, "profile": true, "milo-host": true}
 
 func init() {
 	setupRootAliases()
@@ -680,7 +680,6 @@ var hermeticAuthEnvVars = []string{
 	"GHISH_AUTH_MODE",
 	// TODO: b/586589869 - Remove legacy GH_ISH_* auth env vars after rollout.
 	"GH_ISH_AUTH_MODE",
-	"GOOGLE_CLOUD_QUOTA_PROJECT",
 	"LUCI_AUTH_CREDENTIAL_HELPER",
 	"LUCI_CONTEXT",
 	"GHISH_CACHE",
@@ -1707,9 +1706,6 @@ func (s *MockIssueTrackerServer) Client() *IssueTrackerClient {
 	c := NewIssueTrackerClient(s.Server.URL+"/v1", s.Server.Client())
 	c.TokenProvider = func(context.Context) (string, error) {
 		return "test-mock-token", nil
-	}
-	c.QuotaProjectProvider = func(context.Context) string {
-		return "mock-quota-project"
 	}
 	return c
 }

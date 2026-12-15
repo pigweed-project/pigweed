@@ -57,18 +57,6 @@ var (
 
 const maxStdinTargetBytes = 1 << 20
 
-func isBuildbucketHostFlagChanged(cmd *cobra.Command) bool {
-	return cmd != nil && cmd.Flags().Changed("buildbucket-host")
-}
-
-func effectiveBuildbucketHost(cmd *cobra.Command, projCfg *ProjectConfig) (string, error) {
-	cfgHost := ""
-	if projCfg != nil {
-		cfgHost = projCfg.CI.BuildbucketHost
-	}
-	return ResolveEffectiveBuildbucketHost(buildbucketHost, isBuildbucketHostFlagChanged(cmd), cfgHost)
-}
-
 func writeIndentedJSON(out io.Writer, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -80,10 +68,8 @@ func writeIndentedJSON(out io.Writer, v any) error {
 
 func resolveDefaultLUCIProject(cmd *cobra.Command, projCfg *ProjectConfig) string {
 	if projCfg != nil {
-		for _, tb := range projCfg.CI.TryBuckets {
-			if proj, _, ok := strings.Cut(strings.TrimSpace(tb), "/"); ok && proj != "" {
-				return proj
-			}
+		if proj := strings.TrimSpace(projCfg.CI.BuildbucketProject); proj != "" {
+			return proj
 		}
 	}
 	if cfg := GetConfig(cmd); cfg != nil {
@@ -247,11 +233,9 @@ func buildMatchesJob(b bbBuild, job string) bool {
 }
 
 // collectFailedBuilds returns deduplicated failed builds from the latest builds,
-// skipping any builds that match skipRetryFilters (defaulting to ["skip-retry-in-gerrit:subbuild"]).
-func collectFailedBuilds(builds []bbBuild, includeExperimental bool, skipRetryFilters ...string) []bbBuild {
-	if len(skipRetryFilters) == 0 {
-		skipRetryFilters = []string{"skip-retry-in-gerrit:subbuild"}
-	}
+// skipping subbuilds tagged with "skip-retry-in-gerrit:subbuild".
+func collectFailedBuilds(builds []bbBuild, includeExperimental bool) []bbBuild {
+	skipRetryFilters := []string{"skip-retry-in-gerrit:subbuild"}
 	var failed []bbBuild
 	for _, b := range deduplicateLatestBuilds(builds) {
 		if b.Status == "FAILURE" || b.Status == "INFRA_FAILURE" {
@@ -270,9 +254,9 @@ func collectFailedBuilds(builds []bbBuild, includeExperimental bool, skipRetryFi
 }
 
 // collectFailedBuilders returns deduplicated failed builder names from the latest builds.
-func collectFailedBuilders(builds []bbBuild, includeExperimental bool, skipRetryFilters ...string) []string {
+func collectFailedBuilders(builds []bbBuild, includeExperimental bool) []string {
 	var failed []string
-	for _, b := range collectFailedBuilds(builds, includeExperimental, skipRetryFilters...) {
+	for _, b := range collectFailedBuilds(builds, includeExperimental) {
 		failed = append(failed, b.Builder.Builder)
 	}
 	return failed
@@ -311,11 +295,7 @@ func runBuilderListMode(cmd *cobra.Command, projCfg *ProjectConfig, specs []stri
 		parsed = append(parsed, b)
 	}
 
-	bbHost, err := effectiveBuildbucketHost(cmd, projCfg)
-	if err != nil {
-		return err
-	}
-	luciClient := NewLUCIClient(bbHost, getLUCIHTTPClient())
+	luciClient := NewLUCIClient(buildbucketHost, getLUCIHTTPClient())
 	results, err := luciClient.SearchBuilderBuildsBatch(ctx, parsed, runListOpts.limit, runListOpts.status)
 	if err != nil {
 		return err
@@ -695,7 +675,7 @@ func writeNonFailedCheckStatus(out io.Writer, name, note, status, startTime, end
 	fmt.Fprintf(out, "Check %q%s has status %s (%s).\nBuild details: %s\n", name, note, status, formatDuration(startTime, endTime), buildURL)
 }
 
-func runDirectBuildbucketView(cmd *cobra.Command, projCfg *ProjectConfig, luciClient *LUCIClient, buildIDs []string, batchOutput, hasPositionalArgs bool) error {
+func runDirectBuildbucketView(cmd *cobra.Command, luciClient *LUCIClient, buildIDs []string, batchOutput, hasPositionalArgs bool) error {
 	ctx := cmd.Context()
 	if strings.TrimSpace(runViewTarget) != "" || (strings.TrimSpace(runViewJob) != "" && (batchOutput || hasPositionalArgs || len(buildIDs) != 1 || strings.TrimSpace(runViewJob) != buildIDs[0])) {
 		return fmt.Errorf("--job (-j) and --target cannot be combined with direct Buildbucket build IDs")
@@ -739,7 +719,7 @@ func runDirectBuildbucketView(cmd *cobra.Command, projCfg *ProjectConfig, luciCl
 			if det == nil || det.Error != "" || (det.Status != "FAILURE" && det.Status != "INFRA_FAILURE") {
 				return nil, nil
 			}
-			return luciClient.ExtractFailureReportWithOptions(ctx, det, maxLines, projCfg.PreferredLogs(), projCfg.IncludeSummaryMarkdown()), nil
+			return luciClient.ExtractFailureReport(ctx, det, maxLines), nil
 		})
 		if err != nil {
 			return err
@@ -809,18 +789,14 @@ var runViewCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		bbHost, err := effectiveBuildbucketHost(cmd, projCfg)
-		if err != nil {
-			return err
-		}
-		luciClient := NewLUCIClient(bbHost, getLUCIHTTPClient())
+		luciClient := NewLUCIClient(buildbucketHost, getLUCIHTTPClient())
 
 		batchBuildIDs, isBatchMode, err := parseBatchDirectBuildIDs(cmd, args)
 		if err != nil {
 			return err
 		}
 		if isBatchMode {
-			return runDirectBuildbucketView(cmd, projCfg, luciClient, batchBuildIDs, true, len(args) > 0)
+			return runDirectBuildbucketView(cmd, luciClient, batchBuildIDs, true, len(args) > 0)
 		}
 
 		rawID, targetBuilder, directBuildID, err := parseRunTargetArgs(cmd, args, runViewJob, true)
@@ -828,7 +804,7 @@ var runViewCmd = &cobra.Command{
 			return err
 		}
 		if directBuildID != "" && !IsBusytownBuildID(directBuildID) && strings.TrimSpace(runViewTarget) == "" {
-			return runDirectBuildbucketView(cmd, projCfg, luciClient, []string{directBuildID}, false, len(args) > 0)
+			return runDirectBuildbucketView(cmd, luciClient, []string{directBuildID}, false, len(args) > 0)
 		}
 
 		var res *CIContext
@@ -951,11 +927,9 @@ var runViewCmd = &cobra.Command{
 					return nil, nil
 				}
 				rep, fetchErr := activeProvider.FetchFailureReportWithOptions(ctx, build, FailureReportOptions{
-					MaxLogLines:            maxLines,
-					FullLog:                runViewLog,
-					PreferredLogs:          projCfg.PreferredLogs(),
-					IncludeSummaryMarkdown: projCfg.IncludeSummaryMarkdown(),
-					Target:                 runViewTarget,
+					MaxLogLines: maxLines,
+					FullLog:     runViewLog,
+					Target:      runViewTarget,
 				})
 				if fetchErr != nil {
 					return nil, fetchErr
@@ -1198,7 +1172,6 @@ var runRerunCmd = &cobra.Command{
 			return fmt.Errorf("failed to load checks for %q: %w", rawID, err)
 		}
 
-		skipRetryFilters := projCfg.EffectiveSkipRetryTagFilters()
 		var buildsToRerun []bbBuild
 		if targetBuilder != "" {
 			found := false
@@ -1213,7 +1186,7 @@ var runRerunCmd = &cobra.Command{
 				return formatMissingChangeBuilderError("builder", targetBuilder, rawID, res)
 			}
 		} else if runRerunFailed {
-			buildsToRerun = collectFailedBuilds(res.Builds, runRerunExperimental, skipRetryFilters...)
+			buildsToRerun = collectFailedBuilds(res.Builds, runRerunExperimental)
 			if len(buildsToRerun) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "No failed checks found to rerun.")
 				return nil
@@ -1223,7 +1196,7 @@ var runRerunCmd = &cobra.Command{
 			// so 'gh run rerun [<id>]' without --failed or -j can re-trigger the patchset presubmit directly.
 			buildsToRerun = deduplicateLatestBuilds(res.Builds)
 		} else {
-			failedBuilders := collectFailedBuilders(res.Builds, runRerunExperimental, skipRetryFilters...)
+			failedBuilders := collectFailedBuilders(res.Builds, runRerunExperimental)
 			if len(failedBuilders) > 0 {
 				return fmt.Errorf("no builder specified to rerun: specify a builder name or pass --failed to rerun all failed checks.\n\nUsage examples:\n  gh run rerun %[1]d --failed\n  gh run rerun %[1]d <builder-name>\n  gh run rerun %[1]d -j <builder-name>\n\nFailed checks available to rerun:\n  - %[2]s", res.Change.Number, strings.Join(failedBuilders, "\n  - "))
 			}
@@ -1294,8 +1267,6 @@ func init() {
 	runListCmd.Flags().BoolVarP(&runListExperimental, "experimental", "e", false, "Include non-blocking experimental checks")
 	//ghish:flag mode=extension reason="Show all individual passing checks without collapsing"
 	runListCmd.Flags().BoolVar(&runListAll, "all", false, "Show all passing checks without collapsing and include hidden builds (ghish-only)")
-	runListCmd.Flags().StringVar(&buildbucketHost, "buildbucket-host", "cr-buildbucket.appspot.com", "Buildbucket host to query")
-	runListCmd.Flags().MarkHidden("buildbucket-host")
 
 	runViewCmd.Flags().BoolVar(&runViewLogFailed, "log-failed", false, "Output log snippet and diagnostics for failed checks")
 	runViewCmd.Flags().BoolVar(&runViewLog, "log", false, "Output full log for check")
@@ -1307,23 +1278,17 @@ func init() {
 	runViewCmd.Flags().BoolVarP(&runViewExperimental, "experimental", "e", false, "Include non-blocking experimental checks")
 	//ghish:flag mode=extension reason="Show all individual passing checks without collapsing"
 	runViewCmd.Flags().BoolVar(&runViewAll, "all", false, "Show all passing checks without collapsing and include hidden builds (ghish-only)")
-	runViewCmd.Flags().StringVar(&buildbucketHost, "buildbucket-host", "cr-buildbucket.appspot.com", "Buildbucket host to query")
-	runViewCmd.Flags().MarkHidden("buildbucket-host")
 
 	runRerunCmd.Flags().BoolVar(&runRerunFailed, "failed", false, "Rerun all failed builders on the change")
 	runRerunCmd.Flags().StringVarP(&runRerunJob, "job", "j", "", "Rerun a specific builder by name")
 	runRerunCmd.Flags().BoolVar(&runRerunDryRun, "dry-run", false, "Print the rerun command without executing it")
 	runRerunCmd.Flags().BoolVarP(&runRerunExperimental, "experimental", "e", false, "Include non-blocking experimental checks")
-	runRerunCmd.Flags().StringVar(&buildbucketHost, "buildbucket-host", "cr-buildbucket.appspot.com", "Buildbucket host to query")
-	runRerunCmd.Flags().MarkHidden("buildbucket-host")
 
 	runWatchCmd.Flags().DurationVarP(&checksInterval, "interval", "i", 15*time.Second, "Refresh interval")
 	runWatchCmd.Flags().BoolVar(&checksFailFast, "fail-fast", false, "Exit immediately if any check fails")
 	runWatchCmd.Flags().BoolVarP(&checksExperimental, "experimental", "e", false, "Include non-blocking experimental checks")
 	//ghish:flag mode=extension reason="Show all individual passing checks without collapsing"
 	runWatchCmd.Flags().BoolVar(&checksAll, "all", false, "Show all passing checks without collapsing and include hidden builds (ghish-only)")
-	runWatchCmd.Flags().StringVar(&buildbucketHost, "buildbucket-host", "cr-buildbucket.appspot.com", "Buildbucket host to query")
-	runWatchCmd.Flags().MarkHidden("buildbucket-host")
 
 	registerRunConsoleFlags()
 

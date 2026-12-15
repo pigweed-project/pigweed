@@ -485,13 +485,13 @@ subbuild tag filtering, failure log extraction, and local presubmit hints.
      - Hostname
      - ``ghish.ci.buildbucketHost``
      - LUCI Buildbucket v2 pRPC server hostname.
-   * - ``try_buckets``
-     - ``[]string``
-     - ``[]`` *(profile default)*
-     - ``"<project>/<bucket>"`` strings
-     - ``ghish.ci.tryBuckets`` *(CSV)*
-     - LUCI Buildbucket try buckets for the repository (e.g.
-       ``["pigweed/try"]``).
+   * - ``buildbucket_project``
+     - ``string``
+     - ``""`` *(profile default)*
+     - LUCI project name (e.g. ``"pigweed"``)
+     - ``ghish.ci.buildbucketProject``
+     - Default LUCI Buildbucket project used by ``gh run list -w`` and
+       ``gh run console`` when selectors omit a project prefix.
    * - ``hide_tag_filters``
      - ``[]string``
      - ``["hide-in-gerrit:subbuild"]``

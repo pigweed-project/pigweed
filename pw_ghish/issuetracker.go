@@ -23,7 +23,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -182,10 +181,9 @@ type ListIssueCommentsResponse struct {
 
 // IssueTrackerClient communicates with the Google Issue Tracker v1 REST API.
 type IssueTrackerClient struct {
-	Endpoint             string
-	HTTPClient           *http.Client
-	TokenProvider        func(ctx context.Context) (string, error)
-	QuotaProjectProvider func(ctx context.Context) string
+	Endpoint      string
+	HTTPClient    *http.Client
+	TokenProvider func(ctx context.Context) (string, error)
 }
 
 const (
@@ -219,34 +217,10 @@ func NewIssueTrackerClient(endpoint string, httpClient *http.Client) *IssueTrack
 		}
 	}
 	return &IssueTrackerClient{
-		Endpoint:             endpoint,
-		HTTPClient:           httpClient,
-		TokenProvider:        DefaultIssueTrackerToken,
-		QuotaProjectProvider: ConfiguredIssueTrackerQuotaProject,
+		Endpoint:      endpoint,
+		HTTPClient:    httpClient,
+		TokenProvider: DefaultIssueTrackerToken,
 	}
-}
-
-// ConfiguredIssueTrackerQuotaProject returns a locally configured GCP project ID for
-// X-Goog-User-Project without making network requests or mutating git config.
-func ConfiguredIssueTrackerQuotaProject(ctx context.Context) string {
-	if v := strings.TrimSpace(os.Getenv("GOOGLE_CLOUD_QUOTA_PROJECT")); v != "" {
-		return v
-	}
-
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	cfg, _ := ctx.Value(configKey).(*Config)
-	if cfg == nil {
-		cfg = &Config{Git: DefaultGitRunner}
-	}
-	if projCfg, _ := cfg.cachedProjectConfig(); projCfg != nil {
-		return strings.TrimSpace(projCfg.Issue.QuotaProject)
-	}
-	if projCfg, err := cfg.LoadProjectConfig(ctx); err == nil && projCfg != nil {
-		return strings.TrimSpace(projCfg.Issue.QuotaProject)
-	}
-	return ""
 }
 
 // NewIssueTrackerClientForCommand creates an IssueTrackerClient for a CLI command using the active profile.
@@ -280,13 +254,8 @@ func (c *IssueTrackerClient) doJSON(ctx context.Context, method, path string, re
 		}
 	}
 
-	var qp string
-	if c.QuotaProjectProvider != nil {
-		qp = strings.TrimSpace(c.QuotaProjectProvider(ctx))
-	}
-
 	fullURL := c.Endpoint + path
-	resp, err := ExecuteWithAuthStrategy(ctx, c.HTTPClient, newIssueTrackerAuth(c.Endpoint, c.TokenProvider, qp), method, fullURL, jsonBytes)
+	resp, err := ExecuteWithAuthStrategy(ctx, c.HTTPClient, newIssueTrackerAuth(c.Endpoint, c.TokenProvider), method, fullURL, jsonBytes)
 	if err != nil {
 		if exitErr, ok := errors.AsType[*ExitCodeError](err); ok {
 			return exitErr
@@ -301,7 +270,7 @@ func (c *IssueTrackerClient) doJSON(ctx context.Context, method, path string, re
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return newIssueTrackerHTTPAuthError(ctx, c.Endpoint, method, path, qp, resp.StatusCode, respBytes)
+		return newIssueTrackerHTTPAuthError(ctx, method, path, resp.StatusCode, respBytes)
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
@@ -864,7 +833,7 @@ func ApplyLabelToState(state *BuganizerState, label string) (string, error) {
 		idStr := strings.TrimSpace(clean[len("component:"):])
 		id, err := strconv.ParseInt(idStr, 10, 64)
 		if err != nil || id <= 0 {
-			return "", fmt.Errorf("invalid component ID or unknown alias %q in label %q (configure aliases under [issue.components] in .ghish.toml)", idStr, label)
+			return "", fmt.Errorf("invalid component ID %q in label %q (must be a positive numeric ID)", idStr, label)
 		}
 		state.ComponentID = FlexInt64(id)
 		return "componentId", nil
@@ -872,7 +841,7 @@ func ApplyLabelToState(state *BuganizerState, label string) (string, error) {
 		idStr := strings.TrimSpace(clean[len("hotlist:"):])
 		id, err := strconv.ParseInt(idStr, 10, 64)
 		if err != nil || id <= 0 {
-			return "", fmt.Errorf("invalid hotlist ID or unknown alias %q in label %q (configure aliases under [issue.hotlists] in .ghish.toml)", idStr, label)
+			return "", fmt.Errorf("invalid hotlist ID %q in label %q (must be a positive numeric ID)", idStr, label)
 		}
 		state.HotlistIDs = append(state.HotlistIDs, FlexInt64(id))
 		return "hotlistIds", nil
@@ -884,8 +853,8 @@ func ApplyLabelToState(state *BuganizerState, label string) (string, error) {
 		"  - Priority:  P0, P1, P2, P3, P4 (or priority:P1)\n"+
 		"  - Severity:  S0, S1, S2, S3, S4 (or severity:S2)\n"+
 		"  - Type:      bug, feature, task, cleanup, process, vulnerability\n"+
-		"  - Hotlist:   hotlist:<id|alias>\n"+
-		"  - Component: component:<id|alias>", label)
+		"  - Hotlist:   hotlist:<id>\n"+
+		"  - Component: component:<id>", label)
 }
 
 // LabelToQueryToken converts a GitHub-style label into a Buganizer search query predicate.

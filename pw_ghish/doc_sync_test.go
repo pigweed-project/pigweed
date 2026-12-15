@@ -25,7 +25,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -40,18 +39,11 @@ func TestDocSync_ProjectConfigTOMLKeysDocumented(t *testing.T) {
 	}
 	setupRST := string(setupRSTBytes)
 
-	// Legacy compatibility aliases that map onto a primary documented field:
-	aliasSections := []string{"bugs"}
-	aliasKeys := map[string]string{
-		"issue.default_component_id": "default_component",
-		"issue.require_trailer":      "trailer_format",
-	}
-
 	rootType := reflect.TypeOf(tomlProjectConfig{})
 	for i := range rootType.NumField() {
 		secField := rootType.Field(i)
 		secTag, _, _ := strings.Cut(secField.Tag.Get("toml"), ",")
-		if secTag == "" || slices.Contains(aliasSections, secTag) {
+		if secTag == "" {
 			continue
 		}
 
@@ -67,10 +59,6 @@ func TestDocSync_ProjectConfigTOMLKeysDocumented(t *testing.T) {
 			f := secType.Field(j)
 			keyTag, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
 			if keyTag == "" {
-				continue
-			}
-			fullKey := secTag + "." + keyTag
-			if _, isAlias := aliasKeys[fullKey]; isAlias {
 				continue
 			}
 			if !strings.Contains(setupRST, keyTag) {

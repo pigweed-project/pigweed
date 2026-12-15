@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -121,49 +120,11 @@ func ParseOwnersComponent(content string) (int64, bool) {
 	return id, true
 }
 
-func matchPathComponentPattern(pattern, relPath string) bool {
-	pattern = strings.TrimSpace(strings.ReplaceAll(filepath.ToSlash(pattern), `\`, `/`))
-	relPath = strings.TrimPrefix(strings.TrimSpace(strings.ReplaceAll(filepath.ToSlash(relPath), `\`, `/`)), "./")
-	relPath = strings.TrimSuffix(relPath, "/")
-	if pattern == "" || relPath == "" {
-		return false
-	}
-	if pattern == "**" || pattern == "/**" {
-		return true
-	}
-	if strings.HasSuffix(pattern, "/**") {
-		prefix := strings.TrimPrefix(strings.TrimSuffix(pattern, "/**"), "/")
-		if prefix == "" {
-			return true
-		}
-		return relPath == prefix || strings.HasPrefix(relPath, prefix+"/")
-	}
-	if strings.HasSuffix(pattern, "/*") {
-		prefix := strings.TrimPrefix(strings.TrimSuffix(pattern, "/*"), "/")
-		if prefix == "" {
-			return !strings.Contains(relPath, "/")
-		}
-		return relPath == prefix || strings.HasPrefix(relPath, prefix+"/")
-	}
-	if strings.HasSuffix(pattern, "/") {
-		prefix := strings.TrimPrefix(strings.TrimSuffix(pattern, "/"), "/")
-		if prefix == "" {
-			return true
-		}
-		return relPath == prefix || strings.HasPrefix(relPath, prefix+"/")
-	}
-	if matched, err := path.Match(pattern, relPath); err == nil && matched {
-		return true
-	}
-	return relPath == pattern || strings.HasPrefix(relPath, pattern+"/")
-}
-
 // ResolveIssueComponent resolves the Buganizer component ID using the multi-tier cascade:
 //  1. Explicit --component / -C flag (explicitFlag > 0)
-//  2. [issue.path_components] in .ghish.toml / git config matched against modifiedPaths (or CWD)
-//  3. Nearest OWNERS file (# COMPONENT: <id> or # Buganizer component: <id>) when UseOwnersComponents is true
-//  4. [issue] default_component in .ghish.toml / git config
-//  5. ProjectProfile.DefaultComponentID()
+//  2. Nearest OWNERS file (# COMPONENT: <id> or # Buganizer component: <id>)
+//  3. [issue] default_component in .ghish.toml / git config
+//  4. ProjectProfile.DefaultComponentID()
 func ResolveIssueComponent(ctx context.Context, cfg *Config, explicitFlag int64, modifiedPaths []string) (int64, error) {
 	if explicitFlag > 0 {
 		return explicitFlag, nil
@@ -201,27 +162,8 @@ func ResolveIssueComponent(ctx context.Context, cfg *Config, explicitFlag int64,
 		}
 	}
 
-	// Tier 2: Path-based component mapping ([issue.path_components])
-	if pcfg != nil && len(pcfg.Issue.PathComponents) > 0 && len(candidatePaths) > 0 {
-		for _, relPath := range candidatePaths {
-			bestLen := -1
-			var bestComp int64
-			for pattern, compID := range pcfg.Issue.PathComponents {
-				if compID > 0 && matchPathComponentPattern(pattern, relPath) {
-					if len(pattern) > bestLen {
-						bestLen = len(pattern)
-						bestComp = compID
-					}
-				}
-			}
-			if bestComp > 0 {
-				return bestComp, nil
-			}
-		}
-	}
-
-	// Tier 3: Nearest OWNERS file (# COMPONENT: <id> or # Buganizer component: <id>)
-	if (pcfg == nil || pcfg.UseOwnersComponents()) && repoRoot != "" {
+	// Tier 2: Nearest OWNERS file (# COMPONENT: <id> or # Buganizer component: <id>)
+	if repoRoot != "" {
 		var searchDirs []string
 		if len(candidatePaths) > 0 {
 			for _, relPath := range candidatePaths {
@@ -265,14 +207,14 @@ func ResolveIssueComponent(ctx context.Context, cfg *Config, explicitFlag int64,
 }
 
 // projectComponentID resolves the project-wide component from project config,
-// git config, or profile defaults, ignoring path- and OWNERS-based mappings.
+// git config, or profile defaults, ignoring OWNERS-based mappings.
 func projectComponentID(ctx context.Context, cfg *Config, pcfg *ProjectConfig) (int64, error) {
-	// Tier 4: ProjectConfig default_component
+	// Tier 3: ProjectConfig default_component
 	if pcfg != nil && pcfg.Issue.DefaultComponent > 0 {
 		return pcfg.Issue.DefaultComponent, nil
 	}
 
-	// Tier 5: Profile default component ID
+	// Tier 4: Profile default component ID
 	if cfg != nil {
 		if def := cfg.GetProfile(ctx).DefaultComponentID(); def > 0 {
 			return def, nil
@@ -720,15 +662,14 @@ var issueListCmd = &cobra.Command{
 			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
 		}
 		profile := cfg.GetProfile(ctx)
-		pcfg, err := cfg.LoadProjectConfig(ctx)
-		if err != nil {
+		if _, err := cfg.LoadProjectConfig(ctx); err != nil {
 			return err
 		}
 
 		var labelTokens []string
 		hasPositiveComponentLabel := false
 		for _, l := range issueListLabels {
-			token, err := LabelToQueryToken(pcfg.ExpandIssueLabel(l))
+			token, err := LabelToQueryToken(l)
 			if err != nil {
 				return err
 			}
@@ -1003,8 +944,7 @@ var issueCreateCmd = &cobra.Command{
 			}
 		}
 
-		pcfg, err := cfg.LoadProjectConfig(ctx)
-		if err != nil {
+		if _, err := cfg.LoadProjectConfig(ctx); err != nil {
 			return err
 		}
 
@@ -1022,7 +962,7 @@ var issueCreateCmd = &cobra.Command{
 		}
 
 		for _, l := range issueCreateLabels {
-			if _, err := ApplyLabelToState(&state, pcfg.ExpandIssueLabel(l)); err != nil {
+			if _, err := ApplyLabelToState(&state, l); err != nil {
 				return err
 			}
 		}
@@ -1190,8 +1130,7 @@ var issueEditCmd = &cobra.Command{
 		if cfg == nil {
 			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
 		}
-		pcfg, err := cfg.LoadProjectConfig(ctx)
-		if err != nil {
+		if _, err := cfg.LoadProjectConfig(ctx); err != nil {
 			return err
 		}
 
@@ -1233,24 +1172,24 @@ var issueEditCmd = &cobra.Command{
 		}
 
 		for _, l := range issueEditAddLabels {
-			if err := mod.AddLabel(pcfg.ExpandIssueLabel(l)); err != nil {
+			if err := mod.AddLabel(l); err != nil {
 				return err
 			}
 		}
 		for _, l := range issueEditRemoveLabels {
-			if err := mod.RemoveLabel(pcfg.ExpandIssueLabel(l)); err != nil {
+			if err := mod.RemoveLabel(l); err != nil {
 				return err
 			}
 		}
 		for _, h := range issueEditAddHotlists {
 			lbl := "hotlist:" + strings.TrimPrefix(strings.TrimSpace(h), "hotlist:")
-			if err := mod.AddLabel(pcfg.ExpandIssueLabel(lbl)); err != nil {
+			if err := mod.AddLabel(lbl); err != nil {
 				return err
 			}
 		}
 		for _, h := range issueEditRemoveHotlists {
 			lbl := "hotlist:" + strings.TrimPrefix(strings.TrimSpace(h), "hotlist:")
-			if err := mod.RemoveLabel(pcfg.ExpandIssueLabel(lbl)); err != nil {
+			if err := mod.RemoveLabel(lbl); err != nil {
 				return err
 			}
 		}
@@ -1680,7 +1619,7 @@ func init() {
 	issueCreateCmd.Flags().StringVarP(&issueCreateBody, "body", "b", "", "Issue description body")
 	issueCreateCmd.Flags().StringVarP(&issueCreateBodyFile, "body-file", "F", "", "Read description body from file (use \"-\" to read from standard input)")
 	issueCreateCmd.Flags().StringVarP(&issueCreateAssignee, "assignee", "a", "", "Assign issue to email (or 'me')")
-	issueCreateCmd.Flags().StringSliceVarP(&issueCreateLabels, "label", "l", nil, "Add structured labels (e.g. P1, S2, bug, vulnerability, hotlist:<id|alias>)")
+	issueCreateCmd.Flags().StringSliceVarP(&issueCreateLabels, "label", "l", nil, "Add structured labels (e.g. P1, S2, bug, vulnerability, hotlist:<id>)")
 	issueCreateCmd.Flags().StringVarP(&issueCreatePriority, "priority", "P", "", "Buganizer priority (P0..P4)")
 	//ghish:flag mode=extension reason="Set Buganizer issue severity S0..S4"
 	issueCreateCmd.Flags().StringVarP(&issueCreateSeverity, "severity", "S", "", "Buganizer severity (S0..S4) (ghish-only)")
@@ -1700,10 +1639,10 @@ func init() {
 	issueEditCmd.Flags().StringSliceVar(&issueEditRemoveCCs, "remove-cc", nil, "Remove comma-separated emails (or 'me') from the CC list (ghish-only)")
 	issueEditCmd.Flags().StringSliceVarP(&issueEditAddLabels, "add-label", "l", nil, "Add priority/severity/type/component/hotlist labels")
 	issueEditCmd.Flags().StringSliceVar(&issueEditRemoveLabels, "remove-label", nil, "Remove priority/severity/type/hotlist labels")
-	//ghish:flag mode=extension reason="Add issue to Buganizer hotlist ID or alias"
-	issueEditCmd.Flags().StringSliceVar(&issueEditAddHotlists, "add-hotlist", nil, "Add issue to Buganizer hotlist ID or alias (ghish-only)")
-	//ghish:flag mode=extension reason="Remove issue from Buganizer hotlist ID or alias"
-	issueEditCmd.Flags().StringSliceVar(&issueEditRemoveHotlists, "remove-hotlist", nil, "Remove issue from Buganizer hotlist ID or alias (ghish-only)")
+	//ghish:flag mode=extension reason="Add issue to Buganizer hotlist ID"
+	issueEditCmd.Flags().StringSliceVar(&issueEditAddHotlists, "add-hotlist", nil, "Add issue to Buganizer hotlist ID (ghish-only)")
+	//ghish:flag mode=extension reason="Remove issue from Buganizer hotlist ID"
+	issueEditCmd.Flags().StringSliceVar(&issueEditRemoveHotlists, "remove-hotlist", nil, "Remove issue from Buganizer hotlist ID (ghish-only)")
 	issueEditCmd.Flags().StringVarP(&issueEditPriority, "priority", "P", "", "Set Buganizer priority (P0..P4)")
 	//ghish:flag mode=extension reason="Set Buganizer issue severity S0..S4"
 	issueEditCmd.Flags().StringVarP(&issueEditSeverity, "severity", "S", "", "Set Buganizer severity (S0..S4) (ghish-only)")

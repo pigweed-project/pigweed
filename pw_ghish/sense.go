@@ -309,7 +309,7 @@ func (w *senseWarnCollector) items() []string {
 	return out
 }
 
-// senseProjectMeta encapsulates project-specific conventions (shortlinks, base branch, issue prefix,
+// senseProjectMeta encapsulates project-specific conventions (shortlinks, base branch,
 // and URL templates) derived from ProjectConfig and ProjectProfile so `sense` has zero hardcoded
 // project assumptions.
 type senseProjectMeta struct {
@@ -317,7 +317,6 @@ type senseProjectMeta struct {
 	remote            string
 	defaultBranch     string
 	baseRef           string
-	issuePrefix       string
 	clShortlinkPrefix string
 	projectLabel      string
 	localCheckHint    string
@@ -333,15 +332,6 @@ func resolveSenseProjectMeta(ctx context.Context, cfg *Config, projCfg *ProjectC
 		if b := strings.TrimSpace(cfg.ResolveDefaultBranch(ctx)); b != "" {
 			defBranch = b
 		}
-	}
-
-	issuePrefix := "b/"
-	if projCfg != nil && strings.TrimSpace(projCfg.Issue.Prefix) != "" {
-		p := strings.TrimSpace(projCfg.Issue.Prefix)
-		if !strings.HasSuffix(p, "/") && !strings.HasSuffix(p, ":") && !strings.HasSuffix(p, "-") {
-			p += "/"
-		}
-		issuePrefix = p
 	}
 
 	profileName := "generic"
@@ -392,18 +382,15 @@ func resolveSenseProjectMeta(ctx context.Context, cfg *Config, projCfg *ProjectC
 		remote:            remote,
 		defaultBranch:     defBranch,
 		baseRef:           remote + "/" + defBranch,
-		issuePrefix:       issuePrefix,
 		clShortlinkPrefix: clShortlink,
 		projectLabel:      projectLabel,
 		localCheckHint:    localHint,
 	}
 }
 
-func (m senseProjectMeta) issueRef(id any) string {
+func senseIssueRef(id any) string {
 	s := strings.TrimSpace(fmt.Sprintf("%v", id))
-	s = strings.TrimPrefix(s, m.issuePrefix)
-	s = strings.TrimPrefix(s, "b/")
-	return m.issuePrefix + s
+	return "b/" + strings.TrimPrefix(s, "b/")
 }
 
 func (m senseProjectMeta) clRef(num int) string {
@@ -735,7 +722,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 					if iss == nil {
 						if issErr != nil && !isNotFoundError(issErr) {
 							st.FetchError = firstLine(issErr.Error())
-							warnings.addf("target issue %s: %s", meta.issueRef(targetBugID), st.FetchError)
+							warnings.addf("target issue %s: %s", senseIssueRef(targetBugID), st.FetchError)
 						} else if isNotFoundError(issErr) || cfg.Git == DefaultGitRunner {
 							st.NotFound = true
 						}
@@ -767,7 +754,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			candidateIssues = senseCandidateIssues(ctx, cmd, cfg, projCfg, meta, "", warnings)
+			candidateIssues = senseCandidateIssues(ctx, cmd, cfg, projCfg, "", warnings)
 		}()
 	}
 
@@ -775,7 +762,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 
 	// If worktree had 1 commit ahead on a MERGED CL and no target arg was passed, pre-fetch candidate issues now
 	if targetArg == "" && !gitState.IsDirty && !gitState.RebaseInProgress && len(candidateIssues) == 0 && activeCL != nil && activeCL.Status == "MERGED" {
-		candidateIssues = senseCandidateIssues(ctx, cmd, cfg, projCfg, meta, gitState.BugID, warnings)
+		candidateIssues = senseCandidateIssues(ctx, cmd, cfg, projCfg, gitState.BugID, warnings)
 	}
 
 	// Share activeCL and targetSt.CL if they refer to the same change
@@ -854,12 +841,12 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 			wtState.AllProjects = wtSenseRes.AllProjects
 		}
 		if gitState.BugID == "" && wtSenseRes.CurrentIssueID > 0 {
-			gitState.BugID = meta.issueRef(wtSenseRes.CurrentIssueID)
+			gitState.BugID = senseIssueRef(wtSenseRes.CurrentIssueID)
 		}
 	}
 	if activeCL != nil && activeCL.Status == "MERGED" {
 		candidateIssues = slices.DeleteFunc(candidateIssues, func(iss SenseIssueSummary) bool {
-			return meta.issueRef(iss.Number) == gitState.BugID || branchTracksBug(gitState, strconv.FormatInt(iss.Number, 10))
+			return senseIssueRef(iss.Number) == gitState.BugID || branchTracksBug(gitState, strconv.FormatInt(iss.Number, 10))
 		})
 	}
 	if len(gitWTs) > 1 && wtState.CurrentProject == "" && wtState.CurrentSlot == "" {
@@ -1184,7 +1171,7 @@ func executeSafePrepare(
 		newGit.Branch = branchName
 	}
 	if target.TargetType == "bug" {
-		newGit.BugID = meta.issueRef(target.NormalizedID)
+		newGit.BugID = senseIssueRef(target.NormalizedID)
 		if !branchExists {
 			newGit.CommitsAhead = 0
 			newGit.CommitsBehind = 0
@@ -1385,13 +1372,13 @@ func senseGitAndWorktrees(ctx context.Context, cfg *Config, cwd string, meta sen
 				st.ChangeID = cid
 			}
 			if bugs := ExtractBugLinks(msg); len(bugs) > 0 && bugs[0].ID != "" {
-				st.BugID = meta.issueRef(bugs[0].ID)
+				st.BugID = senseIssueRef(bugs[0].ID)
 			}
 		}
 	}
 	if st.BugID == "" && st.Branch != "" {
 		if id, ok := ExtractIssueIDFromBranchName(st.Branch); ok && id > 0 {
-			st.BugID = meta.issueRef(id)
+			st.BugID = senseIssueRef(id)
 		}
 	}
 
@@ -1562,7 +1549,7 @@ func senseBugTarget(
 		cResp, err := client.ListComments(ctx, targetBugID, 20, "")
 		if err != nil {
 			if !isNotFoundError(err) {
-				warnings.addf("issue %s: failed to load comments: %v", meta.issueRef(targetBugID), firstLine(err.Error()))
+				warnings.addf("issue %s: failed to load comments: %v", senseIssueRef(targetBugID), firstLine(err.Error()))
 			}
 			return
 		}
@@ -1615,13 +1602,13 @@ func senseBugTarget(
 			gClient, gErr := NewGerritClient(qCtx, cmd)
 			if gErr != nil || gClient == nil {
 				if gErr != nil {
-					warnings.addf("issue %s: skipping related Gerrit CL lookup: %v", meta.issueRef(targetBugID), firstLine(gErr.Error()))
+					warnings.addf("issue %s: skipping related Gerrit CL lookup: %v", senseIssueRef(targetBugID), firstLine(gErr.Error()))
 				}
 				return
 			}
 			changes, qErr := gClient.QueryChanges(qCtx, fmt.Sprintf("message:%d", targetBugID), 5, "DETAILED_ACCOUNTS")
 			if qErr != nil {
-				warnings.addf("issue %s: related Gerrit CL query failed: %v", meta.issueRef(targetBugID), firstLine(qErr.Error()))
+				warnings.addf("issue %s: related Gerrit CL query failed: %v", senseIssueRef(targetBugID), firstLine(qErr.Error()))
 				return
 			}
 			if changes != nil {
@@ -1675,7 +1662,7 @@ func resolveCurrentUserIdentity(ctx context.Context, cfg *Config) (email string,
 	return email, login
 }
 
-func senseCandidateIssues(ctx context.Context, cmd *cobra.Command, cfg *Config, projCfg *ProjectConfig, meta senseProjectMeta, excludeBugID string, warnings *senseWarnCollector) []SenseIssueSummary {
+func senseCandidateIssues(ctx context.Context, cmd *cobra.Command, cfg *Config, projCfg *ProjectConfig, excludeBugID string, warnings *senseWarnCollector) []SenseIssueSummary {
 	client, err := NewIssueTrackerClientForCommand(ctx, cmd)
 	if err != nil || client == nil || isMockWithoutLocalIssueServer(cfg, client) {
 		if err != nil && cfg != nil && cfg.Git == DefaultGitRunner {
@@ -1705,7 +1692,7 @@ func senseCandidateIssues(ctx context.Context, cmd *cobra.Command, cfg *Config, 
 	}
 
 	exclude := func(iss *BuganizerIssue) bool {
-		return iss == nil || (excludeBugID != "" && meta.issueRef(int64(iss.IssueID)) == excludeBugID)
+		return iss == nil || (excludeBugID != "" && senseIssueRef(int64(iss.IssueID)) == excludeBugID)
 	}
 	resp, err := client.ListIssues(qCtx, fmt.Sprintf("status:open assignee:%s%s", email, scope), 5, "")
 	if resp != nil {
@@ -1939,9 +1926,7 @@ func senseGerritCL(
 					for i := 0; i < limit; i++ {
 						fb := failedBuilds[i]
 						rep, fErr := provider.FetchFailureReportWithOptions(logCtx, fb, FailureReportOptions{
-							MaxLogLines:            maxInlineLogLines,
-							PreferredLogs:          projCfg.PreferredLogs(),
-							IncludeSummaryMarkdown: true,
+							MaxLogLines: maxInlineLogLines,
 						})
 						if fErr != nil {
 							warnings.addf("CL #%d builder %s: failed to fetch failure log: %v", change.Number, fb.Builder.Builder, firstLine(fErr.Error()))
@@ -2117,7 +2102,6 @@ func classifySenseModality(
 		remote:            "origin",
 		defaultBranch:     "main",
 		baseRef:           git.effectiveBaseRef(),
-		issuePrefix:       "b/",
 		clShortlinkPrefix: "pwrev/",
 		projectLabel:      "Pigweed",
 	}
@@ -2158,7 +2142,7 @@ func classifySenseModalityWithMeta(
 	if target != nil {
 		if target.FetchError != "" {
 			if target.TargetType == "bug" {
-				issRef := meta.issueRef(target.NormalizedID)
+				issRef := senseIssueRef(target.NormalizedID)
 				return "CRANK_BUG",
 					"LOW",
 					fmt.Sprintf("Failed to fetch issue %s: %s", issRef, target.FetchError),
@@ -2180,7 +2164,7 @@ func classifySenseModalityWithMeta(
 
 		if target.NotFound {
 			if target.TargetType == "bug" {
-				issRef := meta.issueRef(target.NormalizedID)
+				issRef := senseIssueRef(target.NormalizedID)
 				return "CRANK_BUG",
 					"LOW",
 					fmt.Sprintf("Target issue %s could not be found (or requires authentication).", issRef),
@@ -2202,7 +2186,7 @@ func classifySenseModalityWithMeta(
 
 		if target.TargetType == "bug" {
 			bugID := target.NormalizedID
-			issRef := meta.issueRef(bugID)
+			issRef := senseIssueRef(bugID)
 			title := fmt.Sprintf("Issue %s", issRef)
 			state := "UNKNOWN"
 			var openRelatedCL *SenseRelatedCL

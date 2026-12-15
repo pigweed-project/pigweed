@@ -623,7 +623,6 @@ var allowedEnvVars = map[string]bool{
 	"BUILD_WORKSPACE_DIRECTORY":   true,
 	"PW_ENVIRONMENT_ROOT":         true,
 	"LUCI_AUTH_CREDENTIAL_HELPER": true,
-	"GOOGLE_CLOUD_QUOTA_PROJECT":  true,
 	"CONVERSATION_ID":             true,
 	// Standard coding-agent harness markers (read via agentEnvVars).
 	"AI_AGENT":          true,

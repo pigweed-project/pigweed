@@ -47,40 +47,28 @@ type ProjectConfig struct {
 
 // GerritProjectConfig holds `[gerrit]` configuration settings.
 type GerritProjectConfig struct {
-	Host               string            `json:"host,omitempty"`
-	Project            string            `json:"project,omitempty"`
-	Remote             string            `json:"remote,omitempty"`
-	DefaultBranch      string            `json:"default_branch,omitempty"`
-	Shortlinks         map[string]string `json:"shortlinks,omitempty"`
-	ScopeListToProject *bool             `json:"scope_list_to_project,omitempty"`
-	SubmodulePolicy    string            `json:"submodule_policy,omitempty"`
-	ForbidTopics       bool              `json:"forbid_topics,omitempty"`
+	Host            string            `json:"host,omitempty"`
+	Project         string            `json:"project,omitempty"`
+	Remote          string            `json:"remote,omitempty"`
+	DefaultBranch   string            `json:"default_branch,omitempty"`
+	Shortlinks      map[string]string `json:"shortlinks,omitempty"`
+	SubmodulePolicy string            `json:"submodule_policy,omitempty"`
+	ForbidTopics    bool              `json:"forbid_topics,omitempty"`
 }
 
 // CIProjectConfig holds `[ci]` configuration settings.
 type CIProjectConfig struct {
-	BuildbucketHost        string   `json:"buildbucket_host,omitempty"`
-	TryBuckets             []string `json:"try_buckets,omitempty"`
-	Providers              []string `json:"providers,omitempty"`
-	HideTagFilters         []string `json:"hide_tag_filters,omitempty"`
-	SkipRetryTagFilters    []string `json:"skip_retry_tag_filters,omitempty"`
-	PreferredLogs          []string `json:"preferred_logs,omitempty"`
-	IncludeSummaryMarkdown *bool    `json:"include_summary_markdown,omitempty"`
-	LocalPresubmitHint     string   `json:"local_presubmit_hint,omitempty"`
+	BuildbucketProject string   `json:"buildbucket_project,omitempty"`
+	Providers          []string `json:"providers,omitempty"`
+	HideTagFilters     []string `json:"hide_tag_filters,omitempty"`
+	LocalPresubmitHint string   `json:"local_presubmit_hint,omitempty"`
 }
 
-// IssueProjectConfig holds `[issue]` (or `[bugs]`) configuration settings.
+// IssueProjectConfig holds `[issue]` configuration settings.
 type IssueProjectConfig struct {
-	System              string           `json:"system,omitempty"`
-	Prefix              string           `json:"prefix,omitempty"`
-	Host                string           `json:"host,omitempty"`
-	DefaultComponent    int64            `json:"default_component,omitempty"`
-	QuotaProject        string           `json:"quota_project,omitempty"`
-	TrailerFormat       string           `json:"trailer_format,omitempty"`
-	UseOwnersComponents *bool            `json:"use_owners_components,omitempty"`
-	PathComponents      map[string]int64 `json:"path_components,omitempty"`
-	Components          map[string]int64 `json:"components,omitempty"`
-	Hotlists            map[string]int64 `json:"hotlists,omitempty"`
+	Host             string `json:"host,omitempty"`
+	DefaultComponent int64  `json:"default_component,omitempty"`
+	TrailerFormat    string `json:"trailer_format,omitempty"`
 }
 
 // WorktreeProjectConfig holds `[worktree]` configuration settings.
@@ -88,7 +76,6 @@ type WorktreeProjectConfig struct {
 	Enabled      *bool  `json:"enabled,omitempty"`
 	DisabledHint string `json:"disabled_hint,omitempty"`
 	SlotPrefix   string `json:"slot_prefix,omitempty"`
-	WarmupDriver string `json:"warmup_driver,omitempty"`
 }
 
 // OncallProjectConfig holds `[oncall]` configuration settings.
@@ -104,20 +91,11 @@ func cfgBoolPtr(v bool) *bool {
 func DefaultProjectConfig() *ProjectConfig {
 	return &ProjectConfig{
 		Gerrit: GerritProjectConfig{
-			Shortlinks:         make(map[string]string),
-			ScopeListToProject: cfgBoolPtr(true),
-			SubmodulePolicy:    "allow",
+			Shortlinks:      make(map[string]string),
+			SubmodulePolicy: "allow",
 		},
 		CI: CIProjectConfig{
-			HideTagFilters:         []string{"hide-in-gerrit:subbuild"},
-			PreferredLogs:          []string{"failure summary", "failure_summary", "stdout", "stderr"},
-			IncludeSummaryMarkdown: cfgBoolPtr(true),
-		},
-		Issue: IssueProjectConfig{
-			UseOwnersComponents: cfgBoolPtr(true),
-			PathComponents:      make(map[string]int64),
-			Components:          make(map[string]int64),
-			Hotlists:            make(map[string]int64),
+			HideTagFilters: []string{"hide-in-gerrit:subbuild"},
 		},
 		Worktree: WorktreeProjectConfig{
 			Enabled: cfgBoolPtr(true),
@@ -141,30 +119,6 @@ func LoadCommandProjectConfig(cmd *cobra.Command) (*ProjectConfig, error) {
 		ctx = context.Background()
 	}
 	return cfg.LoadProjectConfig(ctx)
-}
-
-// ScopeListToProject returns whether `gh pr list` should scope queries to the current project.
-func (c *ProjectConfig) ScopeListToProject() bool {
-	if c == nil || c.Gerrit.ScopeListToProject == nil {
-		return true
-	}
-	return *c.Gerrit.ScopeListToProject
-}
-
-// IncludeSummaryMarkdown returns whether CI failure reports should include build SummaryMarkdown.
-func (c *ProjectConfig) IncludeSummaryMarkdown() bool {
-	if c == nil || c.CI.IncludeSummaryMarkdown == nil {
-		return true
-	}
-	return *c.CI.IncludeSummaryMarkdown
-}
-
-// UseOwnersComponents returns whether issue creation should infer components from OWNERS files.
-func (c *ProjectConfig) UseOwnersComponents() bool {
-	if c == nil || c.Issue.UseOwnersComponents == nil {
-		return true
-	}
-	return *c.Issue.UseOwnersComponents
 }
 
 // WorktreeEnabled returns whether `gh wt` / `gh worktree` commands are enabled
@@ -206,22 +160,6 @@ func CheckWorktreeEnabled(cmd *cobra.Command) error {
 	}
 	msg += "\n\nTo re-enable locally:\n  git config --local ghish.worktree.enabled true"
 	return fmt.Errorf("%s", msg)
-}
-
-// PreferredLogs returns the ordered list of preferred step log stream names.
-func (c *ProjectConfig) PreferredLogs() []string {
-	if c == nil || len(c.CI.PreferredLogs) == 0 {
-		return []string{"failure summary", "failure_summary", "stdout", "stderr", "full contents"}
-	}
-	return c.CI.PreferredLogs
-}
-
-// EffectiveSkipRetryTagFilters returns the tag filters that should be skipped on `gh run rerun --failed`.
-func (c *ProjectConfig) EffectiveSkipRetryTagFilters() []string {
-	if c != nil && len(c.CI.SkipRetryTagFilters) > 0 {
-		return c.CI.SkipRetryTagFilters
-	}
-	return []string{"skip-retry-in-gerrit:subbuild"}
 }
 
 var (
@@ -455,69 +393,41 @@ type tomlProjectConfig struct {
 	Gerrit   tomlGerritConfig   `toml:"gerrit"`
 	CI       tomlCIConfig       `toml:"ci"`
 	Issue    tomlIssueConfig    `toml:"issue"`
-	Bugs     tomlIssueConfig    `toml:"bugs"`
 	Worktree tomlWorktreeConfig `toml:"worktree"`
 	Oncall   tomlOncallConfig   `toml:"oncall"`
 }
 
 type tomlGerritConfig struct {
-	Host               *string           `toml:"host"`
-	Project            *string           `toml:"project"`
-	Remote             *string           `toml:"remote"`
-	DefaultBranch      *string           `toml:"default_branch"`
-	Shortlinks         map[string]string `toml:"shortlinks"`
-	ScopeListToProject *bool             `toml:"scope_list_to_project"`
-	SubmodulePolicy    *string           `toml:"submodule_policy"`
-	ForbidTopics       *bool             `toml:"forbid_topics"`
+	Host            *string           `toml:"host"`
+	Project         *string           `toml:"project"`
+	Remote          *string           `toml:"remote"`
+	DefaultBranch   *string           `toml:"default_branch"`
+	Shortlinks      map[string]string `toml:"shortlinks"`
+	SubmodulePolicy *string           `toml:"submodule_policy"`
+	ForbidTopics    *bool             `toml:"forbid_topics"`
 }
 
 type tomlCIConfig struct {
-	BuildbucketHost        *string   `toml:"buildbucket_host"`
-	TryBuckets             *[]string `toml:"try_buckets"`
-	Providers              *[]string `toml:"providers"`
-	HideTagFilters         *[]string `toml:"hide_tag_filters"`
-	SkipRetryTagFilters    *[]string `toml:"skip_retry_tag_filters"`
-	PreferredLogs          *[]string `toml:"preferred_logs"`
-	IncludeSummaryMarkdown *bool     `toml:"include_summary_markdown"`
-	LocalPresubmitHint     *string   `toml:"local_presubmit_hint"`
+	BuildbucketProject *string   `toml:"buildbucket_project"`
+	Providers          *[]string `toml:"providers"`
+	HideTagFilters     *[]string `toml:"hide_tag_filters"`
+	LocalPresubmitHint *string   `toml:"local_presubmit_hint"`
 }
 
 type tomlIssueConfig struct {
-	System              *string          `toml:"system"`
-	Prefix              *string          `toml:"prefix"`
-	Host                *string          `toml:"host"`
-	DefaultComponent    any              `toml:"default_component"`
-	DefaultComponentID  any              `toml:"default_component_id"`
-	QuotaProject        *string          `toml:"quota_project"`
-	TrailerFormat       *string          `toml:"trailer_format"`
-	RequireTrailer      any              `toml:"require_trailer"`
-	UseOwnersComponents *bool            `toml:"use_owners_components"`
-	PathComponents      map[string]int64 `toml:"path_components"`
-	Components          map[string]int64 `toml:"components"`
-	Hotlists            map[string]int64 `toml:"hotlists"`
+	Host             *string `toml:"host"`
+	DefaultComponent any     `toml:"default_component"`
+	TrailerFormat    *string `toml:"trailer_format"`
 }
 
 type tomlWorktreeConfig struct {
 	Enabled      *bool   `toml:"enabled"`
 	DisabledHint *string `toml:"disabled_hint"`
 	SlotPrefix   *string `toml:"slot_prefix"`
-	WarmupDriver *string `toml:"warmup_driver"`
 }
 
 type tomlOncallConfig struct {
 	ScheduleFile *string `toml:"schedule_file"`
-}
-
-func validatePathComponentPattern(pattern string) error {
-	for _, seg := range strings.Split(filepath.ToSlash(pattern), "/") {
-		if _, err := filepath.Match(seg, "test"); err != nil {
-			return fmt.Errorf("invalid path_components glob pattern %q: %w", pattern, err)
-		}
-	}
-	if _, err := filepath.Match(filepath.ToSlash(pattern), "test"); err != nil {
-		return fmt.Errorf("invalid path_components glob pattern %q: %w", pattern, err)
-	}
-	return nil
 }
 
 func validateSubmodulePolicy(policy string) error {
@@ -533,21 +443,12 @@ func validateCIProviders(providers []string) error {
 	for _, p := range providers {
 		norm := strings.ToLower(strings.TrimSpace(p))
 		switch norm {
-		case "auto", "buildbucket", "luci", "busytown", "android-build", "android_build", "treehugger", "treetop":
+		case "auto", "buildbucket", "busytown":
 		default:
 			return fmt.Errorf("must be one of \"auto\", \"buildbucket\", or \"busytown\", got %q", p)
 		}
 	}
 	return nil
-}
-
-func validateWarmupDriver(driver string) error {
-	switch strings.ToLower(strings.TrimSpace(driver)) {
-	case "", "bazel", "none", "gn":
-		return nil
-	default:
-		return fmt.Errorf("must be one of \"bazel\" or \"none\", got %q", driver)
-	}
 }
 
 func parseComponentValue(val any) (int64, error) {
@@ -567,12 +468,6 @@ func parseComponentValue(val any) (int64, error) {
 }
 
 func applyTOMLIssueSection(filePath, section string, src tomlIssueConfig, dst *IssueProjectConfig) error {
-	if src.System != nil {
-		dst.System = *src.System
-	}
-	if src.Prefix != nil {
-		dst.Prefix = *src.Prefix
-	}
 	if src.Host != nil {
 		dst.Host = *src.Host
 	}
@@ -583,53 +478,8 @@ func applyTOMLIssueSection(filePath, section string, src tomlIssueConfig, dst *I
 		}
 		dst.DefaultComponent = n
 	}
-	if src.DefaultComponentID != nil {
-		n, err := parseComponentValue(src.DefaultComponentID)
-		if err != nil {
-			return fmt.Errorf("%s: invalid value for %s.default_component_id: %w", filePath, section, err)
-		}
-		dst.DefaultComponent = n
-	}
-	if src.QuotaProject != nil {
-		dst.QuotaProject = *src.QuotaProject
-	}
 	if src.TrailerFormat != nil {
 		dst.TrailerFormat = *src.TrailerFormat
-	}
-	if src.RequireTrailer != nil {
-		switch v := src.RequireTrailer.(type) {
-		case bool:
-			if v && dst.TrailerFormat == "" {
-				dst.TrailerFormat = "Bug: b/{id}"
-			}
-		case string:
-			dst.TrailerFormat = v
-		default:
-			return fmt.Errorf("%s: invalid value for %s.require_trailer: expected boolean or string, got %T", filePath, section, src.RequireTrailer)
-		}
-	}
-	if src.UseOwnersComponents != nil {
-		dst.UseOwnersComponents = cfgBoolPtr(*src.UseOwnersComponents)
-	}
-	for k, v := range src.PathComponents {
-		if err := validatePathComponentPattern(k); err != nil {
-			return fmt.Errorf("%s: invalid key for %s.path_components: %w", filePath, section, err)
-		}
-		dst.PathComponents[k] = v
-	}
-	for k, v := range src.Components {
-		alias := strings.TrimSpace(k)
-		if alias == "" || v <= 0 {
-			return fmt.Errorf("%s: invalid %s.components entry %q=%d: alias must be non-empty and ID must be positive", filePath, section, k, v)
-		}
-		dst.Components[alias] = v
-	}
-	for k, v := range src.Hotlists {
-		alias := strings.TrimSpace(k)
-		if alias == "" || v <= 0 {
-			return fmt.Errorf("%s: invalid %s.hotlists entry %q=%d: alias must be non-empty and ID must be positive", filePath, section, k, v)
-		}
-		dst.Hotlists[alias] = v
 	}
 	return nil
 }
@@ -643,15 +493,6 @@ func ParseProjectConfigTOML(filePath, content string, dst *ProjectConfig) error 
 	}
 	if dst.Gerrit.Shortlinks == nil {
 		dst.Gerrit.Shortlinks = make(map[string]string)
-	}
-	if dst.Issue.PathComponents == nil {
-		dst.Issue.PathComponents = make(map[string]int64)
-	}
-	if dst.Issue.Components == nil {
-		dst.Issue.Components = make(map[string]int64)
-	}
-	if dst.Issue.Hotlists == nil {
-		dst.Issue.Hotlists = make(map[string]int64)
 	}
 
 	var raw tomlProjectConfig
@@ -667,7 +508,7 @@ func ParseProjectConfigTOML(filePath, content string, dst *ProjectConfig) error 
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
 		k := undecoded[0]
 		switch k[0] {
-		case "gerrit", "ci", "issue", "bugs", "worktree", "oncall":
+		case "gerrit", "ci", "issue", "worktree", "oncall":
 			return fmt.Errorf("%s: unknown key %q in section [%s]", filePath, strings.Join(k[1:], "."), k[0])
 		default:
 			if len(k) == 1 && md.Type(k[0]) != "Hash" {
@@ -696,9 +537,6 @@ func ParseProjectConfigTOML(filePath, content string, dst *ProjectConfig) error 
 	for k, v := range raw.Gerrit.Shortlinks {
 		dst.Gerrit.Shortlinks[k] = v
 	}
-	if raw.Gerrit.ScopeListToProject != nil {
-		dst.Gerrit.ScopeListToProject = cfgBoolPtr(*raw.Gerrit.ScopeListToProject)
-	}
 	if raw.Gerrit.SubmodulePolicy != nil {
 		if err := validateSubmodulePolicy(*raw.Gerrit.SubmodulePolicy); err != nil {
 			return fmt.Errorf("%s: invalid value for gerrit.submodule_policy: %w", filePath, err)
@@ -709,11 +547,8 @@ func ParseProjectConfigTOML(filePath, content string, dst *ProjectConfig) error 
 		dst.Gerrit.ForbidTopics = *raw.Gerrit.ForbidTopics
 	}
 
-	if raw.CI.BuildbucketHost != nil {
-		dst.CI.BuildbucketHost = *raw.CI.BuildbucketHost
-	}
-	if raw.CI.TryBuckets != nil {
-		dst.CI.TryBuckets = *raw.CI.TryBuckets
+	if raw.CI.BuildbucketProject != nil {
+		dst.CI.BuildbucketProject = *raw.CI.BuildbucketProject
 	}
 	if raw.CI.Providers != nil {
 		if err := validateCIProviders(*raw.CI.Providers); err != nil {
@@ -724,23 +559,11 @@ func ParseProjectConfigTOML(filePath, content string, dst *ProjectConfig) error 
 	if raw.CI.HideTagFilters != nil {
 		dst.CI.HideTagFilters = *raw.CI.HideTagFilters
 	}
-	if raw.CI.SkipRetryTagFilters != nil {
-		dst.CI.SkipRetryTagFilters = *raw.CI.SkipRetryTagFilters
-	}
-	if raw.CI.PreferredLogs != nil {
-		dst.CI.PreferredLogs = *raw.CI.PreferredLogs
-	}
-	if raw.CI.IncludeSummaryMarkdown != nil {
-		dst.CI.IncludeSummaryMarkdown = cfgBoolPtr(*raw.CI.IncludeSummaryMarkdown)
-	}
 	if raw.CI.LocalPresubmitHint != nil {
 		dst.CI.LocalPresubmitHint = *raw.CI.LocalPresubmitHint
 	}
 
 	if err := applyTOMLIssueSection(filePath, "issue", raw.Issue, &dst.Issue); err != nil {
-		return err
-	}
-	if err := applyTOMLIssueSection(filePath, "bugs", raw.Bugs, &dst.Issue); err != nil {
 		return err
 	}
 
@@ -752,12 +575,6 @@ func ParseProjectConfigTOML(filePath, content string, dst *ProjectConfig) error 
 	}
 	if raw.Worktree.SlotPrefix != nil {
 		dst.Worktree.SlotPrefix = *raw.Worktree.SlotPrefix
-	}
-	if raw.Worktree.WarmupDriver != nil {
-		if err := validateWarmupDriver(*raw.Worktree.WarmupDriver); err != nil {
-			return fmt.Errorf("%s: invalid value for worktree.warmup_driver: %w", filePath, err)
-		}
-		dst.Worktree.WarmupDriver = *raw.Worktree.WarmupDriver
 	}
 
 	if raw.Oncall.ScheduleFile != nil {
@@ -794,15 +611,6 @@ func applyGitConfigOverrides(output string, dst *ProjectConfig) error {
 
 // applyGitConfigEntries applies `ghish.*` git config entries on top of dst.
 func applyGitConfigEntries(entries []gitConfigEntry, dst *ProjectConfig) error {
-	if dst.Issue.PathComponents == nil {
-		dst.Issue.PathComponents = make(map[string]int64)
-	}
-	if dst.Issue.Components == nil {
-		dst.Issue.Components = make(map[string]int64)
-	}
-	if dst.Issue.Hotlists == nil {
-		dst.Issue.Hotlists = make(map[string]int64)
-	}
 	for _, e := range entries {
 		key, val := e.key, strings.TrimSpace(e.val)
 		if !strings.HasPrefix(key, "ghish.") {
@@ -822,54 +630,6 @@ func applyGitConfigEntries(entries []gitConfigEntry, dst *ProjectConfig) error {
 			if prefix != "" && val != "" {
 				dst.Gerrit.Shortlinks[prefix] = val
 			}
-			continue
-		}
-		for _, pfx := range []string{"issue.pathcomponents.", "issue.path_components.", "issue.path-components.", "bugs.pathcomponents.", "bugs.path_components.", "bugs.path-components."} {
-			if strings.HasPrefix(rest, pfx) {
-				pathKey := strings.TrimPrefix(rest, pfx)
-				if err := validatePathComponentPattern(pathKey); err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				n, err := strconv.ParseInt(val, 10, 64)
-				if err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				dst.Issue.PathComponents[pathKey] = n
-				rest = ""
-				break
-			}
-		}
-		if rest == "" {
-			continue
-		}
-		for _, pfx := range []string{"issue.components.", "issue.component.", "bugs.components.", "bugs.component."} {
-			if strings.HasPrefix(rest, pfx) {
-				alias := strings.TrimSpace(strings.TrimPrefix(rest, pfx))
-				n, err := strconv.ParseInt(val, 10, 64)
-				if err != nil || n <= 0 || alias == "" {
-					return fmt.Errorf("invalid git config %s=%q: component alias ID must be a positive integer", key, val)
-				}
-				dst.Issue.Components[alias] = n
-				rest = ""
-				break
-			}
-		}
-		if rest == "" {
-			continue
-		}
-		for _, pfx := range []string{"issue.hotlists.", "issue.hotlist.", "bugs.hotlists.", "bugs.hotlist."} {
-			if strings.HasPrefix(rest, pfx) {
-				alias := strings.TrimSpace(strings.TrimPrefix(rest, pfx))
-				n, err := strconv.ParseInt(val, 10, 64)
-				if err != nil || n <= 0 || alias == "" {
-					return fmt.Errorf("invalid git config %s=%q: hotlist alias ID must be a positive integer", key, val)
-				}
-				dst.Issue.Hotlists[alias] = n
-				rest = ""
-				break
-			}
-		}
-		if rest == "" {
 			continue
 		}
 
@@ -902,12 +662,6 @@ func applyGitConfigEntries(entries []gitConfigEntry, dst *ProjectConfig) error {
 				dst.Gerrit.Remote = val
 			case "defaultbranch":
 				dst.Gerrit.DefaultBranch = val
-			case "scopelisttoproject":
-				b, err := strconv.ParseBool(val)
-				if err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				dst.Gerrit.ScopeListToProject = cfgBoolPtr(b)
 			case "submodulepolicy":
 				if err := validateSubmodulePolicy(val); err != nil {
 					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
@@ -923,10 +677,8 @@ func applyGitConfigEntries(entries []gitConfigEntry, dst *ProjectConfig) error {
 
 		case "ci":
 			switch normKey {
-			case "buildbuckethost":
-				dst.CI.BuildbucketHost = val
-			case "trybuckets":
-				dst.CI.TryBuckets = splitCSV(val)
+			case "buildbucketproject":
+				dst.CI.BuildbucketProject = val
 			case "providers":
 				arr := splitCSV(val)
 				if err := validateCIProviders(arr); err != nil {
@@ -935,44 +687,22 @@ func applyGitConfigEntries(entries []gitConfigEntry, dst *ProjectConfig) error {
 				dst.CI.Providers = arr
 			case "hidetagfilters":
 				dst.CI.HideTagFilters = splitCSV(val)
-			case "skipretrytagfilters":
-				dst.CI.SkipRetryTagFilters = splitCSV(val)
-			case "preferredlogs":
-				dst.CI.PreferredLogs = splitCSV(val)
-			case "includesummarymarkdown":
-				b, err := strconv.ParseBool(val)
-				if err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				dst.CI.IncludeSummaryMarkdown = cfgBoolPtr(b)
 			case "localpresubmithint":
 				dst.CI.LocalPresubmitHint = val
 			}
 
-		case "issue", "bugs":
+		case "issue":
 			switch normKey {
-			case "system":
-				dst.Issue.System = val
-			case "prefix":
-				dst.Issue.Prefix = val
 			case "host":
 				dst.Issue.Host = val
-			case "defaultcomponent", "defaultcomponentid":
+			case "defaultcomponent":
 				n, err := strconv.ParseInt(val, 10, 64)
 				if err != nil || n <= 0 {
 					return fmt.Errorf("invalid git config %s=%q: must be a positive integer component ID", key, val)
 				}
 				dst.Issue.DefaultComponent = n
-			case "quotaproject":
-				dst.Issue.QuotaProject = val
-			case "trailerformat", "requiretrailer":
+			case "trailerformat":
 				dst.Issue.TrailerFormat = val
-			case "useownerscomponents":
-				b, err := strconv.ParseBool(val)
-				if err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				dst.Issue.UseOwnersComponents = cfgBoolPtr(b)
 			}
 
 		case "worktree":
@@ -987,11 +717,6 @@ func applyGitConfigEntries(entries []gitConfigEntry, dst *ProjectConfig) error {
 				dst.Worktree.DisabledHint = val
 			case "slotprefix":
 				dst.Worktree.SlotPrefix = val
-			case "warmupdriver":
-				if err := validateWarmupDriver(val); err != nil {
-					return fmt.Errorf("invalid git config %s=%q: %w", key, val, err)
-				}
-				dst.Worktree.WarmupDriver = val
 			}
 
 		case "oncall":
@@ -1004,54 +729,11 @@ func applyGitConfigEntries(entries []gitConfigEntry, dst *ProjectConfig) error {
 	return nil
 }
 
-func lookupIssueAliasID(aliases map[string]int64, name string) (int64, bool) {
-	if len(aliases) == 0 || name == "" {
-		return 0, false
-	}
-	if id, ok := aliases[name]; ok && id > 0 {
-		return id, true
-	}
-	for k, id := range aliases {
-		if id > 0 && strings.EqualFold(k, name) {
-			return id, true
-		}
-	}
-	return 0, false
-}
-
-// ExpandIssueLabel resolves any configured [issue.hotlists] or [issue.components]
-// alias in a label string (such as "hotlist:triage", "-hotlist:triage", or
-// "component:rpc") into its numeric ID form before label parsing.
-func (c *ProjectConfig) ExpandIssueLabel(label string) string {
-	if c == nil {
-		return label
-	}
-	clean := strings.TrimSpace(label)
-	negPrefix := ""
-	if strings.HasPrefix(clean, "-") || strings.HasPrefix(clean, "!") {
-		negPrefix = clean[:1]
-		clean = strings.TrimSpace(clean[1:])
-	}
-	lower := strings.ToLower(clean)
-	if strings.HasPrefix(lower, "hotlist:") {
-		raw := strings.TrimSpace(clean[len("hotlist:"):])
-		if id, ok := lookupIssueAliasID(c.Issue.Hotlists, raw); ok {
-			return fmt.Sprintf("%shotlist:%d", negPrefix, id)
-		}
-	} else if strings.HasPrefix(lower, "component:") {
-		raw := strings.TrimSpace(clean[len("component:"):])
-		if id, ok := lookupIssueAliasID(c.Issue.Components, raw); ok {
-			return fmt.Sprintf("%scomponent:%d", negPrefix, id)
-		}
-	}
-	return label
-}
-
 const defaultBugTrailerFormat = "Bug: b/{id}"
 
 // ResolveBugTrailerFormat returns the configured bug trailer template from
-// `.ghish.toml` / `git config` (`issue.trailer_format`, then `issue.prefix`),
-// falling back to `"Bug: b/{id}"` when unset.
+// `.ghish.toml` / `git config` (`issue.trailer_format`), falling back to
+// `"Bug: b/{id}"` when unset.
 func ResolveBugTrailerFormat(ctx context.Context, cfg *Config) (string, error) {
 	pcfg, err := cfg.LoadProjectConfig(ctx)
 	if err != nil {
@@ -1060,9 +742,6 @@ func ResolveBugTrailerFormat(ctx context.Context, cfg *Config) (string, error) {
 	if pcfg != nil {
 		if fmtStr := strings.TrimSpace(pcfg.Issue.TrailerFormat); fmtStr != "" {
 			return fmtStr, nil
-		}
-		if prefix := strings.TrimSpace(pcfg.Issue.Prefix); prefix != "" {
-			return fmt.Sprintf("Bug: %s{id}", prefix), nil
 		}
 	}
 	return defaultBugTrailerFormat, nil

@@ -647,42 +647,33 @@ func (c *LUCIClient) fetchLogStreamTail(ctx context.Context, viewURL string, max
 	return strings.Join(lines[len(lines)-maxLines:], "\n"), totalLines, nil
 }
 
-var defaultPreferredLogs = []string{"failure summary", "failure_summary", "stdout", "stderr", "full contents"}
+var defaultPreferredLogs = []string{"failure summary", "stdout", "stderr", "full contents"}
 
 func normalizeLogStreamName(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	return strings.ReplaceAll(s, "_", " ")
 }
 
-// SelectPreferredLog selects the highest-priority log stream from logs.
-// When preferred is empty, it defaults to ["failure summary", "failure_summary", "stdout", "stderr", "full contents"].
-// If no preferred log name matches, it falls back to the first non-"$" log with a non-empty ViewURL.
-func SelectPreferredLog(logs []LUCILog, preferred ...string) *LUCILog {
-	log, _ := selectPreferredLogWithRank(logs, preferred...)
-	return log
-}
-
-func selectPreferredLogWithRank(logs []LUCILog, preferred ...string) (*LUCILog, int) {
-	if len(preferred) == 0 {
-		preferred = defaultPreferredLogs
-	}
-	for rank, pref := range preferred {
-		normPref := normalizeLogStreamName(pref)
+// selectPreferredLogWithRank picks the highest-priority log stream from logs
+// using defaultPreferredLogs, falling back to the first non-"$" log with a
+// non-empty ViewURL.
+func selectPreferredLogWithRank(logs []LUCILog) (*LUCILog, int) {
+	for rank, pref := range defaultPreferredLogs {
 		for i := range logs {
 			if cmp.Or(logs[i].ViewURL, logs[i].URL) == "" {
 				continue
 			}
-			if normalizeLogStreamName(logs[i].Name) == normPref {
+			if normalizeLogStreamName(logs[i].Name) == pref {
 				return &logs[i], rank
 			}
 		}
 	}
 	for i := range logs {
 		if cmp.Or(logs[i].ViewURL, logs[i].URL) != "" && !strings.HasPrefix(logs[i].Name, "$") {
-			return &logs[i], len(preferred)
+			return &logs[i], len(defaultPreferredLogs)
 		}
 	}
-	return nil, len(preferred) + 1
+	return nil, len(defaultPreferredLogs) + 1
 }
 
 func isRecipePlumbingChild(childSuffix string) bool {
@@ -741,19 +732,16 @@ func selectLeafFailingSteps(steps []LUCIStep) []*LUCIStep {
 
 // selectPrimaryFailedStep picks the leaf failing step with the highest-priority
 // preferred log stream, falling back to the earliest leaf failing step.
-func selectPrimaryFailedStep(steps []LUCIStep, preferredLogs []string) (*LUCIStep, *LUCILog) {
+func selectPrimaryFailedStep(steps []LUCIStep) (*LUCIStep, *LUCILog) {
 	leafSteps := selectLeafFailingSteps(steps)
 	if len(leafSteps) == 0 {
 		return nil, nil
 	}
 	bestRank := len(defaultPreferredLogs) + 2
-	if len(preferredLogs) > 0 {
-		bestRank = len(preferredLogs) + 2
-	}
 	failedStep := leafSteps[0]
 	var targetLog *LUCILog
 	for _, step := range leafSteps {
-		candLog, rank := selectPreferredLogWithRank(step.Logs, preferredLogs...)
+		candLog, rank := selectPreferredLogWithRank(step.Logs)
 		if candLog != nil && rank <= bestRank {
 			failedStep = step
 			targetLog = candLog
@@ -763,9 +751,9 @@ func selectPrimaryFailedStep(steps []LUCIStep, preferredLogs []string) (*LUCISte
 	return failedStep, targetLog
 }
 
-// ExtractFailureReportWithOptions analyzes steps in a failing build using custom preferred log
-// names and build SummaryMarkdown inclusion settings.
-func (c *LUCIClient) ExtractFailureReportWithOptions(ctx context.Context, b *LUCIBuildDetails, maxLogLines int, preferredLogs []string, includeSummaryMarkdown bool) *FailureReport {
+// ExtractFailureReport analyzes steps in a failing build and extracts the
+// primary failure summary and log tail.
+func (c *LUCIClient) ExtractFailureReport(ctx context.Context, b *LUCIBuildDetails, maxLogLines int) *FailureReport {
 	if c == nil {
 		c = NewLUCIClient("", nil)
 	}
@@ -783,10 +771,10 @@ func (c *LUCIClient) ExtractFailureReportWithOptions(ctx context.Context, b *LUC
 		BuildURL: BuildDetailsURL(b),
 	}
 
-	failedStep, targetLog := selectPrimaryFailedStep(b.Steps, preferredLogs)
+	failedStep, targetLog := selectPrimaryFailedStep(b.Steps)
 
 	if failedStep == nil {
-		if b.SummaryMarkdown != "" && includeSummaryMarkdown {
+		if b.SummaryMarkdown != "" {
 			report.StepSummary = b.SummaryMarkdown
 		} else if b.CancellationMarkdown != "" {
 			report.StepSummary = b.CancellationMarkdown
@@ -803,12 +791,12 @@ func (c *LUCIClient) ExtractFailureReportWithOptions(ctx context.Context, b *LUC
 	report.FailedStep = failedStep.Name
 	report.StepSummary = failedStep.SummaryMarkdown
 	if report.StepSummary == "" {
-		if b.SummaryMarkdown != "" && includeSummaryMarkdown {
+		if b.SummaryMarkdown != "" {
 			report.StepSummary = b.SummaryMarkdown
 		} else if b.CancellationMarkdown != "" {
 			report.StepSummary = b.CancellationMarkdown
 		}
-	} else if b.SummaryMarkdown != "" && includeSummaryMarkdown {
+	} else if b.SummaryMarkdown != "" {
 		cleanedBuildSum := cleanBuildSummary(b.SummaryMarkdown)
 		if cleanedBuildSum != "" && !strings.Contains(report.StepSummary, cleanedBuildSum) {
 			report.BuildSummary = cleanedBuildSum
@@ -1118,55 +1106,6 @@ const (
 	// searchBuilderBuildsMask adds `number` for builder-scoped `CheckItem` output.
 	searchBuilderBuildsMask = "number," + searchBuildsFieldsMask
 )
-
-func canonicalAllowedBuildbucketHost(raw string) (string, bool) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", false
-	}
-	isAllowedHost := func(h string) bool {
-		return h == "cr-buildbucket.appspot.com" || h == "cr-buildbucket-dev.appspot.com"
-	}
-	if strings.Contains(trimmed, "://") {
-		u, err := url.Parse(trimmed)
-		if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil || u.Port() != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-			return "", false
-		}
-		h := strings.ToLower(u.Hostname())
-		if !isAllowedHost(h) {
-			return "", false
-		}
-		return "https://" + h, true
-	}
-	if strings.ContainsAny(trimmed, "/?#@:") {
-		return "", false
-	}
-	h := strings.ToLower(trimmed)
-	if !isAllowedHost(h) {
-		return "", false
-	}
-	return h, true
-}
-
-// ResolveEffectiveBuildbucketHost resolves the Buildbucket host from explicit
-// CLI flags/overrides first, then validates and falls back to `configuredHost`
-// from `.ghish.toml` (`ci.buildbucket_host`), failing closed on untrusted hosts.
-func ResolveEffectiveBuildbucketHost(explicitHost string, flagChanged bool, configuredHost string) (string, error) {
-	if flagChanged {
-		return explicitHost, nil
-	}
-	if cfgHost := strings.TrimSpace(configuredHost); cfgHost != "" {
-		canonical, ok := canonicalAllowedBuildbucketHost(cfgHost)
-		if !ok {
-			return "", fmt.Errorf("untrusted ci.buildbucket_host %q in .ghish.toml: must be 'cr-buildbucket.appspot.com' or 'cr-buildbucket-dev.appspot.com' over HTTPS", cfgHost)
-		}
-		if explicitHost != "" && explicitHost != "cr-buildbucket.appspot.com" {
-			return explicitHost, nil
-		}
-		return canonical, nil
-	}
-	return explicitHost, nil
-}
 
 // BuilderSearchResult holds the recent builds (or per-builder RPC error) for one
 // queried LUCI builder in `SearchBuilderBuildsBatch`.

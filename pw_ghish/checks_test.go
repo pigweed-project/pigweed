@@ -312,7 +312,7 @@ func TestChecks_Watch_Success(t *testing.T) {
 		[]bbBuild{FakeBuild("100", "pigweed-linux", "SUCCESS", WithTimes("2026-05-26T20:00:00Z", ""))},
 	)
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms")
 	if err != nil {
 		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
 	}
@@ -342,7 +342,7 @@ func TestChecks_Watch_FailFast_IgnoresExperimental(t *testing.T) {
 		},
 	)
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--fail-fast", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--fail-fast", "--interval", "5ms")
 	if err != nil {
 		t.Fatalf("Expected command to succeed because only experimental failed, got error: %v\nOutput: %s", err, output)
 	}
@@ -360,7 +360,7 @@ func TestChecks_Watch_LogFailed_Disabled(t *testing.T) {
 	server.OnDefaultChange(12345)
 	server.OnSearchBuilds(FakeBuild("100", "pigweed-linux", "FAILURE"))
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--fail-fast", "--log-failed=false", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--fail-fast", "--log-failed=false", "--interval", "5ms")
 	if err == nil {
 		t.Fatalf("Expected error when check failed, got nil")
 	}
@@ -389,7 +389,7 @@ func TestChecks_Watch_AllCompleted_WithFailures(t *testing.T) {
 	server.OnGetBuild(FakeBuildDetails("200", "prod-2", "FAILURE", WithBuildSummary("compiler error")))
 
 	// Run without --fail-fast: watches until both finish
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms")
 	if err == nil {
 		t.Fatalf("Expected error when check failed, got nil. Output:\n%s", output)
 	}
@@ -419,7 +419,7 @@ func TestChecks_Watch_RerunSupersedesOldFailure(t *testing.T) {
 		},
 	)
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--fail-fast", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--fail-fast", "--interval", "5ms")
 	if err != nil {
 		t.Fatalf("Expected watch to succeed because retry succeeded, got error: %v\nOutput: %s", err, output)
 	}
@@ -450,7 +450,7 @@ func TestChecks_Watch_CompletionBreadcrumbs(t *testing.T) {
 		},
 	)
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms")
 	if err != nil {
 		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
 	}
@@ -473,7 +473,7 @@ func TestChecks_Watch_Heartbeat(t *testing.T) {
 	passed := []bbBuild{FakeBuild("1", "long-builder", "SUCCESS", WithTimes("2026-05-26T20:00:00Z", ""))}
 	server.OnSearchBuildsSequence(running, running, running, running, running, passed)
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms")
 	if err != nil {
 		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
 	}
@@ -498,7 +498,7 @@ func TestChecks_Watch_FailFast_BreadcrumbAndDiagnostics(t *testing.T) {
 	)
 	server.OnGetBuild(FakeBuildDetails("1", "failing-builder", "FAILURE", WithBuildSummary("test failed: connection refused")))
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--fail-fast", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--fail-fast", "--interval", "5ms")
 	if err == nil {
 		t.Fatalf("Expected error when fail-fast triggered, got nil. Output:\n%s", output)
 	}
@@ -529,7 +529,7 @@ func TestChecks_Watch_InitialWaitingToScheduled(t *testing.T) {
 		[]bbBuild{FakeBuild("1", "builder-one", "SUCCESS")},
 	)
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms")
 	if err != nil {
 		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
 	}
@@ -558,7 +558,7 @@ func TestChecks_Watch_InitialStatusBreakdown(t *testing.T) {
 		},
 	)
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms")
 	if err != nil {
 		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
 	}
@@ -585,7 +585,7 @@ func TestChecks_Watch_InitialStatusBreakdown_WithFailure(t *testing.T) {
 		FakeBuild("2", "builder-pass", "SUCCESS", WithTimes("2026-09-08T10:00:00Z", "2026-09-08T10:02:00Z")),
 	)
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms")
 	if err == nil {
 		t.Fatalf("Expected command to fail due to check failure, got success:\n%s", output)
 	}
@@ -610,7 +610,7 @@ func TestChecks_Web(t *testing.T) {
 		return nil
 	}
 
-	out, err := executeCommand(RootCmd, "pr", "checks", "12345", "--web", "--buildbucket-host", server.URL)
+	out, err := executeCommand(RootCmd, "pr", "checks", "12345", "--web")
 	if err != nil {
 		t.Fatalf("pr checks --web failed: %v\nOutput: %s", err, out)
 	}
@@ -917,7 +917,7 @@ func TestChecksExitStatus(t *testing.T) {
 
 // exitCodeChecksServer builds a mock Gerrit + Buildbucket server whose
 // SearchBuilds response contains one builder per entry in statuses.
-func exitCodeChecksServer(t *testing.T, statuses map[string]string, experimental map[string]bool, changeOpts ...func(map[string]any)) *MockGerritServer {
+func exitCodeChecksServer(t *testing.T, statuses map[string]string, experimental map[string]bool, changeOpts ...func(map[string]any)) {
 	t.Helper()
 
 	server := NewMockGerritServer(t)
@@ -933,7 +933,6 @@ func exitCodeChecksServer(t *testing.T, statuses map[string]string, experimental
 	}
 
 	server.OnSearchBuilds(builds...)
-	return server
 }
 
 // TestChecks_ExitCodeContract drives the real command end to end. It is the
@@ -1048,9 +1047,9 @@ func TestChecks_ExitCodeContract(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := exitCodeChecksServer(t, tt.statuses, tt.experimental, tt.changeOpts...)
+			exitCodeChecksServer(t, tt.statuses, tt.experimental, tt.changeOpts...)
 
-			args := append([]string{"pr", "checks", "12345", "--buildbucket-host", server.URL}, tt.extraArgs...)
+			args := append([]string{"pr", "checks", "12345"}, tt.extraArgs...)
 			output, err := executeCommand(RootCmd, args...)
 
 			if got := ExitCodeFor(err); got != tt.wantCode {
@@ -1092,8 +1091,8 @@ func TestChecks_ExitCodeContractIsIndependentOfOutputFormat(t *testing.T) {
 
 	for _, f := range formats {
 		t.Run(f.name+"/failing", func(t *testing.T) {
-			server := exitCodeChecksServer(t, map[string]string{"a": "FAILURE"}, nil)
-			args := append([]string{"pr", "checks", "12345", "--buildbucket-host", server.URL}, f.args...)
+			exitCodeChecksServer(t, map[string]string{"a": "FAILURE"}, nil)
+			args := append([]string{"pr", "checks", "12345"}, f.args...)
 			output, err := executeCommand(RootCmd, args...)
 			if got := ExitCodeFor(err); got != ExitCodeFailure {
 				t.Errorf("exit code = %d, want %d\nOutput:\n%s", got, ExitCodeFailure, output)
@@ -1101,8 +1100,8 @@ func TestChecks_ExitCodeContractIsIndependentOfOutputFormat(t *testing.T) {
 		})
 
 		t.Run(f.name+"/pending", func(t *testing.T) {
-			server := exitCodeChecksServer(t, map[string]string{"a": "STARTED"}, nil)
-			args := append([]string{"pr", "checks", "12345", "--buildbucket-host", server.URL}, f.args...)
+			exitCodeChecksServer(t, map[string]string{"a": "STARTED"}, nil)
+			args := append([]string{"pr", "checks", "12345"}, f.args...)
 			output, err := executeCommand(RootCmd, args...)
 			if got := ExitCodeFor(err); got != ExitCodePending {
 				t.Errorf("exit code = %d, want %d\nOutput:\n%s", got, ExitCodePending, output)
@@ -1110,8 +1109,8 @@ func TestChecks_ExitCodeContractIsIndependentOfOutputFormat(t *testing.T) {
 		})
 
 		t.Run(f.name+"/passing", func(t *testing.T) {
-			server := exitCodeChecksServer(t, map[string]string{"a": "SUCCESS"}, nil)
-			args := append([]string{"pr", "checks", "12345", "--buildbucket-host", server.URL}, f.args...)
+			exitCodeChecksServer(t, map[string]string{"a": "SUCCESS"}, nil)
+			args := append([]string{"pr", "checks", "12345"}, f.args...)
 			output, err := executeCommand(RootCmd, args...)
 			if err != nil {
 				t.Errorf("expected success, got %v\nOutput:\n%s", err, output)
@@ -1124,9 +1123,9 @@ func TestChecks_ExitCodeContractIsIndependentOfOutputFormat(t *testing.T) {
 // suppress the check table. The user needs to see which builder failed, and
 // the error message is written to stderr while the table goes to stdout.
 func TestChecks_FailureStillRendersTheTable(t *testing.T) {
-	server := exitCodeChecksServer(t, map[string]string{"pigweed-linux": "FAILURE"}, nil)
+	exitCodeChecksServer(t, map[string]string{"pigweed-linux": "FAILURE"}, nil)
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345")
 	if got := ExitCodeFor(err); got != ExitCodeFailure {
 		t.Fatalf("exit code = %d, want %d", got, ExitCodeFailure)
 	}
@@ -1142,16 +1141,16 @@ func TestChecks_FailureStillRendersTheTable(t *testing.T) {
 // to the checks command and must therefore report the same codes.
 func TestRunWatch_InheritsExitCodeContract(t *testing.T) {
 	t.Run("failure", func(t *testing.T) {
-		server := exitCodeChecksServer(t, map[string]string{"a": "FAILURE"}, nil)
-		output, err := executeCommand(RootCmd, "run", "watch", "12345", "--buildbucket-host", server.URL)
+		exitCodeChecksServer(t, map[string]string{"a": "FAILURE"}, nil)
+		output, err := executeCommand(RootCmd, "run", "watch", "12345")
 		if got := ExitCodeFor(err); got != ExitCodeFailure {
 			t.Errorf("exit code = %d, want %d\nOutput:\n%s", got, ExitCodeFailure, output)
 		}
 	})
 
 	t.Run("success", func(t *testing.T) {
-		server := exitCodeChecksServer(t, map[string]string{"a": "SUCCESS"}, nil)
-		output, err := executeCommand(RootCmd, "run", "watch", "12345", "--buildbucket-host", server.URL)
+		exitCodeChecksServer(t, map[string]string{"a": "SUCCESS"}, nil)
+		output, err := executeCommand(RootCmd, "run", "watch", "12345")
 		if err != nil {
 			t.Errorf("expected success, got %v\nOutput:\n%s", err, output)
 		}
@@ -1425,7 +1424,7 @@ func TestChecks_Watch_SkipsSettledEquivalentPatchsets(t *testing.T) {
 		server.RespondJSON(w, http.StatusOK, map[string]any{"builds": builds})
 	})
 
-	out, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms", "--buildbucket-host", server.URL)
+	out, err := executeCommand(RootCmd, "pr", "checks", "12345", "--watch", "--interval", "5ms")
 	if err != nil {
 		t.Fatalf("pr checks --watch failed: %v\nOutput:\n%s", err, out)
 	}
@@ -1670,7 +1669,7 @@ func TestChecks_ExplicitLogFailedFlagWithoutWatch(t *testing.T) {
 		)),
 	))
 
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--log-failed", "--buildbucket-host", server.URL)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--log-failed")
 	if got := ExitCodeFor(err); got != ExitCodeFailure {
 		t.Fatalf("ExitCodeFor(%v) = %d, want %d\nOutput: %s", err, got, ExitCodeFailure, output)
 	}
@@ -1748,8 +1747,8 @@ func TestChecksExitStatus_VerdictShown(t *testing.T) {
 // TestChecks_PendingFooterSuggestsWatchFailFast checks the pr checks footer
 // uses the documented agent watch command rather than `gh run watch`.
 func TestChecks_PendingFooterSuggestsWatchFailFast(t *testing.T) {
-	server := exitCodeChecksServer(t, map[string]string{"a": "STARTED", "b": "SUCCESS"}, nil)
-	output, err := executeCommand(RootCmd, "pr", "checks", "12345", "--buildbucket-host", server.URL)
+	exitCodeChecksServer(t, map[string]string{"a": "STARTED", "b": "SUCCESS"}, nil)
+	output, err := executeCommand(RootCmd, "pr", "checks", "12345")
 	if got := ExitCodeFor(err); got != ExitCodePending {
 		t.Fatalf("exit code = %d, want %d\nOutput:\n%s", got, ExitCodePending, output)
 	}

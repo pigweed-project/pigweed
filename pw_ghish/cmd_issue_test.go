@@ -841,8 +841,6 @@ func TestResolveIssueComponent_Cascade(t *testing.T) {
 
 	pcfg := DefaultProjectConfig()
 	pcfg.Issue.DefaultComponent = 111222
-	pcfg.Issue.PathComponents["src/audio/**"] = 333444
-	pcfg.Issue.PathComponents["src/audio/dsp/**"] = 555666
 
 	cfg := &Config{
 		Git:           &MockGitRunner{},
@@ -856,17 +854,12 @@ func TestResolveIssueComponent_Cascade(t *testing.T) {
 		t.Errorf("ResolveIssueComponent(explicit) = (%d, %v), want 999000", got, err)
 	}
 
-	// 2. Most specific path_components glob wins
-	if got, err := ResolveIssueComponent(ctx, cfg, 0, []string{"src/audio/dsp/filter.cc"}); err != nil || got != 555666 {
-		t.Errorf("ResolveIssueComponent(path_components specific) = (%d, %v), want 555666", got, err)
-	}
-
-	// 3. Nearest OWNERS file (# Buganizer component: 888777) wins over default_component
+	// 2. Nearest OWNERS file (# Buganizer component: 888777) wins over default_component
 	if got, err := ResolveIssueComponent(ctx, cfg, 0, []string{"src/sensors/imu/driver.cc"}); err != nil || got != 888777 {
 		t.Errorf("ResolveIssueComponent(OWNERS) = (%d, %v), want 888777", got, err)
 	}
 
-	// 4. Falls back to default_component when no path_components or OWNERS match
+	// 3. Falls back to default_component when no OWNERS match
 	if got, err := ResolveIssueComponent(ctx, cfg, 0, []string{"docs/README.md"}); err != nil || got != 111222 {
 		t.Errorf("ResolveIssueComponent(default_component) = (%d, %v), want 111222", got, err)
 	}
@@ -900,49 +893,6 @@ func TestIssueCreate_AmendWithCustomTrailerFormat(t *testing.T) {
 	}
 	if amendedMsg := gitRunner.LastCommitMessage(); !strings.Contains(amendedMsg, "Bug: 300001") {
 		t.Errorf("expected amended commit message to use custom trailer format 'Bug: 300001', got:\n%s", amendedMsg)
-	}
-}
-
-func TestMatchPathComponentPattern(t *testing.T) {
-	tests := []struct {
-		pattern string
-		relPath string
-		want    bool
-	}{
-		// Recursive /** glob matching directory itself, direct child, and deeply nested paths
-		{pattern: "foo/**", relPath: "foo", want: true},
-		{pattern: "foo/**", relPath: "foo/", want: true},
-		{pattern: "foo/**", relPath: "./foo", want: true},
-		{pattern: "foo/**", relPath: "foo/bar.cc", want: true},
-		{pattern: "foo/**", relPath: "foo/sub/deep/bar.cc", want: true},
-		{pattern: "foo/**", relPath: `foo\sub\bar.cc`, want: true},
-		{pattern: "foo/**", relPath: "foobar/baz.cc", want: false},
-		{pattern: "foo/**", relPath: "other/foo/bar.cc", want: false},
-		{pattern: "/**", relPath: "README.md", want: true},
-		{pattern: "/**", relPath: "foo/bar.cc", want: true},
-		{pattern: "**", relPath: "README.md", want: true},
-
-		// Single-wildcard /* and trailing-slash directory prefix patterns
-		{pattern: "foo/*", relPath: "foo", want: true},
-		{pattern: "foo/*", relPath: "foo/", want: true},
-		{pattern: "foo/*", relPath: "foo/bar.cc", want: true},
-		{pattern: "foo/", relPath: "foo", want: true},
-		{pattern: "foo/", relPath: "foo/", want: true},
-		{pattern: "foo/", relPath: "foo/bar.cc", want: true},
-		{pattern: "foo/", relPath: "foobar", want: false},
-
-		// Exact and glob pattern matching
-		{pattern: "src/audio/*.cc", relPath: "src/audio/dsp.cc", want: true},
-		{pattern: "src/audio/*.cc", relPath: `src\audio\dsp.cc`, want: true},
-		{pattern: "src/audio/*.cc", relPath: "src/audio/ dsp.h", want: false},
-		{pattern: "", relPath: "foo/bar.cc", want: false},
-		{pattern: "foo/**", relPath: "", want: false},
-	}
-
-	for _, tc := range tests {
-		if got := matchPathComponentPattern(tc.pattern, tc.relPath); got != tc.want {
-			t.Errorf("matchPathComponentPattern(%q, %q) = %v, want %v", tc.pattern, tc.relPath, got, tc.want)
-		}
 	}
 }
 
@@ -1039,7 +989,7 @@ func TestIssue_BodyFileStdin(t *testing.T) {
 	}
 }
 
-func TestIssueTriageErgonomics_VulnerabilityNegatedLabelsAliasesAndMessage(t *testing.T) {
+func TestIssueTriageErgonomics_VulnerabilityNegatedLabelsAndMessage(t *testing.T) {
 	srv := NewMockIssueTrackerServer(t)
 	srv.Install(t)
 
@@ -1047,15 +997,7 @@ func TestIssueTriageErgonomics_VulnerabilityNegatedLabelsAliasesAndMessage(t *te
 	if err := os.MkdirAll(filepath.Join(repoDir, ".git"), 0755); err != nil {
 		t.Fatalf("failed to create .git dir: %v", err)
 	}
-	tomlData := `[issue]
-default_component = 1194524
-
-[issue.components]
-security = 999888
-
-[issue.hotlists]
-triage = 7777
-`
+	tomlData := "[issue]\ndefault_component = 1194524\n"
 	if err := os.WriteFile(filepath.Join(repoDir, ".ghish.toml"), []byte(tomlData), 0644); err != nil {
 		t.Fatalf("failed to write .ghish.toml: %v", err)
 	}
@@ -1067,17 +1009,17 @@ triage = 7777
 	t.Cleanup(func() { MockCWD = origMockCWD })
 	SetMockGit(t, gitRunner)
 
-	// 1. Create a VULNERABILITY issue using component:security and hotlist:triage aliases
+	// 1. Create a VULNERABILITY issue using numeric component and hotlist labels
 	outCreate, err := executeCommand(RootCmd, "issue", "create",
 		"-t", "pw_rpc: Fix integer overflow in packet parser",
 		"-b", "Found by static analysis.",
 		"-T", "vulnerability",
 		"-l", "S2",
-		"-l", "component:security",
-		"-l", "hotlist:triage",
+		"-l", "component:999888",
+		"-l", "hotlist:7777",
 	)
 	if err != nil {
-		t.Fatalf("issue create with vulnerability & aliases failed: %v\nOutput: %s", err, outCreate)
+		t.Fatalf("issue create with vulnerability failed: %v\nOutput: %s", err, outCreate)
 	}
 
 	created, err := srv.Client().GetIssue(context.Background(), 300001)
@@ -1123,28 +1065,28 @@ triage = 7777
 		t.Errorf("unexpected JSON output:\n%s", outJSON)
 	}
 
-	// 4. List with component alias, vulnerability type, S2 severity, negated system labels (!P1, -bug), and negated hotlist alias (!hotlist:triage)
+	// 4. List with component, vulnerability type, S2 severity, negated system labels (!P1, -bug), and negated hotlist (!hotlist:7777)
 	outList, err := executeCommand(RootCmd, "issue", "list",
-		"-l", "component:security",
+		"-l", "component:999888",
 		"-l", "vulnerability",
 		"-l", "S2",
 		"-l", "!P1",
 		"-l", "-bug",
-		"-l", "!hotlist:triage",
+		"-l", "!hotlist:7777",
 	)
 	if err != nil {
-		t.Fatalf("issue list with negated hotlist alias failed: %v\nOutput: %s", err, outList)
+		t.Fatalf("issue list with negated hotlist failed: %v\nOutput: %s", err, outList)
 	}
 	if !strings.Contains(outList, "300002") || !strings.Contains(outList, "P2/S2") {
 		t.Errorf("expected 300002 with P2/S2 in list output; got:\n%s", outList)
 	}
 	if strings.Contains(outList, "300001") {
-		t.Errorf("expected 300001 (on hotlist:triage) to be excluded by !hotlist:triage; got:\n%s", outList)
+		t.Errorf("expected 300001 (on hotlist:7777) to be excluded by !hotlist:7777; got:\n%s", outList)
 	}
 
 	// Negating S2 system label (!S2) must exclude both S2 issues
 	outNegS2, err := executeCommand(RootCmd, "issue", "list",
-		"-l", "component:security",
+		"-l", "component:999888",
 		"-l", "!S2",
 	)
 	if err != nil {
@@ -1173,7 +1115,7 @@ triage = 7777
 	outEdit, err := executeCommand(RootCmd, "issue", "edit", "300002",
 		"--severity", "S1",
 		"--status", "ACCEPTED",
-		"--add-hotlist", "triage",
+		"--add-hotlist", "7777",
 	)
 	if err != nil {
 		t.Fatalf("issue edit --severity/--status/--add-hotlist failed: %v\nOutput: %s", err, outEdit)
@@ -1183,7 +1125,7 @@ triage = 7777
 		t.Errorf("unexpected edited state: %+v", edited.State)
 	}
 
-	if _, err := executeCommand(RootCmd, "issue", "edit", "300002", "--remove-hotlist", "triage"); err != nil {
+	if _, err := executeCommand(RootCmd, "issue", "edit", "300002", "--remove-hotlist", "7777"); err != nil {
 		t.Fatalf("issue edit --remove-hotlist failed: %v", err)
 	}
 	editedAfterRemove, _ := srv.Client().GetIssue(context.Background(), 300002)

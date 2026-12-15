@@ -822,33 +822,25 @@ func resolveIssueTrackerCommandAuth(ctx context.Context, cfg *Config, profile Pr
 type issueTrackerAuthStrategy struct {
 	*BearerTokenStrategy
 	endpointHost string
-	quotaProject string
 }
 
 func (s *issueTrackerAuthStrategy) Prepare(ctx context.Context, req *http.Request) error {
 	if !urlHostIn(req.URL, s.endpointHost) {
 		return fmt.Errorf("refusing to send Issue Tracker credentials to %s: endpoint must be HTTPS", req.URL)
 	}
-	if err := s.BearerTokenStrategy.Prepare(ctx, req); err != nil {
-		return err
-	}
-	if s.quotaProject != "" {
-		req.Header.Set("X-Goog-User-Project", s.quotaProject)
-	}
-	return nil
+	return s.BearerTokenStrategy.Prepare(ctx, req)
 }
 
 // newIssueTrackerAuth returns the HTTPAuthStrategy for the configured Issue
 // Tracker endpoint, failing closed before RoundTrip if a request targets plain
 // non-loopback HTTP or a different host.
-func newIssueTrackerAuth(endpoint string, tokenProvider func(context.Context) (string, error), quotaProject string) HTTPAuthStrategy {
+func newIssueTrackerAuth(endpoint string, tokenProvider func(context.Context) (string, error)) HTTPAuthStrategy {
 	if tokenProvider == nil {
 		tokenProvider = DefaultIssueTrackerToken
 	}
 	endpointHost := hostnameOf(endpoint)
 	return &issueTrackerAuthStrategy{
 		endpointHost: endpointHost,
-		quotaProject: strings.TrimSpace(quotaProject),
 		BearerTokenStrategy: NewDynamicBearerStrategy(
 			"token (Issue Tracker)",
 			func(u *url.URL) bool {
@@ -866,41 +858,8 @@ func newIssueTrackerAuth(endpoint string, tokenProvider func(context.Context) (s
 	}
 }
 
-func isIssueTrackerQuotaProjectError(rawErr string) bool {
-	return strings.Contains(rawErr, "USER_PROJECT_DENIED") ||
-		strings.Contains(rawErr, "SERVICE_DISABLED") ||
-		strings.Contains(rawErr, "has not been used in project") ||
-		strings.Contains(rawErr, "cannot be identified with a client project")
-}
-
-func newIssueTrackerHTTPAuthError(ctx context.Context, endpoint, method, path, quotaProject string, statusCode int, respBytes []byte) error {
+func newIssueTrackerHTTPAuthError(ctx context.Context, method, path string, statusCode int, respBytes []byte) error {
 	rawErr := strings.TrimSpace(string(respBytes))
-	if isIssueTrackerQuotaProjectError(rawErr) {
-		svcName := "issuetracker.googleapis.com"
-		if u, err := url.Parse(endpoint); err == nil && isCorpIssueTrackerURL(u) {
-			svcName = "issuetracker.corp.googleapis.com"
-		}
-		if quotaProject != "" {
-			return fmt.Errorf("Google Issue Tracker quota project error (HTTP %d) for %s %s.\n\n"+
-				"Cause: The configured quota project %q (X-Goog-User-Project) does not have %s enabled,\n"+
-				"or you lack the serviceusage.services.use permission on it.\n\n"+
-				"Remediation:\n"+
-				"  1. Enable %s on project %q.\n"+
-				"  2. Or remove the override (GOOGLE_CLOUD_QUOTA_PROJECT,\n"+
-				"     issue.quota_project in .ghish.toml, or git config ghish.issue.quotaProject);\n"+
-				"     ghish's luci-auth credentials do not need a quota project.\n\n"+
-				"Server Details: %s", statusCode, method, path, quotaProject, svcName, svcName, quotaProject, rawErr)
-		}
-		return fmt.Errorf("Google Issue Tracker quota project error (HTTP %d) for %s %s.\n\n"+
-			"Cause: The OAuth client that minted this token is not enabled for %s.\n\n"+
-			"Remediation:\n"+
-			"  1. Re-authenticate with luci-auth:\n"+
-			"     %s\n"+
-			"  2. Or set a quota project that has %s enabled:\n"+
-			"     git config --global ghish.issue.quotaProject \"<your-gcp-project-id>\"\n"+
-			"     # or: export GOOGLE_CLOUD_QUOTA_PROJECT=\"<your-gcp-project-id>\"\n\n"+
-			"Server Details: %s", statusCode, method, path, svcName, luciAuthLoginCommandForScope(ctx, ScopeBuganizer), svcName, rawErr)
-	}
 	return fmt.Errorf("Google Issue Tracker authentication failed (HTTP %d) for %s %s.\n\n"+
 		"Cause: Your current OAuth token was rejected or lacks the 'https://www.googleapis.com/auth/buganizer' scope.\n\n"+
 		"Remediation:\n"+

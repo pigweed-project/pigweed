@@ -35,7 +35,6 @@ type ServiceAuthStatus struct {
 	Authenticated bool   `json:"authenticated"`
 	Method        string `json:"method,omitempty"`
 	Account       string `json:"account,omitempty"`
-	QuotaProject  string `json:"quotaProject,omitempty"`
 	Message       string `json:"message,omitempty"`
 	Warning       string `json:"warning,omitempty"`
 	Remediation   string `json:"remediation,omitempty"`
@@ -244,12 +243,7 @@ func CheckAuthStatus(ctx context.Context, cmd *cobra.Command) (*AuthStatusReport
 			buganizerStatus.Authenticated = true
 			methodDesc := fmt.Sprintf("gosso + %s", src)
 			buganizerStatus.Method = methodDesc
-			buganizerStatus.QuotaProject = ConfiguredIssueTrackerQuotaProject(cfgCtx)
-			if buganizerStatus.QuotaProject != "" {
-				buganizerStatus.Message = fmt.Sprintf("Authenticated with %s via %s (quota project: %s)", issueHost, methodDesc, buganizerStatus.QuotaProject)
-			} else {
-				buganizerStatus.Message = fmt.Sprintf("Authenticated with %s via %s", issueHost, methodDesc)
-			}
+			buganizerStatus.Message = fmt.Sprintf("Authenticated with %s via %s", issueHost, methodDesc)
 		} else {
 			buganizerStatus.Authenticated = false
 			buganizerStatus.Method = "none"
@@ -307,9 +301,6 @@ func formatAuthStatusReport(r *AuthStatusReport) string {
 		fmt.Fprintf(&sb, "  %s %s\n", sym, s.Message)
 		if s.Method != "" {
 			fmt.Fprintf(&sb, "  - Method: %s\n", s.Method)
-		}
-		if s.QuotaProject != "" {
-			fmt.Fprintf(&sb, "  - Quota project: %s\n", s.QuotaProject)
 		}
 		if s.Warning != "" {
 			fmt.Fprintf(&sb, "  %s Warning: %s\n", GlyphWarn, s.Warning)

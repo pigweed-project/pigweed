@@ -681,7 +681,7 @@ func TestSense_MultiProjectAndShortlinkNeutrality(t *testing.T) {
 
 	gitRunner := &MockGitRunner{}
 	SetupMockConfig(t, gitRunner)
-	gitRunner.OnCommand("config --get-regexp ^ghish\\.", "ghish.gerrit.remote upstream\nghish.gerrit.defaultbranch trunk\nghish.issue.prefix fxb/\n")
+	gitRunner.OnCommand("config --get-regexp ^ghish\\.", "ghish.gerrit.remote upstream\nghish.gerrit.defaultbranch trunk\n")
 	gitRunner.OnCommand("branch --show-current", "b-987654-handle-race\n")
 	gitRunner.OnCommand("rev-parse HEAD", "rev1\n")
 	gitRunner.OnCommand("rev-list --left-right --count upstream/trunk...HEAD", "25\t1\n")
@@ -700,8 +700,8 @@ func TestSense_MultiProjectAndShortlinkNeutrality(t *testing.T) {
 	if report.Git.BaseRef != "upstream/trunk" {
 		t.Errorf("expected BaseRef=upstream/trunk, got %q", report.Git.BaseRef)
 	}
-	if !report.Git.IsStale || report.Git.CommitsBehind != 25 || report.Git.BugID != "fxb/987654" {
-		t.Errorf("expected IsStale=true, CommitsBehind=25, BugID=fxb/987654 against upstream/trunk, got %+v", report.Git)
+	if !report.Git.IsStale || report.Git.CommitsBehind != 25 || report.Git.BugID != "b/987654" {
+		t.Errorf("expected IsStale=true, CommitsBehind=25, BugID=b/987654 against upstream/trunk, got %+v", report.Git)
 	}
 	card := FormatSenseStatusCard(&report)
 	if !strings.Contains(card, "upstream/trunk") || !strings.Contains(card, "888777") {
@@ -883,7 +883,7 @@ func TestSenseCandidateIssues_ScopedToProjectComponent(t *testing.T) {
 		pcfg := DefaultProjectConfig()
 		pcfg.Issue.DefaultComponent = tc.component
 		cfg := &Config{Git: gitRunner, ProjectConfig: pcfg, Profile: &genericProfile{}}
-		if got := senseCandidateIssues(t.Context(), nil, cfg, pcfg, senseProjectMeta{issuePrefix: "b/"}, "", &senseWarnCollector{}); len(got) != tc.want {
+		if got := senseCandidateIssues(t.Context(), nil, cfg, pcfg, "", &senseWarnCollector{}); len(got) != tc.want {
 			t.Errorf("default_component=%d: got %d candidate issues %+v, want %d", tc.component, len(got), got, tc.want)
 		}
 	}

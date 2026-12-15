@@ -33,11 +33,9 @@ type (
 
 // FailureReportOptions configures failure log extraction across CI providers.
 type FailureReportOptions struct {
-	MaxLogLines            int
-	FullLog                bool
-	PreferredLogs          []string
-	IncludeSummaryMarkdown bool
-	Target                 string
+	MaxLogLines int
+	FullLog     bool
+	Target      string
 }
 
 // CIProvider abstracts CI check discovery, step/log inspection, failure extraction,
@@ -52,27 +50,21 @@ type CIProvider interface {
 
 // BuildbucketProvider implements CIProvider for LUCI Buildbucket v2 and LogDog.
 type BuildbucketProvider struct {
-	LUCIClient      *LUCIClient
-	Cfg             *Config
-	Profile         ProjectProfile
-	ErrOut          io.Writer
-	ConfiguredHost  string
-	HostFlagChanged bool
+	LUCIClient *LUCIClient
+	Cfg        *Config
+	Profile    ProjectProfile
+	ErrOut     io.Writer
 }
 
 func (p *BuildbucketProvider) Name() string {
 	return "buildbucket"
 }
 
-func (p *BuildbucketProvider) effectiveClient() (*LUCIClient, error) {
+func (p *BuildbucketProvider) effectiveClient() *LUCIClient {
 	if p.LUCIClient != nil {
-		return p.LUCIClient, nil
+		return p.LUCIClient
 	}
-	host, err := ResolveEffectiveBuildbucketHost(buildbucketHost, p.HostFlagChanged, p.ConfiguredHost)
-	if err != nil {
-		return nil, err
-	}
-	return NewLUCIClient(host, getLUCIHTTPClient()), nil
+	return NewLUCIClient(buildbucketHost, getLUCIHTTPClient())
 }
 
 func (p *BuildbucketProvider) withConfig(ctx context.Context) context.Context {
@@ -95,10 +87,7 @@ func stampBuildbucketBuilds(builds []bbBuild) {
 
 func (p *BuildbucketProvider) SearchBuilds(ctx context.Context, host string, changeNum int, patchsetNum int, change *ChangeInfo) ([]bbBuild, error) {
 	ctx = p.withConfig(ctx)
-	client, err := p.effectiveClient()
-	if err != nil {
-		return nil, err
-	}
+	client := p.effectiveClient()
 	project := ""
 	if change != nil {
 		project = change.Project
@@ -115,10 +104,7 @@ func (p *BuildbucketProvider) SearchBuilds(ctx context.Context, host string, cha
 // SearchBuildsByPatchset queries Buildbucket concurrently across all patchsets in patchsets.
 func (p *BuildbucketProvider) SearchBuildsByPatchset(ctx context.Context, host string, changeNum int, patchsets []int, change *ChangeInfo) ([][]bbBuild, error) {
 	ctx = p.withConfig(ctx)
-	client, err := p.effectiveClient()
-	if err != nil {
-		return nil, err
-	}
+	client := p.effectiveClient()
 	project := ""
 	if change != nil {
 		project = change.Project
@@ -136,10 +122,7 @@ func (p *BuildbucketProvider) SearchBuildsByPatchset(ctx context.Context, host s
 
 func (p *BuildbucketProvider) GetBuildDetails(ctx context.Context, buildID string, b *bbBuild) (*bbBuildDetails, error) {
 	ctx = p.withConfig(ctx)
-	client, err := p.effectiveClient()
-	if err != nil {
-		return nil, err
-	}
+	client := p.effectiveClient()
 	details, err := client.GetBuildDetails(ctx, buildID)
 	if err != nil {
 		return nil, err
@@ -152,10 +135,7 @@ func (p *BuildbucketProvider) GetBuildDetails(ctx context.Context, buildID strin
 
 func (p *BuildbucketProvider) FetchFailureReportWithOptions(ctx context.Context, b bbBuild, opts FailureReportOptions) (*FailureReport, error) {
 	ctx = p.withConfig(ctx)
-	client, err := p.effectiveClient()
-	if err != nil {
-		return nil, err
-	}
+	client := p.effectiveClient()
 	maxLines := opts.MaxLogLines
 	if opts.FullLog {
 		maxLines = 0
@@ -169,7 +149,7 @@ func (p *BuildbucketProvider) FetchFailureReportWithOptions(ctx context.Context,
 	if details != nil && details.Provider == "" {
 		details.Provider = "buildbucket"
 	}
-	report := client.ExtractFailureReportWithOptions(ctx, details, maxLines, opts.PreferredLogs, opts.IncludeSummaryMarkdown)
+	report := client.ExtractFailureReport(ctx, details, maxLines)
 	return report, nil
 }
 
@@ -453,14 +433,7 @@ func isBusytownCandidate(host string, change *ChangeInfo) bool {
 // ResolveCIProvider selects and constructs the active CIProvider based on
 // `.ghish.toml` `[ci] providers` configuration or auto-detection from the Gerrit host/change.
 func ResolveCIProvider(cfg *Config, pcfg *ProjectConfig, gerritClient *GerritClient, host string, change *ChangeInfo) CIProvider {
-	var configuredHost string
-	if pcfg != nil {
-		configuredHost = strings.TrimSpace(pcfg.CI.BuildbucketHost)
-	}
-	bbProv := &BuildbucketProvider{
-		Cfg:            cfg,
-		ConfiguredHost: configuredHost,
-	}
+	bbProv := &BuildbucketProvider{Cfg: cfg}
 	btProv := NewBusytownProvider()
 	btProv.GerritClient = gerritClient
 	btProv.Cfg = cfg
@@ -477,9 +450,9 @@ func ResolveCIProvider(cfg *Config, pcfg *ProjectConfig, gerritClient *GerritCli
 		switch strings.ToLower(strings.TrimSpace(raw)) {
 		case "", "auto":
 			wantAuto = true
-		case "buildbucket", "luci":
+		case "buildbucket":
 			wantBB = true
-		case "busytown", "android-build", "android_build", "treehugger", "treetop":
+		case "busytown":
 			wantBT = true
 		}
 	}

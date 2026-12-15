@@ -38,21 +38,14 @@ var (
 	listAllProjects  bool
 )
 
-func resolveDefaultListProject(ctx context.Context, cmd *cobra.Command) (string, error) {
+func resolveDefaultListProject(ctx context.Context, cmd *cobra.Command) string {
 	cfg := GetConfig(cmd)
 	if cfg == nil {
-		return "", nil
-	}
-	projCfg, err := cfg.LoadProjectConfig(ctx)
-	if err != nil {
-		return "", err
-	}
-	if !projCfg.ScopeListToProject() {
-		return "", nil
+		return ""
 	}
 	proj, err := cfg.GerritProject(ctx)
 	if err != nil || proj == "" {
-		return "", nil
+		return ""
 	}
 	targetHost := ""
 	if isHostFlagChanged(cmd) {
@@ -64,11 +57,11 @@ func resolveDefaultListProject(ctx context.Context, cmd *cobra.Command) (string,
 		if remoteURL, err := cfg.GitClient().RemoteURL(ctx, "origin"); err == nil && remoteURL != "" {
 			remoteHost := CanonicalGerritHost(remoteURL)
 			if remoteHost != "" && remoteHost != targetHost {
-				return "", nil
+				return ""
 			}
 		}
 	}
-	return proj, nil
+	return proj
 }
 
 const defaultListTemplate = `ID         STATUS     SUBJECT                                            OWNER
@@ -92,11 +85,7 @@ var listCmd = &cobra.Command{
 		var queryParts []string
 
 		if !listAllProjects && !strings.Contains(strings.ToLower(listSearch), "project:") {
-			proj, err := resolveDefaultListProject(ctx, cmd)
-			if err != nil {
-				return err
-			}
-			if proj != "" {
+			if proj := resolveDefaultListProject(ctx, cmd); proj != "" {
 				queryParts = append(queryParts, fmt.Sprintf("project:%s", proj))
 			}
 		}

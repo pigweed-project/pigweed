@@ -532,7 +532,5 @@ func init() {
 	//ghish:flag mode=extension reason="Show all comments including resolved threads without folding"
 	viewCmd.Flags().BoolVar(&viewAllComments, "all", false, "Include all resolved comment threads without folding (ghish-only)")
 	viewCmd.Flags().BoolVarP(&viewWeb, "web", "w", false, "Open change in web browser")
-	viewCmd.Flags().StringVar(&buildbucketHost, "buildbucket-host", "cr-buildbucket.appspot.com", "Buildbucket host to query")
-	viewCmd.Flags().MarkHidden("buildbucket-host")
 	PrCmd.AddCommand(viewCmd)
 }

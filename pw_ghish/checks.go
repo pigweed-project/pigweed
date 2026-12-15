@@ -28,7 +28,7 @@ import (
 var (
 	checksJSON         string
 	checksTemplateStr  string
-	buildbucketHost    string
+	buildbucketHost    = "cr-buildbucket.appspot.com"
 	checksExperimental bool
 	checksAll          bool
 	checksWatch        bool
@@ -820,9 +820,7 @@ Use --web (-w) to open checks in the browser.`,
 			var reports []FailureReport
 			for _, fb := range failedBuilds {
 				rep, err := provider.FetchFailureReportWithOptions(ctx, fb, FailureReportOptions{
-					MaxLogLines:            defaultFailureLogWindowLines,
-					PreferredLogs:          projCfg.PreferredLogs(),
-					IncludeSummaryMarkdown: projCfg.IncludeSummaryMarkdown(),
+					MaxLogLines: defaultFailureLogWindowLines,
 				})
 				if err == nil && rep != nil {
 					if fb.Patchset != res.PatchsetNum {
@@ -1041,8 +1039,6 @@ func init() {
 	checksCmd.Flags().BoolVar(&checksFailFast, "fail-fast", false, "Exit immediately if any check fails when using --watch flag")
 	checksCmd.Flags().DurationVarP(&checksInterval, "interval", "i", 15*time.Second, "Refresh interval when using --watch flag")
 	checksCmd.Flags().BoolVar(&checksLogFailed, "log-failed", true, "Output failure reports and log snippets for failed checks")
-	checksCmd.Flags().StringVar(&buildbucketHost, "buildbucket-host", "cr-buildbucket.appspot.com", "Buildbucket host to query")
-	checksCmd.Flags().MarkHidden("buildbucket-host")
 
 	PrCmd.AddCommand(checksCmd)
 }

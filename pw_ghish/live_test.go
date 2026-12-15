@@ -167,7 +167,7 @@ func TestLive_BuildbucketAndLogDogFailureInspection(t *testing.T) {
 	}
 
 	// 4. Extract failure report including LogDog log stream
-	report := luciClient.ExtractFailureReportWithOptions(ctx, details, 30, nil, true)
+	report := luciClient.ExtractFailureReport(ctx, details, 30)
 	if report == nil {
 		t.Fatalf("Expected non-nil FailureReport for failing build %s", failedBuildID)
 	}

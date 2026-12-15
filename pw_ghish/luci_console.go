@@ -248,7 +248,7 @@ func ParseConsoleSelectors(flagProjects []string, args []string, defaultProject 
 			if len(explicitProjects) == 0 {
 				if defaultProj == "" {
 					return ConsoleSelectorPlan{}, fmt.Errorf("cannot resolve default LUCI project for console selector %q.\n\n"+
-						"Specify a project explicitly or configure ci.try_buckets in .ghish.toml:\n"+
+						"Specify a project explicitly or configure ci.buildbucket_project in .ghish.toml:\n"+
 						"  gh run console --project <project> %s\n"+
 						"  gh run console <project>/%s", rawArg, rawArg, rawArg)
 				}
@@ -273,7 +273,7 @@ func ParseConsoleSelectors(flagProjects []string, args []string, defaultProject 
 	if len(explicitProjects) == 0 && len(selectors) == 0 {
 		if defaultProj == "" {
 			return ConsoleSelectorPlan{}, fmt.Errorf("no LUCI project specified for 'gh run console'.\n\n" +
-				"Specify a project or qualified console selector (or configure ci.try_buckets in .ghish.toml):\n" +
+				"Specify a project or qualified console selector (or configure ci.buildbucket_project in .ghish.toml):\n" +
 				"  gh run console --project <project> [--json]\n" +
 				"  gh run console <project>/<console> [--json]")
 		}

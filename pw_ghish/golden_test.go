@@ -245,7 +245,7 @@ func TestGolden_PrView(t *testing.T) {
 		FakeBuild("103", "pigweed-lint", "FAILURE", WithBucket("pigweed.try")),
 	)
 
-	out, err := executeCommand(RootCmd, "pr", "view", "12345", "--buildbucket-host", server.URL)
+	out, err := executeCommand(RootCmd, "pr", "view", "12345")
 	if err != nil {
 		t.Fatalf("pr view failed: %v\nOutput: %s", err, out)
 	}

@@ -373,12 +373,12 @@ func TestRunConsole_SelectorsExperimentalLinksJSONAndText(t *testing.T) {
 		t.Fatalf("len(expItems) with -e = %d, want 5: %+v", len(expItems), expItems)
 	}
 
-	// 4. Default project resolved from .ghish.toml ci.try_buckets when selectors omit project.
+	// 4. Default project resolved from .ghish.toml ci.buildbucket_project when selectors omit project.
 	repoDir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(repoDir, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repoDir, ".ghish.toml"), []byte("[ci]\ntry_buckets = [\"alpha/try\"]\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, ".ghish.toml"), []byte("[ci]\nbuildbucket_project = \"alpha\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	MockCWD = repoDir
@@ -473,7 +473,7 @@ func TestParseConsoleSelectors_ValidationAndEdgeCases(t *testing.T) {
 	}
 }
 
-func TestRunConsole_CollapsingVerdictsAndUntrustedBuildbucketHost(t *testing.T) {
+func TestRunConsole_CollapsingVerdicts(t *testing.T) {
 	NewMockGit(t)
 	MockCWD = t.TempDir()
 	server := NewMockGerritServer(t)
@@ -578,18 +578,5 @@ func TestRunConsole_CollapsingVerdictsAndUntrustedBuildbucketHost(t *testing.T) 
 	// Console builder names with spaces are URL-escaped in builderUrl.
 	if got := luciBuilderConsoleURL("my proj", "ci", "Win7 Tests (1)"); got != "https://ci.chromium.org/p/my%20proj/builders/ci/Win7%20Tests%20%281%29" {
 		t.Errorf("luciBuilderConsoleURL escaping = %q", got)
-	}
-
-	// Untrusted ci.buildbucket_host in .ghish.toml must fail closed.
-	untrustedRepo := t.TempDir()
-	if err := os.Mkdir(filepath.Join(untrustedRepo, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(untrustedRepo, ".ghish.toml"), []byte("[ci]\nbuildbucket_host = \"evil.example.com\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	MockCWD = untrustedRepo
-	if _, err := executeCommand(RootCmd, "run", "console", "--project", "proj"); err == nil || !strings.Contains(err.Error(), "untrusted ci.buildbucket_host") {
-		t.Errorf("expected untrusted ci.buildbucket_host error, got: %v", err)
 	}
 }

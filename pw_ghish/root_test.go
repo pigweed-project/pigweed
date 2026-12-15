@@ -550,7 +550,7 @@ func TestRootAliases_Execution(t *testing.T) {
 	}
 
 	// 2. Root "checks 12345"
-	outChecks, err := executeCommand(RootCmd, "checks", "12345", "--buildbucket-host", server.URL)
+	outChecks, err := executeCommand(RootCmd, "checks", "12345")
 	if err != nil {
 		t.Fatalf("root 'checks 12345' failed: %v\nOutput: %s", err, outChecks)
 	}

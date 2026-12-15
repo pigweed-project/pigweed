@@ -185,7 +185,7 @@ func TestExtractFailureReport_PrefersStepWithLogs(t *testing.T) {
 		},
 	}
 
-	report := NewLUCIClient("", logServer.Client()).ExtractFailureReportWithOptions(ctx, &build, 10, nil, true)
+	report := NewLUCIClient("", logServer.Client()).ExtractFailureReport(ctx, &build, 10)
 	if report == nil {
 		t.Fatal("Expected non-nil FailureReport")
 	}
@@ -217,27 +217,12 @@ func TestExtractFailureReport_FallbackBuildSummary(t *testing.T) {
 		},
 	}
 
-	report := NewLUCIClient("", http.DefaultClient).ExtractFailureReportWithOptions(ctx, &build, 10, nil, true)
+	report := NewLUCIClient("", http.DefaultClient).ExtractFailureReport(ctx, &build, 10)
 	if report == nil {
 		t.Fatal("Expected non-nil FailureReport")
 	}
 	if report.StepSummary != "Build timed out after 30m" {
 		t.Errorf("Expected fallback to build SummaryMarkdown, got %q", report.StepSummary)
-	}
-
-	noStepsBuild := LUCIBuildDetails{
-		ID:              "11224",
-		Builder:         bbBuilder{Builder: "pigweed-test"},
-		Status:          "FAILURE",
-		SummaryMarkdown: "Build timed out after 30m",
-	}
-	noSummaryReport := NewLUCIClient("", http.DefaultClient).ExtractFailureReportWithOptions(ctx, &noStepsBuild, 10, nil, false)
-	if noSummaryReport == nil {
-		t.Fatal("Expected non-nil FailureReport when Steps is nil and includeSummaryMarkdown is false")
-	}
-	wantFallback := "Build ended with status FAILURE, but no step details were reported."
-	if noSummaryReport.StepSummary != wantFallback {
-		t.Errorf("StepSummary with includeSummaryMarkdown=false = %q, want %q", noSummaryReport.StepSummary, wantFallback)
 	}
 }
 
@@ -263,7 +248,7 @@ func TestExtractFailureReport_LogFetchErrorEmbeddedInSnippet(t *testing.T) {
 		},
 	}
 
-	report := NewLUCIClient("", errServer.Client()).ExtractFailureReportWithOptions(ctx, &build, 10, nil, true)
+	report := NewLUCIClient("", errServer.Client()).ExtractFailureReport(ctx, &build, 10)
 	if report == nil {
 		t.Fatal("Expected non-nil FailureReport")
 	}
@@ -643,7 +628,7 @@ func TestExtractFailureReport_LUCIClient(t *testing.T) {
 	}
 
 	client := NewLUCIClient("", logServer.Client())
-	report := client.ExtractFailureReportWithOptions(ctx, build, 5, nil, true)
+	report := client.ExtractFailureReport(ctx, build, 5)
 	if report == nil {
 		t.Fatal("expected non-nil failure report")
 	}
@@ -661,21 +646,21 @@ func TestExtractFailureReport_LUCIClient(t *testing.T) {
 	}
 
 	t.Run("nil build returns nil", func(t *testing.T) {
-		if r := client.ExtractFailureReportWithOptions(ctx, nil, 5, nil, true); r != nil {
+		if r := client.ExtractFailureReport(ctx, nil, 5); r != nil {
 			t.Errorf("expected nil report for nil build, got %+v", r)
 		}
 	})
 
 	t.Run("non-failing build returns nil", func(t *testing.T) {
 		successBuild := &LUCIBuildDetails{Status: "SUCCESS"}
-		if r := client.ExtractFailureReportWithOptions(ctx, successBuild, 5, nil, true); r != nil {
+		if r := client.ExtractFailureReport(ctx, successBuild, 5); r != nil {
 			t.Errorf("expected nil report for successful build, got %+v", r)
 		}
 	})
 
 	t.Run("nil client defaults safely", func(t *testing.T) {
 		var nilClient *LUCIClient
-		r := nilClient.ExtractFailureReportWithOptions(ctx, build, 5, nil, true)
+		r := nilClient.ExtractFailureReport(ctx, build, 5)
 		if r == nil {
 			t.Fatal("expected non-nil report when client is nil")
 		}
@@ -730,7 +715,7 @@ func TestExtractFailureReport_NoSteps(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			report := client.ExtractFailureReportWithOptions(ctx, tc.build, 10, nil, true)
+			report := client.ExtractFailureReport(ctx, tc.build, 10)
 			if report == nil {
 				t.Fatal("expected non-nil report")
 			}
@@ -1264,7 +1249,7 @@ func TestSearchBuildsByPatchset(t *testing.T) {
 	})
 }
 
-func TestSelectPreferredLog_PrioritizesFailureSummary(t *testing.T) {
+func TestSelectPreferredLogWithRank_PrioritizesFailureSummary(t *testing.T) {
 	logs := []LUCILog{
 		{Name: "$debug", ViewURL: "https://logs.example.com/debug"},
 		{Name: "stdout", ViewURL: "https://logs.example.com/stdout"},
@@ -1272,24 +1257,16 @@ func TestSelectPreferredLog_PrioritizesFailureSummary(t *testing.T) {
 		{Name: "failure summary", ViewURL: "https://logs.example.com/failure_summary"},
 	}
 
-	got := SelectPreferredLog(logs)
-	if got == nil || got.Name != "failure summary" {
-		t.Fatalf("SelectPreferredLog() = %+v, want 'failure summary'", got)
+	if got, _ := selectPreferredLogWithRank(logs); got == nil || got.Name != "failure summary" {
+		t.Fatalf("selectPreferredLogWithRank() = %+v, want 'failure summary'", got)
 	}
 
-	gotCustom := SelectPreferredLog(logs, "stderr", "stdout")
-	if gotCustom == nil || gotCustom.Name != "stderr" {
-		t.Fatalf("SelectPreferredLog(custom) = %+v, want 'stderr'", gotCustom)
-	}
-
-	// Verify underscore vs space normalization between preferred_logs and step log names.
 	logsUnderscore := []LUCILog{
 		{Name: "stdout", ViewURL: "https://logs.example.com/stdout"},
 		{Name: "failure_summary", ViewURL: "https://logs.example.com/failure_summary"},
 	}
-	gotUnderscore := SelectPreferredLog(logsUnderscore, "failure summary", "stdout")
-	if gotUnderscore == nil || gotUnderscore.Name != "failure_summary" {
-		t.Fatalf("SelectPreferredLog(underscore match) = %+v, want 'failure_summary'", gotUnderscore)
+	if got, _ := selectPreferredLogWithRank(logsUnderscore); got == nil || got.Name != "failure_summary" {
+		t.Fatalf("selectPreferredLogWithRank(underscore) = %+v, want 'failure_summary'", got)
 	}
 }
 
@@ -1318,7 +1295,7 @@ func TestExtractFailureReport_OrchestratorSubbuild_IncludesBuildSummaryMarkdown(
 	}
 
 	client := NewLUCIClient("", http.DefaultClient)
-	report := client.ExtractFailureReportWithOptions(ctx, build, 50, nil, true)
+	report := client.ExtractFailureReport(ctx, build, 50)
 	if report == nil {
 		t.Fatal("expected non-nil FailureReport")
 	}

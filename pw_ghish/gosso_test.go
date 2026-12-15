@@ -226,7 +226,6 @@ func TestGossoRoundTripper(t *testing.T) {
 
 		itClient := NewIssueTrackerClient("", nil)
 		itClient.TokenProvider = func(context.Context) (string, error) { return "tok", nil }
-		itClient.QuotaProjectProvider = func(context.Context) string { return "" }
 		_, itErr := itClient.GetIssue(t.Context(), 123)
 		if itErr != nil && strings.HasPrefix(itErr.Error(), "HTTP request failed for") {
 			t.Errorf("Issue Tracker wrapped ExitCodeError with HTTP prefix:\n%v", itErr)
