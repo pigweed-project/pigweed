@@ -56,9 +56,9 @@ bazel_dep(name = "rules_probe_rs", version = "0.0.6")
 bazel_dep(name = "rules_python", version = "2.4.6")
 
 # LINT.ThenChange(//MODULE.bazel:rules_python, //docs/tests/MODULE.bazel:rules_python, //pw_build/workflows_launcher/MODULE.bazel:rules_python, //pw_ide/py/integration_test.py:rules_python, //pw_kernel/examples/adventure/MODULE.bazel:rules_python, //targets/pw_rp2350/zephyr/MODULE.bazel:rules_python, //zephyr/pw_tests/MODULE.bazel:rules_python)
-bazel_dep(name = "rules_rust", version = "0.70.0")
-bazel_dep(name = "rules_rust_bindgen", version = "0.70.0")
-bazel_dep(name = "rules_rust_prost", version = "0.68.1")
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "rules_rust_bindgen", version = "0.75.0")
+bazel_dep(name = "rules_rust_prost", version = "0.75.0")
 bazel_dep(name = "rules_shell", version = "0.6.1")
 
 # TODO: https://pwbug.dev/301336229 - Move rules_mypy and its types extension to
@@ -151,11 +151,12 @@ use_repo(
     "rust_bindgen_macos_aarch64",
 )
 
-crate = use_extension("@rules_rust//crate_universe:extension.bzl", "crate")
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 crate.from_cargo(
     name = "crates_no_std",
-    cargo_lockfile = "//third_party/crates_io/crates_no_std:Cargo.lock",
-    manifests = ["//third_party/crates_io/crates_no_std:Cargo.toml"],
+    cargo_lockfile = "@pigweed//third_party/crates_io/crates_no_std:Cargo.lock",
+    lockfile = "@pigweed//third_party/crates_io/crates_no_std:cargo-bazel-lock.json",
+    manifests = ["@pigweed//third_party/crates_io/crates_no_std:Cargo.toml"],
     # crate_universe's defaults do not include some embedded triples so the
     # triples are listed explicitly.
     supported_platform_triples = [
@@ -178,8 +179,9 @@ use_repo(crate, "crates_no_std")
 
 crate.from_cargo(
     name = "crates_std",
-    cargo_lockfile = "//third_party/crates_io/crates_std:Cargo.lock",
-    manifests = ["//third_party/crates_io/crates_std:Cargo.toml"],
+    cargo_lockfile = "@pigweed//third_party/crates_io/crates_std:Cargo.lock",
+    lockfile = "@pigweed//third_party/crates_io/crates_std:cargo-bazel-lock.json",
+    manifests = ["@pigweed//third_party/crates_io/crates_std:Cargo.toml"],
     supported_platform_triples = [
         # Host platforms
         "aarch64-unknown-linux-gnu",

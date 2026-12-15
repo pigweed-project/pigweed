@@ -77,3 +77,10 @@ Adding a third party crate to Pigweed
    .. code-block:: console
 
       $ cargo run -- --config config.toml > rust_crates/alias_hub.BUILD
+
+4. Update the Bazel ``crate_universe`` lockfiles (``cargo-bazel-lock.json``) by
+   running Bazel with ``CARGO_BAZEL_REPIN=true``:
+
+   .. code-block:: console
+
+      $ bazelisk build --repo_env=CARGO_BAZEL_REPIN=true @crates_no_std//:all @crates_std//:all

@@ -42,6 +42,9 @@ rust_test(
         "//pw_kernel/target/nucleo_f103rb:qemu": ["qemu"],
     }),
     edition = "2024",
+    link_deps = [
+        ":linker_script",
+    ],
     tags = [
         "kernel",
         # Clippy lints do not work with `use_libtest_harness = False`
@@ -50,7 +53,6 @@ rust_test(
     target_compatible_with = TARGET_COMPATIBLE_WITH,
     use_libtest_harness = False,
     deps = [
-        ":linker_script",
         "//pw_kernel/kernel",
         "//pw_kernel/kernel/tests:integration_tests",
         "//pw_kernel/lib/unittest:unittest_core",

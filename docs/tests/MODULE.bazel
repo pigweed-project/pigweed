@@ -99,12 +99,3 @@ pip.parse(
     requirements_lock = "//:requirements.txt",
 )
 use_repo(pip, "docs_tests_pip")
-
-single_version_override(
-    module_name = "protobuf",
-    patch_strip = 1,
-    patches = [
-        "//:0004-Mark-protobuf-crate_universe-dev-dependency.patch",
-    ],
-    version = "37.0",
-)

@@ -33,23 +33,13 @@ local_path_override(
 )
 # DOCSTAG: [bazel_dep]
 
-bazel_dep(name = "rules_rust", version = "0.70.0")
+bazel_dep(name = "rules_rust", version = "0.75.0")
 
 # LINT.IfChange(rules_python)
 bazel_dep(name = "rules_python", version = "2.4.6")
 # LINT.ThenChange(//MODULE.bazel:rules_python, //docs/tests/MODULE.bazel:rules_python, //pw_build/workflows_launcher/MODULE.bazel:rules_python, //pw_ide/py/integration_test.py:rules_python, //pw_kernel/examples/adventure/MODULE.bazel:rules_python, //targets/pw_rp2350/zephyr/MODULE.bazel:rules_python, //zephyr/pw_tests/MODULE.bazel:rules_python)
 
 bazel_dep(name = "platforms", version = "1.1.0")
-
-# Adds support for riscv32imac.  Merged into rules_rust and will be part of the
-# 0.70.1 release.
-single_version_override(
-    module_name = "rules_rust",
-    patch_strip = 1,
-    patches = [
-        "//bazel:0003-Add-thumbv6m-and-more-thumbv7m-and-thumbv8m-triples.patch",
-    ],
-)
 
 pw_rust = use_extension("@pigweed//pw_toolchain/rust:extensions.bzl", "pw_rust")
 pw_rust.toolchain(cipd_tag = "git_revisions:d32e620a107b5b3dccd9ddb53fa124956a92b589,a3f244e2d5550e110daee562b88bee247b75d66c")
@@ -58,7 +48,7 @@ use_repo(pw_rust, "pw_rust_toolchains")
 pw_rust_crates = use_extension("@pigweed//pw_build:pw_rust_crates_extension.bzl", "pw_rust_crates_extension")
 use_repo(pw_rust_crates, "rust_crates")
 
-crate = use_extension("@rules_rust//crate_universe:extension.bzl", "crate", isolate = True)
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate", isolate = True)
 crate.from_cargo(
     name = "crates_no_std",
     cargo_lockfile = "@pigweed//third_party/crates_io/crates_no_std:Cargo.lock",
@@ -85,12 +75,3 @@ python.toolchain(
     python_version = "3.14",
 )
 # LINT.ThenChange(//MODULE.bazel:python_version, //docs/tests/MODULE.bazel:python_version, //pw_build/workflows_launcher/MODULE.bazel:python_version, //pw_ide/py/integration_test.py:python_version, //pw_kernel/examples/adventure/MODULE.bazel:python_version, //targets/pw_rp2350/zephyr/MODULE.bazel:python_version, //zephyr/pw_tests/MODULE.bazel:python_version)
-
-single_version_override(
-    module_name = "protobuf",
-    patch_strip = 1,
-    patches = [
-        "//:0004-Mark-protobuf-crate_universe-dev-dependency.patch",
-    ],
-    version = "37.0",
-)

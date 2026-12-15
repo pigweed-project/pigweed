@@ -14,7 +14,7 @@
 """Rule for assembling a pw_kernel system image from a kernel and its apps."""
 
 load("@bazel_tools//tools/build_defs/cc:action_names.bzl", "ACTION_NAMES")
-load("@bazel_tools//tools/cpp:toolchain_utils.bzl", "use_cpp_toolchain")
+load("@rules_cc//cc:find_cc_toolchain.bzl", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_rust//rust:defs.bzl", "rust_common")
@@ -189,6 +189,9 @@ def _compile_crate(
             "{}/lib{}-{}.rlib".format(out_dir, crate_name, output_hash),
         )
 
+    # Optional CrateInfo fields default via rust_common.create_crate_info;
+    # dict/list fields still pass module-level frozen constants so the CrateInfo
+    # can be placed into a subsequent crate's `deps` depset in the same rule.
     crate_info_dict = dict(
         name = crate_name,
         type = crate_type,
@@ -198,17 +201,10 @@ def _compile_crate(
         proc_macro_deps = proc_macro_deps,
         aliases = _FROZEN_EMPTY_DICT,
         output = output,
-        rustc_output = None,
-        metadata = None,
-        metadata_supports_pipelining = False,
-        rustc_rmeta_output = None,
         edition = edition,
         rustc_env = rustc_env,
         rustc_env_files = _FROZEN_EMPTY_LIST,
-        is_test = False,
-        data = depset([]),
         compile_data = depset(compile_data),
-        compile_data_targets = depset([]),
         owner = ctx.label,
         cfgs = _FROZEN_EMPTY_LIST,
     )
@@ -220,10 +216,8 @@ def _compile_crate(
             crate_features = crate_features,
             rustc_flags = rustc_flags,
             _error_format = ctx.attr._error_format,
-            _is_proc_macro_dep = ctx.attr._is_proc_macro_dep,
-            _is_proc_macro_dep_enabled = ctx.attr._is_proc_macro_dep_enabled,
         ),
-        toolchain = ctx.toolchains["@rules_rust//rust:toolchain_type"],
+        toolchain = ctx.toolchains[rust_common.toolchain_type],
         output_hash = output_hash,
         crate_info_dict = crate_info_dict,
         # Avoid conflicting baseline_coverage.dat actions across multi-crate rules.
@@ -233,15 +227,14 @@ def _compile_crate(
     # rustc_compile_action returns a CrateInfo whose rustc_env is a mutable
     # dict, which cannot go into the next crate's `deps` depset. Rebuild it with
     # frozen values; dependents never read a dependency's rustc_env.
+    frozen_crate_info_dict = crate_info_dict | {
+        "deps": depset(deps),
+        "proc_macro_deps": depset(proc_macro_deps),
+        "rustc_env": _FROZEN_EMPTY_DICT,
+        "srcs": depset(srcs),
+    }
     return rust_common.dep_variant_info(
-        crate_info = rust_common.create_crate_info(
-            **(crate_info_dict | {
-                "deps": depset(deps),
-                "proc_macro_deps": depset(proc_macro_deps),
-                "rustc_env": _FROZEN_EMPTY_DICT,
-                "srcs": depset(srcs),
-            }),
-        ),
+        crate_info = rust_common.create_crate_info(**frozen_crate_info_dict),
         dep_info = _find_provider(providers, "direct_crates"),
         # Only library crates carry a CcInfo.
         cc_info = _find_provider(providers, "linking_context", mandatory = False),
@@ -319,12 +312,11 @@ def _build_app(ctx, app, out_dir, output, codegen_deps):
             rustc_env = process.rustc_env,
         )
         if app.multi_process:
-            process_crates.append(_compile_crate(
-                ctx,
-                out_dir = out_dir,
-                crate_type = "rlib",
-                **crate,
-            ))
+            rlib_crate = crate | {
+                "crate_type": "rlib",
+                "out_dir": out_dir,
+            }
+            process_crates.append(_compile_crate(ctx, **rlib_crate))
         else:
             entry = crate
 
@@ -347,13 +339,12 @@ def _build_app(ctx, app, out_dir, output, codegen_deps):
 
     entry["deps"] = entry["deps"] + [_app_linker_script(ctx, out_dir, app.name)]
 
-    _compile_crate(
-        ctx,
-        out_dir = out_dir,
-        crate_type = "bin",
-        output = output,
-        **entry,
-    )
+    bin_crate = entry | {
+        "crate_type": "bin",
+        "out_dir": out_dir,
+        "output": output,
+    }
+    _compile_crate(ctx, **bin_crate)
 
 def _system_image_apps_impl(ctx):
     # TODO: b/579015673 - App crates compiled here are not seen by rules_rust's
@@ -416,7 +407,7 @@ _system_image_apps = rule(
         ),
     } | RUSTC_ATTRS,
     fragments = ["cpp"],
-    toolchains = ["@rules_rust//rust:toolchain_type"] + use_cpp_toolchain(mandatory = False),
+    toolchains = [rust_common.toolchain_type] + use_cc_toolchain(mandatory = False),
     doc = "Compiles the apps of a system image against its system_config: renders each " +
           "app's system config crate and linker script, then compiles and links its crates " +
           "with rules_rust's compile action.",
@@ -503,7 +494,7 @@ _system_image = rule(
             default = "@pigweed//pw_kernel/tooling:system_assembler",
         ),
     },
-    toolchains = use_cpp_toolchain(),
+    toolchains = use_cc_toolchain(),
     fragments = ["cpp"],
     doc = "Assemble a system image combining apps and kernel.",
 )
@@ -558,7 +549,8 @@ def system_image(
             system_config = system_config,
         )
 
-    _system_image(
+    image_kwargs = dict(kwargs)
+    image_kwargs.update(
         name = name,
         apps = apps_target,
         kernel = kernel,
@@ -566,8 +558,8 @@ def system_image(
         userspace = userspace,
         enable_tests = enable_tests,
         target_compatible_with = target_compatible_with,
-        **kwargs,
     )
+    _system_image(**image_kwargs)
 
 def _system_image_test_impl(ctx):
     executable_symlink = ctx.actions.declare_file(ctx.label.name)

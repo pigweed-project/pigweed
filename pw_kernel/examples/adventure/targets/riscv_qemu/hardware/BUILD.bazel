@@ -44,11 +44,13 @@ rust_binary(
     name = "target",
     srcs = ["//targets/riscv_qemu:target_src"],
     edition = "2024",
+    link_deps = [
+        ":linker_script",
+    ],
     tags = ["kernel"],
     target_compatible_with = TARGET_COMPATIBLE_WITH,
     deps = [
         ":codegen",
-        ":linker_script",
         "//targets/riscv_qemu:entry",
         "@pigweed//pw_kernel/kernel",
         "@pigweed//pw_kernel/subsys/console:console_backend_semihosting",

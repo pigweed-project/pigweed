@@ -91,20 +91,11 @@ override_repo(
     zephyr_version = "zephyr_version",
 )
 
-bazel_dep(name = "rules_rust", version = "0.70.0")
-bazel_dep(name = "rules_rust_bindgen", version = "0.70.0")
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "rules_rust_bindgen", version = "0.75.0")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(versions = [])
-
-single_version_override(
-    module_name = "rules_rust",
-    patch_strip = 1,
-    patches = [
-        # Once rules_rust 0.71.0 is released, we can remove this patch.
-        "//bazel_patches:0003-Add-thumbv6m-and-more-thumbv7m-and-thumbv8m-triples.patch",
-    ],
-)
 
 pw_rust = use_extension("@pigweed//pw_toolchain/rust:extensions.bzl", "pw_rust")
 pw_rust.toolchain(
@@ -125,13 +116,4 @@ register_toolchains(
     "@pigweed//pw_toolchain/rust:prebuilt_bindgen_toolchain_linux_aarch64",
     "@pigweed//pw_toolchain/rust:prebuilt_bindgen_toolchain_linux_x86_64",
     "@pigweed//pw_toolchain/rust:prebuilt_bindgen_toolchain_macos_aarch64",
-)
-
-single_version_override(
-    module_name = "protobuf",
-    patch_strip = 1,
-    patches = [
-        "//:0004-Mark-protobuf-crate_universe-dev-dependency.patch",
-    ],
-    version = "37.0",
 )

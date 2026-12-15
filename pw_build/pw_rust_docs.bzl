@@ -20,8 +20,8 @@ This rule is implemented here, rather than in than in the patch, to remove the n
 for downstream rust projects to also patch rules_rust.
 """
 
-# buildifier: disable=bzl-visibility
-load("@rules_rust//rust/private:common.bzl", "rust_common")
+load("@rules_cc//cc:find_cc_toolchain.bzl", "use_cc_toolchain")
+load("@rules_rust//rust:defs.bzl", "rust_common")
 
 # buildifier: disable=bzl-visibility
 load("@rules_rust//rust/private:rustdoc.bzl", "rustdoc_compile_action")
@@ -279,15 +279,14 @@ pw_rust_docs = rule(
             cfg = "exec",
             executable = True,
         ),
-        "_cc_toolchain": attr.label(
-            doc = "In order to use find_cpp_toolchain, you must define the '_cc_toolchain' attribute on your rule or aspect.",
-            default = Label("@bazel_tools//tools/cpp:current_cc_toolchain"),
-        ),
         "_dir_zipper": attr.label(
             doc = "A tool that orchestrates the creation of zip archives for rustdoc outputs.",
             default = Label("@rules_rust//rust/private/rustdoc/dir_zipper"),
             cfg = "exec",
             executable = True,
+        ),
+        "_error_format": attr.label(
+            default = Label("@rules_rust//rust/settings:error_format"),
         ),
         "_process_wrapper": attr.label(
             doc = "A process wrapper for running rustdoc on all platforms",
@@ -310,14 +309,12 @@ pw_rust_docs = rule(
         ),
     },
     fragments = ["cpp"],
-    host_fragments = ["cpp"],
     outputs = {
         "rust_doc_zip": "%{name}.zip",
     },
     toolchains = [
-        str(Label("@rules_rust//rust:toolchain_type")),
-        "@bazel_tools//tools/cpp:toolchain_type",
-    ],
+        rust_common.toolchain_type,
+    ] + use_cc_toolchain(mandatory = False),
 )
 
 def _pw_rust_docs_for_platform_impl(ctx):

@@ -13,6 +13,9 @@
 # the License.
 
 exports_files(
-    glob(["*.patch"]),
+    glob(
+        ["*.patch"],
+        allow_empty = True,
+    ),
     visibility = ["//visibility:public"],
 )

@@ -62,11 +62,13 @@ rust_binary(
         "target.rs",
     ],
     edition = "2024",
+    link_deps = [
+        ":linker_script",
+    ],
     tags = ["kernel"],
     target_compatible_with = TARGET_COMPATIBLE_WITH,
     deps = [
         ":codegen",
-        ":linker_script",
         "//pw_kernel/arch/arm_cortex_m:arch_arm_cortex_m",
         "//pw_kernel/kernel",
         "//pw_kernel/subsys/console:console_backend",

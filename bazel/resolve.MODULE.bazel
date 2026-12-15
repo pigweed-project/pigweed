@@ -20,28 +20,6 @@
 # modules, so nothing here affects projects that depend on @pigweed.
 # See https://pigweed.dev/deps/architecture.html.
 
-# TODO: https://pwbug.dev/531678426 - protobuf >= 35.0 uses crate_universe in
-# a non-root module whose lockfile digest check fails under rules_rust 0.70.0.
-# Removed in the follow-up CL after rolling rules_rust to 0.75.0.
-single_version_override(
-    module_name = "protobuf",
-    patch_strip = 1,
-    patches = [
-        "//pw_build/bazel_patches:0004-Mark-protobuf-crate_universe-dev-dependency.patch",
-    ],
-    version = "37.0",
-)
-
-single_version_override(
-    module_name = "rules_rust",
-    patch_strip = 1,
-    patches = [
-        # Adds more thumbv6m, thumbv8m, and thumbv8m triples
-        # TODO: https://pwbug.dev/392707726 - Upstream below patch
-        "//pw_rust/bazel_patches:0003-Add-thumbv6m-and-more-thumbv7m-and-thumbv8m-triples.patch",
-    ],
-)
-
 single_version_override(
     module_name = "rules_rust_bindgen",
     patch_strip = 1,

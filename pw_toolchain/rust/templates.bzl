@@ -164,7 +164,7 @@ toolchain(
         target_compatible_with = {target_compatible_with},
         target_settings = {target_settings},
         toolchain = ":{name}_rust_toolchain",
-        toolchain_type = "@rules_rust//rust:toolchain",
+        toolchain_type = "@rules_rust//rust:toolchain_type",
     )
 """
 
