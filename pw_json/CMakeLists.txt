@@ -22,6 +22,7 @@ pw_add_library(pw_json.builder INTERFACE
     public
   PUBLIC_DEPS
     pw_assert
+    pw_preprocessor
     pw_status
     pw_string.to_string
 )
@@ -32,6 +33,19 @@ pw_add_test(pw_json.builder_test
   PRIVATE_DEPS
     pw_compilation_testing._pigweed_only_negative_compilation
     pw_json.builder
+  GROUPS
+    modules
+    pw_json
+)
+
+pw_add_test(pw_json.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_json.builder
+    pw_preprocessor
+    pw_span
   GROUPS
     modules
     pw_json

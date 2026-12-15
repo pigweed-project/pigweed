@@ -33,6 +33,7 @@
 
 #include "pw_assert/assert.h"
 #include "pw_json/internal/nesting.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_span/span.h"
 #include "pw_status/status.h"
 #include "pw_status/status_with_size.h"
@@ -47,7 +48,7 @@ namespace pw {
 ///
 /// A `NestedJsonArray` is immediately invalidated if the enclosing JSON is
 /// updated. Attempting to append to the nested array is an error.
-class [[nodiscard]] NestedJsonArray {
+class [[nodiscard]] PW_ATTRIBUTE_VIEW NestedJsonArray {
  public:
   NestedJsonArray(const NestedJsonArray&) = delete;
   NestedJsonArray& operator=(const NestedJsonArray&) = delete;
@@ -81,7 +82,7 @@ class [[nodiscard]] NestedJsonArray {
 ///
 /// A `NestedJsonObject` is immediately invalidated if the enclosing JSON is
 /// updated. Attempting to add to the nested object fails an assertion.
-class [[nodiscard]] NestedJsonObject {
+class [[nodiscard]] PW_ATTRIBUTE_VIEW NestedJsonObject {
  public:
   NestedJsonObject(const NestedJsonObject&) = delete;
   NestedJsonObject& operator=(const NestedJsonObject&) = delete;
@@ -113,7 +114,7 @@ class [[nodiscard]] NestedJsonObject {
 /// Stores a simple JSON value: a string, integer, float, boolean, or null.
 /// Provides a `Set()` function as well as the common functions for accessing
 /// the serialized data (see documentation for `JsonBuilder`).
-class JsonValue {
+class PW_ATTRIBUTE_VIEW JsonValue {
  public:
   constexpr JsonValue(const JsonValue&) = delete;
   constexpr JsonValue& operator=(const JsonValue&) = delete;
@@ -156,7 +157,7 @@ class JsonValue {
 /// Stores a JSON array: a sequence of values. Provides functions for adding
 /// items to the array, as well as the common functions for accessing the
 /// serialized data (see documentation for `JsonBuilder`).
-class JsonArray {
+class PW_ATTRIBUTE_VIEW JsonArray {
  public:
   constexpr JsonArray(const JsonArray&) = delete;
   constexpr JsonArray& operator=(const JsonArray&) = delete;
@@ -182,23 +183,25 @@ class JsonArray {
   /// It is an error to call `Append()` if the underlying `JsonBuilder` is no
   /// longer an array.
   template <typename T>
-  constexpr JsonArray& Append(const T& value);
+  constexpr JsonArray& Append(const T& value) PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends a nested array to this array.
-  constexpr NestedJsonArray AppendNestedArray();
+  constexpr NestedJsonArray AppendNestedArray() PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends a nested object to this array.
-  constexpr NestedJsonObject AppendNestedObject();
+  constexpr NestedJsonObject AppendNestedObject() PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends all elements from an iterable container. If there is an error,
   /// changes are reverted.
   template <typename Iterable>
-  constexpr JsonArray& Extend(const Iterable& iterable);
+  constexpr JsonArray& Extend(const Iterable& iterable)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends all elements from an iterable container. If there is an error,
   /// changes are reverted.
   template <typename T, size_t kSize>
-  constexpr JsonArray& Extend(const T (&iterable)[kSize]);
+  constexpr JsonArray& Extend(const T (&iterable)[kSize])
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
  private:
   friend class JsonBuilder;
@@ -209,7 +212,7 @@ class JsonArray {
 /// Stores a JSON object: a sequence of key-value pairs. Provides functions
 /// for adding entries to the object, as well as the common functions for
 /// accessing the serialized data (see documentation for `JsonBuilder`).
-class JsonObject {
+class PW_ATTRIBUTE_VIEW JsonObject {
  public:
   constexpr JsonObject(const JsonObject&) = delete;
   constexpr JsonObject& operator=(const JsonObject&) = delete;
@@ -239,14 +242,17 @@ class JsonObject {
   /// * @OK: The value was appended successfully.
   /// * @RESOURCE_EXHAUSTED: Insufficient buffer space to serialize.
   template <typename T>
-  constexpr JsonObject& Add(std::string_view key, const T& value);
+  constexpr JsonObject& Add(std::string_view key, const T& value)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   template <typename T>
   constexpr JsonObject& Add(std::nullptr_t, const T& value) = delete;
 
-  constexpr NestedJsonArray AddNestedArray(std::string_view key);
+  constexpr NestedJsonArray AddNestedArray(std::string_view key)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
-  constexpr NestedJsonObject AddNestedObject(std::string_view key);
+  constexpr NestedJsonObject AddNestedObject(std::string_view key)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
  private:
   friend class JsonBuilder;
@@ -257,17 +263,20 @@ class JsonObject {
 /// `JsonBuilder` is used to create arbitrary JSON. Contains a JSON value, which
 /// may be an object or array. Arrays and objects may contain other values,
 /// objects, or arrays.
-class JsonBuilder : private JsonValue, private JsonArray, private JsonObject {
+class PW_ATTRIBUTE_VIEW JsonBuilder : private JsonValue,
+                                      private JsonArray,
+                                      private JsonObject {
  public:
   /// `JsonBuilder` requires at least 5 characters in its buffer.
   static constexpr size_t MinBufferSize() { return 5; }
 
   /// Initializes to the value `null`. `buffer.size()` must be at least 5.
-  constexpr JsonBuilder(span<char> buffer)
+  constexpr JsonBuilder(span<char> buffer PW_ATTRIBUTE_LIFETIME_BOUND)
       : JsonBuilder(buffer.data(), buffer.size()) {}
 
   /// Initializes to the value `null`. `buffer_size` must be at least 5.
-  constexpr JsonBuilder(char* buffer, size_t buffer_size)
+  constexpr JsonBuilder(char* buffer PW_ATTRIBUTE_LIFETIME_BOUND,
+                        size_t buffer_size)
       : JsonBuilder(buffer, buffer_size, Uninitialized{}) {
     PW_ASSERT(buffer_size >= MinBufferSize());  // Must be at least 5 characters
     MakeNull();
@@ -327,7 +336,7 @@ class JsonBuilder : private JsonValue, private JsonArray, private JsonObject {
 
   /// Sets the JSON to `null` and returns a `JsonValue` reference to this
   /// `JsonBuilder`.
-  [[nodiscard]] constexpr JsonValue& StartValue() {
+  [[nodiscard]] constexpr JsonValue& StartValue() PW_ATTRIBUTE_LIFETIME_BOUND {
     JsonValueClear();
     return *this;
   }
@@ -341,7 +350,7 @@ class JsonBuilder : private JsonValue, private JsonArray, private JsonObject {
   ///       .Append(2)
   ///       .Extend({"3", "4", "5"});
   /// @endcode
-  [[nodiscard]] constexpr JsonArray& StartArray() {
+  [[nodiscard]] constexpr JsonArray& StartArray() PW_ATTRIBUTE_LIFETIME_BOUND {
     JsonArrayClear();
     return *this;
   }
@@ -356,7 +365,8 @@ class JsonBuilder : private JsonValue, private JsonArray, private JsonObject {
   ///       .Add("key2", "val2");
   ///   object.Add("another", "entry");
   /// @endcode
-  [[nodiscard]] constexpr JsonObject& StartObject() {
+  [[nodiscard]] constexpr JsonObject& StartObject()
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     JsonObjectClear();
     return *this;
   }
@@ -365,7 +375,9 @@ class JsonBuilder : private JsonValue, private JsonArray, private JsonObject {
   enum class Uninitialized {};
 
   // Constructor that doesn't initialize the buffer.
-  constexpr JsonBuilder(char* buffer, size_t buffer_size, Uninitialized)
+  constexpr JsonBuilder(char* buffer PW_ATTRIBUTE_LIFETIME_BOUND,
+                        size_t buffer_size,
+                        Uninitialized)
       : buffer_(buffer),
         max_size_(buffer_size - 1),
         json_size_(0),
@@ -498,7 +510,7 @@ class JsonBuilder : private JsonValue, private JsonArray, private JsonObject {
 /// A `JsonBuilder` with an integrated buffer. The buffer will be sized to fit
 /// `kMaxSize` characters.
 template <size_t kMaxSize>
-class JsonBuffer final : public JsonBuilder {
+class PW_ATTRIBUTE_OWNER JsonBuffer final : public JsonBuilder {
  public:
   // Constructs a JsonBuffer with the value null.
   constexpr JsonBuffer()
@@ -534,6 +546,33 @@ class JsonBuffer final : public JsonBuilder {
   constexpr JsonBuffer& operator=(const JsonBuffer<kOtherSize>& rhs) {
     CopyFrom(rhs);
     return *this;
+  }
+
+  // Shadow inherited JsonBuilder accessors to bind returned views, pointers,
+  // and references to JsonBuffer's inline storage. Note that calling inherited
+  // accessors through a JsonBuilder& base reference does not bind to the
+  // derived JsonBuffer.
+  constexpr const char* data() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return JsonBuilder::data();
+  }
+
+  constexpr operator std::string_view() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return JsonBuilder::operator std::string_view();
+  }
+
+  [[nodiscard]] constexpr ::pw::JsonValue& StartValue()
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return JsonBuilder::StartValue();
+  }
+
+  [[nodiscard]] constexpr ::pw::JsonArray& StartArray()
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return JsonBuilder::StartArray();
+  }
+
+  [[nodiscard]] constexpr ::pw::JsonObject& StartObject()
+      PW_ATTRIBUTE_LIFETIME_BOUND {
+    return JsonBuilder::StartObject();
   }
 
   static constexpr size_t max_size() { return kMaxSize; }

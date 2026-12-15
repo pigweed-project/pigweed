@@ -27,6 +27,7 @@ pw_source_set("builder") {
   public_deps = [
     "$dir_pw_string:to_string",
     dir_pw_assert,
+    dir_pw_preprocessor,
     dir_pw_status,
   ]
   sources = [ "public/pw_json/internal/nesting.h" ]
@@ -38,6 +39,19 @@ pw_test("builder_test") {
   negative_compilation_tests = true
 }
 
+pw_test("lifetime_test") {
+  deps = [
+    ":builder",
+    dir_pw_preprocessor,
+    dir_pw_span,
+  ]
+  sources = [ "lifetime_test.cc" ]
+  negative_compilation_tests = true
+}
+
 pw_test_group("tests") {
-  tests = [ ":builder_test" ]
+  tests = [
+    ":builder_test",
+    ":lifetime_test",
+  ]
 }
