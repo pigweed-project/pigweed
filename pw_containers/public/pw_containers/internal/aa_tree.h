@@ -124,6 +124,9 @@ class GenericAATree {
   template <typename>
   friend class KeyedAATree;
 
+  // The unit test checks tree invariants directly.
+  friend class test::AATreeTest;
+
   /// Root of the tree. Only null if the tree is empty.
   AATreeItem* root_ = nullptr;
 

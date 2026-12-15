@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "pw_assert/check.h"
 #include "pw_bytes/packed_ptr.h"
 
 namespace pw::containers::internal {
@@ -105,14 +106,19 @@ AATreeItem* AATreeItem::Unmap() {
     node->SetLeft(node->Unmap());
     node->SetRight(right_.get());
   }
-  if (parent_.get() != nullptr) {
-    parent_->Replace(this, node);
+  AATreeItem* parent = parent_.get();
+  if (node != nullptr) {
+    // The replacement takes this node's place, including its level.
+    node->SetLevel(GetLevel());
+  }
+  if (parent != nullptr) {
+    parent->Replace(this, node);
   } else if (node == nullptr) {
     // Removing the only node from the tree.
     Reset();
     return nullptr;
   }
-  node = node == nullptr ? GetRoot() : node->Rebalance();
+  node = (node == nullptr ? parent : node)->Rebalance();
   Reset();
   return node;
 }
@@ -166,6 +172,7 @@ AATreeItem* AATreeItem::Split() {
 AATreeItem* AATreeItem::Rebalance() {
   AATreeItem* node = this;
   while (true) {
+    PW_DCHECK_UINT_NE(node->GetLevel(), 0u);
     uint8_t left_level =
         node->left_.get() == nullptr ? 0 : node->left_->GetLevel();
     uint8_t right_level =

@@ -21,6 +21,13 @@
 
 namespace pw::containers::internal {
 
+namespace test {
+
+// Forward declaration for friending.
+class AATreeTest;
+
+}  // namespace test
+
 /// Base type for items stored in an AA tree, as described by Arne Andersson in
 /// https://user.it.uu.se/~arneande/ps/simp.pdf. AA trees are simplified
 /// red-black which offer almost as much performance with much simpler and
@@ -54,6 +61,9 @@ class AATreeItem {
   template <typename>
   friend class AATreeIterator;
 
+  // The unit test checks tree invariants directly.
+  friend class test::AATreeTest;
+
   /// Gets the level of an item, i.e. its depth in the tree.
   uint8_t GetLevel() const;
 
@@ -86,14 +96,11 @@ class AATreeItem {
   /// or null if this item is the tree's leftmost item.
   AATreeItem* GetSuccessor();
 
-  /// Removes this item from its overall tree.
-  ///
-  /// This method creates a balanced subtree with the same items as this
-  /// item's subtree, except for the item itself.
+  /// Removes this item from its overall tree and rebalances the tree.
   ///
   /// Calling this method on an item that is not part of a tree has no effect.
   ///
-  /// @returns  An item with a balanced subtree.
+  /// @returns  The new root of the tree, or null if the tree is now empty.
   AATreeItem* Unmap();
 
   /// Sets the left child of this item, and sets that child's parent to this

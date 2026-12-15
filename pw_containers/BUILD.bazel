@@ -69,8 +69,8 @@ cc_library(
     name = "intrusive_item",
     srcs = ["intrusive_item.cc"],
     hdrs = ["public/pw_containers/internal/intrusive_item.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -166,6 +166,7 @@ cc_library(
         "//pw_function",
         "//pw_preprocessor",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -614,13 +615,13 @@ cc_library(
         "public/pw_containers/internal/container_tests.h",
         "public/pw_containers/internal/test_helpers.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     visibility = ["//:__subpackages__"],
     deps = [
         ":algorithm",
         "//pw_unit_test",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -636,6 +637,12 @@ cc_library(
 )
 
 # Unit tests
+
+pw_cc_test(
+    name = "aa_tree_test",
+    srcs = ["aa_tree_test.cc"],
+    deps = [":aa_tree"],
+)
 
 pw_cc_test(
     name = "algorithm_test",

@@ -642,6 +642,16 @@ pw_add_library(pw_containers.optional_tuple INTERFACE
     pw_third_party.fuchsia.stdcompat
 )
 
+pw_add_test(pw_containers.aa_tree_test
+  SOURCES
+    aa_tree_test.cc
+  PRIVATE_DEPS
+    pw_containers.aa_tree
+  GROUPS
+    modules
+    pw_containers
+)
+
 pw_add_test(pw_containers.algorithm_test
   SOURCES
     algorithm_test.cc

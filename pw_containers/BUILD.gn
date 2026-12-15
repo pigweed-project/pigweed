@@ -601,6 +601,7 @@ pw_source_set("optional_tuple") {
 
 pw_test_group("tests") {
   tests = [
+    ":aa_tree_test",
     ":algorithm_test",
     ":bitset_test",
     ":deque_test",
@@ -646,6 +647,11 @@ pw_test_group("tests") {
     ":lifetime_test",
   ]
   group_deps = [ "examples" ]
+}
+
+pw_test("aa_tree_test") {
+  sources = [ "aa_tree_test.cc" ]
+  deps = [ ":aa_tree" ]
 }
 
 pw_test("algorithm_test") {
