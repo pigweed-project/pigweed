@@ -172,16 +172,15 @@ func defaultRuntimeCacheDir() string {
 	if cacheDisabledByEnv() {
 		return ""
 	}
-	var envVar string
+	var envVar, base string
 	switch runtimeGOOS {
 	case "linux":
-		envVar = "XDG_RUNTIME_DIR"
+		envVar, base = "XDG_RUNTIME_DIR", os.Getenv("XDG_RUNTIME_DIR")
 	case "darwin":
-		envVar = "TMPDIR"
+		envVar, base = "TMPDIR", os.Getenv("TMPDIR")
 	default:
 		return ""
 	}
-	base := os.Getenv(envVar)
 	if base == "" {
 		slog.Debug("runtime cache disabled: runtime directory variable is unset", "var", envVar)
 		return ""

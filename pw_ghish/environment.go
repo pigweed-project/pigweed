@@ -96,6 +96,8 @@ func ResolveUserConfigDirIn(baseConfigDir string, migrate bool) string {
 // ResolveUserConfigDir resolves the ghish user configuration directory for
 // homeDir, honoring XDG_CONFIG_HOME while preserving any pre-existing legacy
 // directory under homeDir/.config when XDG_CONFIG_HOME points elsewhere.
+//
+//ghish:wraps os.UserConfigDir -- use ResolveUserConfigDir or BaseConfigDir from pw_ghish/environment.go
 func ResolveUserConfigDir(homeDir string, migrate bool) string {
 	if homeDir == "" {
 		homeDir, _ = os.UserHomeDir()

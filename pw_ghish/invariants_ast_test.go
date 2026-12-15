@@ -320,6 +320,7 @@ func TestInvariants_DomainWrappers(t *testing.T) {
 		{`package pw_ghish; func f() { _ = &RealGitRunner{} }`, "NewGitClientInDir"},
 		{`package worktree; import "pigweed.dev/pw_ghish"; func f() { _ = &pw_ghish.RealGitRunner{} }`, "NewGitClientInDir"},
 		{`package p; import "os"; func f() { _ = os.RemoveAll("/tmp/x") }`, "SafeRemoveAll"},
+		{`package p; import "os"; func f() { _, _ = os.UserConfigDir() }`, "ResolveUserConfigDir"},
 	} {
 		fset := token.NewFileSet()
 		f, err := parser.ParseFile(fset, "bad.go", tc.src, 0)
@@ -590,6 +591,113 @@ func TestInvariants_ConsistentNaming(t *testing.T) {
 		got := findLegacyNamingViolations([]*astcheck.File{{AST: f, Path: tc.name + ".go", Src: []byte(tc.src), Fset: fset}})
 		if len(got) != tc.wantCount {
 			t.Errorf("%s: got %d violations (%v), want %d", tc.name, len(got), got, tc.wantCount)
+		}
+	}
+}
+
+// allowedEnvVars is the closed set of environment variables production Go code
+// in pw_ghish may read. Callers keep using plain os.Getenv / os.LookupEnv while
+// this allowlist prevents drive-by env knobs (both GHISH_* and unprefixed names)
+// from creeping back in.
+var allowedEnvVars = map[string]bool{
+	// Custom ghish IPC / debug switches.
+	"GHISH_ACTIVE":         true,
+	"GHISH_ALLOW_RAW_PUSH": true,
+	"GHISH_INVOKED_AS":     true,
+	"GHISH_CACHE":          true,
+	// Superseded by pure-TOML user config in a follow-up commit.
+	"GHISH_AUTH_MODE":   true,
+	"GHISH_ONCALL_FILE": true,
+	"GHISH_IDE_SYNC":    true,
+	// Standard OS, XDG, terminal, and toolchain variables.
+	"XDG_CONFIG_HOME":             true,
+	"XDG_CACHE_HOME":              true,
+	"XDG_RUNTIME_DIR":             true,
+	"TMPDIR":                      true,
+	"PWD":                         true,
+	"USER":                        true,
+	"BROWSER":                     true,
+	"NO_COLOR":                    true,
+	"TERM":                        true,
+	"BUILD_WORKING_DIRECTORY":     true,
+	"BUILD_WORKSPACE_DIRECTORY":   true,
+	"PW_ENVIRONMENT_ROOT":         true,
+	"LUCI_AUTH_CREDENTIAL_HELPER": true,
+	"GOOGLE_CLOUD_QUOTA_PROJECT":  true,
+	"CONVERSATION_ID":             true,
+	// Standard coding-agent harness markers (read via agentEnvVars).
+	"AI_AGENT":          true,
+	"ANTIGRAVITY_AGENT": true,
+	"GEMINI_CLI":        true,
+	"CLAUDECODE":        true,
+	"CURSOR_AGENT":      true,
+	"CODEX_SANDBOX":     true,
+}
+
+func enclosingFuncName(f *ast.File, pos token.Pos) string {
+	for _, decl := range f.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Pos() <= pos && pos <= fn.End() {
+			return fn.Name.Name
+		}
+	}
+	return ""
+}
+
+func findDisallowedEnvReads(files []*astcheck.File) (violations []string, seen map[string]bool) {
+	seen = make(map[string]bool)
+	for _, cs := range astcheck.FindCalls(files, "os.Getenv", "os.LookupEnv", "syscall.Getenv", "Getenv", "GetenvWithName") {
+		if filepath.Base(cs.File.Path) == "environment.go" {
+			switch enclosingFuncName(cs.File.AST, cs.Call.Pos()) {
+			case "Getenv", "GetenvWithName", "IsAgentEnv":
+				continue
+			}
+		}
+		key, ok := astcheck.StringLitArg(cs.Call, 0)
+		if !ok {
+			violations = append(violations, fmt.Sprintf("%s: %s must take a string literal key in allowedEnvVars", cs.Pos, cs.Selector))
+			continue
+		}
+		if !allowedEnvVars[key] {
+			violations = append(violations, fmt.Sprintf("%s: %s(%q) is not in allowedEnvVars (pw_ghish/invariants_ast_test.go)", cs.Pos, cs.Selector, key))
+			continue
+		}
+		seen[key] = true
+	}
+	return violations, seen
+}
+
+// TestInvariants_AllowedEnvVars verifies that every production environment read
+// uses a declared literal in allowedEnvVars and that no stale entries linger.
+func TestInvariants_AllowedEnvVars(t *testing.T) {
+	files := astcheck.MustLoadFiles(t, ".", "worktree", "cmd")
+	violations, seen := findDisallowedEnvReads(files)
+	for _, v := range violations {
+		t.Error(v)
+	}
+	for _, k := range agentEnvVars {
+		if !allowedEnvVars[k] {
+			t.Errorf("agentEnvVars contains undeclared key %q", k)
+		}
+		seen[k] = true
+	}
+	for k := range allowedEnvVars {
+		if !seen[k] {
+			t.Errorf("allowedEnvVars entry %q has no production reader; remove it", k)
+		}
+	}
+	for _, tc := range []struct {
+		name, src string
+	}{
+		{"undeclared var", `package p; import "os"; func f() { _ = os.Getenv("LUCI_TOKEN") }`},
+		{"dynamic key", `package p; import "os"; func f(k string) { _ = os.Getenv(k) }`},
+	} {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "bad.go", tc.src, 0)
+		if err != nil {
+			t.Fatalf("ParseFile(%s): %v", tc.name, err)
+		}
+		if got, _ := findDisallowedEnvReads([]*astcheck.File{{AST: f, Path: "bad.go", Src: []byte(tc.src), Fset: fset}}); len(got) != 1 {
+			t.Errorf("%s: got %v, want 1 violation", tc.name, got)
 		}
 	}
 }
