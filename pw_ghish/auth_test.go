@@ -699,7 +699,7 @@ func TestIsGerritTokenAuthRejection(t *testing.T) {
 }
 
 func TestResolveAuthMode(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	WithHermeticAuth(t, AuthResolvers{})
 	setAuthModeFlag(t, "")
 
@@ -730,28 +730,15 @@ func TestResolveAuthMode(t *testing.T) {
 		}
 	})
 
-	t.Run("env var community", func(t *testing.T) {
+	t.Run("user config.toml community", func(t *testing.T) {
 		WithHermeticAuth(t, AuthResolvers{})
-		t.Setenv("GHISH_AUTH_MODE", "community")
+		cfgPath := writeTestUserConfig(t, "[auth]\nmode = \"community\"\n")
 		mode, reason, err := ResolveAuthMode(ctx, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if mode != AuthModeCommunity || !strings.Contains(reason, "GHISH_AUTH_MODE=community") {
-			t.Errorf("got (%q, %q), want (community, GHISH_AUTH_MODE=community)", mode, reason)
-		}
-	})
-
-	// TODO: b/586589869 - Remove legacy GH_ISH_AUTH_MODE fallback test after rollout.
-	t.Run("legacy env var community fallback", func(t *testing.T) {
-		WithHermeticAuth(t, AuthResolvers{})
-		t.Setenv("GH_ISH_AUTH_MODE", "community")
-		mode, reason, err := ResolveAuthMode(ctx, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if mode != AuthModeCommunity || !strings.Contains(reason, "GH_ISH_AUTH_MODE=community") {
-			t.Errorf("got (%q, %q), want (community, GH_ISH_AUTH_MODE=community)", mode, reason)
+		if mode != AuthModeCommunity || !strings.Contains(reason, cfgPath) {
+			t.Errorf("got (%q, %q), want (community, containing %q)", mode, reason, cfgPath)
 		}
 	})
 
@@ -966,15 +953,15 @@ func TestDefaultGerritToken_ModeScopes(t *testing.T) {
 		},
 	})
 
-	t.Setenv("GHISH_AUTH_MODE", "community")
+	writeTestUserConfig(t, "[auth]\nmode = \"community\"\n")
 	if tok, src, err := DefaultGerritToken(t.Context()); err != nil || tok != "tok-1" || src != "luci-auth" {
 		t.Fatalf("community DefaultGerritToken() = (%q, %q, %v), want (tok-1, luci-auth, nil)", tok, src, err)
 	}
-	t.Setenv("GHISH_AUTH_MODE", "googler")
+	writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 	if tok, src, err := DefaultGerritToken(t.Context()); err != nil || tok != "tok-2" || src != "luci-auth" {
 		t.Fatalf("googler DefaultGerritToken() = (%q, %q, %v), want (tok-2, luci-auth, nil)", tok, src, err)
 	}
-	t.Setenv("GHISH_AUTH_MODE", "none")
+	writeTestUserConfig(t, "[auth]\nmode = \"none\"\n")
 	if _, _, err := DefaultGerritToken(t.Context()); !errors.Is(err, errLUCIAuthDisabled) {
 		t.Fatalf("none DefaultGerritToken() err = %v, want %v", err, errLUCIAuthDisabled)
 	}

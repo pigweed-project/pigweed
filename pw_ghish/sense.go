@@ -47,8 +47,6 @@ const (
 )
 
 var (
-	primaryOncallRegex    = regexp.MustCompile(`primary:\s*"([^"]+)"`)
-	secondaryOncallRegex  = regexp.MustCompile(`secondary:\s*"([^"]+)"`)
 	httpStatusInErrRe     = regexp.MustCompile(`(?i)\bhttp\s+([1-5]\d\d)\b`)
 	status404TokenRe      = regexp.MustCompile(`\b404\b`)
 	chatRoomURLRegex      = regexp.MustCompile(`(?i)^https?://chat\.google\.com/(?:u/\d+/)?(?:room|dm)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_.-]+))?(?:/([A-Za-z0-9_.-]+))?(?:[?#].*)?$`)
@@ -230,15 +228,15 @@ type SenseTargetState struct {
 	CL                  *SenseCLState          `json:"cl,omitempty"`
 }
 
-// SenseOncallState holds optional oncall rotation detection results.
-type SenseOncallState struct {
-	UserLogin       string `json:"user_login,omitempty"`
-	UserEmail       string `json:"user_email,omitempty"`
-	UserAccountID   int    `json:"-"`
-	PrimaryOncall   string `json:"primary_oncall,omitempty"`
-	SecondaryOncall string `json:"secondary_oncall,omitempty"`
-	IsUserOncall    bool   `json:"is_user_oncall,omitempty"`
-	Role            string `json:"role,omitempty"`
+// SenseUserState holds resolved user identity for ownership checks.
+type SenseUserState struct {
+	UserLogin     string `json:"user_login,omitempty"`
+	UserEmail     string `json:"user_email,omitempty"`
+	UserAccountID int    `json:"-"`
+}
+
+func (u SenseUserState) IsZero() bool {
+	return u.UserLogin == "" && u.UserEmail == ""
 }
 
 // SensePrepareState records the outcome of `--prepare` worktree preparation and its safety gates.
@@ -266,7 +264,7 @@ type SenseReport struct {
 	Worktree         SenseWorktreeState  `json:"worktree"`
 	ActiveCL         *SenseCLState       `json:"active_cl,omitempty"`
 	Target           *SenseTargetState   `json:"target,omitempty"`
-	Oncall           SenseOncallState    `json:"oncall,omitempty"`
+	User             SenseUserState      `json:"user,omitzero"`
 	CandidateIssues  []SenseIssueSummary `json:"candidate_issues,omitempty"`
 }
 
@@ -312,12 +310,10 @@ func (w *senseWarnCollector) items() []string {
 // and URL templates) derived from ProjectConfig and ProjectProfile so `sense` has zero hardcoded
 // project assumptions.
 type senseProjectMeta struct {
-	profileName       string
 	remote            string
 	defaultBranch     string
 	baseRef           string
 	clShortlinkPrefix string
-	projectLabel      string
 	localCheckHint    string
 }
 
@@ -325,31 +321,18 @@ func resolveSenseProjectMeta(ctx context.Context, cfg *Config, projCfg *ProjectC
 	remote := cmp.Or(cfg.ResolveRemote(ctx), "origin")
 	defBranch := cmp.Or(cfg.ResolveDefaultBranch(ctx), "main")
 
-	profileName := "generic"
-	profile := cfg.GetProfile(ctx)
-	if profile != nil && profile.Name() != "" {
-		profileName = profile.Name()
-	}
-
 	gHost := CanonicalGerritHost(cfg.GerritHost(ctx))
-	if gHost == "" && profile != nil {
-		gHost = CanonicalGerritHost(profile.DefaultGerritHost())
-	}
-
-	projectLabel := ""
-	if projCfg.Gerrit.Project != "" {
-		projectLabel = projCfg.Gerrit.Project
-	} else if profileName != "" && profileName != "generic" {
-		projectLabel = strings.ToUpper(profileName[:1]) + profileName[1:]
+	if gHost == "" {
+		if profile := cfg.GetProfile(ctx); profile != nil {
+			gHost = CanonicalGerritHost(profile.DefaultGerritHost())
+		}
 	}
 
 	return senseProjectMeta{
-		profileName:       profileName,
 		remote:            remote,
 		defaultBranch:     defBranch,
 		baseRef:           remote + "/" + defBranch,
 		clShortlinkPrefix: projCfg.ShortlinkForHost(gHost),
-		projectLabel:      projectLabel,
 		localCheckHint:    projCfg.CI.LocalPresubmitHint,
 	}
 }
@@ -413,9 +396,9 @@ func NewSenseCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "sense [<target>]",
 		Annotations: map[string]string{KindAnnotation: KindView},
-		Short:       "Sense Git, worktree, Gerrit CL, CI, issue, and oncall context and classify workflow modality",
+		Short:       "Sense Git, worktree, Gerrit CL, CI, and issue context and classify workflow modality",
 		Long: `Perform fast context sensing across local Git state, worktrees,
-active Gerrit CL threads/drafts, CI checks, issue tracker metadata, and optional oncall schedules.
+active Gerrit CL threads/drafts, CI checks, and issue tracker metadata.
 
 Outputs a compact, token-efficient text directive briefing by default (or with --status / --dry-run),
 or outputs structured JSON when --json is passed. Pass --prepare to safely fetch and switch the local
@@ -611,7 +594,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 		wtSenseRes      *WorkspaceSenseResult
 		activeCL        *SenseCLState
 		targetSt        *SenseTargetState
-		oncallSt        SenseOncallState
+		user            SenseUserState
 		candidateIssues []SenseIssueSummary
 	)
 
@@ -638,11 +621,12 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 		}
 	}()
 
-	// 2. Optional oncall schedule sensing
+	// 2. User identity resolution (for CL ownership checks)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		oncallSt = senseOncall(ctx, cfg, warnings)
+		email, login := resolveCurrentUserIdentity(ctx, cfg)
+		user = SenseUserState{UserLogin: login, UserEmail: email}
 	}()
 
 	// Local git state compares HEAD with the base branch, so it waits for the
@@ -823,7 +807,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 	// Resolve the user's Gerrit account once, only when there is an open CL whose
 	// owner has an account ID that did not already match Git email/login.
 	needsOwnerLookup := func(status, owner string, ownerID int) bool {
-		return status == "NEW" && ownerID != 0 && !isOwnedBy(owner, 0, oncallSt)
+		return status == "NEW" && ownerID != 0 && !isOwnedBy(owner, 0, user)
 	}
 	needsAccountID := func(cl *SenseCLState) bool {
 		return cl != nil && needsOwnerLookup(cl.Status, cl.Owner, cl.OwnerID)
@@ -844,12 +828,12 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 			if acc, accErr := GetSelfAccountCached(aCtx, gClient, gHost); accErr != nil {
 				warnings.addf("skipping Gerrit account lookup for CL ownership: %v", firstLine(accErr.Error()))
 			} else if acc != nil {
-				oncallSt.UserAccountID = acc.AccountID
+				user.UserAccountID = acc.AccountID
 			}
 		}
 	}
 
-	modality, confidence, summary, steps, gates := classifySenseModalityWithMeta(gitState, wtState, activeCL, targetSt, oncallSt, len(candidateIssues), meta)
+	modality, confidence, summary, steps, gates := classifySenseModalityWithMeta(gitState, wtState, activeCL, targetSt, user, len(candidateIssues), meta)
 
 	// Deduplicate targetSt.CL before returning if it is identical to activeCL so JSON doesn't emit it twice
 	if targetSt != nil && activeCL != nil && targetSt.CL != nil && targetSt.CL.Number == activeCL.Number {
@@ -870,7 +854,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 		Worktree:         wtState,
 		ActiveCL:         activeCL,
 		Target:           targetSt,
-		Oncall:           oncallSt,
+		User:             user,
 		CandidateIssues:  candidateIssues,
 	}, nil
 }
@@ -1697,7 +1681,7 @@ func extractChangeOwner(change *ChangeInfo) string {
 
 // isOwnedBy reports whether the CL owner is the current user, matching by
 // Gerrit account ID when both are known or falling back to Git email/login.
-func isOwnedBy(owner string, ownerID int, user SenseOncallState) bool {
+func isOwnedBy(owner string, ownerID int, user SenseUserState) bool {
 	if ownerID != 0 && user.UserAccountID != 0 {
 		return ownerID == user.UserAccountID
 	}
@@ -2015,56 +1999,21 @@ func enrichCommentsWithLocalCode(cwd string, items []UnresolvedComment) []Unreso
 	return out
 }
 
-func senseOncall(ctx context.Context, cfg *Config, warnings *senseWarnCollector) SenseOncallState {
-	userEmail, userLogin := resolveCurrentUserIdentity(ctx, cfg)
-	res := SenseOncallState{UserLogin: userLogin, UserEmail: userEmail}
-
-	scheduleFile := strings.TrimSpace(Getenv("GHISH_ONCALL_FILE"))
-	if scheduleFile == "" {
-		return res
-	}
-
-	data, err := os.ReadFile(scheduleFile)
-	if err != nil {
-		warnings.addf("failed to read configured oncall schedule %s: %v", scheduleFile, err)
-		return res
-	}
-	content := string(data)
-	if m := primaryOncallRegex.FindStringSubmatch(content); len(m) > 1 {
-		res.PrimaryOncall = m[1]
-	}
-	if m := secondaryOncallRegex.FindStringSubmatch(content); len(m) > 1 {
-		res.SecondaryOncall = m[1]
-	}
-	if userLogin != "" {
-		if strings.EqualFold(userLogin, res.PrimaryOncall) {
-			res.IsUserOncall = true
-			res.Role = "primary"
-		} else if strings.EqualFold(userLogin, res.SecondaryOncall) {
-			res.IsUserOncall = true
-			res.Role = "secondary"
-		}
-	}
-	return res
-}
-
 func classifySenseModality(
 	git SenseGitState,
 	wt SenseWorktreeState,
 	activeCL *SenseCLState,
 	target *SenseTargetState,
-	oncall SenseOncallState,
+	user SenseUserState,
 	candidateCount int,
 ) (modality string, confidence string, summary string, steps []string, gates []string) {
 	defaultMeta := senseProjectMeta{
-		profileName:       "pigweed",
 		remote:            "origin",
 		defaultBranch:     "main",
 		baseRef:           git.effectiveBaseRef(),
 		clShortlinkPrefix: "pwrev/",
-		projectLabel:      "Pigweed",
 	}
-	return classifySenseModalityWithMeta(git, wt, activeCL, target, oncall, candidateCount, defaultMeta)
+	return classifySenseModalityWithMeta(git, wt, activeCL, target, user, candidateCount, defaultMeta)
 }
 
 func classifySenseModalityWithMeta(
@@ -2072,7 +2021,7 @@ func classifySenseModalityWithMeta(
 	wt SenseWorktreeState,
 	activeCL *SenseCLState,
 	target *SenseTargetState,
-	oncall SenseOncallState,
+	user SenseUserState,
 	candidateCount int,
 	meta senseProjectMeta,
 ) (modality string, confidence string, summary string, steps []string, gates []string) {
@@ -2163,7 +2112,7 @@ func classifySenseModalityWithMeta(
 					if activeCL != nil && activeCL.Number == rcl.Number && activeCL.Status == "NEW" {
 						activeCLMatchesBug = true
 					}
-					if rcl.Status == "NEW" && (openRelatedCL == nil || (!isOwnedBy(openRelatedCL.Owner, openRelatedCL.OwnerID, oncall) && isOwnedBy(rcl.Owner, rcl.OwnerID, oncall))) {
+					if rcl.Status == "NEW" && (openRelatedCL == nil || (!isOwnedBy(openRelatedCL.Owner, openRelatedCL.OwnerID, user) && isOwnedBy(rcl.Owner, rcl.OwnerID, user))) {
 						openRelatedCL = rcl
 					}
 				}
@@ -2210,7 +2159,7 @@ func classifySenseModalityWithMeta(
 					s = append(s, fmt.Sprintf("Prepare branch (`./gh sense --prepare %s` or `git checkout -b b-%s %s`).", issRef, bugID, baseRef))
 				}
 
-				if openRelatedCL != nil && !isOwnedBy(openRelatedCL.Owner, openRelatedCL.OwnerID, oncall) {
+				if openRelatedCL != nil && !isOwnedBy(openRelatedCL.Owner, openRelatedCL.OwnerID, user) {
 					s = []string{senseReviewStep(strconv.Itoa(openRelatedCL.Number))}
 				} else if openRelatedCL != nil {
 					clRef := meta.clRef(openRelatedCL.Number)
@@ -2257,7 +2206,7 @@ func classifySenseModalityWithMeta(
 				if target.CL != nil {
 					clOwner, clOwnerID = target.CL.Owner, target.CL.OwnerID
 				}
-				if !isOwnedBy(clOwner, clOwnerID, oncall) {
+				if !isOwnedBy(clOwner, clOwnerID, user) {
 					return senseBystander("ADOPT_CL", clID, clTitle, clOwner)
 				}
 				var s []string
@@ -2309,7 +2258,7 @@ func classifySenseModalityWithMeta(
 	// Tier 2: Active open Gerrit CL on current branch
 	if activeCL != nil && activeCL.Status == "NEW" {
 		clNum := activeCL.Number
-		if !isOwnedBy(activeCL.Owner, activeCL.OwnerID, oncall) {
+		if !isOwnedBy(activeCL.Owner, activeCL.OwnerID, user) {
 			return senseBystander("DRIVE_ACTIVE_CL", strconv.Itoa(clNum), activeCL.Subject, activeCL.Owner)
 		}
 		var s []string
@@ -2425,20 +2374,6 @@ func classifySenseModalityWithMeta(
 		clStatusNote := fmt.Sprintf("Clean worktree at `%s`", baseRef)
 		if activeCL != nil {
 			clStatusNote = fmt.Sprintf("Previous CL #%d (%s) is %s", activeCL.Number, activeCL.Subject, activeCL.Status)
-		}
-
-		if oncall.IsUserOncall {
-			oncallTitle := fmt.Sprintf("%s oncall", oncall.Role)
-			if meta.projectLabel != "" {
-				oncallTitle = fmt.Sprintf("%s %s oncall", meta.projectLabel, oncall.Role)
-			}
-			return "ONCALL_TRIAGE",
-				"HIGH",
-				fmt.Sprintf("%s, and `%s` is currently %s.", clStatusNote, oncall.UserLogin, oncallTitle),
-				[]string{
-					"Load `/oncall` skill or triage top open oncall issues (`./gh issue status`).",
-				},
-				nil
 		}
 
 		if len(wt.NeedsAttention) > 0 || len(wt.ReadyToLand) > 0 {
@@ -2740,11 +2675,6 @@ func FormatSenseStatusCard(r *SenseReport) string {
 				fmt.Fprintf(&sb, "    - %s [%s] %s\n", ref, rcl.Status, rcl.Subject)
 			}
 		}
-	}
-
-	if r.Oncall.PrimaryOncall != "" || r.Oncall.SecondaryOncall != "" {
-		fmt.Fprintf(&sb, "Oncall:   user=%s  primary=%s  secondary=%s  is_oncall=%v (%s)\n",
-			r.Oncall.UserLogin, r.Oncall.PrimaryOncall, r.Oncall.SecondaryOncall, r.Oncall.IsUserOncall, r.Oncall.Role)
 	}
 
 	if len(r.CandidateIssues) > 0 {

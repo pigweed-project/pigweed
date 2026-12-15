@@ -672,22 +672,17 @@ func SetAuthResolvers(r AuthResolvers) {
 }
 
 // hermeticAuthEnvVars are the environment variables that supply credentials or
-// select an auth mode. Hermetic tests clear them so the developer's
+// affect config/cache paths. Hermetic tests clear them so the developer's
 // environment can't leak into a test.
 var hermeticAuthEnvVars = []string{
-	"GHISH_AUTH_MODE",
-	// TODO: b/586589869 - Remove legacy GH_ISH_* auth env vars after rollout.
-	"GH_ISH_AUTH_MODE",
 	"LUCI_AUTH_CREDENTIAL_HELPER",
 	"LUCI_CONTEXT",
 	"GHISH_CACHE",
 	"XDG_RUNTIME_DIR",
 	"XDG_CONFIG_HOME",
 	"GHISH_INVOKED_AS",
-	"GHISH_ONCALL_FILE",
 	// TODO: b/586589869 - Remove legacy env vars after rollout.
 	"GH_ISH_INVOKED_AS",
-	"GH_ISH_ONCALL_FILE",
 }
 
 // writeTestUserConfig isolates XDG_CONFIG_HOME to a temp directory for t and

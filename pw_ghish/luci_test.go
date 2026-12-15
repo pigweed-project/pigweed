@@ -323,15 +323,16 @@ func TestLUCIClient_PerRequestAuthAndCrossHostRedirectStripping(t *testing.T) {
 		}
 	})
 
-	for _, source := range []string{"flag", "env"} {
+	for _, source := range []string{"flag", "config"} {
 		t.Run("googler mode from "+source+" fails with ExitCodeAuth when token missing and community mode proceeds", func(t *testing.T) {
 			origFlag := AuthModeFlag
 			t.Cleanup(func() { AuthModeFlag = origFlag })
 			AuthModeFlag = ""
+			var cfgPath string
 			if source == "flag" {
 				AuthModeFlag = "googler"
 			} else {
-				t.Setenv("GHISH_AUTH_MODE", "googler")
+				cfgPath = writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 			}
 
 			var gotAuthHeader string
@@ -353,8 +354,8 @@ func TestLUCIClient_PerRequestAuthAndCrossHostRedirectStripping(t *testing.T) {
 			if ExitCodeFor(err) != ExitCodeAuth {
 				t.Fatalf("ExitCodeFor(err) = %d, want %d (err=%v)", ExitCodeFor(err), ExitCodeAuth, err)
 			}
-			if source == "env" && !strings.Contains(err.Error(), "GHISH_AUTH_MODE=googler") {
-				t.Errorf("error = %v, want GHISH_AUTH_MODE=googler reason", err)
+			if source == "config" && !strings.Contains(err.Error(), cfgPath) {
+				t.Errorf("error = %v, want %q reason", err, cfgPath)
 			}
 			if requests != 0 {
 				t.Errorf("requests sent = %d, want 0", requests)

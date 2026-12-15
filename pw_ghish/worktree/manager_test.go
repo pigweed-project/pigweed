@@ -1101,3 +1101,62 @@ func TestGerritStatusAdapter_QueryChangesByID(t *testing.T) {
 		t.Errorf("status[%s] = %+v, want Number=102 CR=-1 CQ=+2", cid2, st2)
 	}
 }
+
+type recordingIDEDriver struct {
+	syncCalls    int
+	archiveCalls int
+	healthCalls  int
+}
+
+func (r *recordingIDEDriver) SyncProject(*Project, string) error { r.syncCalls++; return nil }
+func (r *recordingIDEDriver) ArchiveProject(*Project) error      { r.archiveCalls++; return nil }
+func (r *recordingIDEDriver) CheckHealth() (ChecklistItem, error) {
+	r.healthCalls++
+	return ChecklistItem{Category: "IDE", Status: ChecklistOK, Summary: "recording"}, nil
+}
+
+func TestManager_IDESyncDisabledViaUserConfig(t *testing.T) {
+	mgr, _, _, tmpDir := setupTestManager(t, 2)
+	rec := &recordingIDEDriver{}
+	mgr.IDEDriver = rec
+
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpDir, ".config"))
+	cfgDir := filepath.Join(tmpDir, ".config", "ghish")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.toml"), []byte("[worktree]\nide_sync = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	items, err := mgr.Init(2, false)
+	if err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+	if _, err := mgr.Use("proj-a", "", "", LeaseModeWrite, ""); err != nil {
+		t.Fatalf("Use failed: %v", err)
+	}
+	if err := mgr.Park("proj-a", false); err != nil {
+		t.Fatalf("Park failed: %v", err)
+	}
+	if rec.healthCalls != 0 || rec.syncCalls != 0 || rec.archiveCalls != 0 {
+		t.Errorf("expected ide_sync=false to suppress IDE calls, got health=%d sync=%d archive=%d", rec.healthCalls, rec.syncCalls, rec.archiveCalls)
+	}
+	if !slices.ContainsFunc(items, func(it ChecklistItem) bool {
+		return strings.Contains(it.Summary, "Disabled / Non-Jetski")
+	}) {
+		t.Errorf("expected NoopIDEDriver CheckHealth summary, got %+v", items)
+	}
+
+	// Malformed repo config fails closed rather than bypassing ide_sync=false.
+	if err := os.WriteFile(filepath.Join(tmpDir, "pigweed", ".ghish.toml"), []byte("[worktree]\nide_sync = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mgr.repoCfg = nil
+	if _, err := mgr.Use("proj-a", "", "", LeaseModeWrite, ""); err != nil {
+		t.Fatalf("Use with invalid .ghish.toml failed: %v", err)
+	}
+	if rec.healthCalls != 0 || rec.syncCalls != 0 || rec.archiveCalls != 0 {
+		t.Errorf("expected invalid .ghish.toml to fail closed on IDE sync, got health=%d sync=%d archive=%d", rec.healthCalls, rec.syncCalls, rec.archiveCalls)
+	}
+}

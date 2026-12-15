@@ -51,8 +51,8 @@ func (m *Manager) UseWithIssue(projectName, branchName string, issueID int64, is
 				return nil
 			}
 			proj.IssueID = issueID
-			if m.IDEDriver != nil {
-				if ideErr := m.IDEDriver.SyncProject(proj, res.SymlinkPath); ideErr != nil {
+			if ide := m.effectiveIDEDriver(); ide != nil {
+				if ideErr := ide.SyncProject(proj, res.SymlinkPath); ideErr != nil {
 					res.Warnings = append(res.Warnings, DiagnosticWarning{
 						Subsystem: "IDE Sync",
 						Message:   ideErr.Error(),

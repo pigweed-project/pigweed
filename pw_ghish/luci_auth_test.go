@@ -131,7 +131,7 @@ func TestLUCIAuthToken_CacheLifecycle(t *testing.T) {
 			},
 		})
 		withLUCIAuthTokenResolvers(t)
-		t.Setenv("GHISH_AUTH_MODE", "googler")
+		writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 
 		// 1. Pre-cancelled context returns context.Canceled (never ExitCodeAuth).
 		preCancelled, preCancel := context.WithCancel(t.Context())
@@ -191,7 +191,7 @@ func TestLUCIAuthToken_CacheLifecycle(t *testing.T) {
 		WithHermeticAuth(t, AuthResolvers{
 			LookPath: func(string) (string, error) { lookups.Add(1); return "", os.ErrNotExist },
 		})
-		t.Setenv("GHISH_AUTH_MODE", "googler")
+		writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 		_, err1 := luciAuthToken(t.Context())
 		after1 := lookups.Load()
 		_, err2 := luciAuthToken(t.Context())
@@ -243,7 +243,7 @@ func TestLUCIAuthToken_CacheLifecycle(t *testing.T) {
 			mode    AuthMode
 			wantTok string
 		}{{AuthModeGoogler, "tok-1"}, {AuthModeGoogler, "tok-1"}, {AuthModeCommunity, "tok-2"}, {AuthModeGoogler, "tok-3"}} {
-			t.Setenv("GHISH_AUTH_MODE", string(step.mode))
+			writeTestUserConfig(t, fmt.Sprintf("[auth]\nmode = %q\n", step.mode))
 			if tok, err := luciAuthToken(t.Context()); err != nil || tok != step.wantTok {
 				t.Errorf("luciAuthToken() in %s mode = (%q, %v), want %q", step.mode, tok, err, step.wantTok)
 			}
@@ -251,14 +251,14 @@ func TestLUCIAuthToken_CacheLifecycle(t *testing.T) {
 		if want := []string{wantGooglerScopes, wantCommunityScopes, wantGooglerScopes}; !slices.Equal(scopes, want) {
 			t.Errorf("luci-auth -scopes = %q, want %q", scopes, want)
 		}
-		t.Setenv("GHISH_AUTH_MODE", "bogus")
+		writeTestUserConfig(t, "[auth]\nmode = \"bogus\"\n")
 		if _, err := luciAuthToken(t.Context()); ExitCodeFor(err) != ExitCodeAuth || len(scopes) != 3 {
 			t.Errorf("bogus mode err = %v (runs=%d), want ExitCodeAuth and 3 runs", err, len(scopes))
 		}
-		t.Setenv("GHISH_AUTH_MODE", string(AuthModeGoogler))
+		writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 		if _, err := luciAuthTokenWithScope(t.Context(), "https://www.googleapis.com/auth/unknown"); err == nil ||
 			!strings.Contains(err.Error(), "does not include the https://www.googleapis.com/auth/unknown scope") ||
-			strings.Contains(err.Error(), "export GHISH_AUTH_MODE=googler") {
+			strings.Contains(err.Error(), "--auth-mode=googler") {
 			t.Errorf("unrecognized scope in googler mode err = %v, want scope error without googler hint", err)
 		}
 	})
@@ -376,7 +376,6 @@ func TestBearerTokenStrategy_Prepare(t *testing.T) {
 		WithHermeticAuth(t, AuthResolvers{})
 		SetMockGit(t, nil)
 		AuthModeFlag = ""
-		t.Setenv("GHISH_AUTH_MODE", "")
 
 		var gotCfg *Config
 		var gotMode AuthMode
@@ -421,9 +420,9 @@ func TestBearerTokenStrategy_Prepare(t *testing.T) {
 			t.Errorf("Prepare() with failing token under cfg googler mode = %v, want ExitCodeAuth mentioning alice@google.com", err)
 		}
 
-		// Verify GHISH_AUTH_MODE=none disables auth without calling token().
+		// Verify auth.mode=none disables auth without calling token().
 		ResetAuthTokenCaches()
-		t.Setenv("GHISH_AUTH_MODE", "none")
+		writeTestUserConfig(t, "[auth]\nmode = \"none\"\n")
 		var tokenCalls int
 		noneStrategy := NewDynamicBearerStrategy(
 			"token",
@@ -537,7 +536,7 @@ func TestTrustedURLsAndLogStreamAuth(t *testing.T) {
 
 	// Verify fetchLogStreamTail wraps googler-mode missing-token errors with
 	// call-site context while preserving ExitCodeAuth.
-	t.Setenv("GHISH_AUTH_MODE", "googler")
+	writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 	client.TokenProvider = func(context.Context) (string, error) { return "", errors.New("not logged in") }
 	_, _, authApplyErr := client.fetchLogStreamTail(t.Context(), "https://logs.chromium.org/logs/x", 0)
 	if ExitCodeFor(authApplyErr) != ExitCodeAuth || !strings.Contains(authApplyErr.Error(), "failed to authenticate log request:") || !strings.Contains(authApplyErr.Error(), "LUCI authentication required in googler mode") {
@@ -588,7 +587,7 @@ func TestScopesAndLoginCommandByMode(t *testing.T) {
 				},
 			})
 			withLUCIAuthTokenResolvers(t)
-			t.Setenv("GHISH_AUTH_MODE", string(tc.mode))
+			writeTestUserConfig(t, fmt.Sprintf("[auth]\nmode = %q\n", tc.mode))
 
 			got := allServiceTokens(t.Context())
 			var gotServices []string
@@ -620,10 +619,10 @@ func TestScopesAndLoginCommandByMode(t *testing.T) {
 							t.Errorf("community mode ran luci-auth %q, want no buganizer or androidbuild.internal scope", args)
 						}
 					}
-					if abErr == nil || !strings.Contains(abErr.Error(), "GHISH_AUTH_MODE=googler") {
-						t.Errorf("DefaultAndroidBuildToken() error = %v, want GHISH_AUTH_MODE=googler hint", abErr)
+					if abErr == nil || !strings.Contains(abErr.Error(), "--auth-mode=googler") {
+						t.Errorf("DefaultAndroidBuildToken() error = %v, want --auth-mode=googler hint", abErr)
 					}
-					wantHint := "(Googlers) export GHISH_AUTH_MODE=googler; " + luciAuthLoginCommand(AuthModeGoogler)
+					wantHint := "(Googlers) pass --auth-mode=googler (or set [auth] mode = \"googler\" in ~/.config/ghish/config.toml); " + luciAuthLoginCommand(AuthModeGoogler)
 					if issueErr == nil || !strings.Contains(issueErr.Error(), wantHint) {
 						t.Errorf("ResolveIssueTrackerTokenWithSource() error = %v, want substring %q", issueErr, wantHint)
 					}
@@ -661,7 +660,7 @@ func TestScopesAndLoginCommandByMode(t *testing.T) {
 			for _, st := range []ServiceAuthStatus{report.Gerrit, report.LUCI, report.Buganizer} {
 				want := tc.wantLogin
 				if st.Service == "buganizer" && tc.mode == AuthModeCommunity {
-					want = "export GHISH_AUTH_MODE=googler"
+					want = "--auth-mode=googler"
 				}
 				if !strings.Contains(st.Remediation, want) || strings.Contains(st.Remediation, "gcloud") {
 					t.Errorf("%s remediation = %q, want substring %q and no gcloud", st.Service, st.Remediation, want)
@@ -697,7 +696,7 @@ func TestLUCIAuthToken_ContextModeSkipsAutoDetection(t *testing.T) {
 	t.Cleanup(func() { DefaultGitRunner = prevGit })
 	detections := func() int32 { return detectLookups.Load() + git.calls.Load() }
 
-	t.Setenv("GHISH_AUTH_MODE", "googler")
+	writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 	for i := range 2 {
 		if tok, err := luciAuthToken(t.Context()); err != nil || tok != "tok" {
 			t.Fatalf("luciAuthToken() call %d = (%q, %v), want \"tok\"", i, tok, err)
@@ -718,7 +717,7 @@ func TestLUCIAuthToken_ContextModeSkipsAutoDetection(t *testing.T) {
 		t.Errorf("Prepare() = %v, Auth=%q", err, req.Header.Get("Authorization"))
 	}
 
-	t.Setenv("GHISH_AUTH_MODE", "")
+	writeTestUserConfig(t, "")
 	cfgCtx := context.WithValue(t.Context(), configKey, &Config{Git: git})
 	if _, err := luciAuthToken(cfgCtx); err != nil || detections() == 0 {
 		t.Errorf("luciAuthToken() in auto mode err=%v, detections=%d (want >0)", err, detections())
@@ -738,7 +737,6 @@ func TestBuildbucketProvider_PropagatesCfgToLUCIAuth(t *testing.T) {
 	origFlag := AuthModeFlag
 	AuthModeFlag = ""
 	t.Cleanup(func() { AuthModeFlag = origFlag })
-	t.Setenv("GHISH_AUTH_MODE", "")
 
 	cfg := &Config{
 		Host: "pigweed-review.googlesource.com",
@@ -877,7 +875,7 @@ func TestHTTPClients_InvalidateCachedLUCITokenOn401(t *testing.T) {
 				},
 			})
 			withLUCIAuthTokenResolvers(t)
-			t.Setenv("GHISH_AUTH_MODE", "googler")
+			writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 			ResetAuthTokenCaches()
 
 			var auths []string

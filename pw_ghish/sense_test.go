@@ -303,7 +303,7 @@ func TestSense_AdoptCL_And_StatusCard(t *testing.T) {
 	}
 }
 
-func TestSense_ResumeConflict_UploadWIP_And_OncallTriage(t *testing.T) {
+func TestSense_ResumeConflict_UploadWIP_And_UnmanagedWorktrees(t *testing.T) {
 	tmpDir := t.TempDir()
 	gitDir := filepath.Join(tmpDir, ".git")
 	if err := os.MkdirAll(filepath.Join(gitDir, "rebase-merge"), 0755); err != nil {
@@ -346,34 +346,21 @@ func TestSense_ResumeConflict_UploadWIP_And_OncallTriage(t *testing.T) {
 		t.Errorf("Modality = %q, want UPLOAD_LOCAL_WIP", repWIP.Modality)
 	}
 
-	// Clean tree on main with oncall schedule -> ONCALL_TRIAGE
+	// Clean tree on main with multiple unmanaged git worktrees.
 	gitRunner.OnCommand("status --porcelain", "")
 	gitRunner.OnCommand("branch --show-current", "main\n")
 	gitRunner.OnCommand("worktree list --porcelain", "worktree /repo/main\nHEAD abc\nbranch refs/heads/main\n\nworktree /repo/wt2\nHEAD def\nbranch refs/heads/wt2\n")
 
-	schedFile := filepath.Join(tmpDir, "oncall.cfg")
-	if err := os.WriteFile(schedFile, []byte("primary: \"testuser\"\nsecondary: \"backupuser\"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("USER", "testuser")
-	t.Setenv("GHISH_ONCALL_FILE", schedFile)
-
-	outOncall, err := executeCommand(RootCmd, "sense", "--json")
+	outClean, err := executeCommand(RootCmd, "sense", "--json")
 	if err != nil {
 		t.Fatalf("gh sense failed: %v", err)
 	}
-	var repOncall SenseReport
-	if err := json.Unmarshal([]byte(outOncall), &repOncall); err != nil {
+	var repClean SenseReport
+	if err := json.Unmarshal([]byte(outClean), &repClean); err != nil {
 		t.Fatal(err)
 	}
-	if repOncall.Modality != "ONCALL_TRIAGE" {
-		t.Errorf("Modality = %q, want ONCALL_TRIAGE", repOncall.Modality)
-	}
-	if !repOncall.Oncall.IsUserOncall || repOncall.Oncall.Role != "primary" {
-		t.Errorf("expected IsUserOncall=true (primary), got %+v", repOncall.Oncall)
-	}
-	if !repOncall.Worktree.IsUnmanagedGitWorktree || len(repOncall.Worktree.GitWorktrees) != 2 {
-		t.Errorf("expected IsUnmanagedGitWorktree=true with 2 git worktrees, got %+v", repOncall.Worktree)
+	if !repClean.Worktree.IsUnmanagedGitWorktree || len(repClean.Worktree.GitWorktrees) != 2 {
+		t.Errorf("expected IsUnmanagedGitWorktree=true with 2 git worktrees, got %+v", repClean.Worktree)
 	}
 }
 
@@ -539,7 +526,7 @@ func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 			NormalizedID: "571616997",
 			Issue:        &SenseIssueInfo{Number: 571616997, State: "CLOSED", Title: "pw_build: iOS"},
 		},
-		SenseOncallState{},
+		SenseUserState{},
 		0,
 	)
 	if mod != "CRANK_BUG" || conf != "HIGH" || !strings.Contains(summary, "already CLOSED") {
@@ -573,7 +560,7 @@ func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 				},
 			},
 		},
-		SenseOncallState{},
+		SenseUserState{},
 		0,
 	)
 	if mod2 != "DRIVE_ACTIVE_CL" {
@@ -590,7 +577,7 @@ func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 			NormalizedID: "999999999",
 			NotFound:     true,
 		},
-		SenseOncallState{},
+		SenseUserState{},
 		0,
 	)
 	if mod3 != "ADOPT_CL" || conf3 != "LOW" || len(gates3) == 0 || gates3[0] != "GATE_7_TARGET_NOT_FOUND" {
@@ -598,7 +585,7 @@ func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 	}
 
 	// 4. Only recommend pushing or marking ready when the CL belongs to the current user
-	me := SenseOncallState{UserLogin: "me", UserEmail: "me@example.com"}
+	me := SenseUserState{UserLogin: "me", UserEmail: "me@example.com"}
 	bug := func(owner string) *SenseTargetState {
 		return &SenseTargetState{TargetType: "bug", NormalizedID: "315378787", Issue: &SenseIssueInfo{
 			Number: 315378787, State: "OPEN", RelatedCLs: []SenseRelatedCL{{Number: 472267, Status: "NEW", Owner: owner}},
@@ -612,7 +599,7 @@ func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 		git      SenseGitState
 		activeCL *SenseCLState
 		target   *SenseTargetState
-		user     SenseOncallState
+		user     SenseUserState
 		wantPush bool
 	}{
 		{"BugOwnCL", main, nil, bug("me@example.com"), me, true},
@@ -628,8 +615,8 @@ func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 		{"ActiveOtherCL", dirty, cl("other@example.com"), nil, me, false},
 		{"ActiveOtherPendingChecks", main, pending, nil, me, false},
 		{"OtherDomainSameLocal", dirty, cl("me@other.example"), nil, me, false},
-		{"ActiveUnknownUser", dirty, cl("me@example.com"), nil, SenseOncallState{}, false},
-		{"ActiveOwnAccountOtherEmail", dirty, &SenseCLState{Number: 472267, Status: "NEW", Owner: "me@chromium.org", OwnerID: 7}, nil, SenseOncallState{UserEmail: "me@example.com", UserAccountID: 7}, true},
+		{"ActiveUnknownUser", dirty, cl("me@example.com"), nil, SenseUserState{}, false},
+		{"ActiveOwnAccountOtherEmail", dirty, &SenseCLState{Number: 472267, Status: "NEW", Owner: "me@chromium.org", OwnerID: 7}, nil, SenseUserState{UserEmail: "me@example.com", UserAccountID: 7}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, _, steps, _ := classifySenseModality(tc.git, SenseWorktreeState{}, tc.activeCL, tc.target, tc.user, 0)
@@ -728,7 +715,6 @@ func TestSense_NoSilentFailures(t *testing.T) {
 	gitRunner.OnCommand("branch --show-current", "main\n")
 	gitRunner.OnCommand("rev-parse HEAD", "deadbeef\n")
 	gitRunner.OnCommand("rev-list --left-right --count origin/main...HEAD", "0\t0\n")
-	t.Setenv("GHISH_ONCALL_FILE", "/nonexistent/path/to/oncall_schedule.json")
 
 	// 1. Invalid --profile fails fast.
 	_, err := executeCommand(RootCmd, "sense", "--profile", "unknown-nonexistent-profile")
@@ -760,19 +746,6 @@ func TestSense_NoSilentFailures(t *testing.T) {
 	card := FormatSenseStatusCard(&report)
 	if !strings.Contains(card, "Warnings:") || !strings.Contains(card, "Failed to fetch Gerrit CL 555666") {
 		t.Errorf("expected status card to display Warnings and Failed to fetch Gerrit CL 555666, got:\n%s", card)
-	}
-
-	// 3. Missing oncall schedule file on bare `gh sense` surfaces a warning instead of failing silently.
-	outOncallJSON, err := executeCommand(RootCmd, "sense", "--profile", "pigweed", "--json")
-	if err != nil {
-		t.Fatalf("gh sense --json failed: %v\nOutput: %s", err, outOncallJSON)
-	}
-	var oncallReport SenseReport
-	if err := json.Unmarshal([]byte(outOncallJSON), &oncallReport); err != nil {
-		t.Fatalf("failed to parse SenseReport JSON: %v", err)
-	}
-	if len(oncallReport.Warnings) == 0 || !strings.Contains(oncallReport.Warnings[0], "oncall schedule") {
-		t.Errorf("expected warning for missing oncall schedule file, got %v", oncallReport.Warnings)
 	}
 }
 
@@ -838,7 +811,7 @@ func TestSense_NoWorktreePoolAssumptionsWhenUnmanaged(t *testing.T) {
 	}
 
 	// 1. Standard Git repo (no ./gh wt pool configured) should NOT recommend `./gh wt use` or print `project=(unmanaged)`.
-	_, _, _, stepsUnmanaged, _ := classifySenseModality(dirtyGit, SenseWorktreeState{}, nil, bugTarget, SenseOncallState{}, 0)
+	_, _, _, stepsUnmanaged, _ := classifySenseModality(dirtyGit, SenseWorktreeState{}, nil, bugTarget, SenseUserState{}, 0)
 	if len(stepsUnmanaged) == 0 || strings.Contains(stepsUnmanaged[0], "gh wt use") {
 		t.Errorf("expected standard Git checkout not to recommend `./gh wt use`, got steps=%v", stepsUnmanaged)
 	}
@@ -855,7 +828,7 @@ func TestSense_NoWorktreePoolAssumptionsWhenUnmanaged(t *testing.T) {
 
 	// 2. Pool-managed checkout (`TotalSlots > 0`) SHOULD recommend `./gh wt use` and print `Worktree: project=...`.
 	poolWT := SenseWorktreeState{CurrentProject: "my-proj", CurrentSlot: "slot-1", TotalSlots: 2}
-	_, _, _, stepsManaged, _ := classifySenseModality(dirtyGit, poolWT, nil, bugTarget, SenseOncallState{}, 0)
+	_, _, _, stepsManaged, _ := classifySenseModality(dirtyGit, poolWT, nil, bugTarget, SenseUserState{}, 0)
 	if len(stepsManaged) == 0 || !strings.Contains(stepsManaged[0], "gh wt use") {
 		t.Errorf("expected pool-managed checkout to recommend `./gh wt use`, got steps=%v", stepsManaged)
 	}
@@ -977,7 +950,7 @@ func TestFormatSenseStatusCard_BoundsIssueCommentsAndCandidates(t *testing.T) {
 		SenseWorktreeState{CurrentStatusBadge: "READY_FOR_NEXT"},
 		nil,
 		nil,
-		SenseOncallState{},
+		SenseUserState{},
 		3,
 	)
 	if len(pickSteps) == 0 || !strings.Contains(pickSteps[0], "gh issue develop <id> --worktree") || strings.Contains(pickSteps[0], "/crank") {

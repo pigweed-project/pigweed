@@ -379,7 +379,7 @@ func isGitHTTPSAuthError(lower string) bool {
 func gitIPRestrictedAuthError(canonHost, verb string, cause error) error {
 	steps := []string{
 		"Corporate network and SSO access are required to access " + canonHost + ".",
-		"Switch to Googler mode on a managed corp machine:\n     export GHISH_AUTH_MODE=googler",
+		"Switch to Googler mode on a managed corp machine:\n     Pass --auth-mode=googler (or set [auth] mode = \"googler\" in ~/.config/ghish/config.toml)",
 	}
 	return formatGitTransportAuthError(
 		fmt.Sprintf("git %s for %s failed authentication due to corporate IP/SSO restrictions.", verb, canonHost),

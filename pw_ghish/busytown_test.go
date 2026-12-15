@@ -380,7 +380,7 @@ func TestBusytownProvider_ZeroValueAndTokenFallbacks(t *testing.T) {
 			return "resolver-android-token", nil
 		},
 	})
-	t.Setenv("GHISH_AUTH_MODE", "googler")
+	writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 
 	type seenReq struct {
 		url  string

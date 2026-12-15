@@ -21,23 +21,23 @@ import (
 	"testing"
 )
 
-func TestGetenvWithName_CanonicalAndLegacyFallback(t *testing.T) {
-	t.Setenv("GHISH_AUTH_MODE", "")
-	// TODO: b/586589869 - Remove legacy GH_ISH_AUTH_MODE fallback assertions after rollout.
-	t.Setenv("GH_ISH_AUTH_MODE", "")
+func TestGetenv_CanonicalAndLegacyFallback(t *testing.T) {
+	t.Setenv("GHISH_INVOKED_AS", "")
+	// TODO: b/586589869 - Remove legacy GH_ISH_INVOKED_AS fallback assertions after rollout.
+	t.Setenv("GH_ISH_INVOKED_AS", "")
 
-	if v, name := GetenvWithName("GHISH_AUTH_MODE"); v != "" || name != "" {
-		t.Errorf("unset: got (%q, %q), want (\"\", \"\")", v, name)
+	if v := Getenv("GHISH_INVOKED_AS"); v != "" {
+		t.Errorf("unset: got %q, want \"\"", v)
 	}
 
-	t.Setenv("GH_ISH_AUTH_MODE", "community")
-	if v, name := GetenvWithName("GHISH_AUTH_MODE"); v != "community" || name != "GH_ISH_AUTH_MODE" {
-		t.Errorf("legacy fallback: got (%q, %q), want (\"community\", \"GH_ISH_AUTH_MODE\")", v, name)
+	t.Setenv("GH_ISH_INVOKED_AS", "pw gh")
+	if v := Getenv("GHISH_INVOKED_AS"); v != "pw gh" {
+		t.Errorf("legacy fallback: got %q, want \"pw gh\"", v)
 	}
 
-	t.Setenv("GHISH_AUTH_MODE", "googler")
-	if v, name := GetenvWithName("GHISH_AUTH_MODE"); v != "googler" || name != "GHISH_AUTH_MODE" {
-		t.Errorf("canonical precedence: got (%q, %q), want (\"googler\", \"GHISH_AUTH_MODE\")", v, name)
+	t.Setenv("GHISH_INVOKED_AS", "./gh")
+	if v := Getenv("GHISH_INVOKED_AS"); v != "./gh" {
+		t.Errorf("canonical precedence: got %q, want \"./gh\"", v)
 	}
 }
 

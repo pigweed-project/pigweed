@@ -576,7 +576,7 @@ func TestInvariants_ConsistentNaming(t *testing.T) {
 		src       string
 		wantCount int
 	}{
-		{"legacy os.Getenv rejected", `package p; import "os"; func f() { _ = os.Getenv("GH_ISH_AUTH_MODE") }`, 2},
+		{"legacy os.Getenv rejected", `package p; import "os"; func f() { _ = os.Getenv("GH_ISH_ACTIVE") }`, 2},
 		{"legacy string literal rejected", `package p; const s = "via gh-ish"`, 1},
 		{"legacy comment rejected", "package p\n// Use PW_GH_BIN here.\n", 1},
 		{"legacy runtime_base comment rejected", "package p\n// Returns <runtime_base>/pw_ghish.\n", 1},
@@ -605,10 +605,6 @@ var allowedEnvVars = map[string]bool{
 	"GHISH_ALLOW_RAW_PUSH": true,
 	"GHISH_INVOKED_AS":     true,
 	"GHISH_CACHE":          true,
-	// Superseded by pure-TOML user config in a follow-up commit.
-	"GHISH_AUTH_MODE":   true,
-	"GHISH_ONCALL_FILE": true,
-	"GHISH_IDE_SYNC":    true,
 	// Standard OS, XDG, terminal, and toolchain variables.
 	"XDG_CONFIG_HOME":             true,
 	"XDG_CACHE_HOME":              true,
@@ -644,10 +640,10 @@ func enclosingFuncName(f *ast.File, pos token.Pos) string {
 
 func findDisallowedEnvReads(files []*astcheck.File) (violations []string, seen map[string]bool) {
 	seen = make(map[string]bool)
-	for _, cs := range astcheck.FindCalls(files, "os.Getenv", "os.LookupEnv", "syscall.Getenv", "Getenv", "GetenvWithName") {
+	for _, cs := range astcheck.FindCalls(files, "os.Getenv", "os.LookupEnv", "syscall.Getenv", "Getenv") {
 		if filepath.Base(cs.File.Path) == "environment.go" {
 			switch enclosingFuncName(cs.File.AST, cs.Call.Pos()) {
-			case "Getenv", "GetenvWithName", "IsAgentEnv":
+			case "Getenv", "IsAgentEnv":
 				continue
 			}
 		}

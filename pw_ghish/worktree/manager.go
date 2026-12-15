@@ -140,18 +140,15 @@ func defaultPaths() (poolRoot, projectsDir, primaryRepo string, err error) {
 	return poolRoot, projectsDir, primaryRepo, nil
 }
 
-// applyRepoProjectConfig populates SlotPrefix on State from the primary
-// repository's TOML configuration if not already set, and syncs ProjectPrefix
-// onto JetskiIDEDriver.
+// applyRepoProjectConfig populates SlotPrefix on State from TOML configuration
+// if not already set, caches the loaded config for effectiveIDEDriver and
+// shortlinkPrefix, and syncs ProjectPrefix onto JetskiIDEDriver.
 func (m *Manager) applyRepoProjectConfig(st *State) {
-	if st.PrimaryRepo == "" {
-		return
-	}
-	if m.repoCfg == nil || !sameFilesystemPath(m.repoCfgDir, st.PrimaryRepo) {
+	if m.repoCfg == nil || (m.repoCfgDir != st.PrimaryRepo && !sameFilesystemPath(m.repoCfgDir, st.PrimaryRepo)) {
 		m.repoCfg = nil
 		m.repoCfgDir = ""
 		if loaded, err := pw_ghish.LoadConfig(st.PrimaryRepo); err != nil {
-			slog.Debug("failed to load repository project config", "dir", st.PrimaryRepo, "err", err)
+			slog.Debug("failed to load project config", "dir", st.PrimaryRepo, "err", err)
 		} else {
 			m.repoCfgDir = st.PrimaryRepo
 			m.repoCfg = loaded
@@ -170,6 +167,16 @@ func (m *Manager) shortlinkPrefix() string {
 		return m.repoCfg.ShortlinkForHost(m.repoCfg.Gerrit.Host)
 	}
 	return ""
+}
+
+func (m *Manager) effectiveIDEDriver() IDEIntegrationDriver {
+	if m.IDEDriver == nil {
+		return nil
+	}
+	if m.repoCfg == nil || !m.repoCfg.Worktree.IDESync {
+		return NoopIDEDriver{}
+	}
+	return m.IDEDriver
 }
 
 func (m *Manager) effectiveBuildDriver(st *State) BuildEnvDriver {
@@ -388,8 +395,8 @@ func (m *Manager) Init(slotCount int, checkOnly bool) ([]ChecklistItem, error) {
 		}
 
 		// 6. IDE Integration Health Check
-		if m.IDEDriver != nil {
-			ideItem, err := m.IDEDriver.CheckHealth()
+		if ide := m.effectiveIDEDriver(); ide != nil {
+			ideItem, err := ide.CheckHealth()
 			if err == nil {
 				items = append(items, ideItem)
 			}
@@ -542,8 +549,8 @@ func (m *Manager) Use(projectName, branchName, clRef string, mode LeaseMode, age
 				if err := m.ensureSymlink(slot.Path, symlinkPath); err != nil {
 					return err
 				}
-				if m.IDEDriver != nil {
-					if ideErr := m.IDEDriver.SyncProject(proj, symlinkPath); ideErr != nil {
+				if ide := m.effectiveIDEDriver(); ide != nil {
+					if ideErr := ide.SyncProject(proj, symlinkPath); ideErr != nil {
 						warnings = append(warnings, DiagnosticWarning{
 							Subsystem: "IDE Sync",
 							Message:   ideErr.Error(),
@@ -720,8 +727,8 @@ func (m *Manager) allocateAndMountLocked(
 	targetSlot.UpsertLease(agentID, mode, now)
 
 	// 7. Sync IDE Project (unarchives & sets TURBO permissions in Antigravity/Jetski)
-	if m.IDEDriver != nil {
-		if ideErr := m.IDEDriver.SyncProject(proj, symlinkPath); ideErr != nil {
+	if ide := m.effectiveIDEDriver(); ide != nil {
+		if ideErr := ide.SyncProject(proj, symlinkPath); ideErr != nil {
 			warnings = append(warnings, DiagnosticWarning{
 				Subsystem: "IDE Sync",
 				Message:   ideErr.Error(),
@@ -1166,8 +1173,8 @@ func (m *Manager) unmountToParkedLocked(st *State, proj *Project, slot *Slot, fo
 	}
 
 	// Archive in Antigravity/Jetski IDE
-	if m.IDEDriver != nil {
-		_ = m.IDEDriver.ArchiveProject(proj)
+	if ide := m.effectiveIDEDriver(); ide != nil {
+		_ = ide.ArchiveProject(proj)
 	}
 
 	proj.Residency = ResidencyParked
@@ -1347,8 +1354,8 @@ func (m *Manager) Close(projectName string, force bool) error {
 			if err := m.removeSymlink(symlinkPath); err != nil {
 				return err
 			}
-			if m.IDEDriver != nil {
-				_ = m.IDEDriver.ArchiveProject(proj)
+			if ide := m.effectiveIDEDriver(); ide != nil {
+				_ = ide.ArchiveProject(proj)
 			}
 		}
 

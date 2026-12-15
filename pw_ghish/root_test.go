@@ -122,7 +122,6 @@ func TestNewGerritClient_MemoizesAuthMode(t *testing.T) {
 	oldModeFlag := AuthModeFlag
 	AuthModeFlag = ""
 	t.Cleanup(func() { AuthModeFlag = oldModeFlag })
-	t.Setenv("GHISH_AUTH_MODE", "")
 
 	mockGit := NewMockGit(t).OnCommand("config --get user.email", "alice@google.com\n")
 	cmd := &cobra.Command{}
@@ -447,7 +446,7 @@ func TestGetConfig_NilSafety(t *testing.T) {
 
 func TestNewGerritClient_FallbackConfig(t *testing.T) {
 	WithHermeticAuth(t, AuthResolvers{})
-	t.Setenv("GHISH_AUTH_MODE", "community")
+	writeTestUserConfig(t, "[auth]\nmode = \"community\"\n")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -461,7 +460,7 @@ func TestNewGerritClient_FallbackConfig(t *testing.T) {
 
 	// Command with no config set in context
 	cmd := &cobra.Command{}
-	client, err := NewGerritClient(context.Background(), cmd)
+	client, err := NewGerritClient(t.Context(), cmd)
 	if err != nil {
 		t.Fatalf("NewGerritClient failed with unconfigured cmd: %v", err)
 	}
@@ -478,14 +477,14 @@ func TestNewGerritClient_FallbackConfig(t *testing.T) {
 
 func TestNewGerritClient_GooglerModeWithoutCredentials(t *testing.T) {
 	WithHermeticAuth(t, AuthResolvers{})
-	t.Setenv("GHISH_AUTH_MODE", "googler")
+	writeTestUserConfig(t, "[auth]\nmode = \"googler\"\n")
 
 	oldHost := HostFlag
 	t.Cleanup(func() { HostFlag = oldHost })
 	HostFlag = "pigweed-review.googlesource.com"
 
 	cmd := &cobra.Command{}
-	client, err := NewGerritClient(context.Background(), cmd)
+	client, err := NewGerritClient(t.Context(), cmd)
 	if err == nil {
 		t.Fatalf("expected error in googler mode without credentials, got client %v", client)
 	}

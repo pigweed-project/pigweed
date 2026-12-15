@@ -97,10 +97,8 @@ const (
 var AuthModeFlag string
 
 type authModeCacheKey struct {
-	flag    string
-	envVar  string
-	envMode string
-	cfg     *Config
+	flag string
+	cfg  *Config
 }
 
 type cachedAuthMode struct {
@@ -122,9 +120,8 @@ var authModeCache = NewCache[authModeCacheKey, cachedAuthMode]()
 //
 // Precedence:
 //  1. --auth-mode flag (AuthModeFlag)
-//  2. GHISH_AUTH_MODE environment variable
-//  3. auth.mode from TOML config (~/.config/ghish/config.toml)
-//  4. Auto-detection (gosso on PATH, /usr/bin/sso-cred-helper present,
+//  2. auth.mode from TOML config (~/.config/ghish/config.toml)
+//  3. Auto-detection (gosso on PATH, /usr/bin/sso-cred-helper present,
 //     @google.com git user.email, or sso:// or rpc:// remote)
 func ResolveAuthMode(ctx context.Context, cfg *Config) (AuthMode, string, error) {
 	if ctx == nil {
@@ -134,12 +131,9 @@ func ResolveAuthMode(ctx context.Context, cfg *Config) (AuthMode, string, error)
 		cfg, _ = ctx.Value(configKey).(*Config)
 	}
 
-	envRaw, envVar := GetenvWithName("GHISH_AUTH_MODE")
 	cacheKey := authModeCacheKey{
-		flag:    strings.TrimSpace(AuthModeFlag),
-		envVar:  envVar,
-		envMode: strings.TrimSpace(envRaw),
-		cfg:     cfg,
+		flag: strings.TrimSpace(AuthModeFlag),
+		cfg:  cfg,
 	}
 	if cfg != nil {
 		if cached, ok := authModeCache.Get(cacheKey); ok {
@@ -158,9 +152,6 @@ func ResolveAuthMode(ctx context.Context, cfg *Config) (AuthMode, string, error)
 	if cacheKey.flag != "" {
 		rawMode = cacheKey.flag
 		source = fmt.Sprintf("--auth-mode=%s", cacheKey.flag)
-	} else if cacheKey.envMode != "" {
-		rawMode = cacheKey.envMode
-		source = fmt.Sprintf("%s=%s", cmp.Or(cacheKey.envVar, "GHISH_AUTH_MODE"), cacheKey.envMode)
 	} else {
 		pcfg, loadErr := cfg.LoadProjectConfig(ctx)
 		if loadErr != nil {
@@ -654,7 +645,7 @@ func modeAwareBearerToken(
 					"Remediation:\n"+
 					"%s\n"+
 					"  2. Check authentication status: gh auth status\n"+
-					"  3. For public projects without internal credentials: export GHISH_AUTH_MODE=community",
+					"  3. For public projects without internal credentials: pass --auth-mode=community (or set [auth] mode = \"community\" in ~/.config/ghish/config.toml)",
 				service, modeReason, reqURL.Host, firstLine(tokErr.Error()),
 				luciAuthTokenRemediationStep1(luciAuthLoginCommand(mode)))
 		}
@@ -806,7 +797,7 @@ func resolveIssueTrackerCommandAuth(ctx context.Context, cfg *Config, profile Pr
 		return nil, NewExitCodeError(ExitCodeAuth,
 			"Google Issue Tracker requires authentication, which is disabled (%s).\n\n"+
 				"Remediation:\n"+
-				"  1. Re-enable authentication by removing --auth-mode=none / GHISH_AUTH_MODE=none.\n"+
+				"  1. Re-enable authentication by removing --auth-mode=none (or [auth] mode = \"none\" in ~/.config/ghish/config.toml).\n"+
 				"  2. Check authentication status: gh auth status",
 			modeReason)
 	}
@@ -817,7 +808,7 @@ func resolveIssueTrackerCommandAuth(ctx context.Context, cfg *Config, profile Pr
 			"Google Issue Tracker CLI commands (gh issue) require Google Corp access (%s).\n\n"+
 				"Remediation:\n"+
 				"  1. View or file issues on the web at %s\n"+
-				"  2. If you are a Google employee on a Corp workstation, pass --auth-mode=googler (or set GHISH_AUTH_MODE=googler).",
+				"  2. If you are a Google employee on a Corp workstation, pass --auth-mode=googler (or set [auth] mode = \"googler\" in ~/.config/ghish/config.toml).",
 			modeReason, issueTrackerCommunityWebURL(profile))
 		return func(context.Context) (string, error) {
 			return "", authErr
@@ -1088,7 +1079,7 @@ func gerritGooglerAuthError(modeReason, gerritHost string, cause error) error {
 			cleanHost, formatGerritRemediationSteps(steps...))
 	}
 	steps := append(gerritCredentialSteps(gerritHost, AuthModeGoogler),
-		"Switch to community mode: export GHISH_AUTH_MODE=community",
+		"Switch to community mode: --auth-mode=community (or set [auth] mode = \"community\" in ~/.config/ghish/config.toml)",
 		"Check auth status: gh auth status",
 	)
 	return NewExitCodeError(ExitCodeAuth,
@@ -1534,7 +1525,7 @@ func luciAuthTokenWithScope(ctx context.Context, scope string) (string, error) {
 	if scope != "" && !slices.Contains(scopeSet, scope) {
 		if mode != AuthModeGoogler {
 			return "", fmt.Errorf("the %s-mode luci-auth token does not include the %s scope "+
-				"(Googlers: export GHISH_AUTH_MODE=googler)", mode, scope)
+				"(Googlers: pass --auth-mode=googler or set [auth] mode = \"googler\" in ~/.config/ghish/config.toml)", mode, scope)
 		}
 		return "", fmt.Errorf("the %s-mode luci-auth token does not include the %s scope", mode, scope)
 	}
@@ -1626,7 +1617,7 @@ func luciAuthLoginCommandForScope(ctx context.Context, scope string) string {
 		mode = AuthModeGoogler
 	}
 	if mode == AuthModeCommunity && scope != "" && !slices.Contains(luciAuthScopes(mode), scope) {
-		return "(Googlers) export GHISH_AUTH_MODE=googler; " + luciAuthLoginCommand(AuthModeGoogler)
+		return "(Googlers) pass --auth-mode=googler (or set [auth] mode = \"googler\" in ~/.config/ghish/config.toml); " + luciAuthLoginCommand(AuthModeGoogler)
 	}
 	return luciAuthLoginCommand(mode)
 }

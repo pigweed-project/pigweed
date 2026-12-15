@@ -25,42 +25,31 @@ import (
 	"strings"
 )
 
-// legacyEnvFallbacks maps canonical GHISH_* (and internal _GHISH_*) environment
-// variables to their legacy pre-rename names during the soft transition.
+// legacyEnvFallbacks maps canonical GHISH_* environment variables to their
+// legacy pre-rename names during the soft transition.
 //
-// TODO: b/586589869 - Remove legacyEnvFallbacks, Getenv, and GetenvWithName
-// after the naming rollout completes.
+// TODO: b/586589869 - Remove legacyEnvFallbacks and Getenv after the naming
+// rollout completes.
 var legacyEnvFallbacks = map[string]string{
-	"GHISH_AUTH_MODE":      "GH_ISH_AUTH_MODE",
 	"GHISH_ACTIVE":         "GH_ISH_ACTIVE",
 	"GHISH_ALLOW_RAW_PUSH": "GH_ISH_ALLOW_RAW_PUSH",
 	"GHISH_INVOKED_AS":     "GH_ISH_INVOKED_AS",
-	"GHISH_ONCALL_FILE":    "GH_ISH_ONCALL_FILE",
-	"GHISH_IDE_SYNC":       "GH_ISH_IDE_SYNC",
 }
 
 // Getenv returns the value of key from the environment, falling back to any
 // legacy pre-rename variable when key is unset or whitespace-only.
 func Getenv(key string) string {
-	val, _ := GetenvWithName(key)
-	return val
-}
-
-// GetenvWithName returns the value of key and the environment variable name
-// that supplied it, falling back to any legacy pre-rename variable when key is
-// unset or whitespace-only.
-func GetenvWithName(key string) (string, string) {
 	if v := os.Getenv(key); strings.TrimSpace(v) != "" {
-		return v, key
+		return v
 	}
 	// TODO: b/586589869 - Remove legacy environment variable fallback after rollout.
 	if legacy, ok := legacyEnvFallbacks[key]; ok {
 		if v := os.Getenv(legacy); strings.TrimSpace(v) != "" {
 			slog.Debug("using deprecated environment variable; switch to canonical name", "legacy", legacy, "canonical", key)
-			return v, legacy
+			return v
 		}
 	}
-	return "", ""
+	return ""
 }
 
 const (
