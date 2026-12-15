@@ -46,11 +46,6 @@ cc_library(
         "public/pw_allocator/unique_ptr.h",
         "public/pw_allocator/weak_ptr.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_bytes:alignment",
-        "//third_party/fuchsia:stdcompat",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":config",
@@ -62,6 +57,11 @@ cc_library(
         "//pw_preprocessor",
         "//pw_result",
         "//pw_status",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_bytes:alignment",
+        "//third_party/fuchsia:stdcompat",
     ],
 )
 
@@ -185,7 +185,6 @@ cc_library(
     name = "block_allocator",
     srcs = ["block_allocator.cc"],
     hdrs = ["public/pw_allocator/block_allocator.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config",
@@ -204,6 +203,7 @@ cc_library(
         "//pw_result",
         "//pw_status",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -223,14 +223,6 @@ cc_library(
     name = "buddy_allocator",
     srcs = ["buddy_allocator.cc"],
     hdrs = ["public/pw_allocator/buddy_allocator.h"],
-    implementation_deps = [
-        ":fragmentation",
-        ":pw_allocator",
-        "//pw_assert:check",
-        "//pw_bytes:alignment",
-        "//pw_numeric:checked_arithmetic",
-        "//third_party/fuchsia:stdcompat",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":abstract_allocator",
@@ -244,13 +236,20 @@ cc_library(
         "//pw_span",
         "//pw_status",
     ],
+    implementation_deps = [
+        ":fragmentation",
+        ":pw_allocator",
+        "//pw_assert:check",
+        "//pw_bytes:alignment",
+        "//pw_numeric:checked_arithmetic",
+        "//third_party/fuchsia:stdcompat",
+    ],
 )
 
 cc_library(
     name = "bump_allocator",
     srcs = ["bump_allocator.cc"],
     hdrs = ["public/pw_allocator/bump_allocator.h"],
-    implementation_deps = [":fragmentation"],
     strip_include_prefix = "public",
     deps = [
         ":abstract_allocator",
@@ -259,18 +258,13 @@ cc_library(
         "//pw_bytes:alignment",
         "//pw_preprocessor",
     ],
+    implementation_deps = [":fragmentation"],
 )
 
 cc_library(
     name = "chunk_pool",
     srcs = ["chunk_pool.cc"],
     hdrs = ["public/pw_allocator/chunk_pool.h"],
-    implementation_deps = [
-        ":hardening",
-        "//pw_assert:check",
-        "//pw_bytes:alignment",
-        "//third_party/fuchsia:stdcompat",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":abstract_pool",
@@ -279,6 +273,12 @@ cc_library(
         "//pw_preprocessor",
         "//pw_result",
         "//pw_status",
+    ],
+    implementation_deps = [
+        ":hardening",
+        "//pw_assert:check",
+        "//pw_bytes:alignment",
+        "//third_party/fuchsia:stdcompat",
     ],
 )
 
@@ -301,17 +301,17 @@ cc_library(
     name = "fallback_allocator",
     srcs = ["fallback_allocator.cc"],
     hdrs = ["public/pw_allocator/fallback_allocator.h"],
-    implementation_deps = [
-        ":fragmentation",
-        ":hardening",
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":pw_allocator",
         "//pw_preprocessor",
         "//pw_result",
         "//pw_status",
+    ],
+    implementation_deps = [
+        ":fragmentation",
+        ":hardening",
+        "//pw_assert:check",
     ],
 )
 
@@ -354,20 +354,17 @@ cc_library(
     name = "fragmentation",
     srcs = ["fragmentation.cc"],
     hdrs = ["public/pw_allocator/fragmentation.h"],
+    strip_include_prefix = "public",
     implementation_deps = [
         "//pw_assert:check",
         "//pw_numeric:checked_arithmetic",
     ],
-    strip_include_prefix = "public",
 )
 
 cc_library(
     name = "framing_allocator",
     srcs = ["framing_allocator.cc"],
     hdrs = ["public/pw_allocator/framing_allocator.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":bump_allocator",
@@ -382,6 +379,9 @@ cc_library(
         "//pw_result",
         "//pw_status",
         "//third_party/fuchsia:stdcompat",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
     ],
 )
 
@@ -410,12 +410,6 @@ cc_library(
     name = "guarded_allocator",
     srcs = ["guarded_allocator.cc"],
     hdrs = ["public/pw_allocator/guarded_allocator.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_bytes:alignment",
-        "//pw_span",
-        "//third_party/fuchsia:stdcompat",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":forwarding_allocator",
@@ -427,6 +421,12 @@ cc_library(
         "//pw_result",
         "//pw_sync:borrow",
         "//pw_sync:no_lock",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_bytes:alignment",
+        "//pw_span",
+        "//third_party/fuchsia:stdcompat",
     ],
 )
 
@@ -469,7 +469,6 @@ cc_library(
     name = "origin_allocator",
     srcs = ["origin_allocator.cc"],
     hdrs = ["public/pw_allocator/origin_allocator.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config",
@@ -478,6 +477,7 @@ cc_library(
         "//pw_preprocessor",
         "//pw_tokenizer",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -494,16 +494,16 @@ cc_library(
     name = "pmr_allocator",
     srcs = ["pmr_allocator.cc"],
     hdrs = ["public/pw_allocator/pmr_allocator.h"],
-    implementation_deps = [
-        ":hardening",
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":config",
         ":pw_allocator",
         "//pw_preprocessor",
         "//pw_status",
+    ],
+    implementation_deps = [
+        ":hardening",
+        "//pw_assert:check",
     ],
 )
 
@@ -666,10 +666,6 @@ cc_library(
     testonly = True,
     srcs = ["sync_allocator_testing.cc"],
     hdrs = ["public/pw_allocator/sync_allocator_testing.h"],
-    implementation_deps = [
-        "//pw_status",
-        "//pw_thread:yield",
-    ],
     strip_include_prefix = "public",
     deps = [
         "//pw_allocator",
@@ -680,6 +676,10 @@ cc_library(
         "//pw_thread:thread_core",
         "//pw_unit_test",
     ],
+    implementation_deps = [
+        "//pw_status",
+        "//pw_thread:yield",
+    ],
 )
 
 cc_library(
@@ -687,10 +687,6 @@ cc_library(
     testonly = True,
     srcs = ["test_harness.cc"],
     hdrs = ["public/pw_allocator/test_harness.h"],
-    implementation_deps = [
-        "//pw_assert:assert",
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":pw_allocator",
@@ -698,6 +694,10 @@ cc_library(
         "//pw_containers:vector",
         "//pw_random",
         "//third_party/fuchsia:stdcompat",
+    ],
+    implementation_deps = [
+        "//pw_assert:assert",
+        "//pw_assert:check",
     ],
 )
 
