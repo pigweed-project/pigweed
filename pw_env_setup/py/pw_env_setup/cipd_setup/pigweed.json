@@ -89,7 +89,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:8817a66ccf36c5585c36b424ee3eaf3f2bad6848"
+        "git_revision:fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
       ],
       "version_file": ".versions/clang.cipd_version"
     },
