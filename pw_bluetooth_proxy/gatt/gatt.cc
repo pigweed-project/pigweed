@@ -24,6 +24,7 @@
 #include "pw_containers/algorithm.h"
 #include "pw_log/log.h"
 #include "pw_span/cast.h"
+#include "pw_status/try.h"
 
 namespace pw::bluetooth::proxy::gatt {
 
@@ -177,18 +178,24 @@ Gatt::~Gatt() { ResetConnections(); }
 
 Result<Client> Gatt::CreateClient(ConnectionHandle connection_handle,
                                   Client::Delegate& delegate) {
-  std::lock_guard lock(mutex_);
+  PW_TRY(EnsureAttChannelIntercepted(connection_handle));
 
+  std::lock_guard lock(mutex_);
   if (next_id_ == std::numeric_limits<uint16_t>::max()) {
     return Status::ResourceExhausted();
   }
 
-  internal::ClientId client_id{next_id_++};
-
-  auto conn_iter = FindOrInterceptAttChannel(connection_handle);
-  if (conn_iter == connections_.end()) {
+  auto conn_iter = connections_.find(cpp23::to_underlying(connection_handle));
+  if (conn_iter == connections_.end() ||
+      conn_iter->second.att_channel == nullptr) {
+    PW_LOG_WARN(
+        "Connection %#x unavailable after ATT channel interception in "
+        "CreateClient",
+        unsigned{cpp23::to_underlying(connection_handle)});
     return Status::Unavailable();
   }
+
+  internal::ClientId client_id{next_id_++};
 
   auto result = conn_iter->second.clients.try_emplace(
       cpp23::to_underlying(client_id), &delegate);
@@ -204,28 +211,30 @@ Result<Server> Gatt::CreateServer(
     ConnectionHandle connection_handle,
     span<const CharacteristicInfo> characteristics,
     Server::Delegate& delegate) {
-  std::lock_guard lock(mutex_);
+  PW_TRY(EnsureAttChannelIntercepted(connection_handle));
 
+  std::lock_guard lock(mutex_);
   auto conn_iter = connections_.find(cpp23::to_underlying(connection_handle));
+  if (conn_iter == connections_.end() ||
+      conn_iter->second.att_channel == nullptr) {
+    PW_LOG_WARN(
+        "Connection %#x unavailable after ATT channel interception in "
+        "CreateServer",
+        unsigned{cpp23::to_underlying(connection_handle)});
+    return Status::Unavailable();
+  }
 
   // Ensure that no characteristics are already registered.
-  if (conn_iter != connections_.end()) {
-    for (auto characteristic : characteristics) {
-      if (conn_iter->second.characteristics.find(
-              cpp23::to_underlying(characteristic.value_handle)) !=
-          conn_iter->second.characteristics.end()) {
-        return Status::AlreadyExists();
-      }
+  for (auto characteristic : characteristics) {
+    if (conn_iter->second.characteristics.find(
+            cpp23::to_underlying(characteristic.value_handle)) !=
+        conn_iter->second.characteristics.end()) {
+      return Status::AlreadyExists();
     }
   }
 
   if (next_id_ == std::numeric_limits<uint16_t>::max()) {
     return Status::ResourceExhausted();
-  }
-
-  conn_iter = FindOrInterceptAttChannel(connection_handle);
-  if (conn_iter == connections_.end()) {
-    return Status::Unavailable();
   }
 
   internal::ServerId server_id{next_id_++};
@@ -357,7 +366,9 @@ Status Gatt::InterceptNotification(internal::ClientId client,
   std::lock_guard lock(mutex_);
 
   auto conn_iter = connections_.find(cpp23::to_underlying(connection_handle));
-  if (conn_iter == connections_.end()) {
+  if (conn_iter == connections_.end() ||
+      conn_iter->second.att_channel == nullptr ||
+      !conn_iter->second.clients.contains(cpp23::to_underlying(client))) {
     return Status::NotFound();
   }
 
@@ -383,7 +394,9 @@ Status Gatt::CancelInterceptNotification(internal::ClientId client,
                                          AttributeHandle value_handle) {
   std::lock_guard lock(mutex_);
   auto conn_iter = connections_.find(cpp23::to_underlying(connection_handle));
-  if (conn_iter == connections_.end()) {
+  if (conn_iter == connections_.end() ||
+      conn_iter->second.att_channel == nullptr ||
+      !conn_iter->second.clients.contains(cpp23::to_underlying(client))) {
     return Status::NotFound();
   }
 
@@ -676,27 +689,68 @@ StatusWithMultiBuf Gatt::SendNotification(internal::ServerId server_id,
   return {OkStatus()};
 }
 
-Gatt::ConnectionMap::iterator Gatt::FindOrInterceptAttChannel(
-    ConnectionHandle connection_handle) {
-  auto result = connections_.try_emplace(
-      cpp23::to_underlying(connection_handle), allocator_);
-  if (!result.has_value()) {
-    return connections_.end();
-  }
-  auto [conn_iter, inserted] = result.value();
-  if (!inserted) {
-    return conn_iter;
+Status Gatt::EnsureAttChannelIntercepted(ConnectionHandle connection_handle) {
+  uint32_t intercept_token = 0;
+  {
+    std::lock_guard lock(mutex_);
+    if (next_id_ == std::numeric_limits<uint16_t>::max()) {
+      return Status::ResourceExhausted();
+    }
+    intercept_token = next_intercept_token_ + 1;
+    auto result = connections_.try_emplace(
+        cpp23::to_underlying(connection_handle), allocator_, intercept_token);
+    if (!result.has_value()) {
+      return Status::Unavailable();
+    }
+    auto [conn_iter, inserted] = result.value();
+    if (!inserted) {
+      // Another thread is currently intercepting this connection's ATT channel.
+      if (conn_iter->second.att_channel == nullptr) {
+        PW_LOG_WARN(
+            "ATT channel interception already in progress for connection %#x",
+            unsigned{cpp23::to_underlying(connection_handle)});
+        return Status::Unavailable();
+      }
+      return OkStatus();
+    }
+    next_intercept_token_ = intercept_token;
   }
 
+  // Call into L2capChannelManagerInterface with no locks held to avoid AB-BA
+  // deadlocks with the async ProxyHost dispatcher thread and lock-order
+  // inversions if InterceptBasicModeChannel() delivers L2capChannelEvents
+  // synchronously.
   Result<UniquePtr<ChannelProxy>> channel_result =
       InterceptAttChannel(connection_handle);
-  if (!channel_result.ok()) {
-    connections_.erase(conn_iter);
-    return connections_.end();
-  }
-  conn_iter->second.att_channel = std::move(channel_result.value());
 
-  return conn_iter;
+  // Destroy any discarded ChannelProxy with no locks held, since destroying it
+  // waits for channel callbacks that acquire delegate_mutex_ and mutex_.
+  UniquePtr<ChannelProxy> discarded_channel;
+  {
+    std::lock_guard lock(mutex_);
+    auto conn_iter = connections_.find(cpp23::to_underlying(connection_handle));
+    if (!channel_result.ok()) {
+      if (conn_iter != connections_.end() &&
+          conn_iter->second.att_channel == nullptr &&
+          conn_iter->second.intercept_token == intercept_token) {
+        connections_.erase(conn_iter);
+      }
+      return Status::Unavailable();
+    }
+    if (conn_iter == connections_.end() ||
+        conn_iter->second.att_channel != nullptr ||
+        conn_iter->second.intercept_token != intercept_token) {
+      // The connection was closed, reset, or re-intercepted while mutex_ was
+      // released.
+      PW_LOG_WARN(
+          "Connection %#x state changed during ATT channel interception",
+          unsigned{cpp23::to_underlying(connection_handle)});
+      discarded_channel = std::move(channel_result.value());
+      return Status::Unavailable();
+    }
+    conn_iter->second.att_channel = std::move(channel_result.value());
+  }
+  return OkStatus();
 }
 
 bool Gatt::OnAttHandleValueNtfFromController(

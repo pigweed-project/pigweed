@@ -34,6 +34,7 @@ cc_library_static {
         "pw_bluetooth_proxy",
         "pw_containers",
         "pw_span_cast",
+        "pw_status",
     ],
     export_static_lib_headers: [
         "pw_allocator",

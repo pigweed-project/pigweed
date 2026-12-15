@@ -55,6 +55,7 @@ def pw_bluetooth_proxy_gatt_library(name, versioned_deps, **kwargs):
             "//pw_containers:dynamic_vector",
             "//pw_log",
             "//pw_span:cast",
+            "//pw_status",
         ] + versioned_deps,
         # LINT.ThenChange(Android.bp, BUILD.gn, CMakeLists.txt)
         **kwargs,
@@ -84,6 +85,7 @@ def pw_bluetooth_proxy_gatt_test(name, versioned_deps, **kwargs):
             "//pw_multibuf:simple_allocator",
             "//pw_span:cast",
             "//pw_sync:no_lock",
+            "//pw_sync:thread_notification",
             "//pw_sync:timed_thread_notification",
             "//pw_thread:test_thread_context",
             "//pw_thread:thread",

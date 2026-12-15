@@ -36,6 +36,7 @@ set(PW_BLUETOOTH_PROXY_GATT_PRIVATE_DEPS
     pw_bluetooth.emboss_att
     pw_bluetooth.emboss_util
     pw_span.cast
+    pw_status
 )
 
 set(PW_BLUETOOTH_PROXY_GATT_SRCS
@@ -142,6 +143,7 @@ set(PW_BLUETOOTH_PROXY_GATT_TEST_DEPS
   pw_multibuf.simple_allocator
   pw_span.cast
   pw_sync.no_lock
+  pw_sync.thread_notification
   pw_sync.timed_thread_notification
   pw_thread.test_thread_context
   pw_thread.thread
@@ -189,12 +191,18 @@ pw_add_test(pw_bluetooth_proxy.gatt.gatt_async_recovery_test
 
 pw_add_test(pw_bluetooth_proxy.gatt.gatt_integration_test
   PRIVATE_DEPS
+    pw_allocator.synchronized_allocator
     pw_allocator.testing
     pw_bluetooth_proxy.gatt._async
     pw_bluetooth_proxy._test_utils_async
     pw_containers.vector
     pw_multibuf.from_span
     pw_span.cast
+    pw_sync.mutex
+    pw_sync.thread_notification
+    pw_thread.test_thread_context
+    pw_thread.thread
+    pw_thread.yield
   SOURCES
     gatt_integration_test.cc
   GROUPS

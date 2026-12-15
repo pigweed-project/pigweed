@@ -83,10 +83,16 @@ pw_cc_test(
     srcs = ["gatt_integration_test.cc"],
     deps = [
         ":gatt_async",
+        "//pw_allocator:synchronized_allocator",
         "//pw_allocator:testing",
         "//pw_bluetooth_proxy:test_utils_async",
         "//pw_containers:vector",
         "//pw_multibuf:from_span",
         "//pw_span:cast",
+        "//pw_sync:mutex",
+        "//pw_sync:thread_notification",
+        "//pw_thread:test_thread_context",
+        "//pw_thread:thread",
+        "//pw_thread:yield",
     ],
 )

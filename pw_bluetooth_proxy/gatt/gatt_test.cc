@@ -29,6 +29,7 @@
 #include "pw_span/cast.h"
 #include "pw_span/span.h"
 #include "pw_sync/no_lock.h"
+#include "pw_sync/thread_notification.h"
 #include "pw_sync/timed_thread_notification.h"
 #include "pw_thread/test_thread_context.h"
 #include "pw_thread/thread.h"
@@ -50,8 +51,15 @@ using SpanReceiveFunction = L2capChannelManagerInterface::SpanReceiveFunction;
 
 class FakeChannel final : public ChannelProxy {
  public:
-  FakeChannel(Function<StatusWithMultiBuf(multibuf::MultiBuf&&)> write_cb)
-      : write_cb_(std::move(write_cb)) {}
+  FakeChannel(Function<StatusWithMultiBuf(multibuf::MultiBuf&&)> write_cb,
+              std::atomic<size_t>& live_channels)
+      : write_cb_(std::move(write_cb)), live_channels_(live_channels) {
+    live_channels_.fetch_add(1, std::memory_order_relaxed);
+  }
+
+  ~FakeChannel() override {
+    live_channels_.fetch_sub(1, std::memory_order_relaxed);
+  }
 
  private:
   StatusWithMultiBuf DoWrite(multibuf::MultiBuf&& buf) override {
@@ -63,6 +71,7 @@ class FakeChannel final : public ChannelProxy {
   }
 
   Function<StatusWithMultiBuf(multibuf::MultiBuf&&)> write_cb_;
+  std::atomic<size_t>& live_channels_;
 };
 
 struct Notification {
@@ -187,6 +196,15 @@ class GattTest : public ::testing::Test, public L2capChannelManagerInterface {
     simulate_channel_write_failures_ = enable;
   }
 
+  void set_intercept_channel_hook(
+      Function<Status(ConnectionHandle, ChannelEventCallback&)> hook) {
+    intercept_channel_hook_ = std::move(hook);
+  }
+
+  size_t live_channels() const {
+    return live_channels_.load(std::memory_order_relaxed);
+  }
+
  private:
   Result<UniquePtr<ChannelProxy>> DoInterceptCreditBasedFlowControlChannel(
       ConnectionHandle,
@@ -222,8 +240,16 @@ class GattTest : public ::testing::Test, public L2capChannelManagerInterface {
       return {OkStatus()};
     };
 
+    if (intercept_channel_hook_) {
+      if (Status status =
+              intercept_channel_hook_(config.connection_handle, event_fn);
+          !status.ok()) {
+        return status;
+      }
+    }
+
     UniquePtr<ChannelProxy> channel =
-        allocator_.MakeUnique<FakeChannel>(std::move(write_cb));
+        allocator_.MakeUnique<FakeChannel>(std::move(write_cb), live_channels_);
     PW_CHECK(channel != nullptr);
     payload_from_controller_fns_.emplace_back(
         std::move(std::get<SpanReceiveFunction>(payload_from_controller_fn)));
@@ -234,6 +260,7 @@ class GattTest : public ::testing::Test, public L2capChannelManagerInterface {
   }
 
   allocator::test::AllocatorForTest<1000> allocator_;
+  std::atomic<size_t> live_channels_{0};
 
   // Use libc allocators so msan can detect use after frees.
   std::array<std::byte, kMultiBufAllocatorCapacity> packet_buffer_{};
@@ -248,6 +275,8 @@ class GattTest : public ::testing::Test, public L2capChannelManagerInterface {
   Vector<multibuf::MultiBuf, 15> write_buffers_;
   Status intercept_channel_status_ = OkStatus();
   bool simulate_channel_write_failures_ = false;
+  Function<Status(ConnectionHandle, ChannelEventCallback&)>
+      intercept_channel_hook_;
 };
 
 TEST_F(
@@ -981,6 +1010,301 @@ TEST_F(GattTest, ServerRemoveCharacteristicOffloadedByDifferentServer) {
   server_1->Close();
 }
 
+TEST_F(GattTest, CreateClientFailsIfConnectionClosedDuringIntercept) {
+  FakeClientDelegate delegate;
+  bool hook_fired = false;
+  set_intercept_channel_hook(
+      [&hook_fired](ConnectionHandle, ChannelEventCallback& event_fn) {
+        if (!hook_fired) {
+          hook_fired = true;
+          event_fn(L2capChannelEvent::kChannelClosedByOther);
+        }
+        return OkStatus();
+      });
+
+  Result<Client> client = gatt().CreateClient(kConnectionHandle1, delegate);
+  EXPECT_EQ(client.status(), Status::Unavailable());
+  EXPECT_TRUE(hook_fired);
+
+  // Subsequent creation on the same connection handle should succeed.
+  Result<Client> retry_client =
+      gatt().CreateClient(kConnectionHandle1, delegate);
+  PW_TEST_ASSERT_OK(retry_client);
+  retry_client->Close();
+}
+
+TEST_F(GattTest, ConcurrentCreateClientOnSameConnectionReturnsUnavailable) {
+  FakeClientDelegate delegate1;
+  FakeClientDelegate delegate2;
+  bool nested_attempted = false;
+  Status nested_status = OkStatus();
+
+  struct {
+    GattTest& test;
+    FakeClientDelegate& delegate2;
+    bool& nested_attempted;
+    Status& nested_status;
+  } hook_ctx{*this, delegate2, nested_attempted, nested_status};
+
+  set_intercept_channel_hook(
+      [&hook_ctx](ConnectionHandle handle, ChannelEventCallback&) {
+        if (handle == kConnectionHandle1 && !hook_ctx.nested_attempted) {
+          hook_ctx.nested_attempted = true;
+          // Another caller attempting to create a client on the same connection
+          // while interception is still in progress should fail fast with
+          // Unavailable instead of deadlocking.
+          Result<Client> nested_client = hook_ctx.test.gatt().CreateClient(
+              kConnectionHandle1, hook_ctx.delegate2);
+          hook_ctx.nested_status = nested_client.status();
+        }
+        return OkStatus();
+      });
+
+  Result<Client> client1 = gatt().CreateClient(kConnectionHandle1, delegate1);
+  PW_TEST_ASSERT_OK(client1);
+  EXPECT_TRUE(nested_attempted);
+  EXPECT_EQ(nested_status, Status::Unavailable());
+
+  // Once the ATT channel is intercepted, creating a second client on the same
+  // connection succeeds.
+  Result<Client> client2 = gatt().CreateClient(kConnectionHandle1, delegate2);
+  PW_TEST_ASSERT_OK(client2);
+  client2->Close();
+  client1->Close();
+}
+
+TEST_F(GattTest, CreateClientOnDifferentConnectionDuringInterceptSucceeds) {
+  FakeClientDelegate delegate1;
+  FakeClientDelegate delegate2;
+  std::optional<Client> client2;
+  bool nested_attempted = false;
+
+  struct {
+    GattTest& test;
+    FakeClientDelegate& delegate2;
+    std::optional<Client>& client2;
+    bool& nested_attempted;
+  } hook_ctx{*this, delegate2, client2, nested_attempted};
+
+  set_intercept_channel_hook(
+      [&hook_ctx](ConnectionHandle handle, ChannelEventCallback&) {
+        if (handle == kConnectionHandle1 && !hook_ctx.nested_attempted) {
+          hook_ctx.nested_attempted = true;
+          // Creating a client on a different connection (e.g. from another
+          // thread or an L2CAP callback) must not deadlock or fail while
+          // kConnectionHandle1 is being intercepted.
+          Result<Client> result = hook_ctx.test.gatt().CreateClient(
+              kConnectionHandle2, hook_ctx.delegate2);
+          PW_TEST_EXPECT_OK(result);
+          if (result.ok()) {
+            hook_ctx.client2.emplace(std::move(*result));
+          }
+        }
+        return OkStatus();
+      });
+
+  Result<Client> client1 = gatt().CreateClient(kConnectionHandle1, delegate1);
+  PW_TEST_ASSERT_OK(client1);
+  EXPECT_TRUE(nested_attempted);
+  ASSERT_TRUE(client2.has_value());
+
+  client2->Close();
+  client1->Close();
+}
+
+TEST_F(GattTest,
+       StaleClientInterceptNotificationReturnsNotFoundDuringAndAfterReopen) {
+  FakeClientDelegate delegate1;
+  Result<Client> stale_client =
+      gatt().CreateClient(kConnectionHandle1, delegate1);
+  PW_TEST_ASSERT_OK(stale_client);
+
+  // Close the connection so stale_client is no longer registered.
+  SendEvent(L2capChannelEvent::kChannelClosedByOther);
+  ASSERT_EQ(delegate1.errors().size(), 1u);
+
+  // While the same connection handle is being re-intercepted (placeholder
+  // Connection with att_channel == nullptr), calling InterceptNotification()
+  // on the stale client must return NotFound.
+  bool hook_fired = false;
+  Status status_during_intercept = OkStatus();
+  struct {
+    Result<Client>& stale_client;
+    bool& hook_fired;
+    Status& status_during_intercept;
+  } hook_ctx{stale_client, hook_fired, status_during_intercept};
+  set_intercept_channel_hook(
+      [&hook_ctx](ConnectionHandle handle, ChannelEventCallback&) {
+        if (handle == kConnectionHandle1 && !hook_ctx.hook_fired) {
+          hook_ctx.hook_fired = true;
+          hook_ctx.status_during_intercept =
+              hook_ctx.stale_client->InterceptNotification(kAttributeHandle1);
+        }
+        return OkStatus();
+      });
+
+  FakeClientDelegate delegate2;
+  Result<Client> new_client =
+      gatt().CreateClient(kConnectionHandle1, delegate2);
+  PW_TEST_ASSERT_OK(new_client);
+  EXPECT_TRUE(hook_fired);
+  EXPECT_EQ(status_during_intercept, Status::NotFound());
+
+  // Once the connection is re-opened, the stale client is still not registered
+  // in Connection::clients, so InterceptNotification() must return NotFound.
+  EXPECT_EQ(stale_client->InterceptNotification(kAttributeHandle1),
+            Status::NotFound());
+
+  // Delivering a notification for kAttributeHandle1 must not crash looking up
+  // stale_client and must not be delivered to either delegate.
+  std::array<std::byte, 4> att_packet = {
+      std::byte{0x1b},  // opcode: ATT_HANDLE_VALUE_NTF
+      std::byte{0x01},  // attribute_handle low
+      std::byte{0x00},  // attribute_handle high
+      std::byte{0x42},  // attribute value (1 byte)
+  };
+  ASSERT_EQ(receive_from_controller_functions().size(), 2u);
+  EXPECT_FALSE(receive_from_controller_functions()[1](
+      att_packet, kConnectionHandle1, kAttFixedChannelId, kAttFixedChannelId));
+  EXPECT_EQ(delegate1.notifications().size(), 0u);
+  EXPECT_EQ(delegate2.notifications().size(), 0u);
+
+  new_client->Close();
+  stale_client->Close();
+}
+
+TEST_F(GattTest, CreateServerDuplicateCharacteristicReturnsAlreadyExists) {
+  FakeServerDelegate delegate1;
+  FakeServerDelegate delegate2;
+  std::array<CharacteristicInfo, 1> characteristics = {
+      CharacteristicInfo{kAttributeHandle1},
+  };
+
+  Result<Server> server1 =
+      gatt().CreateServer(kConnectionHandle1, characteristics, delegate1);
+  PW_TEST_ASSERT_OK(server1);
+
+  Result<Server> server2 =
+      gatt().CreateServer(kConnectionHandle1, characteristics, delegate2);
+  EXPECT_EQ(server2.status(), Status::AlreadyExists());
+  server1->Close();
+}
+
+TEST_F(GattTest, CreateServerFailsIfConnectionClosedDuringIntercept) {
+  FakeServerDelegate delegate;
+  std::array<CharacteristicInfo, 1> characteristics = {
+      CharacteristicInfo{kAttributeHandle1},
+  };
+  bool hook_fired = false;
+  set_intercept_channel_hook(
+      [&hook_fired](ConnectionHandle, ChannelEventCallback& event_fn) {
+        if (!hook_fired) {
+          hook_fired = true;
+          event_fn(L2capChannelEvent::kChannelClosedByOther);
+        }
+        return OkStatus();
+      });
+
+  Result<Server> server =
+      gatt().CreateServer(kConnectionHandle1, characteristics, delegate);
+  EXPECT_EQ(server.status(), Status::Unavailable());
+  EXPECT_TRUE(hook_fired);
+
+  // Subsequent creation on the same connection handle should succeed.
+  Result<Server> retry_server =
+      gatt().CreateServer(kConnectionHandle1, characteristics, delegate);
+  PW_TEST_ASSERT_OK(retry_server);
+  retry_server->Close();
+}
+
+TEST_F(GattTest, ConcurrentCreateServerOnSameConnectionReturnsUnavailable) {
+  FakeServerDelegate delegate1;
+  FakeServerDelegate delegate2;
+  std::array<CharacteristicInfo, 1> characteristics1 = {
+      CharacteristicInfo{kAttributeHandle1},
+  };
+  std::array<CharacteristicInfo, 1> characteristics2 = {
+      CharacteristicInfo{kAttributeHandle2},
+  };
+  bool nested_attempted = false;
+  Status nested_status = OkStatus();
+
+  struct {
+    GattTest& test;
+    span<const CharacteristicInfo> characteristics2;
+    FakeServerDelegate& delegate2;
+    bool& nested_attempted;
+    Status& nested_status;
+  } hook_ctx{
+      *this, characteristics2, delegate2, nested_attempted, nested_status};
+
+  set_intercept_channel_hook([&hook_ctx](ConnectionHandle handle,
+                                         ChannelEventCallback&) {
+    if (handle == kConnectionHandle1 && !hook_ctx.nested_attempted) {
+      hook_ctx.nested_attempted = true;
+      Result<Server> nested_server = hook_ctx.test.gatt().CreateServer(
+          kConnectionHandle1, hook_ctx.characteristics2, hook_ctx.delegate2);
+      hook_ctx.nested_status = nested_server.status();
+    }
+    return OkStatus();
+  });
+
+  Result<Server> server1 =
+      gatt().CreateServer(kConnectionHandle1, characteristics1, delegate1);
+  PW_TEST_ASSERT_OK(server1);
+  EXPECT_TRUE(nested_attempted);
+  EXPECT_EQ(nested_status, Status::Unavailable());
+
+  // Once the ATT channel is intercepted, creating a second server on the same
+  // connection succeeds.
+  Result<Server> server2 =
+      gatt().CreateServer(kConnectionHandle1, characteristics2, delegate2);
+  PW_TEST_ASSERT_OK(server2);
+  server2->Close();
+  server1->Close();
+}
+
+TEST_F(GattTest, CreateServerOnDifferentConnectionDuringInterceptSucceeds) {
+  FakeServerDelegate delegate1;
+  FakeServerDelegate delegate2;
+  std::array<CharacteristicInfo, 1> characteristics = {
+      CharacteristicInfo{kAttributeHandle1},
+  };
+  std::optional<Server> server2;
+  bool nested_attempted = false;
+
+  struct {
+    GattTest& test;
+    span<const CharacteristicInfo> characteristics;
+    FakeServerDelegate& delegate2;
+    std::optional<Server>& server2;
+    bool& nested_attempted;
+  } hook_ctx{*this, characteristics, delegate2, server2, nested_attempted};
+
+  set_intercept_channel_hook(
+      [&hook_ctx](ConnectionHandle handle, ChannelEventCallback&) {
+        if (handle == kConnectionHandle1 && !hook_ctx.nested_attempted) {
+          hook_ctx.nested_attempted = true;
+          Result<Server> result = hook_ctx.test.gatt().CreateServer(
+              kConnectionHandle2, hook_ctx.characteristics, hook_ctx.delegate2);
+          PW_TEST_EXPECT_OK(result);
+          if (result.ok()) {
+            hook_ctx.server2.emplace(std::move(*result));
+          }
+        }
+        return OkStatus();
+      });
+
+  Result<Server> server1 =
+      gatt().CreateServer(kConnectionHandle1, characteristics, delegate1);
+  PW_TEST_ASSERT_OK(server1);
+  EXPECT_TRUE(nested_attempted);
+  ASSERT_TRUE(server2.has_value());
+
+  server2->Close();
+  server1->Close();
+}
+
 #if PW_THREAD_JOINING_ENABLED
 
 class ReentrantClientDelegate final : public Client::Delegate {
@@ -1132,6 +1456,271 @@ TEST_F(GattTest, DoHandleWriteWithoutResponseReentrancyDoesNotDeadlock) {
   rx_thread.join();
   EXPECT_TRUE(delegate.entered_callback.load());
   EXPECT_TRUE(delegate.exited_callback.load());
+}
+
+// Verify that CreateClient() does not hold Gatt::mutex_ across
+// L2capChannelManagerInterface::InterceptBasicModeChannel(). In async
+// ProxyHost mode, InterceptBasicModeChannel() blocks on the dispatcher thread,
+// which concurrently invokes controller RX callbacks that acquire Gatt::mutex_.
+TEST_F(GattTest, CreateClientDoesNotDeadlockWithConcurrentControllerRx) {
+  FakeClientDelegate delegate1;
+  Result<Client> client1 = gatt().CreateClient(kConnectionHandle1, delegate1);
+  PW_TEST_ASSERT_OK(client1);
+  PW_TEST_ASSERT_OK(client1->InterceptNotification(kAttributeHandle1));
+
+  std::array<std::byte, 4> att_packet = {
+      std::byte{0x1b},  // opcode: ATT_HANDLE_VALUE_NTF
+      std::byte{0x01},  // attribute_handle low
+      std::byte{0x00},  // attribute_handle high
+      std::byte{0x42},  // attribute value (1 byte)
+  };
+
+  pw::sync::ThreadNotification in_intercept;
+  pw::sync::ThreadNotification rx_done;
+  struct {
+    GattTest& test;
+    span<std::byte> packet;
+    pw::sync::ThreadNotification& in_intercept;
+    pw::sync::ThreadNotification& rx_done;
+  } ctx{*this, att_packet, in_intercept, rx_done};
+
+  set_intercept_channel_hook(
+      [&ctx](ConnectionHandle handle, ChannelEventCallback&) {
+        if (handle != kConnectionHandle2) {
+          return OkStatus();
+        }
+        // Signal the RX thread to deliver a notification while this thread is
+        // inside InterceptBasicModeChannel(), simulating async ProxyHost
+        // waiting on the dispatcher thread.
+        ctx.in_intercept.release();
+        ctx.rx_done.acquire();
+        return OkStatus();
+      });
+
+  pw::thread::test::TestThreadContext thread_context;
+  pw::Thread rx_thread(thread_context.options(), [&ctx] {
+    ctx.in_intercept.acquire();
+    EXPECT_TRUE(ctx.test.ReceiveFromController(ctx.packet));
+    ctx.rx_done.release();
+  });
+
+  FakeClientDelegate delegate2;
+  Result<Client> client2 = gatt().CreateClient(kConnectionHandle2, delegate2);
+  rx_thread.join();
+
+  PW_TEST_ASSERT_OK(client2);
+  EXPECT_EQ(delegate1.notifications().size(), 1u);
+  client2->Close();
+  client1->Close();
+}
+
+// Verify that CreateServer() does not hold Gatt::mutex_ across
+// L2capChannelManagerInterface::InterceptBasicModeChannel().
+TEST_F(GattTest, CreateServerDoesNotDeadlockWithConcurrentControllerRx) {
+  FakeServerDelegate delegate1;
+  std::array<CharacteristicInfo, 1> characteristics = {
+      CharacteristicInfo{kAttributeHandle1},
+  };
+  Result<Server> server1 =
+      gatt().CreateServer(kConnectionHandle1, characteristics, delegate1);
+  PW_TEST_ASSERT_OK(server1);
+
+  std::array<std::byte, 4> att_packet = {
+      std::byte{0x52},  // opcode: ATT_WRITE_CMD
+      std::byte{0x01},  // attribute_handle low
+      std::byte{0x00},  // attribute_handle high
+      std::byte{0x42},  // attribute value (1 byte)
+  };
+
+  pw::sync::ThreadNotification in_intercept;
+  pw::sync::ThreadNotification rx_done;
+  struct {
+    GattTest& test;
+    span<std::byte> packet;
+    pw::sync::ThreadNotification& in_intercept;
+    pw::sync::ThreadNotification& rx_done;
+  } ctx{*this, att_packet, in_intercept, rx_done};
+
+  set_intercept_channel_hook(
+      [&ctx](ConnectionHandle handle, ChannelEventCallback&) {
+        if (handle != kConnectionHandle2) {
+          return OkStatus();
+        }
+        ctx.in_intercept.release();
+        ctx.rx_done.acquire();
+        return OkStatus();
+      });
+
+  pw::thread::test::TestThreadContext thread_context;
+  pw::Thread rx_thread(thread_context.options(), [&ctx] {
+    ctx.in_intercept.acquire();
+    EXPECT_TRUE(ctx.test.ReceiveFromController(ctx.packet));
+    ctx.rx_done.release();
+  });
+
+  FakeServerDelegate delegate2;
+  Result<Server> server2 =
+      gatt().CreateServer(kConnectionHandle2, characteristics, delegate2);
+  rx_thread.join();
+
+  PW_TEST_ASSERT_OK(server2);
+  EXPECT_EQ(delegate1.write_without_responses().size(), 1u);
+  server2->Close();
+  server1->Close();
+}
+
+// Verify ABA safety when placeholder #1 is closed and a second interception
+// inserts placeholder #2 for the same handle before intercept #1 fails.
+TEST_F(GattTest, InterceptFailureDoesNotEraseNewerPlaceholder) {
+  pw::sync::ThreadNotification start_second_intercept;
+  pw::sync::ThreadNotification second_placeholder_inserted;
+  pw::sync::ThreadNotification allow_second_intercept_to_finish;
+  std::atomic<int> intercept_call_count{0};
+
+  struct {
+    pw::sync::ThreadNotification& start_second_intercept;
+    pw::sync::ThreadNotification& second_placeholder_inserted;
+    pw::sync::ThreadNotification& allow_second_intercept_to_finish;
+    std::atomic<int>& intercept_call_count;
+  } hook_ctx{start_second_intercept,
+             second_placeholder_inserted,
+             allow_second_intercept_to_finish,
+             intercept_call_count};
+
+  set_intercept_channel_hook([&hook_ctx](ConnectionHandle handle,
+                                         ChannelEventCallback& event_fn) {
+    EXPECT_EQ(handle, kConnectionHandle1);
+    const int call_index =
+        hook_ctx.intercept_call_count.fetch_add(1, std::memory_order_relaxed);
+    if (call_index == 0) {
+      // Close placeholder #1 while intercept #1 is in flight, then let
+      // thread 2 insert placeholder #2 before intercept #1 fails.
+      event_fn(L2capChannelEvent::kChannelClosedByOther);
+      hook_ctx.start_second_intercept.release();
+      hook_ctx.second_placeholder_inserted.acquire();
+      return Status::Unavailable();
+    }
+    hook_ctx.second_placeholder_inserted.release();
+    hook_ctx.allow_second_intercept_to_finish.acquire();
+    return OkStatus();
+  });
+
+  FakeClientDelegate delegate2;
+  Result<Client> client2 = Status::Unknown();
+  pw::thread::test::TestThreadContext thread_context;
+  struct {
+    GattTest& test;
+    pw::sync::ThreadNotification& start_second_intercept;
+    FakeClientDelegate& delegate2;
+    Result<Client>& client2;
+  } thread_ctx{*this, start_second_intercept, delegate2, client2};
+  pw::Thread second_thread(thread_context.options(), [&thread_ctx] {
+    thread_ctx.start_second_intercept.acquire();
+    thread_ctx.client2 = thread_ctx.test.gatt().CreateClient(
+        kConnectionHandle1, thread_ctx.delegate2);
+  });
+
+  FakeClientDelegate delegate1;
+  Result<Client> client1 = gatt().CreateClient(kConnectionHandle1, delegate1);
+  EXPECT_EQ(client1.status(), Status::Unavailable());
+  EXPECT_EQ(live_channels(), 0u);
+
+  // Release intercept #2 now that intercept #1 has finished handling its error.
+  allow_second_intercept_to_finish.release();
+  second_thread.join();
+
+  PW_TEST_ASSERT_OK(client2);
+  EXPECT_EQ(live_channels(), 1u);
+  PW_TEST_ASSERT_OK(client2->InterceptNotification(kAttributeHandle1));
+
+  std::array<std::byte, 4> att_packet = {
+      std::byte{0x1b},  // opcode: ATT_HANDLE_VALUE_NTF
+      std::byte{0x01},  // attribute_handle low
+      std::byte{0x00},  // attribute_handle high
+      std::byte{0x42},  // attribute value (1 byte)
+  };
+  EXPECT_TRUE(ReceiveFromController(att_packet));
+  EXPECT_EQ(delegate2.notifications().size(), 1u);
+  client2->Close();
+}
+
+// Verify ABA safety when placeholder #1 is closed and a second interception
+// inserts placeholder #2 for the same handle before intercept #1 succeeds.
+TEST_F(GattTest, StaleInterceptSuccessDoesNotOverwriteNewerPlaceholder) {
+  pw::sync::ThreadNotification start_second_intercept;
+  pw::sync::ThreadNotification second_placeholder_inserted;
+  pw::sync::ThreadNotification allow_second_intercept_to_finish;
+  std::atomic<int> intercept_call_count{0};
+
+  struct {
+    pw::sync::ThreadNotification& start_second_intercept;
+    pw::sync::ThreadNotification& second_placeholder_inserted;
+    pw::sync::ThreadNotification& allow_second_intercept_to_finish;
+    std::atomic<int>& intercept_call_count;
+  } hook_ctx{start_second_intercept,
+             second_placeholder_inserted,
+             allow_second_intercept_to_finish,
+             intercept_call_count};
+
+  set_intercept_channel_hook([&hook_ctx](ConnectionHandle handle,
+                                         ChannelEventCallback& event_fn) {
+    EXPECT_EQ(handle, kConnectionHandle1);
+    const int call_index =
+        hook_ctx.intercept_call_count.fetch_add(1, std::memory_order_relaxed);
+    if (call_index == 0) {
+      // Close placeholder #1 while intercept #1 is in flight, then let
+      // thread 2 insert placeholder #2 before intercept #1 returns a stale
+      // channel.
+      event_fn(L2capChannelEvent::kChannelClosedByOther);
+      hook_ctx.start_second_intercept.release();
+      hook_ctx.second_placeholder_inserted.acquire();
+      return OkStatus();
+    }
+    hook_ctx.second_placeholder_inserted.release();
+    hook_ctx.allow_second_intercept_to_finish.acquire();
+    return OkStatus();
+  });
+
+  FakeClientDelegate delegate2;
+  Result<Client> client2 = Status::Unknown();
+  pw::thread::test::TestThreadContext thread_context;
+  struct {
+    GattTest& test;
+    pw::sync::ThreadNotification& start_second_intercept;
+    FakeClientDelegate& delegate2;
+    Result<Client>& client2;
+  } thread_ctx{*this, start_second_intercept, delegate2, client2};
+  pw::Thread second_thread(thread_context.options(), [&thread_ctx] {
+    thread_ctx.start_second_intercept.acquire();
+    thread_ctx.client2 = thread_ctx.test.gatt().CreateClient(
+        kConnectionHandle1, thread_ctx.delegate2);
+  });
+
+  FakeClientDelegate delegate1;
+  Result<Client> client1 = gatt().CreateClient(kConnectionHandle1, delegate1);
+  EXPECT_EQ(client1.status(), Status::Unavailable());
+  // The stale ChannelProxy from intercept #1 must have been discarded instead
+  // of installed into placeholder #2.
+  EXPECT_EQ(live_channels(), 0u);
+
+  allow_second_intercept_to_finish.release();
+  second_thread.join();
+
+  PW_TEST_ASSERT_OK(client2);
+  EXPECT_EQ(live_channels(), 1u);
+  PW_TEST_ASSERT_OK(client2->InterceptNotification(kAttributeHandle1));
+
+  std::array<std::byte, 4> att_packet = {
+      std::byte{0x1b},  // opcode: ATT_HANDLE_VALUE_NTF
+      std::byte{0x01},  // attribute_handle low
+      std::byte{0x00},  // attribute_handle high
+      std::byte{0x42},  // attribute value (1 byte)
+  };
+  ASSERT_EQ(receive_from_controller_functions().size(), 2u);
+  EXPECT_TRUE(receive_from_controller_functions()[1](
+      att_packet, kConnectionHandle1, kAttFixedChannelId, kAttFixedChannelId));
+  EXPECT_EQ(delegate2.notifications().size(), 1u);
+  client2->Close();
 }
 
 #endif  // PW_THREAD_JOINING_ENABLED

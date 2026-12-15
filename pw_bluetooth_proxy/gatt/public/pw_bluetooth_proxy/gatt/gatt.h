@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "pw_allocator/allocator.h"
 #include "pw_bluetooth_proxy/channel_proxy.h"
 #include "pw_bluetooth_proxy/connection_handle.h"
@@ -74,7 +76,9 @@ class Client final {
     /// InterceptNotification, CancelInterceptNotification, etc.) may be called
     /// safely within this method without deadlock. However, calling Close() or
     /// unregistering any Client or Server belonging to the same Gatt instance
-    /// from within this callback will result in a deadlock.
+    /// from within this callback will result in a deadlock. Calling
+    /// CreateClient() or CreateServer() from within this callback may also
+    /// result in a deadlock.
     virtual void DoHandleNotification(ConnectionHandle connection_handle,
                                       AttributeHandle value_handle,
                                       multibuf::MultiBuf&& value) = 0;
@@ -90,8 +94,8 @@ class Client final {
 
   Client();
   ~Client();
-  Client(Client& other) = delete;
-  Client& operator=(Client& other) = delete;
+  Client(const Client& other) = delete;
+  Client& operator=(const Client& other) = delete;
   Client(Client&& other);
   Client& operator=(Client&& other);
 
@@ -161,7 +165,9 @@ class Server {
     /// operational APIs (e.g. SendNotification, AddCharacteristic, etc.) may be
     /// called safely within this method without deadlock. However, calling
     /// Close() or unregistering any Client or Server belonging to the same Gatt
-    /// instance from within this callback will result in a deadlock.
+    /// instance from within this callback will result in a deadlock. Calling
+    /// CreateClient() or CreateServer() from within this callback may also
+    /// result in a deadlock.
     virtual void DoHandleWriteWithoutResponse(
         ConnectionHandle connection_handle,
         AttributeHandle value_handle,
@@ -171,7 +177,9 @@ class Server {
     /// APIs (e.g. SendNotification, AddCharacteristic, etc.) may be called
     /// safely within this method without deadlock. However, calling Close() or
     /// unregistering any Client or Server belonging to the same Gatt instance
-    /// from within this callback will result in a deadlock.
+    /// from within this callback will result in a deadlock. Calling
+    /// CreateClient() or CreateServer() from within this callback may also
+    /// result in a deadlock.
     virtual void DoHandleWriteAvailable(ConnectionHandle connection_handle) = 0;
 
     /// Called when a fatal error occurs (e.g. the connection closed or
@@ -183,8 +191,8 @@ class Server {
 
   Server() = default;
   ~Server();
-  Server(Server& other) = delete;
-  Server& operator=(Server& other) = delete;
+  Server(const Server& other) = delete;
+  Server& operator=(const Server& other) = delete;
   Server(Server&& other);
   Server& operator=(Server&& other);
 
@@ -261,6 +269,12 @@ class Gatt {
   ~Gatt();
 
   /// Create a GATT Client object corresponding to a specific connection.
+  ///
+  /// Must not be called from `Client::Delegate::DoHandleNotification`,
+  /// `Server::Delegate::DoHandleWriteWithoutResponse`, or
+  /// `Server::Delegate::DoHandleWriteAvailable` callbacks belonging to this
+  /// `Gatt` instance, as doing so may deadlock.
+  ///
   /// @param connection_handle The handle of the connection the client should
   /// use.
   /// @param delegate The Delegate must be valid until Delegate::HandleError()
@@ -270,13 +284,22 @@ class Gatt {
   /// * @OK: Success. A Client is returned.
   /// * @RESOURCE_EXHAUSTED: An internal ID could not be allocated for this
   /// client.
-  /// * @UNAVAILABLE: A memory allocation failed or the L2CAP channel could not
-  /// be acquired.
+  /// * @UNAVAILABLE: A memory allocation failed, the L2CAP channel could not
+  /// be acquired, another thread is concurrently intercepting the ATT channel
+  /// for `connection_handle`, or the connection closed or reset during
+  /// interception.
   Result<Client> CreateClient(ConnectionHandle connection_handle,
-                              Client::Delegate& delegate);
+                              Client::Delegate& delegate)
+      PW_LOCKS_EXCLUDED(delegate_mutex_, mutex_);
 
   /// Create a GATT server for a specific connection only.
   /// Characteristics can only be owned by 1 Server at a time.
+  ///
+  /// Must not be called from `Client::Delegate::DoHandleNotification`,
+  /// `Server::Delegate::DoHandleWriteWithoutResponse`, or
+  /// `Server::Delegate::DoHandleWriteAvailable` callbacks belonging to this
+  /// `Gatt` instance, as doing so may deadlock.
+  ///
   /// @param delegate Must be valid until an error is reported.
   ///
   /// @returns
@@ -285,10 +308,14 @@ class Gatt {
   /// handled by a Server.
   /// * @RESOURCE_EXHAUSTED: An internal ID could not be allocated for this
   /// server or a memory allocation failed.
-  /// * @UNAVAILABLE: The L2CAP channel could not be acquired.
+  /// * @UNAVAILABLE: A memory allocation failed, the L2CAP channel could not
+  /// be acquired, another thread is concurrently intercepting the ATT channel
+  /// for `connection_handle`, or the connection closed or reset during
+  /// interception.
   Result<Server> CreateServer(ConnectionHandle connection_handle,
                               span<const CharacteristicInfo> characteristics,
-                              Server::Delegate& delegate);
+                              Server::Delegate& delegate)
+      PW_LOCKS_EXCLUDED(delegate_mutex_, mutex_);
 
  private:
   friend class Client;
@@ -302,12 +329,14 @@ class Gatt {
       DynamicMap<std::underlying_type_t<AttributeHandle>, internal::ServerId>;
 
   struct Connection final {
-    explicit Connection(Allocator& allocator)
-        : intercepted_notifications_(allocator),
+    Connection(Allocator& allocator, uint32_t token)
+        : intercept_token(token),
+          intercepted_notifications_(allocator),
           clients(allocator),
           servers(allocator),
           characteristics(allocator) {}
 
+    uint32_t intercept_token;
     UniquePtr<ChannelProxy> att_channel;
     DynamicVector<std::pair<AttributeHandle, internal::ClientId>>
         intercepted_notifications_;
@@ -358,7 +387,8 @@ class Gatt {
                                      AttributeHandle value_handle);
 
   Result<UniquePtr<ChannelProxy>> InterceptAttChannel(
-      ConnectionHandle connection_handle);
+      ConnectionHandle connection_handle)
+      PW_LOCKS_EXCLUDED(delegate_mutex_, mutex_);
 
   bool OnSpanReceivedFromController(ConstByteSpan payload,
                                     ConnectionHandle connection_handle,
@@ -387,8 +417,8 @@ class Gatt {
                                       AttributeHandle value_handle,
                                       multibuf::MultiBuf&& value);
 
-  ConnectionMap::iterator FindOrInterceptAttChannel(
-      ConnectionHandle connection_handle) PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  Status EnsureAttChannelIntercepted(ConnectionHandle connection_handle)
+      PW_LOCKS_EXCLUDED(delegate_mutex_, mutex_);
 
   bool OnAttHandleValueNtfFromController(ConstByteSpan payload,
                                          ConnectionMap::iterator conn_iter)
@@ -417,6 +447,7 @@ class Gatt {
   ConnectionMap connections_ PW_GUARDED_BY(mutex_);
 
   uint16_t next_id_ PW_GUARDED_BY(mutex_) = 0;
+  uint32_t next_intercept_token_ PW_GUARDED_BY(mutex_) = 0;
 
   // In order to prevent deadlock when delegates call back into Gatt APIs,
   // delegate callbacks are queued while mutex_ is locked and then invoked
