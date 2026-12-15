@@ -81,6 +81,7 @@ pw_add_library(pw_string.string INTERFACE
     pw_assert
     pw_containers._common
     pw_containers.iterator
+    pw_preprocessor
 )
 
 pw_add_library(pw_string.to_string STATIC
@@ -144,6 +145,20 @@ pw_add_test(pw_string.hex_test
     hex_test.cc
   PRIVATE_DEPS
     pw_string.hex
+  GROUPS
+    modules
+    pw_string
+)
+
+pw_add_test(pw_string.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_preprocessor
+    pw_span
+    pw_string.builder
+    pw_string.string
   GROUPS
     modules
     pw_string

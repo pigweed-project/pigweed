@@ -83,19 +83,21 @@ namespace pw {
 ///   }  // namespace pw
 /// @endcode
 ///
-class StringBuilder {
+class PW_ATTRIBUTE_VIEW StringBuilder {
  public:
   /// Creates an empty `pw::StringBuilder`.
-  explicit constexpr StringBuilder(span<char> buffer)
+  explicit constexpr StringBuilder(span<char> buffer
+                                   PW_ATTRIBUTE_LIFETIME_BOUND)
       : buffer_(buffer), size_(&inline_size_), inline_size_(0) {
     NullTerminate();
   }
 
-  explicit StringBuilder(span<std::byte> buffer)
+  explicit StringBuilder(span<std::byte> buffer PW_ATTRIBUTE_LIFETIME_BOUND)
       : StringBuilder(
             {reinterpret_cast<char*>(buffer.data()), buffer.size_bytes()}) {}
 
-  explicit constexpr StringBuilder(InlineString<>& string)
+  explicit constexpr StringBuilder(InlineString<>& string
+                                   PW_ATTRIBUTE_LIFETIME_BOUND)
       : buffer_(string.data(), string.max_size() + 1),
         size_(&string.length_),
         inline_size_(0) {}
@@ -179,7 +181,7 @@ class StringBuilder {
   }
 
   /// Appends the provided character `count` times.
-  StringBuilder& append(size_t count, char ch);
+  StringBuilder& append(size_t count, char ch) PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends `count` characters from `str` to the end of the `StringBuilder`.
   /// If count exceeds the remaining space in the `StringBuffer`,
@@ -187,7 +189,8 @@ class StringBuilder {
   /// `RESOURCE_EXHAUSTED`.
   ///
   /// `str` is not considered null-terminated and may contain null characters.
-  StringBuilder& append(const char* str, size_t count);
+  StringBuilder& append(const char* str, size_t count)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends characters from the null-terminated string to the end of the
   /// `StringBuilder`. If the string's length exceeds the remaining space in the
@@ -196,22 +199,23 @@ class StringBuilder {
   ///
   /// This function uses `string::Length` instead of `std::strlen` to avoid
   /// unbounded reads if the string is not null-terminated.
-  StringBuilder& append(const char* str);
+  StringBuilder& append(const char* str) PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends a `std::string_view` to the end of the `StringBuilder`.
-  StringBuilder& append(std::string_view str);
+  StringBuilder& append(std::string_view str) PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends a substring from the `std::string_view` to the `StringBuilder`.
   /// Copies up to count characters starting from `pos` to the end of the
   /// `StringBuilder`. If `pos > str.size()`, sets the status to `OUT_OF_RANGE`.
   StringBuilder& append(std::string_view str,
                         size_t pos,
-                        size_t count = std::string_view::npos);
+                        size_t count = std::string_view::npos)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends to the end of the `StringBuilder` using the `<<` operator. This
   /// enables C++ stream-style formatted to `StringBuilder` instances.
   template <typename T>
-  StringBuilder& operator<<(const T& value) {
+  StringBuilder& operator<<(const T& value) PW_ATTRIBUTE_LIFETIME_BOUND {
     /// For types compatible with `std::string_view`, use the `append` function,
     /// which gives smaller code size.
     if constexpr (std::is_convertible_v<T, std::string_view>) {
@@ -225,20 +229,22 @@ class StringBuilder {
   }
 
   /// Provide a few additional `operator<<` overloads that reduce code size.
-  StringBuilder& operator<<(bool value) {
+  StringBuilder& operator<<(bool value) PW_ATTRIBUTE_LIFETIME_BOUND {
     return append(value ? "true" : "false");
   }
 
-  StringBuilder& operator<<(char value) {
+  StringBuilder& operator<<(char value) PW_ATTRIBUTE_LIFETIME_BOUND {
     push_back(value);
     return *this;
   }
 
-  StringBuilder& operator<<(std::nullptr_t) {
+  StringBuilder& operator<<(std::nullptr_t) PW_ATTRIBUTE_LIFETIME_BOUND {
     return append(string::kNullPointerString);
   }
 
-  StringBuilder& operator<<(Status status) { return *this << status.str(); }
+  StringBuilder& operator<<(Status status) PW_ATTRIBUTE_LIFETIME_BOUND {
+    return *this << status.str();
+  }
 
   /// Appends a `printf`-style string to the end of the `StringBuilder`. If the
   /// formatted string does not fit, the results are truncated and the status is
@@ -250,7 +256,8 @@ class StringBuilder {
   /// @returns `StringBuilder&`
   ///
   /// @note Internally, calls `string::Format`, which calls `std::vsnprintf`.
-  PW_PRINTF_FORMAT(2, 3) StringBuilder& Format(const char* format, ...);
+  PW_PRINTF_FORMAT(2, 3)
+  StringBuilder& Format(const char* format, ...) PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Appends a `vsnprintf`-style string with `va_list` arguments to the end of
   /// the `StringBuilder`. If the formatted string does not fit, the results are
@@ -258,7 +265,8 @@ class StringBuilder {
   ///
   /// @note Internally, calls `string::Format`, which calls `std::vsnprintf`.
   PW_PRINTF_FORMAT(2, 0)
-  StringBuilder& FormatVaList(const char* format, va_list args);
+  StringBuilder& FormatVaList(const char* format, va_list args)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Sets the size of the `StringBuilder`. This function only truncates; if
   /// `new_size > size()`, it sets status to `OUT_OF_RANGE` and does nothing.
@@ -266,7 +274,8 @@ class StringBuilder {
 
  protected:
   /// Functions to support `StringBuffer` copies.
-  constexpr StringBuilder(span<char> buffer, const StringBuilder& other)
+  constexpr StringBuilder(span<char> buffer PW_ATTRIBUTE_LIFETIME_BOUND,
+                          const StringBuilder& other)
       : buffer_(buffer),
         size_(&inline_size_),
         inline_size_(*other.size_),
@@ -317,7 +326,7 @@ class StringBuilder {
 //   str.view();   // std::string_view of "The answer is 42."
 //
 template <size_t kSizeBytes>
-class StringBuffer : public StringBuilder {
+class PW_ATTRIBUTE_OWNER StringBuffer : public StringBuilder {
  public:
   StringBuffer() : StringBuilder(buffer_) {}
 
@@ -347,7 +356,8 @@ class StringBuffer : public StringBuilder {
   }
 
   template <size_t kOtherSizeBytes>
-  StringBuffer& assign(const StringBuffer<kOtherSizeBytes>& other) {
+  StringBuffer& assign(const StringBuffer<kOtherSizeBytes>& other)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     static_assert(StringBuffer<kOtherSizeBytes>::max_size() <= max_size(),
                   "A StringBuffer cannot be copied into a smaller buffer");
     CopySizeAndStatus(other);
@@ -361,19 +371,43 @@ class StringBuffer : public StringBuilder {
   /// StringBuffers are not movable: the underlying data must be copied.
   StringBuffer& operator=(StringBuffer&& other) = delete;
 
+  // Shadow inherited StringBuilder accessors to bind returned views and
+  // pointers to StringBuffer's inline storage. Note that calling inherited
+  // accessors through a StringBuilder& base reference does not bind to the
+  // derived StringBuffer.
+  const char* data() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return StringBuilder::data();
+  }
+
+  const char* c_str() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return StringBuilder::c_str();
+  }
+
+  std::string_view view() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return StringBuilder::view();
+  }
+
+  operator std::string_view() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return StringBuilder::operator std::string_view();
+  }
+
+  span<const std::byte> as_bytes() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return StringBuilder::as_bytes();
+  }
+
   // Returns the maximum length of the string, excluding the null terminator.
   static constexpr size_t max_size() { return kSizeBytes - 1; }
 
   // Returns a StringBuffer<kSizeBytes>& instead of a generic StringBuilder& for
   // append calls and stream-style operations.
   template <typename... Args>
-  StringBuffer& append(Args&&... args) {
+  StringBuffer& append(Args&&... args) PW_ATTRIBUTE_LIFETIME_BOUND {
     StringBuilder::append(std::forward<Args>(args)...);
     return *this;
   }
 
   template <typename T>
-  StringBuffer& operator<<(T&& value) {
+  StringBuffer& operator<<(T&& value) PW_ATTRIBUTE_LIFETIME_BOUND {
     static_cast<StringBuilder&>(*this) << std::forward<T>(value);
     return *this;
   }

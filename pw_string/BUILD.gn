@@ -148,6 +148,7 @@ pw_test_group("tests") {
   tests = [
     ":string_test",
     ":format_test",
+    ":lifetime_test",
     ":string_builder_test",
     ":to_string_test",
     ":type_to_string_test",
@@ -166,6 +167,17 @@ pw_test_group("tests") {
 pw_test("hex_test") {
   deps = [ ":hex" ]
   sources = [ "hex_test.cc" ]
+}
+
+pw_test("lifetime_test") {
+  deps = [
+    ":builder",
+    ":string",
+    dir_pw_preprocessor,
+    dir_pw_span,
+  ]
+  sources = [ "lifetime_test.cc" ]
+  negative_compilation_tests = true
 }
 
 pw_test("format_test") {

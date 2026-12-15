@@ -35,14 +35,16 @@ PW_MODIFY_DIAGNOSTIC_GCC(ignored, "-Wtype-limits");
 
 // Assignment functions
 
-constexpr InlineBasicString& assign(size_t count, T ch) {
+constexpr InlineBasicString& assign(size_t count, T ch)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return static_cast<InlineBasicString&>(Fill(data(), ch, count));
 }
 
 // Checks capacity rather than current size.
 template <size_t kOtherCapacity>
 constexpr InlineBasicString& assign(
-    const InlineBasicString<T, kOtherCapacity>& other) {
+    const InlineBasicString<T, kOtherCapacity>& other)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   static_assert(
       kOtherCapacity == string_impl::kGeneric || kOtherCapacity <= kCapacity,
       _PW_STRING_CAPACITY_TOO_SMALL_FOR_STRING);
@@ -52,17 +54,19 @@ constexpr InlineBasicString& assign(
 
 constexpr InlineBasicString& assign(const InlineBasicString& other,
                                     size_t index,
-                                    size_t count = npos) {
+                                    size_t count = npos)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return static_cast<InlineBasicString&>(
       CopySubstr(data(), other.data(), other.size(), index, count));
 }
 
-constexpr InlineBasicString& assign(const T* string, size_t count) {
+constexpr InlineBasicString& assign(const T* string, size_t count)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return static_cast<InlineBasicString&>(Copy(data(), string, count));
 }
 
 template <typename U, typename = string_impl::EnableIfNonArrayCharPointer<T, U>>
-constexpr InlineBasicString& assign(U c_string) {
+constexpr InlineBasicString& assign(U c_string) PW_ATTRIBUTE_LIFETIME_BOUND {
   return assign(c_string,
                 string_impl::BoundedStringLength(c_string, max_size()));
 }
@@ -70,7 +74,8 @@ constexpr InlineBasicString& assign(U c_string) {
 // Assignment from character array or string literal. For known-size strings,
 // the capacity is checked against the string/array size at compile time.
 template <size_t kCharArraySize>
-constexpr InlineBasicString& assign(const T (&array)[kCharArraySize]) {
+constexpr InlineBasicString& assign(const T (&array)[kCharArraySize])
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   static_assert(
       string_impl::NullTerminatedArrayFitsInString(kCharArraySize, kCapacity),
       _PW_STRING_CAPACITY_TOO_SMALL_FOR_ARRAY);
@@ -80,17 +85,20 @@ constexpr InlineBasicString& assign(const T (&array)[kCharArraySize]) {
 
 template <typename Iterator,
           typename = containers::internal::EnableIfInputIterator<Iterator>>
-constexpr InlineBasicString& assign(Iterator start, Iterator finish) {
+constexpr InlineBasicString& assign(Iterator start, Iterator finish)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return static_cast<InlineBasicString&>(CopyIterator(data(), start, finish));
 }
 
-constexpr InlineBasicString& assign(std::initializer_list<T> list) {
+constexpr InlineBasicString& assign(std::initializer_list<T> list)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return assign(list.begin(), list.size());
 }
 
 template <typename StringView,
           typename = string_impl::EnableIfStringViewLike<T, StringView>>
-constexpr InlineBasicString& assign(const StringView& string) {
+constexpr InlineBasicString& assign(const StringView& string)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   const string_impl::View<T> view = string;
   PW_ASSERT(view.size() < npos);
   return assign(view.data(), view.size());
@@ -100,7 +108,8 @@ template <typename StringView,
           typename = string_impl::EnableIfStringViewLike<T, StringView>>
 constexpr InlineBasicString& assign(const StringView& string,
                                     size_t index,
-                                    size_t count = npos) {
+                                    size_t count = npos)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   const string_impl::View<T> view = string;
   PW_ASSERT(view.size() < npos);
   return static_cast<InlineBasicString&>(
@@ -111,63 +120,87 @@ constexpr InlineBasicString& assign(std::nullptr_t) = delete;
 
 // Element access
 
-constexpr reference at(size_t index) {
+constexpr reference at(size_t index) PW_ATTRIBUTE_LIFETIME_BOUND {
   PW_ASSERT(index < length());
   return data()[index];
 }
-constexpr const_reference at(size_t index) const {
+constexpr const_reference at(size_t index) const PW_ATTRIBUTE_LIFETIME_BOUND {
   PW_ASSERT(index < length());
   return data()[index];
 }
 
-constexpr reference operator[](size_t index) { return data()[index]; }
-constexpr const_reference operator[](size_t index) const {
+constexpr reference operator[](size_t index) PW_ATTRIBUTE_LIFETIME_BOUND {
+  return data()[index];
+}
+constexpr const_reference operator[](size_t index) const
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return data()[index];
 }
 
-constexpr reference front() { return data()[0]; }
-constexpr const_reference front() const { return data()[0]; }
+constexpr reference front() PW_ATTRIBUTE_LIFETIME_BOUND { return data()[0]; }
+constexpr const_reference front() const PW_ATTRIBUTE_LIFETIME_BOUND {
+  return data()[0];
+}
 
-constexpr reference back() { return data()[size() - 1]; }
-constexpr const_reference back() const { return data()[size() - 1]; }
+constexpr reference back() PW_ATTRIBUTE_LIFETIME_BOUND {
+  return data()[size() - 1];
+}
+constexpr const_reference back() const PW_ATTRIBUTE_LIFETIME_BOUND {
+  return data()[size() - 1];
+}
 
-constexpr const_pointer c_str() const noexcept { return data(); }
+constexpr const_pointer c_str() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+  return data();
+}
 
-constexpr operator string_impl::View<T>() const noexcept {
+constexpr operator string_impl::View<T>() const noexcept
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return string_impl::View<T>(data(), size());
 }
 
 // Iterators
 
-constexpr iterator begin() noexcept {
+constexpr iterator begin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
   return InlineBasicString<T, string_impl::kGeneric>::Iterator(data());
 }
-constexpr const_iterator begin() const noexcept { return cbegin(); }
-constexpr const_iterator cbegin() const noexcept {
+constexpr const_iterator begin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+  return cbegin();
+}
+constexpr const_iterator cbegin() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
   return InlineBasicString<T, string_impl::kGeneric>::Iterator(data());
 }
 
-constexpr iterator end() noexcept {
+constexpr iterator end() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
   return InlineBasicString<T, string_impl::kGeneric>::Iterator(data() + size());
 }
-constexpr const_iterator end() const noexcept { return cend(); }
-constexpr const_iterator cend() const noexcept {
+constexpr const_iterator end() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+  return cend();
+}
+constexpr const_iterator cend() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
   return InlineBasicString<T, string_impl::kGeneric>::Iterator(data() + size());
 }
 
-constexpr reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
-constexpr const_reverse_iterator rbegin() const noexcept {
+constexpr reverse_iterator rbegin() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+  return reverse_iterator(end());
+}
+constexpr const_reverse_iterator rbegin() const noexcept
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return const_reverse_iterator(end());
 }
-constexpr const_reverse_iterator crbegin() const noexcept {
+constexpr const_reverse_iterator crbegin() const noexcept
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return const_reverse_iterator(cend());
 }
 
-constexpr reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
-constexpr const_reverse_iterator rend() const noexcept {
+constexpr reverse_iterator rend() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
+  return reverse_iterator(begin());
+}
+constexpr const_reverse_iterator rend() const noexcept
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return const_reverse_iterator(begin());
 }
-constexpr const_reverse_iterator crend() const noexcept {
+constexpr const_reverse_iterator crend() const noexcept
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return const_reverse_iterator(cbegin());
 }
 
@@ -184,14 +217,14 @@ constexpr size_t capacity() const noexcept { return max_size(); }
 
 constexpr void clear() { SetSizeAndTerminate(data(), 0); }
 
-constexpr InlineBasicString& insert(size_t index, size_t count, T ch) {
+constexpr InlineBasicString& insert(size_t index, size_t count, T ch)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   MoveExtend(data(), index, index + count);
   return static_cast<InlineBasicString&>(FillExtend(data(), index, ch, count));
 }
 
-constexpr InlineBasicString& insert(size_t index,
-                                    const T* string,
-                                    size_t count) {
+constexpr InlineBasicString& insert(size_t index, const T* string, size_t count)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   MoveExtend(data(), index, index + count);
   return static_cast<InlineBasicString&>(
       CopyExtend(data(), index, string, count));
@@ -199,20 +232,23 @@ constexpr InlineBasicString& insert(size_t index,
 
 template <size_t kCharArraySize>
 constexpr InlineBasicString& insert(size_t index,
-                                    const T (&array)[kCharArraySize]) {
+                                    const T (&array)[kCharArraySize])
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return insert(
       index, array, string_impl::ArrayStringLength(array, max_size()));
 }
 
 template <typename U, typename = string_impl::EnableIfNonArrayCharPointer<T, U>>
-constexpr InlineBasicString& insert(size_t index, U c_string) {
+constexpr InlineBasicString& insert(size_t index, U c_string)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return insert(
       index, c_string, string_impl::BoundedStringLength(c_string, max_size()));
 }
 
 template <size_t kOtherCapacity>
 constexpr InlineBasicString& insert(
-    size_t index, const InlineBasicString<T, kOtherCapacity>& string) {
+    size_t index, const InlineBasicString<T, kOtherCapacity>& string)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return insert(index, string.data(), string.size());
 }
 
@@ -221,7 +257,7 @@ constexpr InlineBasicString& insert(
     size_t index,
     const InlineBasicString<T, kOtherCapacity>& other,
     size_t other_index,
-    size_t count = npos) {
+    size_t count = npos) PW_ATTRIBUTE_LIFETIME_BOUND {
   PW_ASSERT(other_index <= other.size());
   if (count == npos || count > other.size() - other_index) {
     count = other.size() - other_index;
@@ -232,7 +268,8 @@ constexpr InlineBasicString& insert(
       data(), index, other.data(), other.size(), other_index, count));
 }
 
-constexpr iterator insert(const_iterator pos, size_t count, T ch) {
+constexpr iterator insert(const_iterator pos, size_t count, T ch)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   PW_ASSERT(cbegin() <= pos && pos <= cend());
   size_t index = static_cast<size_t>(pos - cbegin());
   PW_ASSERT(index <= index + count);
@@ -241,12 +278,14 @@ constexpr iterator insert(const_iterator pos, size_t count, T ch) {
   return begin() + static_cast<ptrdiff_t>(index);
 }
 
-constexpr iterator insert(const_iterator pos, T ch) {
+constexpr iterator insert(const_iterator pos, T ch)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return insert(pos, 1, ch);
 }
 
 template <class InputIt>
-constexpr iterator insert(const_iterator pos, InputIt first, InputIt last) {
+constexpr iterator insert(const_iterator pos, InputIt first, InputIt last)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   PW_ASSERT(cbegin() <= pos && pos <= cend());
   size_t index = static_cast<size_t>(pos - cbegin());
   size_t count = 0;
@@ -260,7 +299,8 @@ constexpr iterator insert(const_iterator pos, InputIt first, InputIt last) {
   return begin() + static_cast<ptrdiff_t>(index);
 }
 
-constexpr iterator insert(const_iterator pos, std::initializer_list<T> list) {
+constexpr iterator insert(const_iterator pos, std::initializer_list<T> list)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return insert(pos, list.begin(), list.end());
 }
 
@@ -269,7 +309,8 @@ template <typename StringView,
 constexpr InlineBasicString& insert(size_t index,
                                     const StringView& string,
                                     size_t string_index,
-                                    size_t count = npos) {
+                                    size_t count = npos)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   const string_impl::View<T> view = string;
   PW_ASSERT(view.size() < npos);
   PW_ASSERT(string_index <= view.size());
@@ -284,18 +325,20 @@ constexpr InlineBasicString& insert(size_t index,
 
 template <typename StringView,
           typename = string_impl::EnableIfStringViewLike<T, StringView>>
-constexpr InlineBasicString& insert(size_t index, const StringView& string) {
+constexpr InlineBasicString& insert(size_t index, const StringView& string)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return insert(index, string, 0);
 }
 
-constexpr InlineBasicString& erase(size_t index = 0, size_t count = npos) {
+constexpr InlineBasicString& erase(size_t index = 0, size_t count = npos)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   PW_ASSERT(index <= size());
   size_t old_index =
       index + std::min(count == npos ? size() : count, size() - index);
   return static_cast<InlineBasicString&>(MoveExtend(data(), old_index, index));
 }
 
-constexpr iterator erase(const_iterator pos) {
+constexpr iterator erase(const_iterator pos) PW_ATTRIBUTE_LIFETIME_BOUND {
   PW_ASSERT(cbegin() <= pos && pos <= cend());
   size_t index = static_cast<size_t>(pos - cbegin());
   size_t old_index = index + 1;
@@ -305,7 +348,8 @@ constexpr iterator erase(const_iterator pos) {
   return old_index <= size() ? begin() + static_cast<ptrdiff_t>(index) : end();
 }
 
-constexpr iterator erase(const_iterator first, const_iterator last) {
+constexpr iterator erase(const_iterator first, const_iterator last)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   PW_ASSERT(cbegin() <= first && first <= cend());
   size_t old_index =
       first == cend() ? size() : static_cast<size_t>(first - cbegin());
@@ -330,13 +374,15 @@ constexpr void pop_back() {
   PopBack(data());
 }
 
-constexpr InlineBasicString& append(size_t count, T ch) {
+constexpr InlineBasicString& append(size_t count, T ch)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return static_cast<InlineBasicString&>(FillExtend(data(), size(), ch, count));
 }
 
 template <size_t kOtherCapacity>
 constexpr InlineBasicString& append(
-    const InlineBasicString<T, kOtherCapacity>& string) {
+    const InlineBasicString<T, kOtherCapacity>& string)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   static_assert(
       kOtherCapacity == string_impl::kGeneric || kOtherCapacity <= kCapacity,
       _PW_STRING_CAPACITY_TOO_SMALL_FOR_STRING);
@@ -347,18 +393,20 @@ template <size_t kOtherCapacity>
 constexpr InlineBasicString& append(
     const InlineBasicString<T, kOtherCapacity>& other,
     size_t index,
-    size_t count = npos) {
+    size_t count = npos) PW_ATTRIBUTE_LIFETIME_BOUND {
   return static_cast<InlineBasicString&>(CopyExtendSubstr(
       data(), size(), other.data(), other.size(), index, count));
 }
 
-constexpr InlineBasicString& append(const T* string, size_t count) {
+constexpr InlineBasicString& append(const T* string, size_t count)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return static_cast<InlineBasicString&>(
       CopyExtend(data(), size(), string, count));
 }
 
 template <size_t kCharArraySize>
-constexpr InlineBasicString& append(const T (&array)[kCharArraySize]) {
+constexpr InlineBasicString& append(const T (&array)[kCharArraySize])
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   static_assert(
       string_impl::NullTerminatedArrayFitsInString(kCharArraySize, kCapacity),
       _PW_STRING_CAPACITY_TOO_SMALL_FOR_ARRAY);
@@ -366,25 +414,28 @@ constexpr InlineBasicString& append(const T (&array)[kCharArraySize]) {
 }
 
 template <typename U, typename = string_impl::EnableIfNonArrayCharPointer<T, U>>
-constexpr InlineBasicString& append(U c_string) {
+constexpr InlineBasicString& append(U c_string) PW_ATTRIBUTE_LIFETIME_BOUND {
   return append(c_string,
                 string_impl::BoundedStringLength(c_string, max_size()));
 }
 
 template <typename Iterator,
           typename = containers::internal::EnableIfInputIterator<Iterator>>
-constexpr InlineBasicString& append(Iterator first, Iterator last) {
+constexpr InlineBasicString& append(Iterator first, Iterator last)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return static_cast<InlineBasicString&>(
       CopyIteratorExtend(data(), size(), first, last));
 }
 
-constexpr InlineBasicString& append(std::initializer_list<T> list) {
+constexpr InlineBasicString& append(std::initializer_list<T> list)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   return append(list.begin(), list.size());
 }
 
 template <typename StringView,
           typename = string_impl::EnableIfStringViewLike<T, StringView>>
-constexpr InlineBasicString& append(const StringView& string) {
+constexpr InlineBasicString& append(const StringView& string)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   const string_impl::View<T> view = string;
   PW_ASSERT(view.size() < npos);
   return append(view.data(), view.size());
@@ -394,7 +445,8 @@ template <typename StringView,
           typename = string_impl::EnableIfStringViewLike<T, StringView>>
 constexpr InlineBasicString& append(const StringView& string,
                                     size_t index,
-                                    size_t count = npos) {
+                                    size_t count = npos)
+    PW_ATTRIBUTE_LIFETIME_BOUND {
   const string_impl::View<T> view = string;
   PW_ASSERT(view.size() < npos);
   return static_cast<InlineBasicString&>(

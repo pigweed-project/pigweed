@@ -64,7 +64,7 @@ namespace pw {
 /// See also `pw::InlineString`, which is an alias of
 /// `pw::InlineBasicString<char>` and is equivalent to `std::string`.
 template <typename T, size_t kCapacity = string_impl::kGeneric>
-class InlineBasicString final
+class PW_ATTRIBUTE_OWNER InlineBasicString final
     // TODO: b/513051956 - Fix `recursive class relation` error
     /// @cond
     : public InlineBasicString<T, string_impl::kGeneric>
@@ -267,8 +267,10 @@ class InlineBasicString final
   // underlying buffer. The generic-capacity data() function casts *this to
   // InlineBasicString<T, 0>, so is only constexpr when the capacity is actually
   // 0.
-  constexpr pointer data() { return buffer_; }
-  constexpr const_pointer data() const { return buffer_; }
+  constexpr pointer data() PW_ATTRIBUTE_LIFETIME_BOUND { return buffer_; }
+  constexpr const_pointer data() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return buffer_;
+  }
 
   // Use the size() function from the base, but define max_size() to return the
   // kCapacity template parameter instead of reading the stored capacity value.
@@ -308,7 +310,7 @@ class InlineBasicString final
 // cannot be constructed; they can only be used as references to fixed-capacity
 // pw::InlineBasicString objects.
 template <typename T>
-class InlineBasicString<T, string_impl::kGeneric> {
+class PW_ATTRIBUTE_OWNER InlineBasicString<T, string_impl::kGeneric> {
  public:
   using value_type = T;
   using size_type = string_impl::size_type;
@@ -332,10 +334,10 @@ class InlineBasicString<T, string_impl::kGeneric> {
   // fixed-capacity class so the address of the data can be found. Even though
   // the capacity isn't known at compile time, the location of the data never
   // changes.
-  constexpr pointer data() noexcept {
+  constexpr pointer data() noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return static_cast<InlineBasicString<T, 0>*>(this)->data();
   }
-  constexpr const_pointer data() const noexcept {
+  constexpr const_pointer data() const noexcept PW_ATTRIBUTE_LIFETIME_BOUND {
     return static_cast<const InlineBasicString<T, 0>*>(this)->data();
   }
 
