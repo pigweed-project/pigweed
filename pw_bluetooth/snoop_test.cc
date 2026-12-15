@@ -628,4 +628,48 @@ TEST(SnoopTest, MultipleStreamDisabled) {
   PW_TEST_ASSERT_OK(reader);
 }
 
+TEST(SnoopTest, GetReaderWhileDisabled) {
+  chrono::SimulatedSystemClock clock{};
+  SnoopBuffer<4096, 256> snoop{clock};
+
+  std::array<uint8_t, 5> tx_data = {0x12, 0x34, 0x56, 0x78, 0x9A};
+  proxy::H4PacketWithHci packet{emboss::H4PacketType::ACL_DATA, tx_data};
+  snoop.AddTx(packet);
+
+  EXPECT_TRUE(snoop.Disable());
+  EXPECT_FALSE(snoop.IsEnabled());
+
+  pw::Vector<std::byte, 4096> first_read;
+  {
+    auto reader = snoop.GetReader();
+    PW_TEST_ASSERT_OK(reader);
+
+    auto concurrent_reader = snoop.GetReader();
+    EXPECT_EQ(concurrent_reader.status(), Status::FailedPrecondition());
+
+    first_read.resize(first_read.max_size());
+    Result<ByteSpan> result = reader->Read(first_read);
+    PW_TEST_ASSERT_OK(result);
+    first_read.resize(result.value().size());
+  }
+
+  // Destroying the reader must clear the active reader guard while keeping
+  // snoop disabled.
+  EXPECT_FALSE(snoop.IsEnabled());
+
+  pw::Vector<std::byte, 4096> second_read;
+  {
+    auto reader = snoop.GetReader();
+    PW_TEST_ASSERT_OK(reader);
+
+    second_read.resize(second_read.max_size());
+    Result<ByteSpan> result = reader->Read(second_read);
+    PW_TEST_ASSERT_OK(result);
+    second_read.resize(result.value().size());
+  }
+
+  EXPECT_FALSE(snoop.IsEnabled());
+  EXPECT_EQ(first_read, second_read);
+}
+
 }  // namespace pw::bluetooth

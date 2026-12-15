@@ -211,9 +211,11 @@ Snoop::Reader& Snoop::Reader::operator=(Snoop::Reader&& other) {
 }
 
 Snoop::Reader::~Reader() {
-  if (snoop_ && was_enabled_) {
+  if (snoop_) {
     snoop_->ClearReader();
-    snoop_->Enable();
+    if (was_enabled_) {
+      snoop_->Enable();
+    }
   }
 }
 
