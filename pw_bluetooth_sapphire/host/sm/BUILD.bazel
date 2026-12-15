@@ -37,11 +37,6 @@ cc_library(
         "public/pw_bluetooth_sapphire/internal/host/sm/smp.h",
         "public/pw_bluetooth_sapphire/internal/host/sm/types.h",
     ],
-    implementation_deps = [
-        "//pw_bluetooth_sapphire/lib/cpp-string",
-        "//pw_preprocessor",
-        "//pw_string",
-    ],
     strip_include_prefix = "public",
     tags = ["noclangtidy"],
     deps = [
@@ -49,6 +44,11 @@ cc_library(
         "//pw_bluetooth_sapphire/host/hci-spec",
         "//pw_chrono:system_clock",
         "//third_party/fuchsia:fit",
+    ],
+    implementation_deps = [
+        "//pw_bluetooth_sapphire/lib/cpp-string",
+        "//pw_preprocessor",
+        "//pw_string",
     ],
 )
 

@@ -35,7 +35,7 @@ def pwpb_rpc_proto_library(*, name, deps, pwpb_proto_library_deps, **kwargs):
             Label("//pw_rpc/pwpb:client_api"),
             Label("//pw_rpc/pwpb:server_api"),
         ] + pwpb_proto_library_deps,
-        **kwargs
+        **kwargs,
     )
 
 _pw_pwpb_rpc_proto_compiler_aspect = proto_compiler_aspect(

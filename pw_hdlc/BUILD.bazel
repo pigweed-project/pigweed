@@ -37,7 +37,6 @@ cc_library(
         "public/pw_hdlc/encoder.h",
         "public/pw_hdlc/internal/protocol.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         "//pw_assert:assert",
@@ -50,6 +49,7 @@ cc_library(
         "//pw_stream",
         "//pw_varint",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -94,7 +94,6 @@ cc_library(
     srcs = [
         "hdlc_sys_io_system_server.cc",
     ],
-    implementation_deps = ["//pw_assert:check"],
     # This target uses those parts of the pw_log_basic interface which are not
     # part of the interface of pw_log itself, so it's only compatible with
     # platforms that use pw_log_basic as the pw_log backend.
@@ -112,6 +111,7 @@ cc_library(
         "//pw_status",
         "//pw_stream:sys_io_stream",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

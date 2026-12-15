@@ -33,7 +33,6 @@ cc_library(
     hdrs = [
         "public/pw_spi_mcuxpresso/spi.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     target_compatible_with = [":compatible"],
     deps = [
@@ -47,6 +46,7 @@ cc_library(
         "//pw_sync:mutex",
         "//targets:mcuxpresso_sdk",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

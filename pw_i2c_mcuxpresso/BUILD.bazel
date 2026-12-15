@@ -55,10 +55,6 @@ cc_library(
     name = "pw_i2c_mcuxpresso",
     srcs = ["initiator.cc"],
     hdrs = ["public/pw_i2c_mcuxpresso/initiator.h"],
-    implementation_deps = [
-        ":subaddress",
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "public",
     deps = [
         "//pw_chrono:system_clock",
@@ -73,6 +69,10 @@ cc_library(
         "//pw_sync:mutex",
         "//pw_sync:timed_thread_notification",
         "//targets:mcuxpresso_sdk",
+    ],
+    implementation_deps = [
+        ":subaddress",
+        "//pw_assert:check",
     ],
 )
 
@@ -92,11 +92,11 @@ cc_library(
         "test_mocks/fsl_i2c.h",
         "test_mocks/mocks.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "test_mocks",
     target_compatible_with = incompatible_with_mcu(),
     visibility = ["//visibility:private"],
     deps = ["//pw_bytes"],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 # The initiator built against the mock SDK instead of the real one.
@@ -105,13 +105,6 @@ cc_library(
     testonly = True,
     srcs = ["initiator.cc"],
     hdrs = ["public/pw_i2c_mcuxpresso/initiator.h"],
-    implementation_deps = [
-        ":subaddress",
-        "//pw_assert:check",
-        "//pw_function:scope_guard",
-        "//pw_i2c:address",
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     target_compatible_with = incompatible_with_mcu(),
     visibility = ["//visibility:private"],
@@ -125,6 +118,13 @@ cc_library(
         "//pw_sync:lock_annotations",
         "//pw_sync:mutex",
         "//pw_sync:timed_thread_notification",
+    ],
+    implementation_deps = [
+        ":subaddress",
+        "//pw_assert:check",
+        "//pw_function:scope_guard",
+        "//pw_i2c:address",
+        "//pw_log",
     ],
 )
 
@@ -148,7 +148,6 @@ cc_library(
     name = "flexio_i2c_initiator",
     srcs = ["flexio_initiator.cc"],
     hdrs = ["public/pw_i2c_mcuxpresso/flexio_initiator.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         "//pw_chrono:system_clock",
@@ -164,6 +163,7 @@ cc_library(
         "//pw_sync:timed_thread_notification",
         "//targets:mcuxpresso_sdk",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(
@@ -177,7 +177,6 @@ cc_library(
     name = "dma_initiator",
     srcs = ["dma_initiator.cc"],
     hdrs = ["public/pw_i2c_mcuxpresso/dma_initiator.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         "//pw_chrono:system_clock",
@@ -195,6 +194,7 @@ cc_library(
         "//pw_sync:timed_thread_notification",
         "//targets:mcuxpresso_sdk",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -221,7 +221,6 @@ cc_library(
         "public/pw_i2c_mcuxpresso/i3c_initiator.h",
         "public/pw_i2c_mcuxpresso/i3c_interrupt_driver.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config_override",
@@ -242,6 +241,7 @@ cc_library(
         "//targets:mcuxpresso_sdk",
         "//third_party/fuchsia:stdcompat",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 sphinx_docs_library(

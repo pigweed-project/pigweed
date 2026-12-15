@@ -77,5 +77,5 @@ def multi_process_app(name, processes, **kwargs):
     _multi_process_app(
         name = name,
         processes = processes,
-        **kwargs
+        **kwargs,
     )

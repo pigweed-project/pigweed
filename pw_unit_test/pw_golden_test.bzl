@@ -61,7 +61,7 @@ def pw_golden_test(name, executable, expected, args = None, tags = None, target_
         ],
         target_compatible_with = target_compatible_with + incompatible_with_mcu(),
         tags = tags,
-        **kwargs
+        **kwargs,
     )
 
     native_binary(
@@ -81,5 +81,5 @@ def pw_golden_test(name, executable, expected, args = None, tags = None, target_
         ],
         target_compatible_with = target_compatible_with,
         tags = tags + ["manual"],
-        **kwargs
+        **kwargs,
     )

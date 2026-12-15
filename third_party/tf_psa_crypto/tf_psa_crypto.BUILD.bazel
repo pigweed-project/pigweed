@@ -95,9 +95,6 @@ cc_library(
     ],
     hdrs = _PUBLIC_HDRS,
     copts = ["-w"],
-    implementation_deps = [
-        ":internal_headers",
-    ],
     includes = _PUBLIC_INCLUDES,
     local_defines = [
         "BUILDING_MBEDTLS_CRYPTO",
@@ -105,5 +102,8 @@ cc_library(
     tags = ["noclangtidy"],
     deps = [
         "@pigweed//third_party/tf_psa_crypto:tf_psa_crypto_config",
+    ],
+    implementation_deps = [
+        ":internal_headers",
     ],
 )

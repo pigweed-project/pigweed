@@ -135,7 +135,6 @@ cc_library(
     ],
     copts = ["-Wno-return-type"],
     defines = ["PW_MALLOC_ACTIVE=1"],
-    implementation_deps = ["//pw_assert:check"],
     target_compatible_with = [":freertos_config_cv"],
     deps = [
         ":freertos_config",
@@ -151,6 +150,7 @@ cc_library(
         "//third_party/stm32cube",
         "@freertos",
     ],
+    implementation_deps = ["//pw_assert:check"],
     alwayslink = 1,
 )
 

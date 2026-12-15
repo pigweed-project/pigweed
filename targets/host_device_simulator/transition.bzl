@@ -21,7 +21,7 @@ def _host_device_simulator_binary_impl(name, binary, **kwargs):
         name = name,
         target = binary,
         platform = Label("//targets/host_device_simulator"),
-        **kwargs
+        **kwargs,
     )
 
 host_device_simulator_binary = macro(

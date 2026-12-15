@@ -77,7 +77,7 @@ def pw_cc_toolchain_feature_is_enabled(*, name, feature_name, **kwargs):
     _cc_toolchain_feature_is_enabled(
         name = _cc_toolchain_query_name,
         feature_name = feature_name,
-        **kwargs
+        **kwargs,
     )
 
     native.config_setting(

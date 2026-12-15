@@ -63,7 +63,7 @@ def device_simulator_console(
         data = data,
         # Note: out is mandatory in older bazel-skylib versions.
         out = name + ".exe",
-        **kwargs
+        **kwargs,
     )
 
 def device_console(
@@ -116,5 +116,5 @@ def device_console(
         data = data,
         # Note: out is mandatory in older bazel-skylib versions.
         out = name + ".exe",
-        **kwargs
+        **kwargs,
     )

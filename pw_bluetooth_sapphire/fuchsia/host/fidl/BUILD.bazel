@@ -101,7 +101,6 @@ fuchsia_cc_library(
         "helpers.cc",
     ],
     copts = ["-Wno-format"],
-    implementation_deps = ["//pw_bluetooth_sapphire/host/sco"],
     deps = [
         ":public",
         "//pw_bluetooth_sapphire/host/common",
@@ -118,6 +117,7 @@ fuchsia_cc_library(
         "@fuchsia_sdk//fidl/fuchsia.bluetooth.le:fuchsia.bluetooth.le_cpp",
         "@fuchsia_sdk//fidl/fuchsia.hardware.bluetooth:fuchsia.hardware.bluetooth_cpp",
     ],
+    implementation_deps = ["//pw_bluetooth_sapphire/host/sco"],
 )
 
 fuchsia_cc_library(
@@ -128,13 +128,13 @@ fuchsia_cc_library(
     hdrs = [
         "public/pw_bluetooth_sapphire/fuchsia/host/fidl/activity_governor_lease_provider.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         "//pw_bluetooth_sapphire:lease",
         "//pw_bluetooth_sapphire/host/common",
         "@fuchsia_sdk//fidl/fuchsia.power.system:fuchsia.power.system_cpp",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 fuchsia_cc_library(

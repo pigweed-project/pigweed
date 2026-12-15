@@ -55,13 +55,13 @@ def boolean_constraint_value(name, **kwargs):
     native.constraint_value(
         name = false_value_name,
         constraint_setting = ":" + constraint_setting_name,
-        **kwargs
+        **kwargs,
     )
 
     native.constraint_value(
         name = name,
         constraint_setting = ":" + constraint_setting_name,
-        **kwargs
+        **kwargs,
     )
 
 def incompatible_with_mcu(unless_platform_has = None):

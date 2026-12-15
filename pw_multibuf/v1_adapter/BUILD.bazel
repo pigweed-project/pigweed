@@ -32,9 +32,6 @@ cc_library(
         "public/pw_multibuf/v1_adapter/chunk.h",
         "public/pw_multibuf/v1_adapter/internal/chunk_allocator.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "public",
     deps = [
         "//pw_allocator",
@@ -47,6 +44,9 @@ cc_library(
         "//pw_numeric:checked_arithmetic",
         "//pw_preprocessor",
         "//pw_result",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
     ],
 )
 # LINT.ThenChange(../Android.bp, BUILD.gn, CMakeLists.txt)
@@ -114,9 +114,6 @@ cc_library(
         "public/pw_multibuf/v1_adapter/internal/traits.h",
         "public/pw_multibuf/v1_adapter/multibuf.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":chunk",
@@ -125,6 +122,9 @@ cc_library(
         "//pw_multibuf/v2:iterators",
         "//pw_multibuf/v2:multibuf",
         "//pw_status",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
     ],
 )
 # LINT.ThenChange(../Android.bp, BUILD.gn, CMakeLists.txt)
@@ -192,7 +192,6 @@ cc_library(
     name = "simple_allocator",
     srcs = ["simple_allocator.cc"],
     hdrs = ["public/pw_multibuf/v1_adapter/simple_allocator.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":allocator",
@@ -207,6 +206,7 @@ cc_library(
         "//pw_sync:lock_annotations",
         "//pw_sync:mutex",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 # LINT.ThenChange(../Android.bp, BUILD.gn, CMakeLists.txt)
 
@@ -230,7 +230,6 @@ cc_library(
     name = "from_span",
     srcs = ["from_span.cc"],
     hdrs = ["public/pw_multibuf/v1_adapter/from_span.h"],
-    implementation_deps = [":chunk"],
     strip_include_prefix = "public",
     deps = [
         ":multibuf",
@@ -239,6 +238,7 @@ cc_library(
         "//pw_function",
         "//pw_multibuf:config",
     ],
+    implementation_deps = [":chunk"],
 )
 # LINT.ThenChange(../Android.bp, BUILD.gn, CMakeLists.txt)
 

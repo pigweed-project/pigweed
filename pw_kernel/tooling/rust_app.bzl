@@ -156,7 +156,7 @@ def rust_app(name, codegen_crate_name, srcs, deps = None, **kwargs):
         codegen_crate_name = codegen_crate_name,
         srcs = srcs,
         deps = deps or [],
-        **kwargs
+        **kwargs,
     )
 
 def rust_process(name, codegen_crate_name, srcs, deps = None, **kwargs):
@@ -178,5 +178,5 @@ def rust_process(name, codegen_crate_name, srcs, deps = None, **kwargs):
         codegen_crate_name = codegen_crate_name,
         srcs = srcs,
         deps = deps or [],
-        **kwargs
+        **kwargs,
     )

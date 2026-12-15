@@ -54,6 +54,9 @@ cc_library(
     name = "hardware",
     srcs = ["hardware.cc"],
     hdrs = ["hardware.h"],
+    local_defines = ["PW_ASYNC2_CODELAB_WEBUI=1"],
+    strip_include_prefix = ".",
+    target_compatible_with = incompatible_with_mcu(),
     implementation_deps = [
         "//pw_assert:check",
         "//pw_async2",
@@ -67,9 +70,6 @@ cc_library(
         "//pw_string:string",
         "//pw_string:util",
     ],
-    local_defines = ["PW_ASYNC2_CODELAB_WEBUI=1"],
-    strip_include_prefix = ".",
-    target_compatible_with = incompatible_with_mcu(),
 )
 
 cc_library(

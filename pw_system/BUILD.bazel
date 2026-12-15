@@ -169,7 +169,6 @@ cc_library(
     srcs = [
         "hdlc_rpc_server.cc",
     ],
-    implementation_deps = ["//pw_assert:check"],
     deps = [
         ":config",
         ":io",
@@ -181,6 +180,7 @@ cc_library(
         "//pw_thread:thread_core",
         "//pw_trace",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -312,7 +312,6 @@ cc_library(
     srcs = [
         "socket_target_io.cc",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config",
@@ -320,6 +319,7 @@ cc_library(
         "//pw_stream",
         "//pw_stream:socket_stream",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -510,12 +510,12 @@ cc_library(
     hdrs = [
         "public/pw_system/device_service_pwpb.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":device_handler",
         ":device_service_pwpb_rpc",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -616,6 +616,9 @@ cc_library(
     name = "perf_test_app",
     testonly = True,
     srcs = ["perf_test_app.cc"],
+    deps = [
+        "//pw_perf_test",
+    ],
     implementation_deps = [
         ":config",
         ":log",
@@ -624,9 +627,6 @@ cc_library(
         "//pw_perf_test:logging_event_handler",
         "//pw_polyfill",
         "//pw_thread:thread",
-    ],
-    deps = [
-        "//pw_perf_test",
     ],
     alwayslink = 1,
 )
@@ -641,6 +641,14 @@ cc_library(
     hdrs = ["public/pw_system/system.h"],
     features = [
         "-ctad_warnings",
+    ],
+    strip_include_prefix = "public",
+    tags = ["noclangtidy"],
+    deps = [
+        "//pw_allocator",
+        "//pw_async2",
+        "//pw_channel",
+        "//pw_rpc",
     ],
     implementation_deps = [
         ":async_packet_io",
@@ -668,24 +676,12 @@ cc_library(
             ":crash_snapshot",
         ],
     }),
-    strip_include_prefix = "public",
-    tags = ["noclangtidy"],
-    deps = [
-        "//pw_allocator",
-        "//pw_async2",
-        "//pw_channel",
-        "//pw_rpc",
-    ],
 )
 
 cc_library(
     name = "async_packet_io",
     srcs = ["async_packet_io.cc"],
     hdrs = ["public/pw_system/internal/async_packet_io.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     visibility = ["//visibility:private"],
     deps = [
@@ -703,6 +699,10 @@ cc_library(
         "//pw_sync:mutex",
         "//pw_sync:thread_notification",
         "//pw_thread:thread",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
     ],
 )
 

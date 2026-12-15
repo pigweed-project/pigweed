@@ -68,7 +68,6 @@ cc_library(
     hdrs = [
         "public/pw_file/flat_file_system.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":file_proto_pwpb",
@@ -78,6 +77,7 @@ cc_library(
         "//pw_rpc/raw:server_api",
         "//pw_status",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

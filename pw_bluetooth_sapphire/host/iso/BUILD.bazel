@@ -40,9 +40,6 @@ cc_library(
         "public/pw_bluetooth_sapphire/internal/host/iso/iso_stream.h",
         "public/pw_bluetooth_sapphire/internal/host/iso/iso_stream_manager.h",
     ],
-    implementation_deps = [
-        "//pw_bluetooth_sapphire/host/hci",
-    ],
     strip_include_prefix = "public",
     tags = ["noclangtidy"],
     deps = [
@@ -55,6 +52,9 @@ cc_library(
         "//pw_function",
         "//pw_result:expected",
         "//pw_span",
+    ],
+    implementation_deps = [
+        "//pw_bluetooth_sapphire/host/hci",
     ],
 )
 

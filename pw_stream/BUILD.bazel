@@ -52,7 +52,6 @@ cc_library(
     name = "socket_stream",
     srcs = ["socket_stream.cc"],
     hdrs = ["public/pw_stream/socket_stream.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     target_compatible_with = incompatible_with_mcu(unless_platform_has = ":socket_stream_compatible"),
     deps = [
@@ -66,6 +65,7 @@ cc_library(
         "//pw_sync:mutex",
         "//pw_sys_io",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -83,23 +83,23 @@ cc_library(
     name = "std_file_stream",
     srcs = ["std_file_stream.cc"],
     hdrs = ["public/pw_stream/std_file_stream.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     target_compatible_with = incompatible_with_mcu(),
     deps = [":pw_stream"],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
     name = "interval_reader",
     srcs = ["interval_reader.cc"],
     hdrs = ["public/pw_stream/interval_reader.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":pw_stream",
         "//pw_assert:assert",
         "//pw_status",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

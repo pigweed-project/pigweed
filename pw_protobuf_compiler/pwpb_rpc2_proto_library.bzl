@@ -33,7 +33,7 @@ def pwpb_rpc2_proto_library(*, name, deps, pwpb_proto_library_deps = [], **kwarg
             Label("//pw_rpc2/cpp"),
             Label("//pw_rpc2/cpp:pwpb_serialize"),
         ] + pwpb_proto_library_deps,
-        **kwargs
+        **kwargs,
     )
 
 _pw_pwpb_rpc2_proto_compiler_aspect = proto_compiler_aspect(

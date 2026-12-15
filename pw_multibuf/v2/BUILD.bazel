@@ -121,9 +121,6 @@ cc_library(
         "public/pw_multibuf/v2/multibuf.h",
         "public/pw_multibuf/v2/observer.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "public",
     visibility = ["//visibility:public"],
     deps = [
@@ -136,6 +133,9 @@ cc_library(
         "//pw_containers:algorithm",
         "//pw_containers:dynamic_deque",
         "//pw_status",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
     ],
 )
 # LINT.ThenChange(../Android.bp, BUILD.gn, CMakeLists.txt)

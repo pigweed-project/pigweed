@@ -107,10 +107,6 @@ cc_library(
         # TODO: https://pwbug.dev/464024322 - Fix warnings.
         "-Wno-shadow",
     ],
-    implementation_deps = [
-        "//pw_bluetooth_sapphire/host/common",
-        "//pw_unit_test:googletest",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":gatt",
@@ -118,6 +114,10 @@ cc_library(
         "//pw_bluetooth_sapphire/host/att",
         "//pw_bluetooth_sapphire/host/testing:gtest_helpers",
         "//third_party/fuchsia:fit",
+    ],
+    implementation_deps = [
+        "//pw_bluetooth_sapphire/host/common",
+        "//pw_unit_test:googletest",
     ],
 )
 

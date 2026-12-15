@@ -43,7 +43,7 @@ def pwpb_proto_library(*, name, deps, oneof_callbacks = True, **kwargs):
                 Label("//pw_status"),
                 Label("//pw_string:string"),
             ] + ADDITIONAL_PWPB_DEPS,
-            **kwargs
+            **kwargs,
         )
     else:
         _pwpb_legacy_oneof_proto_library(
@@ -59,7 +59,7 @@ def pwpb_proto_library(*, name, deps, oneof_callbacks = True, **kwargs):
                 Label("//pw_status"),
                 Label("//pw_string:string"),
             ] + ADDITIONAL_PWPB_DEPS,
-            **kwargs
+            **kwargs,
         )
 
 _pwpb_proto_compiler_aspect = proto_compiler_aspect(

@@ -66,11 +66,11 @@ pw_facade(
     srcs = ["start_exception_handler.cc"],
     hdrs = ["public/pw_cpu_exception/handler.h"],
     backend = ":handler_backend",
+    strip_include_prefix = "public",
+    deps = [":entry"],
     implementation_deps = [
         "//pw_preprocessor",
     ],
-    strip_include_prefix = "public",
-    deps = [":entry"],
 )
 
 pw_facade(

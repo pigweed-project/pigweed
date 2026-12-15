@@ -67,7 +67,6 @@ cc_library(
     hdrs = [
         "public/pw_grpc/connection.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     local_defines = log_defines,
     strip_include_prefix = "public",
     target_compatible_with = [":enabled"],
@@ -100,6 +99,7 @@ cc_library(
         "//pw_sync:mutex",
         "//pw_sync:thread_notification",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -193,7 +193,6 @@ cc_library(
     hdrs = [
         "pw_grpc_private/hpack.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     local_defines = log_defines,
     tags = ["noclangtidy"],
     deps = [
@@ -206,6 +205,7 @@ cc_library(
         "//pw_string:string",
         "//pw_string:util",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

@@ -56,12 +56,12 @@ def pw_facade(name, srcs = None, backend = None, **kwargs):
         # that exempts a build target's headers from tidying; see
         # https://github.com/erenon/bazel_clang_tidy/pull/76.
         tags = facade_kwargs.pop("tags", []) + ["no-clang-tidy-headers"],
-        **facade_kwargs
+        **facade_kwargs,
     )
 
     kwargs["deps"] = kwargs.get("deps", []) + [backend]
     cc_library(
         name = name,
         srcs = srcs,
-        **kwargs
+        **kwargs,
     )

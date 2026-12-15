@@ -35,7 +35,6 @@ cc_library(
     name = "size_report",
     srcs = ["size_report.cc"],
     hdrs = ["public/pw_allocator/size_report/size_report.h"],
-    implementation_deps = ["//pw_bytes:alignment"],
     strip_include_prefix = "public",
     deps = [
         "//pw_allocator",
@@ -44,6 +43,7 @@ cc_library(
         "//pw_bloat:bloat_this_binary",
         "//pw_bytes",
     ],
+    implementation_deps = ["//pw_bytes:alignment"],
 )
 
 _size_report_deps = [

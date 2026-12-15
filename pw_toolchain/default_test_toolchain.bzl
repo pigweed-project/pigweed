@@ -32,7 +32,7 @@ def pw_default_test_toolchain(*, name = None, **kwargs):
     if bazel_supports.default_test_toolchain_type:
         native.toolchain(
             name = name,
-            **kwargs
+            **kwargs,
         )
     else:
         native.toolchain(

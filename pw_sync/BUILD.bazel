@@ -474,12 +474,12 @@ cc_library(
     name = "lock_testing",
     srcs = ["lock_testing.cc"],
     hdrs = ["public/pw_sync/test/lock_testing.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":virtual_basic_lockable",
         "//pw_chrono:system_clock",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

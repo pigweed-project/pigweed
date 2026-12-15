@@ -31,7 +31,6 @@ cc_library(
         "public_overrides/pw_sync_backend/binary_semaphore_inline.h",
         "public_overrides/pw_sync_backend/binary_semaphore_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides",
@@ -46,6 +45,7 @@ cc_library(
         "//pw_interrupt:context",
         "//pw_sync:binary_semaphore.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -59,7 +59,6 @@ cc_library(
         "public_overrides/pw_sync_backend/counting_semaphore_inline.h",
         "public_overrides/pw_sync_backend/counting_semaphore_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides",
@@ -74,6 +73,7 @@ cc_library(
         "//pw_interrupt:context",
         "//pw_sync:counting_semaphore.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -107,7 +107,6 @@ cc_library(
         "public/pw_sync_threadx/timed_mutex_inline.h",
         "public_overrides/pw_sync_backend/timed_mutex_inline.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides",
@@ -121,6 +120,7 @@ cc_library(
         "//pw_interrupt:context",
         "//pw_sync:timed_mutex.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -134,7 +134,6 @@ cc_library(
         "public_overrides/pw_sync_backend/interrupt_spin_lock_inline.h",
         "public_overrides/pw_sync_backend/interrupt_spin_lock_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides",
@@ -146,6 +145,7 @@ cc_library(
     deps = [
         "//pw_sync:interrupt_spin_lock.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 sphinx_docs_library(

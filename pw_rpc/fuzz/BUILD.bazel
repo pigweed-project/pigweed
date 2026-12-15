@@ -48,16 +48,16 @@ cc_library(
     name = "argparse",
     srcs = ["argparse.cc"],
     hdrs = ["public/pw_rpc/fuzz/argparse.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-        "//pw_string:builder",
-    ],
     strip_include_prefix = "public",
     visibility = [":__subpackages__"],
     deps = [
         "//pw_containers:vector",
         "//pw_status",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
+        "//pw_string:builder",
     ],
 )
 
@@ -74,10 +74,6 @@ cc_library(
     name = "engine",
     srcs = ["engine.cc"],
     hdrs = ["public/pw_rpc/fuzz/engine.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     visibility = [":__subpackages__"],
     deps = [
@@ -97,6 +93,10 @@ cc_library(
         "//pw_sync:mutex",
         "//pw_sync:timed_mutex",
         "//pw_thread:thread",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
     ],
 )
 

@@ -339,5 +339,5 @@ def pw_compile_commands_generator(name, target_patterns = None, deps = None, pla
         platform = str(native.package_relative_label(platform)) if platform else None,
         display_name = display_name,
         tags = kwargs.pop("tags", []) + ["pw_compile_commands_generator"],
-        **kwargs
+        **kwargs,
     )

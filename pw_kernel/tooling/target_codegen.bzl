@@ -118,7 +118,7 @@ def target_codegen(
             "@pigweed//pw_kernel/userspace:userspace_build_enabled": True,
             "//conditions:default": False,
         }),
-        **kwargs
+        **kwargs,
     )
 
     rust_library(
@@ -142,5 +142,5 @@ def target_codegen(
             ],
             "//conditions:default": [],
         }),
-        **kwargs
+        **kwargs,
     )

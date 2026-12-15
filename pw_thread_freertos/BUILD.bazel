@@ -72,7 +72,6 @@ cc_library(
     hdrs = [
         "public/pw_thread_freertos/sleep_inline.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     target_compatible_with = [
         "//pw_build/constraints/rtos:freertos",
@@ -84,6 +83,7 @@ cc_library(
         "//pw_thread:thread",
         "@freertos",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -95,7 +95,6 @@ cc_library(
         "thread_public_overrides/pw_thread_backend/thread_inline.h",
         "thread_public_overrides/pw_thread_backend/thread_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "thread_public_overrides",
     deps = [
         ":freertos_tasktcb",
@@ -104,6 +103,7 @@ cc_library(
         "//pw_thread:thread.facade",
         "@freertos",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -114,12 +114,6 @@ cc_library(
         "public/pw_thread_freertos/options.h",
         "public/pw_thread_freertos/thread_inline.h",
         "public/pw_thread_freertos/thread_native.h",
-    ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_string",
-        # Include standard implementations of FreeRTOS application functions.
-        "//third_party/freertos:support",
     ],
     strip_include_prefix = "public",
     target_compatible_with = [
@@ -134,6 +128,12 @@ cc_library(
         "//pw_span",
         "//pw_sync:binary_semaphore",
         "//pw_toolchain:constexpr_tag",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_string",
+        # Include standard implementations of FreeRTOS application functions.
+        "//third_party/freertos:support",
     ],
 )
 

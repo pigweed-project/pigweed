@@ -59,7 +59,6 @@ cc_library(
         "public/pw_metric/list.h",
         "public/pw_metric/metric.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config",
@@ -71,6 +70,7 @@ cc_library(
         "//pw_tokenizer",
         "//pw_tokenizer:base64",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -112,10 +112,6 @@ cc_library(
         "public/pw_metric/metric_service_nanopb.h",
         "public/pw_metric/nanopb_metric_writer.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_containers:vector",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":metric",
@@ -123,6 +119,10 @@ cc_library(
         ":metric_walker",
         "//pw_containers:intrusive_list",
         "//pw_status",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_containers:vector",
     ],
 )
 
@@ -132,10 +132,6 @@ cc_library(
     hdrs = [
         "public/pw_metric/metric_service_pwpb.h",
         "public/pw_metric/pwpb_metric_writer.h",
-    ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_containers:vector",
     ],
     includes = [
         "metric_proto_cc.pwpb.pb/pw_metric",
@@ -154,6 +150,10 @@ cc_library(
         "//pw_rpc/raw:server_api",
         "//pw_span",
         "//pw_status",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_containers:vector",
     ],
 )
 

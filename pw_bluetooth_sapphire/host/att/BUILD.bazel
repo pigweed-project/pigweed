@@ -63,10 +63,6 @@ cc_library(
         "public/pw_bluetooth_sapphire/internal/host/att/permissions.h",
         "public/pw_bluetooth_sapphire/internal/host/att/write_queue.h",
     ],
-    implementation_deps = [
-        "//pw_preprocessor",
-        "//pw_string",
-    ],
     strip_include_prefix = "public",
     tags = ["noclangtidy"],
     deps = [
@@ -77,6 +73,10 @@ cc_library(
         "//pw_bluetooth_sapphire/host/sm:definitions",
         "//pw_function",
         "//third_party/fuchsia:fit",
+    ],
+    implementation_deps = [
+        "//pw_preprocessor",
+        "//pw_string",
     ],
 )
 

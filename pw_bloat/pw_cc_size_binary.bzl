@@ -40,7 +40,7 @@ def pw_cc_size_binary(
             Label("//pw_toolchain/host_clang:asan_enabled"): ["@platforms//:incompatible"],
             "//conditions:default": [],
         }),
-        **cc_binary_kwargs
+        **cc_binary_kwargs,
     )
 
     _pw_platform_size_binary(

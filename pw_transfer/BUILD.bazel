@@ -79,7 +79,6 @@ cc_library(
         "public/pw_transfer/rate_estimate.h",
         "public/pw_transfer/transfer_thread.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config",
@@ -105,6 +104,7 @@ cc_library(
         "//pw_thread:thread_core",
         "//pw_varint",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -115,7 +115,6 @@ cc_library(
     hdrs = [
         "public/pw_transfer/transfer.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":core",
@@ -127,6 +126,7 @@ cc_library(
         "//pw_status",
         "//pw_stream",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -179,11 +179,11 @@ cc_library(
     srcs = [
         "pw_transfer_private/chunk_testing.h",
     ],
-    implementation_deps = ["//pw_containers:vector"],
     deps = [
         ":core",
         "//pw_unit_test",
     ],
+    implementation_deps = ["//pw_containers:vector"],
 )
 
 pw_cc_test(

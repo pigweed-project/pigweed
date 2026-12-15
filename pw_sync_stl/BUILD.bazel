@@ -29,7 +29,6 @@ cc_library(
         "public_overrides/pw_sync_backend/binary_semaphore_inline.h",
         "public_overrides/pw_sync_backend/binary_semaphore_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public_overrides",
     tags = ["noclangtidy"],
     target_compatible_with = incompatible_with_mcu(),
@@ -38,6 +37,7 @@ cc_library(
         "//pw_chrono:system_clock",
         "//pw_sync:binary_semaphore.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -65,7 +65,6 @@ cc_library(
         "public_overrides/pw_sync_backend/counting_semaphore_inline.h",
         "public_overrides/pw_sync_backend/counting_semaphore_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public_overrides",
     tags = ["noclangtidy"],
     target_compatible_with = incompatible_with_mcu(),
@@ -74,6 +73,7 @@ cc_library(
         "//pw_chrono:system_clock",
         "//pw_sync:counting_semaphore.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -99,7 +99,6 @@ cc_library(
         "public_overrides/pw_sync_backend/mutex_inline.h",
         "public_overrides/pw_sync_backend/mutex_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public_overrides",
     tags = ["noclangtidy"],
     target_compatible_with = incompatible_with_mcu(),
@@ -107,6 +106,7 @@ cc_library(
         ":mutex_private",
         "//pw_sync:mutex.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

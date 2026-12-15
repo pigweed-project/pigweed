@@ -126,9 +126,6 @@ cc_library(
         "public/pw_bluetooth_sapphire/internal/host/gap/secure_simple_pairing_state.h",
         "public/pw_bluetooth_sapphire/internal/host/gap/types.h",
     ],
-    implementation_deps = [
-        "//pw_string:utf_codecs",
-    ],
     strip_include_prefix = "public",
     tags = ["noclangtidy"],
     deps = [
@@ -149,6 +146,9 @@ cc_library(
         "//pw_function",
         "//third_party/fuchsia:fit",
     ],
+    implementation_deps = [
+        "//pw_string:utf_codecs",
+    ],
 )
 
 cc_library(
@@ -166,9 +166,6 @@ cc_library(
         # TODO: https://pwbug.dev/464024322 - Fix warnings.
         "-Wno-shadow",
     ],
-    implementation_deps = [
-        "//pw_unit_test:pw_unit_test.facade",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":definitions",
@@ -177,6 +174,9 @@ cc_library(
         "//pw_bluetooth_sapphire/host/hci:testing",
         "//pw_bluetooth_sapphire/host/l2cap",
         "//pw_bluetooth_sapphire/host/l2cap:testing",
+    ],
+    implementation_deps = [
+        "//pw_unit_test:pw_unit_test.facade",
     ],
 )
 

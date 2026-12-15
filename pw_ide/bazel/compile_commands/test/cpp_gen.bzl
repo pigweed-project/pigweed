@@ -30,5 +30,5 @@ def cpp_gen(name, **kwargs):
         srcs = [name + ".cc"],
         hdrs = [name + ".h"],
         includes = ["."],
-        **kwargs
+        **kwargs,
     )

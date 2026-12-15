@@ -70,13 +70,13 @@ cc_library(
         "public_overrides/counting_semaphore/pw_sync_backend/counting_semaphore_inline.h",
         "public_overrides/counting_semaphore/pw_sync_backend/counting_semaphore_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public_overrides/counting_semaphore",
     target_compatible_with = ["@zephyr//constraints:zephyr_autoconf_force_included"],
     deps = [
         ":counting_semaphore_private",
         "@zephyr",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -187,13 +187,13 @@ cc_library(
     hdrs = [
         "public_overrides/timed_mutex/pw_sync_backend/timed_mutex_inline.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public_overrides/timed_mutex",
     target_compatible_with = ["@zephyr//constraints:zephyr_autoconf_force_included"],
     deps = [
         ":timed_mutex_private",
         "@zephyr",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

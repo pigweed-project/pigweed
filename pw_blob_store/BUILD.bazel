@@ -33,7 +33,6 @@ cc_library(
         "public/pw_blob_store/blob_store.h",
         "public/pw_blob_store/internal/metadata_format.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         "//pw_assert:assert",
@@ -47,6 +46,7 @@ cc_library(
         "//pw_stream",
         "//pw_sync:borrow",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -56,7 +56,6 @@ cc_library(
     features = [
         "-ctad_warnings",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":pw_blob_store",
@@ -65,6 +64,7 @@ cc_library(
         "//pw_status",
         "//pw_sync:mutex",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

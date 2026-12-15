@@ -58,8 +58,8 @@ cc_library(
 # Coverage of a library that has deps, but no headers/includes/srcs.
 cc_library(
     name = "shim_library",
-    implementation_deps = [":basic_library_virtual_includes"],
     tags = ["manual"],
+    implementation_deps = [":basic_library_virtual_includes"],
 )
 
 # Coverage of a library that is header-only and at the end of a chain of header-only targets.

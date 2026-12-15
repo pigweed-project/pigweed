@@ -31,10 +31,6 @@ cc_library(
     hdrs = [
         "public/pw_ring_buffer/prefixed_entry_ring_buffer.h",
     ],
-    implementation_deps = [
-        "//pw_assert:assert",
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "public",
     deps = [
         "//pw_assert:check",
@@ -44,6 +40,10 @@ cc_library(
         "//pw_span",
         "//pw_status",
         "//pw_varint",
+    ],
+    implementation_deps = [
+        "//pw_assert:assert",
+        "//pw_assert:check",
     ],
 )
 

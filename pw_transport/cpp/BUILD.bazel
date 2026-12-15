@@ -59,6 +59,14 @@ cc_library(
     name = "forwarding_socket",
     srcs = ["forwarding_socket.cc"],
     hdrs = ["public/pw_transport/forwarding_socket.h"],
+    strip_include_prefix = "public",
+    deps = [
+        ":socket",
+        "//pw_allocator",
+        "//pw_result",
+        "//pw_sync:interrupt_spin_lock",
+        "//pw_sync:lock_annotations",
+    ],
     implementation_deps = [
         "//pw_assert:assert",
         "//pw_assert:check",
@@ -67,14 +75,6 @@ cc_library(
         "//pw_containers:queue",
         "//pw_intrusive_ptr",
         "//pw_status",
-    ],
-    strip_include_prefix = "public",
-    deps = [
-        ":socket",
-        "//pw_allocator",
-        "//pw_result",
-        "//pw_sync:interrupt_spin_lock",
-        "//pw_sync:lock_annotations",
     ],
 )
 

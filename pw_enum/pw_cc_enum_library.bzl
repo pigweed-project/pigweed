@@ -331,7 +331,7 @@ def pw_cc_enum_library(
             deps = deps,
             strip_include_prefix = strip_include_prefix,
             visibility = visibility,
-            **kwargs
+            **kwargs,
         )
         return
 
@@ -342,7 +342,7 @@ def pw_cc_enum_library(
             enums = enums,
             deps = deps,
             visibility = visibility,
-            **wrapper_kwargs
+            **wrapper_kwargs,
         )
         return
 
@@ -351,7 +351,7 @@ def pw_cc_enum_library(
         name = name + ".enums",
         enums = enums,
         visibility = ["//visibility:private"],
-        **wrapper_kwargs
+        **wrapper_kwargs,
     )
     enum_deps = [":" + name + ".enums"]
 
@@ -364,7 +364,7 @@ def pw_cc_enum_library(
             deps = enum_deps + deps,
             strip_include_prefix = strip_include_prefix,
             visibility = ["//visibility:private"],
-            **kwargs
+            **kwargs,
         )
     else:
         cc_library(
@@ -374,7 +374,7 @@ def pw_cc_enum_library(
             strip_include_prefix = strip_include_prefix,
             deps = enum_deps + deps,
             visibility = ["//visibility:private"],
-            **kwargs
+            **kwargs,
         )
 
     _pw_cc_enum_merge(
@@ -382,7 +382,7 @@ def pw_cc_enum_library(
         enums = enums,
         deps = [":" + name + ".lib"],
         visibility = visibility,
-        **wrapper_kwargs
+        **wrapper_kwargs,
     )
 
 def _header_enum_library(
@@ -442,5 +442,5 @@ def _header_enum_library(
             "//pw_tokenizer",
         ] + _with_pw_status(deps),
         visibility = visibility,
-        **kwargs
+        **kwargs,
     )

@@ -98,11 +98,6 @@ cc_library(
         "public/pw_async2/try.h",
         "public/pw_async2/waker.h",
     ],
-    implementation_deps = [
-        ":yield",
-        "//pw_assert:check",
-        "//pw_thread:sleep",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":internal",
@@ -127,6 +122,11 @@ cc_library(
         "//pw_sync:lock_annotations",
         "//pw_tokenizer",
         "//third_party/fuchsia:stdcompat",
+    ],
+    implementation_deps = [
+        ":yield",
+        "//pw_assert:check",
+        "//pw_thread:sleep",
     ],
 )
 
@@ -248,7 +248,6 @@ cc_library(
     hdrs = [
         "public/pw_async2/dispatcher_for_test.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":dispatcher_for_test_backend",
@@ -257,6 +256,7 @@ cc_library(
         "//pw_assert:assert",
         "//pw_sync:lock_annotations",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -293,16 +293,16 @@ cc_library(
     name = "epoll_dispatcher",
     srcs = ["epoll_dispatcher.cc"],
     hdrs = ["public/pw_async2/epoll_dispatcher.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
         ":pw_async2",
         "//pw_assert:assert",
         "//pw_status",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
     ],
 )
 
@@ -657,11 +657,6 @@ cc_library(
         "public/pw_async2/coro.h",
         "public/pw_async2/coro_task.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_bytes:alignment",
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     target_compatible_with = minimum_cxx_20(),
     deps = [
@@ -673,6 +668,11 @@ cc_library(
         "//pw_preprocessor",
         "//pw_result",
         "//pw_status",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_bytes:alignment",
+        "//pw_log",
     ],
 )
 
@@ -756,7 +756,6 @@ cc_library(
     hdrs = [
         "public/pw_async2/time_provider.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":pw_async2",
@@ -768,6 +767,7 @@ cc_library(
         "//pw_sync:interrupt_spin_lock",
         "//pw_sync:lock_annotations",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -778,15 +778,15 @@ cc_library(
     hdrs = [
         "public/pw_async2/system_time_provider.h",
     ],
-    implementation_deps = [
-        "//pw_chrono:system_timer",
-        "//pw_memory:no_destructor",
-        "//pw_sync:lock_annotations",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":time_provider",
         "//pw_chrono:system_clock",
+    ],
+    implementation_deps = [
+        "//pw_chrono:system_timer",
+        "//pw_memory:no_destructor",
+        "//pw_sync:lock_annotations",
     ],
 )
 
@@ -941,7 +941,6 @@ cc_library(
     name = "channel",
     srcs = ["channel.cc"],
     hdrs = ["public/pw_async2/channel.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":callback_task",
@@ -959,6 +958,7 @@ cc_library(
         "//pw_sync:timed_thread_notification",
         "//third_party/fuchsia:stdcompat",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

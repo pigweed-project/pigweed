@@ -28,6 +28,10 @@ cc_library(
     name = "size_report",
     srcs = ["size_report.cc"],
     hdrs = ["public/pw_async2/size_report/size_report.h"],
+    strip_include_prefix = "public",
+    deps = [
+        "//pw_allocator",
+    ],
     implementation_deps = [
         "//pw_allocator:first_fit",
         "//pw_bloat:bloat_this_binary",
@@ -37,25 +41,21 @@ cc_library(
         "//pw_sync:mutex",
         "//pw_sync:thread_notification",
     ],
-    strip_include_prefix = "public",
-    deps = [
-        "//pw_allocator",
-    ],
 )
 
 cc_library(
     name = "async2_baseline",
     srcs = ["async2_baseline.cc"],
     hdrs = ["public/pw_async2/size_report/async2_baseline.h"],
-    implementation_deps = [
-        ":size_report",
-        "//pw_bloat:bloat_this_binary",
-        "//pw_preprocessor",
-    ],
     strip_include_prefix = "public",
     deps = [
         "//pw_async2",
         "//pw_async2:basic_dispatcher",
+    ],
+    implementation_deps = [
+        ":size_report",
+        "//pw_bloat:bloat_this_binary",
+        "//pw_preprocessor",
     ],
 )
 
@@ -63,6 +63,7 @@ cc_library(
     name = "async2_coro_baseline",
     srcs = ["async2_coro_baseline.cc"],
     hdrs = ["public/pw_async2/size_report/async2_coro_baseline.h"],
+    strip_include_prefix = "public",
     implementation_deps = [
         ":async2_baseline",
         ":size_report",
@@ -73,7 +74,6 @@ cc_library(
         "//pw_preprocessor",
         "//pw_status",
     ],
-    strip_include_prefix = "public",
 )
 
 pw_cc_size_binary(

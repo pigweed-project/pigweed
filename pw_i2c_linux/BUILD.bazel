@@ -33,7 +33,6 @@ cc_library(
     hdrs = [
         "public/pw_i2c_linux/initiator.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
@@ -46,6 +45,7 @@ cc_library(
         "//pw_sync:lock_annotations",
         "//pw_sync:timed_mutex",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

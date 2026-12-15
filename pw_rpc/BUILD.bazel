@@ -91,12 +91,12 @@ cc_library(
     name = "benchmark",
     srcs = ["benchmark.cc"],
     hdrs = ["public/pw_rpc/benchmark.h"],
-    implementation_deps = [":pw_rpc"],
     strip_include_prefix = "public",
     deps = [
         ":benchmark_pwpb",
         ":benchmark_raw_rpc",
     ],
+    implementation_deps = [":pw_rpc"],
 )
 
 pw_cc_test(
@@ -225,8 +225,6 @@ cc_library(
         ":use_global_mutex_false": ["PW_RPC_USE_GLOBAL_MUTEX=0"],
         ":use_global_mutex_true": ["PW_RPC_USE_GLOBAL_MUTEX=1"],
     }),
-    # LINT.ThenChange(//pw_rpc/public/pw_rpc/internal/config.h)
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config_override",
@@ -252,6 +250,8 @@ cc_library(
         ":use_global_mutex_false": ["//pw_sync:no_lock"],
         ":use_global_mutex_true": ["//pw_sync:mutex"],
     }),
+    # LINT.ThenChange(//pw_rpc/public/pw_rpc/internal/config.h)
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -260,10 +260,6 @@ cc_library(
     hdrs = [
         "public/pw_rpc/internal/rpc2_adapter.h",
         "public/pw_rpc/rpc2_adapter.h",
-    ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
     ],
     strip_include_prefix = "public",
     # The adapter uses the server from multiple threads.
@@ -289,6 +285,10 @@ cc_library(
         "//pw_sync:thread_notification",
         "//pw_thread:options",
         "//pw_thread:thread",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
     ],
 )
 
@@ -475,11 +475,6 @@ cc_library(
     hdrs = [
         "public/pw_rpc/internal/fake_channel_output.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-        "//pw_result",
-    ],
     strip_include_prefix = "public",
     visibility = [":__subpackages__"],
     deps = [
@@ -489,6 +484,11 @@ cc_library(
         "//pw_containers:vector",
         "//pw_function",
         "//pw_sync:lock_annotations",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
+        "//pw_result",
     ],
 )
 
@@ -545,10 +545,6 @@ cc_library(
         "public/pw_rpc/integration_test_socket_client.h",
         "public/pw_rpc/integration_testing.h",
     ],
-    implementation_deps = [
-        "//pw_log",
-        "//pw_unit_test:logging",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":pw_rpc",
@@ -560,6 +556,10 @@ cc_library(
         "//pw_status",
         "//pw_stream:socket_stream",
         "//pw_unit_test",
+    ],
+    implementation_deps = [
+        "//pw_log",
+        "//pw_unit_test:logging",
     ],
 )
 

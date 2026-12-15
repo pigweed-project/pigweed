@@ -75,5 +75,5 @@ def rust_binary_no_panics_test(name, binary, **kwargs):
     _rust_binary_no_panics_test(
         name = name,
         binary = binary,
-        **kwargs
+        **kwargs,
     )

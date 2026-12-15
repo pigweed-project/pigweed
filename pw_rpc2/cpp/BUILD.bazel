@@ -88,10 +88,6 @@ pw_cc_enum_library(
     name = "packet",
     srcs = ["packet.cc"],
     enum_headers = ["public/pw_rpc2/internal/packet.h"],
-    implementation_deps = [
-        ":config",
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":packet_type",
@@ -101,6 +97,10 @@ pw_cc_enum_library(
         "//pw_bytes",
         "//pw_enum",
         "//pw_preprocessor",
+    ],
+    implementation_deps = [
+        ":config",
+        "//pw_log",
     ],
 )
 
@@ -151,7 +151,6 @@ cc_library(
     hdrs = [
         "public/pw_rpc2/internal/pwpb_serialize.h",
     ],
-    implementation_deps = ["//pw_stream"],
     strip_include_prefix = "public",
     visibility = ["//visibility:public"],
     deps = [
@@ -162,6 +161,7 @@ cc_library(
         "//pw_span",
         "//pw_status",
     ],
+    implementation_deps = ["//pw_stream"],
 )
 
 pw_cc_test(
@@ -228,11 +228,6 @@ pw_cc_enum_library(
         "public/pw_rpc2/writer.h",
     ],
     enums = ["//pw_rpc2:rpc_code"],
-    implementation_deps = [
-        ":config",
-        "//pw_enum",
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     visibility = ["//visibility:public"],
     deps = _CORO_DEPS + [
@@ -265,6 +260,11 @@ pw_cc_enum_library(
         "//pw_sync:lock_annotations",
         "//pw_transport/cpp:socket",
         "//third_party/fuchsia:stdcompat",
+    ],
+    implementation_deps = [
+        ":config",
+        "//pw_enum",
+        "//pw_log",
     ],
 )
 

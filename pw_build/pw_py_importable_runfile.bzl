@@ -173,7 +173,7 @@ def pw_py_importable_runfile(*, name, src = None, executable = False, import_loc
         import_location = import_location,
         import_dir = _virtual_import_dir,
         module_name = native.module_name(),
-        **kwargs
+        **kwargs,
     )
     py_library(
         name = name,
@@ -184,5 +184,5 @@ def pw_py_importable_runfile(*, name, src = None, executable = False, import_loc
             Label("//pw_build/py:python_runfiles"),
             Label("@rules_python//python/runfiles"),
         ],
-        **kwargs
+        **kwargs,
     )

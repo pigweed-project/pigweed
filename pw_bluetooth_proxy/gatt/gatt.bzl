@@ -57,7 +57,7 @@ def pw_bluetooth_proxy_gatt_library(name, versioned_deps, **kwargs):
             "//pw_span:cast",
         ] + versioned_deps,
         # LINT.ThenChange(Android.bp, BUILD.gn, CMakeLists.txt)
-        **kwargs
+        **kwargs,
     )
 
 def pw_bluetooth_proxy_gatt_test(name, versioned_deps, **kwargs):
@@ -89,5 +89,5 @@ def pw_bluetooth_proxy_gatt_test(name, versioned_deps, **kwargs):
             "//pw_thread:thread",
         ] + versioned_deps,
         # LINT.ThenChange(BUILD.gn, CMakeLists.txt)
-        **kwargs
+        **kwargs,
     )

@@ -34,13 +34,13 @@ cc_library(
     hdrs = [
         "public/pw_allocator/benchmarks/measurements.h",
     ],
-    implementation_deps = ["//pw_assert:assert"],
     strip_include_prefix = "public",
     deps = [
         "//pw_chrono:system_clock",
         "//pw_containers:intrusive_map",
         "//pw_metric:metric",
     ],
+    implementation_deps = ["//pw_assert:assert"],
 )
 
 cc_library(
@@ -52,10 +52,6 @@ cc_library(
     hdrs = [
         "public/pw_allocator/benchmarks/benchmark.h",
         "public/pw_allocator/benchmarks/config.h",
-    ],
-    implementation_deps = [
-        "//pw_assert:assert",
-        "//pw_assert:check",
     ],
     strip_include_prefix = "public",
     target_compatible_with = select({
@@ -70,6 +66,10 @@ cc_library(
         "//pw_allocator:test_harness",
         "//pw_chrono:system_clock",
         "//pw_metric:metric",
+    ],
+    implementation_deps = [
+        "//pw_assert:assert",
+        "//pw_assert:check",
     ],
 )
 

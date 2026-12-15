@@ -72,12 +72,6 @@ cc_library(
         "public/pw_trace_tokenized/trace_tokenized.h",
         "public_overrides/pw_trace_backend/trace_backend.h",
     ],
-    implementation_deps = [
-        ":lock",
-        ":trace_time",
-        "//pw_trace:facade",
-        "//pw_varint",
-    ],
     includes = [
         "public",
         "public_overrides",
@@ -88,6 +82,12 @@ cc_library(
         "//pw_span",
         "//pw_status",
         "//pw_tokenizer",
+    ],
+    implementation_deps = [
+        ":lock",
+        ":trace_time",
+        "//pw_trace:facade",
+        "//pw_varint",
     ],
 )
 
@@ -156,15 +156,15 @@ cc_library(
     hdrs = [
         "public/pw_trace_tokenized/base_trace_service.h",
     ],
-    implementation_deps = [
-        ":buffer",
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":pw_trace_tokenized",
         "//pw_status",
         "//pw_stream",
+    ],
+    implementation_deps = [
+        ":buffer",
+        "//pw_log",
     ],
 )
 
@@ -191,14 +191,14 @@ cc_library(
     hdrs = [
         "public/pw_trace_tokenized/trace_rpc_service_nanopb.h",
     ],
+    strip_include_prefix = "public",
+    deps = [
+        ":protos_nanopb_rpc",
+    ],
     implementation_deps = [
         ":buffer",
         ":pw_trace_tokenized",
         "//pw_log",
-    ],
-    strip_include_prefix = "public",
-    deps = [
-        ":protos_nanopb_rpc",
     ],
 )
 
@@ -210,10 +210,6 @@ cc_library(
     hdrs = [
         "public/pw_trace_tokenized/trace_buffer.h",
     ],
-    implementation_deps = [
-        ":pw_trace_tokenized",
-        "//pw_span",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":config",
@@ -221,6 +217,10 @@ cc_library(
         "//pw_containers:algorithm",
         "//pw_containers:inline_var_len_entry_queue",
         "//pw_status",
+    ],
+    implementation_deps = [
+        ":pw_trace_tokenized",
+        "//pw_span",
     ],
 )
 
@@ -232,6 +232,8 @@ cc_library(
     hdrs = [
         "public/pw_trace_tokenized/trace_buffer_log.h",
     ],
+    strip_include_prefix = "public",
+    deps = ["//pw_status"],
     implementation_deps = [
         ":buffer",
         ":config",
@@ -241,8 +243,6 @@ cc_library(
         "//pw_string",
         "//pw_trace",
     ],
-    strip_include_prefix = "public",
-    deps = ["//pw_status"],
 )
 
 cc_library(
@@ -358,17 +358,17 @@ cc_library(
     hdrs = [
         "public/pw_trace_tokenized/transfer_handler.h",
     ],
+    strip_include_prefix = "public",
+    deps = [
+        ":config",
+        "//pw_transfer",
+    ],
     implementation_deps = [
         ":buffer",
         "//pw_assert:check",
         "//pw_containers:inline_var_len_entry_queue",
         "//pw_containers:var_len_entry_queue",
         "//pw_log",
-    ],
-    strip_include_prefix = "public",
-    deps = [
-        ":config",
-        "//pw_transfer",
     ],
 )
 

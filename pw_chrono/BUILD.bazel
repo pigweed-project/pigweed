@@ -63,10 +63,6 @@ pw_facade(
         "public/pw_chrono/system_clock.h",
     ],
     backend = ":system_clock_backend",
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_numeric:checked_arithmetic",
-    ],
     strip_include_prefix = "public",
     tags = ["noclangtidy"],
     deps = [
@@ -76,6 +72,10 @@ pw_facade(
         "//pw_numeric:checked_arithmetic",
         "//pw_numeric:saturating_arithmetic",
         "//pw_preprocessor",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_numeric:checked_arithmetic",
     ],
 )
 

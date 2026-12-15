@@ -85,7 +85,7 @@ def pw_rust_test(name, srcs, deps = None, **kwargs):
             "@pigweed//pw_toolchain/host_clang:ubsan_enabled": ["@platforms//:incompatible"],
             "//conditions:default": [],
         }),
-        **kwargs
+        **kwargs,
     )
 
     # Device: Rust library (named $name.lib to match pw_test convention)

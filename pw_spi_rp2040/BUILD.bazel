@@ -29,7 +29,6 @@ cc_library(
     hdrs = [
         "public/pw_spi_rp2040/initiator.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         "//pw_log",
@@ -39,6 +38,7 @@ cc_library(
         "@pico-sdk//src/rp2_common/hardware_spi",
         "@pico-sdk//src/rp2_common/pico_stdlib",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

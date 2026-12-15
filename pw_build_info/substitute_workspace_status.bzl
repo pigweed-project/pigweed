@@ -27,5 +27,5 @@ def pw_substitute_workspace_status(name, src, out, **kwargs):
               " $< $@",
         stamp = True,
         tools = [str(Label("//pw_build_info:substitute_workspace_status_tool"))],
-        **kwargs
+        **kwargs,
     )

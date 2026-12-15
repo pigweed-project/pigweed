@@ -27,7 +27,6 @@ cc_library(
     hdrs = [
         "metrics.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = ["."],
     deps = [
         "//pw_bytes",
@@ -35,6 +34,7 @@ cc_library(
         "//pw_status",
         "//pw_string",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

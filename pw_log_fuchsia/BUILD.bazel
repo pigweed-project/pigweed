@@ -45,7 +45,6 @@ cc_library(
     srcs = [
         "log_fuchsia.cc",
     ],
-    implementation_deps = ["//pw_assert:check"],
     target_compatible_with = ["@platforms//os:fuchsia"],
     deps = [
         ":pw_log_fuchsia",
@@ -58,6 +57,7 @@ cc_library(
         "@pigweed//pw_preprocessor",
         "@pigweed//pw_string:builder",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 # This library should be used for drivers.

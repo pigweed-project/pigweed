@@ -33,7 +33,6 @@ cc_library(
         "public/pw_multisink/config.h",
         "public/pw_multisink/multisink.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config_override",
@@ -48,6 +47,7 @@ cc_library(
         "//pw_sync:mutex",
         "//pw_varint",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 label_flag(
@@ -98,7 +98,6 @@ cc_library(
     srcs = [
         "multisink_threaded_test.cc",
     ],
-    implementation_deps = ["//pw_containers:vector"],
     deps = [
         ":pw_multisink",
         ":test_thread",
@@ -108,6 +107,7 @@ cc_library(
         "//pw_thread:yield",
         "//pw_unit_test",
     ],
+    implementation_deps = ["//pw_containers:vector"],
 )
 
 cc_library(

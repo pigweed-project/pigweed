@@ -30,10 +30,6 @@ cc_library(
     name = "uart_nonblocking",
     srcs = ["uart_nonblocking.cc"],
     hdrs = ["public/pw_uart_mcuxpresso/uart_nonblocking.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-    ],
     local_defines = log_defines,
     strip_include_prefix = "public",
     target_compatible_with = [
@@ -49,13 +45,16 @@ cc_library(
         "//pw_uart:uart_non_blocking",
         "//targets:mcuxpresso_sdk",
     ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
+    ],
 )
 
 cc_library(
     name = "dma_uart",
     srcs = ["dma_uart.cc"],
     hdrs = ["public/pw_uart_mcuxpresso/dma_uart.h"],
-    implementation_deps = ["//pw_assert:check"],
     local_defines = log_defines,
     strip_include_prefix = "public",
     target_compatible_with = [
@@ -73,6 +72,7 @@ cc_library(
         "//pw_uart:uart",
         "//targets:mcuxpresso_sdk",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(
@@ -88,10 +88,6 @@ cc_library(
     name = "dma_uart_nonblocking",
     srcs = ["dma_uart_nonblocking.cc"],
     hdrs = ["public/pw_uart_mcuxpresso/dma_uart_nonblocking.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-    ],
     local_defines = log_defines,
     strip_include_prefix = "public",
     target_compatible_with = [
@@ -107,6 +103,10 @@ cc_library(
         "//pw_sync:lock_annotations",
         "//pw_uart:uart_non_blocking",
         "//targets:mcuxpresso_sdk",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
     ],
 )
 
@@ -138,18 +138,18 @@ cc_library(
         "test_mocks/fsl_usart_dma.h",
         "test_mocks/mocks.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_containers:vector",
-        "//pw_sync:lock_annotations",
-        "//pw_sync:mutex",
-    ],
     strip_include_prefix = "test_mocks",
     target_compatible_with = incompatible_with_mcu(),
     visibility = ["//visibility:private"],
     deps = [
         "//pw_bytes",
         "//pw_sync:thread_notification",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_containers:vector",
+        "//pw_sync:lock_annotations",
+        "//pw_sync:mutex",
     ],
 )
 
@@ -159,10 +159,6 @@ cc_library(
     testonly = True,
     srcs = ["uart_nonblocking.cc"],
     hdrs = ["public/pw_uart_mcuxpresso/uart_nonblocking.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-    ],
     local_defines = log_defines,
     strip_include_prefix = "public",
     target_compatible_with = incompatible_with_mcu(),
@@ -176,6 +172,10 @@ cc_library(
         "//pw_sync:interrupt_spin_lock",
         "//pw_sync:lock_annotations",
         "//pw_uart:uart_non_blocking",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
     ],
 )
 
@@ -202,7 +202,6 @@ cc_library(
     testonly = True,
     srcs = ["dma_uart.cc"],
     hdrs = ["public/pw_uart_mcuxpresso/dma_uart.h"],
-    implementation_deps = ["//pw_assert:check"],
     local_defines = log_defines,
     strip_include_prefix = "public",
     target_compatible_with = incompatible_with_mcu(),
@@ -219,6 +218,7 @@ cc_library(
         "//pw_sync:timed_thread_notification",
         "//pw_uart:uart",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(
@@ -247,10 +247,6 @@ cc_library(
     testonly = True,
     srcs = ["dma_uart_nonblocking.cc"],
     hdrs = ["public/pw_uart_mcuxpresso/dma_uart_nonblocking.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-    ],
     local_defines = log_defines,
     strip_include_prefix = "public",
     target_compatible_with = incompatible_with_mcu(),
@@ -265,6 +261,10 @@ cc_library(
         "//pw_sync:interrupt_spin_lock",
         "//pw_sync:lock_annotations",
         "//pw_uart:uart_non_blocking",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
     ],
 )
 

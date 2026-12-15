@@ -31,7 +31,7 @@ def raw_rpc2_proto_library(*, name, deps, **kwargs):
         deps = [
             Label("//pw_rpc2/cpp"),
         ],
-        **kwargs
+        **kwargs,
     )
 
 _pw_raw_rpc2_proto_compiler_aspect = proto_compiler_aspect(

@@ -73,7 +73,6 @@ cc_library(
     hdrs = [
         "public/pw_uart/blocking_adapter.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":uart",
@@ -82,6 +81,7 @@ cc_library(
         "//pw_status",
         "//pw_sync:timed_thread_notification",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

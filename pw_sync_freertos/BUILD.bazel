@@ -31,7 +31,6 @@ cc_library(
         "public_overrides/binary_semaphore/pw_sync_backend/binary_semaphore_inline.h",
         "public_overrides/binary_semaphore/pw_sync_backend/binary_semaphore_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides/binary_semaphore",
@@ -46,6 +45,7 @@ cc_library(
         "//pw_sync:binary_semaphore.facade",
         "@freertos",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -82,7 +82,6 @@ cc_library(
         "public_overrides/counting_semaphore/pw_sync_backend/counting_semaphore_inline.h",
         "public_overrides/counting_semaphore/pw_sync_backend/counting_semaphore_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides/counting_semaphore",
@@ -105,6 +104,7 @@ cc_library(
         "//pw_sync:counting_semaphore.facade",
         "@freertos",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -142,7 +142,6 @@ cc_library(
         "public_overrides/thread_notification/pw_sync_backend/thread_notification_inline.h",
         "public_overrides/thread_notification/pw_sync_backend/thread_notification_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides/thread_notification",
@@ -160,6 +159,7 @@ cc_library(
         "//pw_sync:thread_notification.facade",
         "@freertos",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -171,7 +171,6 @@ cc_library(
         "public/pw_sync_freertos/timed_thread_notification_inline.h",
         "public_overrides/timed_thread_notification/pw_sync_backend/timed_thread_notification_inline.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides/timed_thread_notification",
@@ -185,6 +184,7 @@ cc_library(
         "//pw_sync:timed_thread_notification.facade",
         "@freertos",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -196,7 +196,6 @@ cc_library(
         "public/pw_sync_freertos/timed_mutex_inline.h",
         "public_overrides/timed_mutex/pw_sync_backend/timed_mutex_inline.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides/timed_mutex",
@@ -211,6 +210,7 @@ cc_library(
         "//pw_sync:timed_mutex.facade",
         "@freertos",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -221,7 +221,6 @@ cc_library(
         "public_overrides/interrupt_spin_lock/pw_sync_backend/interrupt_spin_lock_inline.h",
         "public_overrides/interrupt_spin_lock/pw_sync_backend/interrupt_spin_lock_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides/interrupt_spin_lock",
@@ -236,6 +235,7 @@ cc_library(
         "//pw_sync:interrupt_spin_lock.facade",
         "@freertos",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 # TODO: b/228998350 - Figure out how to conditionally enable this test like GN

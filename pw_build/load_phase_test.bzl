@@ -53,15 +53,15 @@ def build_comparison_case_rule(attr_type):
     }
 
 bool_comparison = rule(
-    **build_comparison_case_rule(attr.bool())
+    **build_comparison_case_rule(attr.bool()),
 )
 
 string_comparison = rule(
-    **build_comparison_case_rule(attr.string())
+    **build_comparison_case_rule(attr.string()),
 )
 
 string_list_comparison = rule(
-    **build_comparison_case_rule(attr.string_list())
+    **build_comparison_case_rule(attr.string_list()),
 )
 
 # Collect into a single struct to make it easier to load in a BUILD file.
@@ -96,7 +96,7 @@ def pw_load_phase_test(comparison_type):
             tags = tags + ["manual"],
             target_compatible_with = incompatible_with_mcu(),
             testonly = True,
-            **rule_kwargs
+            **rule_kwargs,
         )
 
         _load_phase_test(
@@ -104,7 +104,7 @@ def pw_load_phase_test(comparison_type):
             target_under_test = name + ".case",
             tags = tags,
             target_compatible_with = incompatible_with_mcu(),
-            **rule_kwargs
+            **rule_kwargs,
         )
 
     return comparison_test

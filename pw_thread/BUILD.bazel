@@ -104,13 +104,13 @@ pw_facade(
         "public/pw_thread/sleep.h",
     ],
     backend = ":sleep_backend",
-    implementation_deps = [
-        ":thread",
-    ],
     strip_include_prefix = "public",
     deps = [
         "//pw_chrono:system_clock",
         "//pw_preprocessor",
+    ],
+    implementation_deps = [
+        ":thread",
     ],
 )
 
@@ -196,7 +196,6 @@ cc_library(
         "thread_snapshot_service.cc",
     ],
     hdrs = ["public/pw_thread/thread_snapshot_service.h"],
-    implementation_deps = ["//pw_containers:vector"],
     strip_include_prefix = "public",
     tags = ["noclangtidy"],
     deps = [
@@ -213,6 +212,7 @@ cc_library(
         # TODO(amontanez): This should depend on FreeRTOS but our third parties
         # currently do not have Bazel support.
     ],
+    implementation_deps = ["//pw_containers:vector"],
 )
 
 cc_library(
@@ -255,12 +255,12 @@ pw_facade(
         "public/pw_thread/yield.h",
     ],
     backend = ":yield_backend",
-    implementation_deps = [
-        ":thread",
-    ],
     strip_include_prefix = "public",
     deps = [
         "//pw_preprocessor",
+    ],
+    implementation_deps = [
+        ":thread",
     ],
 )
 

@@ -129,7 +129,6 @@ cc_library(
     name = "rp2_stdio_channel",
     srcs = ["rp2_stdio_channel.cc"],
     hdrs = ["public/pw_channel/rp2_stdio_channel.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     target_compatible_with = [
         "//pw_build/constraints/chipset:rp2040",
@@ -141,6 +140,7 @@ cc_library(
         "//pw_multibuf/v1:allocator_async",
         "@pico-sdk//src/rp2_common/pico_stdlib",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

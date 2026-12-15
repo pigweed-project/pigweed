@@ -55,15 +55,15 @@ cc_library(
     hdrs = [
         "public/pw_perf_test/state.h",
     ],
-    implementation_deps = [
-        "//pw_log",
-        "//pw_numeric:integer_division",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":event_handler",
         ":timer",
         "//pw_assert:assert",
+    ],
+    implementation_deps = [
+        "//pw_log",
+        "//pw_numeric:integer_division",
     ],
 )
 
@@ -86,12 +86,12 @@ cc_library(
     name = "log_csv_event_handler",
     srcs = ["log_csv_event_handler.cc"],
     hdrs = ["public/pw_perf_test/log_csv_event_handler.h"],
-    implementation_deps = ["//pw_log"],
     strip_include_prefix = "public",
     deps = [
         ":event_handler",
         "//pw_string:string",
     ],
+    implementation_deps = ["//pw_log"],
 )
 
 cc_library(
@@ -110,11 +110,11 @@ cc_library(
         "public/pw_perf_test/googletest_style_event_handler.h",
         "public/pw_perf_test/logging_event_handler.h",
     ],
-    implementation_deps = ["//pw_log"],
     strip_include_prefix = "public",
     deps = [
         ":event_handler",
     ],
+    implementation_deps = ["//pw_log"],
 )
 
 cc_library(

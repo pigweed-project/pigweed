@@ -54,7 +54,6 @@ cc_library(
         "public/pw_kvs/io.h",
         "public/pw_kvs/key_value_store.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config_override",
@@ -70,6 +69,7 @@ cc_library(
         "//pw_status",
         "//pw_stream",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 label_flag(
@@ -440,7 +440,6 @@ cc_library(
     name = "key_value_store_initialized_test",
     testonly = True,
     srcs = ["key_value_store_initialized_test.cc"],
-    implementation_deps = ["//pw_assert:check"],
     deps = [
         ":crc16",
         ":flash_test_partition",
@@ -451,6 +450,7 @@ cc_library(
         "//pw_string:builder",
         "//pw_unit_test",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

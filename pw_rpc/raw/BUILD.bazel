@@ -84,15 +84,15 @@ cc_library(
     name = "client_testing",
     srcs = ["client_testing.cc"],
     hdrs = ["public/pw_rpc/raw/client_testing.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":fake_channel_output",
         "//pw_bytes",
         "//pw_rpc",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_log",
     ],
 )
 

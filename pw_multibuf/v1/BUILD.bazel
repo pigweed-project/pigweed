@@ -71,7 +71,6 @@ cc_library(
     name = "chunk",
     srcs = ["chunk.cc"],
     hdrs = ["public/pw_multibuf/v1/chunk.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         "//pw_assert:assert",
@@ -81,6 +80,7 @@ cc_library(
         "//pw_span",
         "//pw_sync:mutex",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 # LINT.ThenChange(../Android.bp, BUILD.gn, CMakeLists.txt)
 
@@ -176,7 +176,6 @@ cc_library(
     name = "multibuf",
     srcs = ["multibuf.cc"],
     hdrs = ["public/pw_multibuf/v1/multibuf.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":chunk",
@@ -184,6 +183,7 @@ cc_library(
         "//pw_preprocessor",
         "//pw_status",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 # LINT.ThenChange(../Android.bp, BUILD.gn, CMakeLists.txt)
 
@@ -232,13 +232,13 @@ cc_library(
     name = "allocator_async",
     srcs = ["allocator_async.cc"],
     hdrs = ["public/pw_multibuf/v1/allocator_async.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":allocator",
         "//pw_async2",
         "//pw_multibuf:config",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(
@@ -259,7 +259,6 @@ cc_library(
     name = "simple_allocator",
     srcs = ["simple_allocator.cc"],
     hdrs = ["public/pw_multibuf/v1/simple_allocator.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":allocator",
@@ -269,6 +268,7 @@ cc_library(
         "//pw_containers:intrusive_list",
         "//pw_multibuf:config",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 # LINT.ThenChange(../Android.bp, BUILD.gn, CMakeLists.txt)
 

@@ -40,8 +40,8 @@ cc_library(
     hdrs = [
         "public/pw_i2c/address.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -134,7 +134,6 @@ cc_library(
     hdrs = [
         "public/pw_i2c/register_device.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":address",
@@ -145,6 +144,7 @@ cc_library(
         "//pw_result",
         "//pw_status",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(
@@ -195,10 +195,6 @@ cc_library(
     testonly = True,
     srcs = ["initiator_mock.cc"],
     hdrs = ["public/pw_i2c/initiator_mock.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_containers:algorithm",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":address",
@@ -207,6 +203,10 @@ cc_library(
         "//pw_chrono:system_clock",
         "//pw_containers:to_array",
         "//pw_unit_test",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_containers:algorithm",
     ],
 )
 
@@ -344,10 +344,6 @@ cc_library(
     name = "i2c_service",
     srcs = ["i2c_service.cc"],
     hdrs = ["public/pw_i2c/i2c_service.h"],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_containers:vector",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":address",
@@ -358,6 +354,10 @@ cc_library(
         "//pw_function",
         "//pw_rpc/pwpb:server_api",
         "//pw_status",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_containers:vector",
     ],
 )
 

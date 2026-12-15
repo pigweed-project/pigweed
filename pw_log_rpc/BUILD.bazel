@@ -107,7 +107,6 @@ cc_library(
         "public/pw_log_rpc/rpc_log_drain.h",
         "public/pw_log_rpc/rpc_log_drain_map.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":config",
@@ -124,6 +123,7 @@ cc_library(
         "//pw_sync:lock_annotations",
         "//pw_sync:mutex",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

@@ -132,10 +132,6 @@ cc_library(
     hdrs = [
         "light_public_overrides/pw_unit_test/framework_backend.h",
     ],
-    implementation_deps = [
-        ":ffi_test_runner",
-        "//pw_assert:check",
-    ],
     strip_include_prefix = "light_public_overrides",
     visibility = ["//visibility:private"],
     deps = [
@@ -148,6 +144,10 @@ cc_library(
         "//pw_span",
         "//pw_status",
         "//pw_string:builder",
+    ],
+    implementation_deps = [
+        ":ffi_test_runner",
+        "//pw_assert:check",
     ],
 )
 

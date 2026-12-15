@@ -33,12 +33,12 @@ cc_library(
         "public/pw_intrusive_ptr/recyclable.h",
         "public/pw_intrusive_ptr/ref_counted.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":pw_recyclable",
         "//pw_preprocessor",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

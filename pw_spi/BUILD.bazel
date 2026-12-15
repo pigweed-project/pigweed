@@ -81,10 +81,6 @@ cc_library(
         "public/pw_spi/chip_selector_mock.h",
         "public/pw_spi/initiator_mock.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_containers:algorithm",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":chip_selector",
@@ -92,6 +88,10 @@ cc_library(
         "//pw_bytes",
         "//pw_containers:to_array",
         "//pw_unit_test",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_containers:algorithm",
     ],
 )
 

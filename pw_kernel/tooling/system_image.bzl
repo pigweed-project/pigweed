@@ -240,7 +240,7 @@ def _compile_crate(
                 "proc_macro_deps": depset(proc_macro_deps),
                 "rustc_env": _FROZEN_EMPTY_DICT,
                 "srcs": depset(srcs),
-            })
+            }),
         ),
         dep_info = _find_provider(providers, "direct_crates"),
         # Only library crates carry a CcInfo.
@@ -323,7 +323,7 @@ def _build_app(ctx, app, out_dir, output, codegen_deps):
                 ctx,
                 out_dir = out_dir,
                 crate_type = "rlib",
-                **crate
+                **crate,
             ))
         else:
             entry = crate
@@ -352,7 +352,7 @@ def _build_app(ctx, app, out_dir, output, codegen_deps):
         out_dir = out_dir,
         crate_type = "bin",
         output = output,
-        **entry
+        **entry,
     )
 
 def _system_image_apps_impl(ctx):
@@ -566,7 +566,7 @@ def system_image(
         userspace = userspace,
         enable_tests = enable_tests,
         target_compatible_with = target_compatible_with,
-        **kwargs
+        **kwargs,
     )
 
 def _system_image_test_impl(ctx):

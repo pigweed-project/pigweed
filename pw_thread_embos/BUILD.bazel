@@ -52,7 +52,6 @@ cc_library(
         "public/pw_thread_embos/sleep_inline.h",
         "sleep_public_overrides/pw_thread_backend/sleep_inline.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "sleep_public_overrides",
@@ -64,6 +63,7 @@ cc_library(
         "//pw_chrono:system_clock",
         "//pw_thread:sleep.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
     # TODO: b/234876414 - This should depend on embOS but our third parties
     # currently do not have Bazel support.
 )
@@ -82,7 +82,6 @@ cc_library(
         "thread_public_overrides/pw_thread_backend/thread_inline.h",
         "thread_public_overrides/pw_thread_backend/thread_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "thread_public_overrides",
@@ -95,6 +94,7 @@ cc_library(
         "//pw_string",
         "//pw_thread:thread.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
     # TODO: b/234876414 - This should depend on embOS but our third parties
     # currently do not have Bazel support.
 )
@@ -109,7 +109,6 @@ cc_library(
     srcs = [
         "test_threads.cc",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     # TODO: b/260637734 - This target doesn't build
     tags = ["manual"],
@@ -119,6 +118,7 @@ cc_library(
         "//pw_thread:sleep",
         "//pw_thread:thread.facade",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

@@ -64,7 +64,7 @@ def pw_bluetooth_proxy_rfcomm_library(name, versioned_deps, **kwargs):
             "//pw_multibuf",
         ] + versioned_deps,
         # LINT.ThenChange(Android.bp, BUILD.gn, CMakeLists.txt)
-        **kwargs
+        **kwargs,
     )
 
 def pw_bluetooth_proxy_rfcomm_test(name, versioned_deps, **kwargs):
@@ -90,5 +90,5 @@ def pw_bluetooth_proxy_rfcomm_test(name, versioned_deps, **kwargs):
             "//pw_thread:thread",
         ] + versioned_deps,
         # LINT.ThenChange(BUILD.gn, CMakeLists.txt)
-        **kwargs
+        **kwargs,
     )

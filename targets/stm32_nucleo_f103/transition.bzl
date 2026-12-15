@@ -43,5 +43,5 @@ def stm32_nucleo_f103_binary(*, name, binary, **kwargs):
         name = name,
         target = binary,
         platform = Label("//targets/stm32_nucleo_f103:stm32_nucleo_f103"),
-        **kwargs
+        **kwargs,
     )

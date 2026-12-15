@@ -79,13 +79,13 @@ cc_library(
     hdrs = [
         "public_overrides/sleep/pw_thread_backend/sleep_inline.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public_overrides/sleep",
     target_compatible_with = ["@zephyr//constraints:zephyr_autoconf_force_included"],
     deps = [
         ":sleep_private",
         "@zephyr",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

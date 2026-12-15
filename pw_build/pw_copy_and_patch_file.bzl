@@ -51,5 +51,5 @@ def pw_copy_and_patch_file(*, name, src, out, patch_file, **kwargs):
         outs = [out],
         args = _args,
         tool = str(Label("//pw_build/py:copy_and_patch")),
-        **kwargs
+        **kwargs,
     )

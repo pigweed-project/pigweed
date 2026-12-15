@@ -102,5 +102,5 @@ def code_size(name, binaries, **kwargs):
     _code_size(
         name = name,
         binaries = binaries,
-        **kwargs
+        **kwargs,
     )

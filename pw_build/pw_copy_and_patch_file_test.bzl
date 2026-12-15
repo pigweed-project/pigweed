@@ -35,12 +35,12 @@ def pw_copy_and_patch_file_test(*, name, src, patch_file, expected, out, **kwarg
         patch_file = patch_file,
         target_compatible_with = incompatible_with_mcu(),
         testonly = True,
-        **kwargs
+        **kwargs,
     )
     diff_test(
         name = name,
         file1 = expected,
         file2 = ":" + name + ".test",
         target_compatible_with = incompatible_with_mcu(),
-        **kwargs
+        **kwargs,
     )

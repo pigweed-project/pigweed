@@ -28,7 +28,7 @@ def raw_rpc_proto_library(*, name, deps, **kwargs):
             Label("//pw_rpc/raw:client_api"),
             Label("//pw_rpc/raw:server_api"),
         ],
-        **kwargs
+        **kwargs,
     )
 
 _pw_raw_rpc_proto_compiler_aspect = proto_compiler_aspect(

@@ -30,7 +30,7 @@ def _flash_rp2(
         data = data,
         # Note: out is mandatory in older bazel-skylib versions.
         out = name + ".exe",
-        **kwargs
+        **kwargs,
     )
 
 def flash_rp2040(

@@ -31,7 +31,7 @@ def nanopb_proto_library(*, name, deps, **kwargs):
         deps = [
             Label("@nanopb//:nanopb"),
         ],
-        **kwargs
+        **kwargs,
     )
 
 def _custom_opt_for_library_include_format():

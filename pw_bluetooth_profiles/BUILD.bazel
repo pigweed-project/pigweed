@@ -33,10 +33,10 @@ cc_library(
     hdrs = [
         "public/pw_bluetooth_profiles/device_info_service.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     tags = ["noclangtidy"],
     deps = ["//pw_bluetooth"],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(

@@ -100,17 +100,17 @@ cc_library(
     hdrs = [
         "cc/websocket_frame_protocol.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_bytes:bit",
-        "//pw_log",
-        "//pw_status",
-    ],
     strip_include_prefix = "cc/",
     deps = [
         "//pw_bytes",
         "//pw_result",
         "//pw_span",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_bytes:bit",
+        "//pw_log",
+        "//pw_status",
     ],
 )
 
@@ -137,17 +137,17 @@ cc_library(
     hdrs = [
         "cc/websocket_http_upgrade.h",
     ],
-    implementation_deps = [
-        "//pw_base64",
-        "//pw_status",
-        "//pw_string:builder",
-        "@mbedtls",
-    ],
     strip_include_prefix = "cc/",
     deps = [
         "//pw_bytes",
         "//pw_result",
         "//pw_span",
+    ],
+    implementation_deps = [
+        "//pw_base64",
+        "//pw_status",
+        "//pw_string:builder",
+        "@mbedtls",
     ],
 )
 
@@ -170,6 +170,8 @@ cc_library(
     name = "webui_server",
     srcs = ["cc/webui_server.cc"],
     hdrs = ["cc/public/webui/webui_server.h"],
+    strip_include_prefix = "cc/public",
+    visibility = ["//pw_async2/codelab:__subpackages__"],
     implementation_deps = [
         ":websocket_frame_protocol",
         ":websocket_http_upgrade",
@@ -187,6 +189,4 @@ cc_library(
         "//pw_sync:interrupt_spin_lock",
         "//pw_sync:lock_annotations",
     ],
-    strip_include_prefix = "cc/public",
-    visibility = ["//pw_async2/codelab:__subpackages__"],
 )

@@ -136,10 +136,6 @@ cc_library(
         "public/pw_tokenizer/internal/decode.h",
         "public/pw_tokenizer/token_database.h",
     ],
-    implementation_deps = [
-        "//pw_base64",
-        "//pw_elf:reader",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":base64",
@@ -154,6 +150,10 @@ cc_library(
         "//pw_status",
         "//pw_stream",
         "//pw_varint",
+    ],
+    implementation_deps = [
+        "//pw_base64",
+        "//pw_elf:reader",
     ],
 )
 
@@ -179,9 +179,9 @@ cc_library(
     name = "csv",
     srcs = ["csv.cc"],
     hdrs = ["private/pw_tokenizer_private/csv.h"],
-    implementation_deps = ["//pw_log"],
     includes = ["private"],
     visibility = ["//visibility:private"],
+    implementation_deps = ["//pw_log"],
 )
 
 pw_cc_test(

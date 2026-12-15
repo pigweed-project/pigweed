@@ -222,7 +222,6 @@ cc_library(
         "public/pw_crypto/aes_boringssl.h",
         "public_overrides/boringssl/pw_crypto/aes_backend.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = ["public_overrides/boringssl"],
     target_compatible_with = incompatible_with_mcu() + select({
         "@platforms//os:windows": ["@platforms//:incompatible"],
@@ -233,6 +232,7 @@ cc_library(
         "//pw_span:cast",
         "@boringssl//:crypto",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -241,7 +241,6 @@ cc_library(
     hdrs = [
         "public/pw_crypto/aes_mbedtls.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":aes.facade",
@@ -249,6 +248,7 @@ cc_library(
         ":mbedtls_aes_public_overrides",
         "@mbedtls",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 # Label flag to provide an alt AES implementation to mbedTLS.
@@ -315,7 +315,6 @@ cc_library(
     hdrs = [
         "public_overrides/boringssl/pw_crypto/ecdh_backend.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public_overrides/boringssl",
     target_compatible_with = incompatible_with_mcu() + select({
         "@platforms//os:windows": ["@platforms//:incompatible"],
@@ -325,6 +324,7 @@ cc_library(
         ":ecdh.facade",
         "@boringssl//:crypto",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -333,12 +333,12 @@ cc_library(
     hdrs = [
         "public_overrides/mbedtls/pw_crypto/ecdh_backend.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public_overrides/mbedtls",
     deps = [
         ":ecdh.facade",
         "@mbedtls",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_facade(

@@ -163,8 +163,8 @@ alias(
 cc_library(
     name = "wrap_abort",
     srcs = ["wrap_abort.cc"],
-    implementation_deps = ["//pw_assert:check"],
     linkopts = ["-Wl,--wrap=abort"],
+    implementation_deps = ["//pw_assert:check"],
     alwayslink = 1,
 )
 

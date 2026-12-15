@@ -27,7 +27,6 @@ licenses(["notice"])
 cc_library(
     name = "system_rpc_server",
     srcs = ["system_rpc_server.cc"],
-    implementation_deps = ["//pw_assert:check"],
     deps = [
         "//pw_hdlc",
         "//pw_hdlc:default_addresses",
@@ -35,6 +34,7 @@ cc_library(
         "//pw_rpc/system_server:facade",
         "//pw_stream:socket_stream",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 platform(

@@ -100,9 +100,6 @@ cc_library(
     name = "digital_io_mock",
     srcs = ["digital_io_mock.cc"],
     hdrs = ["public/pw_digital_io/digital_io_mock.h"],
-    implementation_deps = [
-        "//pw_log",
-    ],
     strip_include_prefix = "public",
     deps = [
         "//pw_assert:check",
@@ -110,6 +107,9 @@ cc_library(
         "//pw_containers:inline_deque",
         "//pw_digital_io",
         "//pw_result",
+    ],
+    implementation_deps = [
+        "//pw_log",
     ],
 )
 

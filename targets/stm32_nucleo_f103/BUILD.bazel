@@ -91,15 +91,15 @@ cc_library(
     srcs = [
         "sys_io.cc",
     ],
+    target_compatible_with = [":compatible"],
+    deps = [
+        "//pw_sys_io:pw_sys_io.facade",
+    ],
     implementation_deps = [
         ":board_headers",
         "//pw_span",
         "//pw_status",
         "//pw_sys_io:default_putget_bytes",
-    ],
-    target_compatible_with = [":compatible"],
-    deps = [
-        "//pw_sys_io:pw_sys_io.facade",
     ],
 )
 
@@ -127,6 +127,10 @@ cc_library(
     defines = [
         "PW_MALLOC_ACTIVE=1",
     ],
+    target_compatible_with = [":compatible"],
+    deps = [
+        ":linker_script",
+    ],
     implementation_deps = [
         ":board_headers",
         ":sys_io",
@@ -135,10 +139,6 @@ cc_library(
         "//pw_malloc",
         "//pw_memory:busy_wait_forever",
         "//pw_preprocessor",
-    ],
-    target_compatible_with = [":compatible"],
-    deps = [
-        ":linker_script",
     ],
     alwayslink = 1,
 )

@@ -42,7 +42,7 @@ def nanopb_rpc_proto_library(*, name, deps, nanopb_proto_library_deps, tags = []
             Label("//pw_rpc/nanopb:server_api"),
         ] + nanopb_proto_library_deps,
         tags = tags + extra_tags,
-        **kwargs
+        **kwargs,
     )
 
 _pw_nanopb_rpc_proto_compiler_aspect = proto_compiler_aspect(

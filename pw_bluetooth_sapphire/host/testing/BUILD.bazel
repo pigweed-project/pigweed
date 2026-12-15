@@ -43,9 +43,6 @@ cc_library(
     copts = [
         "-Wno-unused-parameter",
     ],
-    implementation_deps = [
-        ":test_helpers",
-    ],
     strip_include_prefix = "public",
     tags = ["noclangtidy"],
     deps = [
@@ -62,6 +59,9 @@ cc_library(
         "//pw_bluetooth_sapphire/host/iso",
         "//pw_bluetooth_sapphire/host/l2cap",
         "//pw_bluetooth_sapphire/host/transport",
+    ],
+    implementation_deps = [
+        ":test_helpers",
     ],
 )
 
@@ -127,16 +127,16 @@ cc_library(
         # TODO: https://pwbug.dev/464024322 - Fix warnings.
         "-Wno-shadow",
     ],
-    implementation_deps = [
-        ":gtest_helpers",
-        ":test_helpers",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":controller_test_double_base",
         "//pw_bluetooth_sapphire/host/common",
         "//pw_bluetooth_sapphire/host/hci-spec",
         "//third_party/fuchsia:fit",
+    ],
+    implementation_deps = [
+        ":gtest_helpers",
+        ":test_helpers",
     ],
 )
 
@@ -168,14 +168,6 @@ cc_library(
         # TODO: https://pwbug.dev/464024322 - Fix warnings.
         "-Wno-shadow",
     ],
-    implementation_deps = [
-        "//pw_bluetooth:emboss_hci_android",
-        "//pw_bluetooth:emboss_hci_data",
-        "//pw_bluetooth:emboss_hci_events",
-        "//pw_bluetooth_sapphire/host/gap",
-        "//pw_bluetooth_sapphire/host/gatt:definitions",
-        "//pw_bytes",
-    ],
     strip_include_prefix = "public",
     deps = [
         ":controller_test_double_base",
@@ -188,6 +180,14 @@ cc_library(
         "//pw_function",
         "//third_party/fuchsia:fit",
     ],
+    implementation_deps = [
+        "//pw_bluetooth:emboss_hci_android",
+        "//pw_bluetooth:emboss_hci_data",
+        "//pw_bluetooth:emboss_hci_events",
+        "//pw_bluetooth_sapphire/host/gap",
+        "//pw_bluetooth_sapphire/host/gatt:definitions",
+        "//pw_bytes",
+    ],
 )
 
 # Main entry point for host library unittests.
@@ -195,16 +195,16 @@ cc_library(
     name = "gtest_main",
     testonly = True,
     srcs = ["run_all_unittests.cc"],
-    implementation_deps = [
-        ":testing",
-        "//pw_bluetooth_sapphire/host/common",
-        "//pw_unit_test:googletest",
-    ],
     target_compatible_with = select({
         "//pw_unit_test:backend_is_googletest": [],
         "@platforms//os:fuchsia": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
+    implementation_deps = [
+        ":testing",
+        "//pw_bluetooth_sapphire/host/common",
+        "//pw_unit_test:googletest",
+    ],
 )
 
 cc_library(

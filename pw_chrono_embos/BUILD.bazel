@@ -31,10 +31,6 @@ cc_library(
         "public/pw_chrono_embos/system_clock_constants.h",
         "public_overrides/pw_chrono_backend/system_clock_config.h",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_numeric:checked_arithmetic",
-    ],
     includes = [
         "public",
         "public_overrides",
@@ -48,6 +44,10 @@ cc_library(
         "//pw_chrono:epoch",
         "//pw_chrono:system_clock.facade",
         "//pw_polyfill",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_numeric:checked_arithmetic",
     ],
 )
 
@@ -67,7 +67,6 @@ cc_library(
         "public_overrides/pw_chrono_backend/system_timer_inline.h",
         "public_overrides/pw_chrono_backend/system_timer_native.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     includes = [
         "public",
         "public_overrides",
@@ -82,6 +81,7 @@ cc_library(
         "//pw_function",
         "//pw_interrupt:context",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 sphinx_docs_library(

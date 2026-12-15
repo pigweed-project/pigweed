@@ -101,5 +101,5 @@ def qemu_tracing_test(name, **kwargs):
     _qemu_tracing_test(
         name = name,
         trace_file = trace_file,
-        **kwargs
+        **kwargs,
     )

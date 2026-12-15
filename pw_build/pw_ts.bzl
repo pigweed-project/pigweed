@@ -148,7 +148,7 @@ def pw_ts_library(
         target_compatible_with = target_compatible_with,
         testonly = testonly,
         visibility = visibility,
-        **kwargs
+        **kwargs,
     )
 
 def pw_ts_test(
@@ -240,5 +240,5 @@ def pw_ts_test(
         target_compatible_with = target_compatible_with,
         timeout = timeout,
         visibility = visibility,
-        **kwargs
+        **kwargs,
     )

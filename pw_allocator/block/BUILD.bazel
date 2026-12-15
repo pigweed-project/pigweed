@@ -67,7 +67,6 @@ cc_library(
     name = "basic",
     srcs = ["basic.cc"],
     hdrs = ["public/pw_allocator/block/basic.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         "//pw_allocator:hardening",
@@ -77,13 +76,13 @@ cc_library(
         "//pw_status",
         "//third_party/fuchsia:stdcompat",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
     name = "contiguous",
     srcs = ["contiguous.cc"],
     hdrs = ["public/pw_allocator/block/contiguous.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":basic",
@@ -91,6 +90,7 @@ cc_library(
         "//pw_bytes",
         "//third_party/fuchsia:stdcompat",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -106,7 +106,6 @@ cc_library(
     name = "poisonable",
     srcs = ["poisonable.cc"],
     hdrs = ["public/pw_allocator/block/poisonable.h"],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":contiguous",
@@ -114,6 +113,7 @@ cc_library(
         "//pw_allocator:hardening",
         "//third_party/fuchsia:stdcompat",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(

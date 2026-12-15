@@ -33,5 +33,5 @@ def flash_stm32_nucleo_f103(
         args = ["$(rootpath " + str(stm32_binary) + ")"],
         data = [stm32_binary],
         out = name + ".exe",
-        **kwargs
+        **kwargs,
     )

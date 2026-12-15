@@ -92,6 +92,7 @@ cc_library(
     srcs = [
         "basic_handler.cc",
     ],
+    deps = [":handler.facade"],
     implementation_deps = [
         "//pw_assert:config",
         "//pw_memory:busy_wait_forever",
@@ -99,7 +100,6 @@ cc_library(
         "//pw_string:builder",
         "//pw_sys_io",
     ],
-    deps = [":handler.facade"],
     # Other libraries may not always depend on this library, even if it is
     # necessary at link time.
     alwayslink = 1,

@@ -35,7 +35,7 @@ def pw_rust_binary(name, **kwargs):
     rust_library(
         name = name + "_lib",
         alwayslink = 1,
-        **kwargs
+        **kwargs,
     )
 
     kwargs["deps"] = kwargs.get("deps", []) + [str(Label("//pw_build:default_link_extra_lib"))]
@@ -45,5 +45,5 @@ def pw_rust_binary(name, **kwargs):
     ]
     rust_binary(
         name = name,
-        **kwargs
+        **kwargs,
     )

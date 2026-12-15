@@ -180,10 +180,6 @@ cc_library(
         "PW_MALLOC_MIN_BUCKET_SIZE=64",
         "PW_MALLOC_NUM_BUCKETS=4",
     ],
-    implementation_deps = [
-        "//pw_assert:check",
-        "//pw_tokenizer:decoder",
-    ],
     strip_include_prefix = "public",
 
     # Only run the test if no backend is set to ensure there is no system
@@ -222,6 +218,10 @@ cc_library(
         ":common",
         "//pw_tokenizer:decoder",
         "//pw_unit_test:light",
+    ],
+    implementation_deps = [
+        "//pw_assert:check",
+        "//pw_tokenizer:decoder",
     ],
 )
 

@@ -36,7 +36,6 @@ cc_library(
         "public/pw_digital_io_linux/internal/owned_fd.h",
         "public/pw_digital_io_linux/notifier.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
@@ -49,6 +48,7 @@ cc_library(
         "//pw_thread:thread",
         "//pw_thread:thread_core",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_binary(
@@ -72,9 +72,9 @@ cc_library(
         "mock_vfs.cc",
     ],
     hdrs = ["mock_vfs.h"],
-    implementation_deps = ["//pw_assert:check"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = ["//pw_log"],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 pw_cc_test(
