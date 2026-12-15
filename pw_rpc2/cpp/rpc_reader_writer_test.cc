@@ -12,6 +12,7 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <type_traits>
 #include <utility>
@@ -846,6 +847,516 @@ TEST(RawResponseFutureTest, PollingOnWrongDispatcherCrashes) {
   auto fut = internal::CallAccess::Create<RawResponseFuture>(std::move(call));
   EXPECT_DEATH_IF_SUPPORTED(
       wrong_dispatcher.RunInTaskUntilStalled(fut).IgnorePoll(), "");
+}
+
+// Verifies that when a held WriteReservation fails to commit because the
+// underlying socket closed after Writer destruction, pending_writes_ rolls back
+// cleanly without leaking the Call.
+TEST(RawWriterTest, FailedSocketCommitAfterWriterDropRollsBackPendingWrite) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  {
+    async2::DispatcherForTest dispatcher;
+    auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+    transport::ReliableSocket extra_handle = raw_conn->WrapSocket();
+    auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+        allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+    auto call = internal::ClientCall::Create(*connection_task, 201u);
+    ASSERT_NE(call, nullptr);
+    call->MarkStarted();
+
+    std::optional<RawWriter> writer =
+        internal::CallAccess::Create<RawWriter>(call);
+    async2::FutureTask res_task(writer->ReserveWrite(4));
+    dispatcher.Post(res_task);
+    dispatcher.RunUntilStalled();
+    ASSERT_TRUE(res_task.has_value());
+    PW_TEST_ASSERT_OK(res_task.value());
+
+    writer.reset();
+    EXPECT_TRUE(call->has_pending_writes());
+    extra_handle.Close();
+    EXPECT_EQ(res_task.value()->Commit(2), RpcStatus::Disconnected());
+    EXPECT_FALSE(call->has_pending_writes());
+
+    res_task.Deregister();
+    connection_task->Deregister();
+  }
+  EXPECT_EQ(allocator.metrics().allocated_bytes.value(), 0u);
+}
+
+// Verifies that move-assigning over an active WriteReservation after ~Writer
+// decrements pending_writes_ without prematurely flushing the deferred finish
+// packet, and that committing the remaining reservation flushes it afterwards.
+TEST(RawWriterTest, WriteReservationMoveAssignOverActiveDefersFinish) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  async2::DispatcherForTest dispatcher;
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+  auto call = internal::ClientCall::Create(*connection_task, 202u);
+  ASSERT_NE(call, nullptr);
+  call->MarkStarted();
+
+  std::optional<RawWriter> writer =
+      internal::CallAccess::Create<RawWriter>(call);
+
+  async2::FutureTask t1(writer->ReserveWrite(4));
+  async2::FutureTask t2(writer->ReserveWrite(4));
+  dispatcher.Post(t1);
+  dispatcher.Post(t2);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(t1.has_value() && t2.has_value());
+  PW_TEST_ASSERT_OK(t1.value());
+  PW_TEST_ASSERT_OK(t2.value());
+
+  WriteReservation active = std::move(*t1.value());
+  writer.reset();
+  EXPECT_TRUE(call->has_pending_writes());
+  EXPECT_FALSE(call->is_write_closed());
+  EXPECT_EQ(raw_conn->written_packet_count(), 0u);
+
+  // Overwriting `active` drops the first reservation (pending_writes_: 2 -> 1),
+  // which must not flush the deferred finish while the second is still held.
+  active = std::move(*t2.value());
+  EXPECT_TRUE(call->has_pending_writes());
+  EXPECT_FALSE(call->is_write_closed());
+  EXPECT_EQ(raw_conn->written_packet_count(), 0u);
+
+  active[0] = std::byte{0x7E};
+  PW_TEST_EXPECT_OK(active.Commit(1));
+  EXPECT_FALSE(call->has_pending_writes());
+  EXPECT_TRUE(call->is_write_closed());
+  ASSERT_EQ(raw_conn->written_packet_count(), 2u);
+
+  auto msg_pkt = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(0)));
+  ASSERT_NE(msg_pkt, nullptr);
+  EXPECT_EQ(msg_pkt.type(), internal::PacketType::Make<flags::kHasPayload>());
+  static constexpr std::byte kExpected[] = {std::byte{0x7E}};
+  test::ExpectBytes(msg_pkt.payload(), kExpected);
+
+  auto end_pkt = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(1)));
+  ASSERT_NE(end_pkt, nullptr);
+  EXPECT_EQ(end_pkt.type(), internal::PacketType::Make<flags::kStreamEnd>());
+
+  t1.Deregister();
+  t2.Deregister();
+  connection_task->Deregister();
+}
+
+// Verifies that const WriteReservation data() and operator[] accessors expose
+// bytes written into the reserved payload buffer.
+TEST(RawWriterTest, WriteReservationConstAccessors) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  async2::DispatcherForTest dispatcher;
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+  auto call = internal::ClientCall::Create(*connection_task, 207u);
+  ASSERT_NE(call, nullptr);
+  call->MarkStarted();
+
+  std::optional<RawWriter> writer =
+      internal::CallAccess::Create<RawWriter>(call);
+
+  async2::FutureTask res_task(writer->ReserveWrite(4));
+  dispatcher.Post(res_task);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(res_task.has_value());
+  PW_TEST_ASSERT_OK(res_task.value());
+
+  WriteReservation active = std::move(*res_task.value());
+  active[0] = std::byte{0x7E};
+  const WriteReservation& const_view = active;
+  EXPECT_NE(const_view.data(), nullptr);
+  EXPECT_EQ(const_view[0], std::byte{0x7E});
+  PW_TEST_EXPECT_OK(active.Commit(1));
+
+  res_task.Deregister();
+  writer.reset();
+  connection_task->Deregister();
+}
+
+// Verifies that 120 sequential reserve/drop/commit cycles do not leak or
+// overflow the 6-bit pending_writes_ counter.
+TEST(RawWriterTest, SequentialWriteDropAndCommitCyclesDoNotLeakPendingWrites) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  async2::DispatcherForTest dispatcher;
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+  auto call = internal::ClientCall::Create(*connection_task, 208u);
+  ASSERT_NE(call, nullptr);
+  call->MarkStarted();
+
+  std::optional<RawWriter> writer =
+      internal::CallAccess::Create<RawWriter>(call);
+
+  for (size_t i = 0; i < 120u; ++i) {
+    async2::FutureTask loop_res(writer->ReserveWrite(4));
+    dispatcher.Post(loop_res);
+    dispatcher.RunUntilStalled();
+    ASSERT_TRUE(loop_res.has_value());
+    PW_TEST_ASSERT_OK(loop_res.value());
+    if ((i % 2u) == 0u) {
+      loop_res.value()->Drop();
+    } else {
+      (*loop_res.value())[0] = static_cast<std::byte>(i & 0xffu);
+      PW_TEST_EXPECT_OK(loop_res.value()->Commit(1));
+      raw_conn->clear_written();
+    }
+    loop_res.Deregister();
+  }
+  EXPECT_FALSE(call->has_pending_writes());
+  writer.reset();
+  dispatcher.RunUntilStalled();
+  EXPECT_TRUE(call->is_write_closed());
+  ASSERT_EQ(raw_conn->written_packet_count(), 1u);
+  connection_task->Deregister();
+}
+
+// Verifies that destroying a Writer while a non-terminal WriteFuture is parked
+// on transport backpressure defers the automatic stream-end packet until the
+// pending message commits, delivering the message followed by STREAM_END.
+TEST(RawWriterTest, DestroyingWriterWithPendingWriteCommitsMessageBeforeEnd) {
+  allocator::test::AllocatorForTest<4096> allocator;
+  async2::DispatcherForTest dispatcher;
+
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+  auto call = internal::ClientCall::Create(*connection_task, 108u);
+  ASSERT_NE(call, nullptr);
+  call->MarkStarted();
+
+  std::optional<RawWriter> writer =
+      internal::CallAccess::Create<RawWriter>(call);
+  raw_conn->SetBlockReserveWrite(true);
+
+  static constexpr std::byte kPayload[] = {std::byte{0xAB}, std::byte{0xCD}};
+  async2::FutureTask write_task(writer->WriteCopy(ConstBuf::Unowned(kPayload)));
+  dispatcher.Post(write_task);
+  dispatcher.RunUntilStalled();
+  EXPECT_FALSE(write_task.has_value());
+
+  // Drop the Writer while `write_task` is still awaiting socket buffer space.
+  writer.reset();
+  EXPECT_EQ(raw_conn->written_packet_count(), 0u);
+  EXPECT_FALSE(call->is_write_closed());
+
+  raw_conn->SetBlockReserveWrite(false);
+  dispatcher.RunUntilStalled();
+
+  ASSERT_TRUE(write_task.has_value());
+  PW_TEST_EXPECT_OK(write_task.value());
+  ASSERT_EQ(raw_conn->written_packet_count(), 2u);
+
+  auto msg_pkt = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(0)));
+  ASSERT_NE(msg_pkt, nullptr);
+  EXPECT_EQ(msg_pkt.type(), internal::PacketType::Make<flags::kHasPayload>());
+  test::ExpectBytes(msg_pkt.payload(), kPayload);
+
+  auto end_pkt = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(1)));
+  ASSERT_NE(end_pkt, nullptr);
+  EXPECT_EQ(end_pkt.type(), internal::PacketType::Make<flags::kStreamEnd>());
+
+  write_task.Deregister();
+  connection_task->Deregister();
+}
+
+// Verifies that dropping an unpolled ReserveWriteFuture after ~Writer rolls
+// back pending_writes_ and flushes the deferred STREAM_END packet.
+TEST(RawWriterTest, DroppingUnpolledReserveFutureAfterWriterDropFlushesEnd) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  async2::DispatcherForTest dispatcher;
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+  auto call = internal::ClientCall::Create(*connection_task, 203u);
+  ASSERT_NE(call, nullptr);
+  call->MarkStarted();
+
+  std::optional<RawWriter> writer =
+      internal::CallAccess::Create<RawWriter>(call);
+  std::optional<ReserveWriteFuture> pending_fut = writer->ReserveWrite(4);
+  writer.reset();
+  EXPECT_TRUE(call->has_pending_writes());
+  EXPECT_FALSE(call->is_write_closed());
+  EXPECT_EQ(raw_conn->written_packet_count(), 0u);
+
+  pending_fut.reset();
+  EXPECT_FALSE(call->has_pending_writes());
+  EXPECT_TRUE(call->is_write_closed());
+  ASSERT_EQ(raw_conn->written_packet_count(), 1u);
+  auto pkt = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(0)));
+  ASSERT_NE(pkt, nullptr);
+  EXPECT_EQ(pkt.type(), internal::PacketType::Make<flags::kStreamEnd>());
+  connection_task->Deregister();
+}
+
+// Verifies that move-assigning over an unpolled ReserveWriteFuture after
+// ~Writer rolls back pending_writes_ and flushes the deferred STREAM_END
+// packet.
+TEST(RawWriterTest,
+     MoveAssigningUnpolledReserveFutureAfterWriterDropFlushesEnd) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  async2::DispatcherForTest dispatcher;
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+  auto call = internal::ClientCall::Create(*connection_task, 204u);
+  ASSERT_NE(call, nullptr);
+  call->MarkStarted();
+
+  std::optional<RawWriter> writer =
+      internal::CallAccess::Create<RawWriter>(call);
+  ReserveWriteFuture fut_a = writer->ReserveWrite(4);
+  writer.reset();
+  EXPECT_TRUE(call->has_pending_writes());
+  EXPECT_EQ(raw_conn->written_packet_count(), 0u);
+
+  fut_a = ReserveWriteFuture();
+  EXPECT_FALSE(call->has_pending_writes());
+  EXPECT_TRUE(call->is_write_closed());
+  ASSERT_EQ(raw_conn->written_packet_count(), 1u);
+  auto pkt = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(0)));
+  ASSERT_NE(pkt, nullptr);
+  EXPECT_EQ(pkt.type(), internal::PacketType::Make<flags::kStreamEnd>());
+  connection_task->Deregister();
+}
+
+// Verifies that closing the socket while ReserveWriteFuture::Pend() is parked
+// on backpressure after ~Writer rolls back pending_writes_ and closes writes.
+TEST(RawWriterTest, SocketCloseDuringParkedReserveFutureAfterWriterDrop) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  async2::DispatcherForTest dispatcher;
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  transport::ReliableSocket extra_handle = raw_conn->WrapSocket();
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+  auto call = internal::ClientCall::Create(*connection_task, 205u);
+  ASSERT_NE(call, nullptr);
+  call->MarkStarted();
+
+  raw_conn->SetBlockReserveWrite(true);
+  std::optional<RawWriter> writer =
+      internal::CallAccess::Create<RawWriter>(call);
+  async2::FutureTask res_task(writer->ReserveWrite(4));
+  dispatcher.Post(res_task);
+  dispatcher.RunUntilStalled();
+  ASSERT_FALSE(res_task.has_value());
+
+  writer.reset();
+  EXPECT_TRUE(call->has_pending_writes());
+  EXPECT_FALSE(call->is_write_closed());
+
+  extra_handle.Close();
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(res_task.has_value());
+  EXPECT_EQ(res_task.value().status(), RpcStatus::Disconnected());
+  EXPECT_FALSE(call->has_pending_writes());
+  EXPECT_TRUE(call->is_write_closed());
+  res_task.Deregister();
+  connection_task->Deregister();
+}
+
+// Verifies that dropping or move-assigning a polled ReserveWriteFuture parked
+// on transport backpressure after ~Writer cancels the transport reservation
+// before flushing and sending the deferred STREAM_END packet.
+TEST(RawWriterTest, DropAndMoveAssignParkedReserveFutureAfterWriterDrop) {
+  allocator::test::AllocatorForTest<16384> allocator;
+  async2::DispatcherForTest dispatcher;
+
+  // Drop a polled ReserveWriteFuture parked on backpressure.
+  {
+    auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+    auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+        allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+    auto call = internal::ClientCall::Create(*connection_task, 209u);
+    ASSERT_NE(call, nullptr);
+    call->MarkStarted();
+
+    raw_conn->SetBlockReserveWrite(true);
+    std::optional<RawWriter> writer =
+        internal::CallAccess::Create<RawWriter>(call);
+    std::optional<async2::FutureTask<ReserveWriteFuture>> res_task(
+        std::in_place, writer->ReserveWrite(4));
+    dispatcher.Post(*res_task);
+    dispatcher.RunUntilStalled();
+    ASSERT_FALSE(res_task->has_value());
+
+    writer.reset();
+    EXPECT_TRUE(call->has_pending_writes());
+    EXPECT_FALSE(call->is_write_closed());
+    EXPECT_EQ(raw_conn->written_packet_count(), 0u);
+
+    res_task->Deregister();
+    res_task.reset();
+    EXPECT_FALSE(call->has_pending_writes());
+    EXPECT_TRUE(call->is_write_closed());
+
+    raw_conn->SetBlockReserveWrite(false);
+    dispatcher.RunUntilStalled();
+    ASSERT_EQ(raw_conn->written_packet_count(), 1u);
+    auto pkt = internal::InboundPacket::Decode(
+        ConstBuf::Unowned(raw_conn->written_packet(0)));
+    ASSERT_NE(pkt, nullptr);
+    EXPECT_EQ(pkt.type(), internal::PacketType::Make<flags::kStreamEnd>());
+    connection_task->Deregister();
+  }
+
+  // Move-assign over a polled ReserveWriteFuture parked on backpressure.
+  {
+    auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+    auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+        allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+    auto call = internal::ClientCall::Create(*connection_task, 210u);
+    ASSERT_NE(call, nullptr);
+    call->MarkStarted();
+
+    raw_conn->SetBlockReserveWrite(true);
+    std::optional<RawWriter> writer =
+        internal::CallAccess::Create<RawWriter>(call);
+    ReserveWriteFuture parked_fut = writer->ReserveWrite(4);
+    async2::FuncTask poll_task(
+        [&parked_fut](async2::Context& cx) -> async2::Poll<> {
+          auto poll = parked_fut.Pend(cx);
+          return poll.IsReady() ? async2::Ready() : async2::Pending();
+        });
+    dispatcher.Post(poll_task);
+    dispatcher.RunUntilStalled();
+    ASSERT_TRUE(poll_task.IsRegistered());
+
+    writer.reset();
+    EXPECT_TRUE(call->has_pending_writes());
+    EXPECT_FALSE(call->is_write_closed());
+    EXPECT_EQ(raw_conn->written_packet_count(), 0u);
+
+    poll_task.Deregister();
+    parked_fut = ReserveWriteFuture();
+    EXPECT_FALSE(call->has_pending_writes());
+    EXPECT_TRUE(call->is_write_closed());
+
+    raw_conn->SetBlockReserveWrite(false);
+    dispatcher.RunUntilStalled();
+    ASSERT_EQ(raw_conn->written_packet_count(), 1u);
+    auto pkt = internal::InboundPacket::Decode(
+        ConstBuf::Unowned(raw_conn->written_packet(0)));
+    ASSERT_NE(pkt, nullptr);
+    EXPECT_EQ(pkt.type(), internal::PacketType::Make<flags::kStreamEnd>());
+    connection_task->Deregister();
+  }
+}
+
+// Verifies that when two non-terminal writes are in flight as ~Writer runs,
+// resolving the first write decrements pending_writes_ from 2 to 1 without
+// sending a finish packet, and resolving the second flushes the finish packet.
+TEST(RawWriterTest, TwoPendingWritesAfterWriterDropFlushFinishOnlyOnSecond) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  async2::DispatcherForTest dispatcher;
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+  auto call = internal::ClientCall::Create(*connection_task, 206u);
+  ASSERT_NE(call, nullptr);
+  call->MarkStarted();
+
+  std::optional<RawWriter> writer =
+      internal::CallAccess::Create<RawWriter>(call);
+  async2::FutureTask res1(writer->ReserveWrite(4));
+  async2::FutureTask res2(writer->ReserveWrite(4));
+  dispatcher.Post(res1);
+  dispatcher.Post(res2);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(res1.has_value() && res2.has_value());
+  PW_TEST_ASSERT_OK(res1.value());
+  PW_TEST_ASSERT_OK(res2.value());
+
+  writer.reset();
+  EXPECT_TRUE(call->has_pending_writes());
+  EXPECT_FALSE(call->is_write_closed());
+  EXPECT_EQ(raw_conn->written_packet_count(), 0u);
+
+  (*res1.value())[0] = std::byte{0x01};
+  PW_TEST_EXPECT_OK(res1.value()->Commit(1));
+  EXPECT_TRUE(call->has_pending_writes());
+  EXPECT_FALSE(call->is_write_closed());
+  ASSERT_EQ(raw_conn->written_packet_count(), 1u);
+  auto pkt0 = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(0)));
+  ASSERT_NE(pkt0, nullptr);
+  EXPECT_EQ(pkt0.type(), internal::PacketType::Make<flags::kHasPayload>());
+
+  (*res2.value())[0] = std::byte{0x02};
+  PW_TEST_EXPECT_OK(res2.value()->Commit(1));
+  EXPECT_FALSE(call->has_pending_writes());
+  EXPECT_TRUE(call->is_write_closed());
+  ASSERT_EQ(raw_conn->written_packet_count(), 3u);
+
+  auto pkt1 = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(1)));
+  ASSERT_NE(pkt1, nullptr);
+  EXPECT_EQ(pkt1.type(), internal::PacketType::Make<flags::kHasPayload>());
+
+  auto pkt2 = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(2)));
+  ASSERT_NE(pkt2, nullptr);
+  EXPECT_EQ(pkt2.type(), internal::PacketType::Make<flags::kStreamEnd>());
+
+  res1.Deregister();
+  res2.Deregister();
+  connection_task->Deregister();
+}
+
+// Verifies that destroying a server Writer while a WriteReservation is held
+// defers sending OK_TERMINAL until the reservation is dropped or committed.
+TEST(RawWriterTest, DestroyingServerWriterThenDroppingReservationFlushesEnd) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  async2::DispatcherForTest dispatcher;
+  internal::ServerTask server(allocator, dispatcher);
+
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ServerConnectionTask>(
+      allocator,
+      internal::EstablishedConnection{std::move(conn)},
+      allocator,
+      server);
+  ASSERT_NE(connection_task, nullptr);
+
+  auto call = test::StartServerCall(*connection_task, 109u);
+
+  std::optional<RawWriter> writer =
+      internal::CallAccess::Create<RawWriter>(call);
+
+  async2::FutureTask res_task(writer->ReserveWrite(4));
+  dispatcher.Post(res_task);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(res_task.has_value());
+  PW_TEST_ASSERT_OK(res_task.value());
+
+  writer.reset();
+  EXPECT_EQ(raw_conn->written_packet_count(), 0u);
+  EXPECT_FALSE(call->is_write_closed());
+
+  res_task.value()->Drop();
+  dispatcher.RunUntilStalled();
+
+  EXPECT_TRUE(call->is_write_closed());
+  ASSERT_EQ(raw_conn->written_packet_count(), 1u);
+  auto fin_pkt = internal::InboundPacket::Decode(
+      ConstBuf::Unowned(raw_conn->written_packet(0)));
+  ASSERT_NE(fin_pkt, nullptr);
+  const auto expected_type =
+      internal::PacketType::Make<flags::kServer, flags::kOkTerminal>();
+  EXPECT_EQ(fin_pkt.type(), expected_type);
+
+  res_task.Deregister();
+  connection_task->Deregister();
 }
 
 }  // namespace

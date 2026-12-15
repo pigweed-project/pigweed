@@ -111,7 +111,8 @@ class WriteReservationBase {
 
   bool is_active() const { return reservation_.data() != nullptr; }
 
-  // Releases the call, telling it whether a terminal packet was committed.
+  // Releases the call, updating its pending write state and notifying it
+  // whether a terminal packet was committed.
   IntrusivePtr<Call> ReleaseCall(bool committed);
 
   ConstByteSpan PayloadSpan() const;
@@ -187,7 +188,7 @@ class ReserveWriteFuture : public internal::FutureBase {
   ReserveWriteFuture(ReserveWriteFuture&& other) noexcept = default;
   ReserveWriteFuture& operator=(ReserveWriteFuture&& other) noexcept {
     if (this != &other) {
-      AbandonTerminalIfPending();
+      AbandonPendingWrite();
       internal::FutureBase::operator=(std::move(other));
       reserve_fut_ = std::move(other.reserve_fut_);
       packet_ = other.packet_;
@@ -197,7 +198,7 @@ class ReserveWriteFuture : public internal::FutureBase {
     return *this;
   }
 
-  ~ReserveWriteFuture() { AbandonTerminalIfPending(); }
+  ~ReserveWriteFuture() { AbandonPendingWrite(); }
 
   /// Polls for the write reservation.
   ///
@@ -305,8 +306,12 @@ class ReserveWriteFuture : public internal::FutureBase {
     if (!reserve_fut.ok()) {
       return ReserveWriteFuture(reserve_fut.status());
     }
-    if (call != nullptr && packet.closes_stream()) {
-      call->BeginTerminalWrite();
+    if (call != nullptr) {
+      if (packet.closes_stream()) {
+        call->BeginTerminalWrite();
+      } else {
+        call->BeginPendingWrite();
+      }
     }
     return ReserveWriteFuture(std::move(*reserve_fut), packet, std::move(call));
   }
@@ -324,11 +329,15 @@ class ReserveWriteFuture : public internal::FutureBase {
         packet_(packet),
         call_(std::move(call)) {}
 
-  void AbandonTerminalIfPending() {
-    if (call_ != nullptr && packet_.closes_stream()) {
-      call_->AbandonTerminalWrite();
+  void AbandonPendingWrite() {
+    reserve_fut_ = {};
+    if (IntrusivePtr<internal::Call> call = std::move(call_); call != nullptr) {
+      if (packet_.closes_stream()) {
+        call->AbandonTerminalWrite();
+      } else {
+        call->EndPendingWrite();
+      }
     }
-    call_ = nullptr;
   }
 
   transport::ReserveWriteFuture reserve_fut_;

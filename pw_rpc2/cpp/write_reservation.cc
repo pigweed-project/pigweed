@@ -30,6 +30,15 @@
 // used in headers.
 
 namespace pw::rpc2 {
+namespace {
+
+RpcStatus SocketClosedStatus(const internal::Call* call) {
+  return call != nullptr ? call->ConnectionClosedStatus()
+                         : RpcStatus::Disconnected();
+}
+
+}  // namespace
+
 namespace internal {
 
 async2::Poll<RpcResult<IntrusivePtr<Call>>>
@@ -99,8 +108,7 @@ RpcResult<IntrusivePtr<Call>> WriteReservationBase::CommitAndTakeCall(
            "with room for it");
   if (!reservation_.Commit(*packet_size)) {
     // The socket closed.
-    const RpcStatus status = call_ != nullptr ? call_->ConnectionClosedStatus()
-                                              : RpcStatus::Disconnected();
+    const RpcStatus status = SocketClosedStatus(call_.get());
     ReleaseCall(/*committed=*/false);
     return status;
   }
@@ -111,17 +119,20 @@ IntrusivePtr<Call> WriteReservationBase::ReleaseCall(bool committed) {
   if (call_ == nullptr) {
     return nullptr;
   }
+  IntrusivePtr<Call> call = std::move(call_);
   if (committed && packet_.type().is_start()) {
-    call_->MarkStarted();
+    call->MarkStarted();
   }
   if (packet_.closes_stream()) {
     if (committed) {
-      call_->CommitTerminalWrite();
+      call->CommitTerminalWrite();
     } else {
-      call_->AbandonTerminalWrite();
+      call->AbandonTerminalWrite();
     }
+  } else {
+    call->EndPendingWrite();
   }
-  return std::move(call_);
+  return call;
 }
 
 ConstByteSpan WriteReservationBase::PayloadSpan() const {
@@ -155,9 +166,8 @@ async2::Poll<RpcResult<WriteReservation>> ReserveWriteFuture::Pend(
   if (!write_res.has_value()) {
     // The transport resolves a reservation to `std::nullopt` only when the
     // socket has closed.
-    const RpcStatus status = call_ != nullptr ? call_->ConnectionClosedStatus()
-                                              : RpcStatus::Disconnected();
-    AbandonTerminalIfPending();
+    const RpcStatus status = SocketClosedStatus(call_.get());
+    AbandonPendingWrite();
     return async2::Ready(RpcResult<WriteReservation>(status));
   }
 

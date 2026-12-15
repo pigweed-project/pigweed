@@ -177,14 +177,18 @@ void Call::NotifyIfClosed() {
 }
 
 Call::Call(ConnectionTask& connection_task, uint32_t call_id)
-    : call_id_(call_id), connection_task_(&connection_task), read_waker_() {
+    : call_id_(call_id),
+      completion_code_(kUncompleted),
+      pending_writes_(0),
+      ref_count_(0),
+      connection_task_(&connection_task),
+      read_waker_() {
   if (connection_task.role() == EndpointRole::kServer) {
     SetWriteFlag<kServerCall>();
     SetWriteFlag<kStarted>();
   }
   if (connection_task.is_closed()) {
-    completion_code_ =
-        static_cast<uint8_t>(connection_task.close_status().code());
+    SetCompletionCode(connection_task.close_status());
     SetReadFlag<kIngressClosed>();
     SetWriteFlag<kClosed>();
     ClearConnectionTask();
@@ -281,7 +285,8 @@ void Call::QueueWriterDropPacket() {
 
 void Call::FlushDeferredWriterDrop() {
   if (HasWriteFlag<kWriterDropped>() && !HasWriteFlag<kInvoking>() &&
-      !HasWriteFlag<kTerminalWritePending>() && !is_write_closed()) {
+      !HasWriteFlag<kTerminalWritePending>() && !has_pending_writes() &&
+      !is_write_closed()) {
     QueueWriterDropPacket();
     CloseWrite();
   }
@@ -289,6 +294,12 @@ void Call::FlushDeferredWriterDrop() {
 
 void Call::AbandonTerminalWrite() {
   ClearWriteFlag<kTerminalWritePending>();
+  FlushDeferredWriterDrop();
+}
+
+void Call::EndPendingWrite() {
+  PW_DASSERT(pending_writes_ > 0);
+  --pending_writes_;
   FlushDeferredWriterDrop();
 }
 
@@ -378,7 +389,7 @@ void Call::Complete(RpcStatus status) {
   // The first completion wins: a call that has already failed keeps its
   // original status even if the connection later closes underneath it.
   if (!is_completed()) {
-    completion_code_ = static_cast<uint8_t>(status.code());
+    SetCompletionCode(status);
   }
   CloseIngress();
   CloseWrite();

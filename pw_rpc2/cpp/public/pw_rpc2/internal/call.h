@@ -15,7 +15,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <new>
 #include <optional>
 #include <type_traits>
@@ -162,6 +161,25 @@ class Call : public IntrusiveForwardList<Call>::Item, public Recyclable<Call> {
     return HasWriteFlag<kTerminalWritePending>();
   }
 
+  /// Maximum number of concurrent in-flight non-terminal writes representable
+  /// in the 6-bit `pending_writes_` field.
+  static constexpr uint8_t kMaxPendingWrites = (1u << 6) - 1u;
+
+  /// Marks that a non-terminal write reservation has been initiated for this
+  /// call, deferring any `Writer` destructor stream-end packet until all
+  /// in-flight writes commit or are abandoned.
+  void BeginPendingWrite() {
+    PW_ASSERT(pending_writes_ < kMaxPendingWrites);
+    ++pending_writes_;
+  }
+
+  /// Marks that an in-flight non-terminal write reservation committed or was
+  /// abandoned, flushing any deferred `Writer` destructor action once the last
+  /// in-flight write finishes.
+  void EndPendingWrite();
+
+  bool has_pending_writes() const { return pending_writes_ != 0; }
+
   /// Marks that this client call's start packet was committed. Until then,
   /// cancelling sends nothing.
   void MarkStarted() { SetWriteFlag<kStarted>(); }
@@ -192,8 +210,8 @@ class Call : public IntrusiveForwardList<Call>::Item, public Recyclable<Call> {
   /// `ProtocolError::kDroppedWithoutResponse` (if `kErrorOnWriterDrop` is
   /// set, as for `UnaryWriter`) or a finish packet (as for `Writer`:
   /// `OK_TERMINAL` from a server, `STREAM_END` from a client), deferring the
-  /// packet if a terminal write or initial method invocation is still in
-  /// progress.
+  /// packet if a terminal write, an in-flight non-terminal write, or initial
+  /// method invocation is still in progress.
   void CloseOnWriterDestroy();
 
   /// Marks this call as undergoing server method invocation or polling,
@@ -357,14 +375,26 @@ class Call : public IntrusiveForwardList<Call>::Item, public Recyclable<Call> {
   friend class Recyclable<Call>;
   friend class ServerCall;
 
-  static constexpr uint8_t kUncompleted = 0xff;
+  static constexpr uint8_t kCompletionCodeBits = 4;
+  static constexpr uint8_t kCompletionCodeMask =
+      (1u << kCompletionCodeBits) - 1u;
+  static constexpr uint8_t kUncompleted = kCompletionCodeMask;
+  static constexpr uint8_t kMaxRefCount = (1u << 6) - 1u;
   static_assert(!IsValidEnum<RpcCode>(kUncompleted));
+  static_assert(static_cast<uint8_t>(EnumTraits<RpcCode>::kMax) < kUncompleted);
+
+  void SetCompletionCode(RpcStatus status) {
+    PW_DASSERT(static_cast<uint8_t>(status.code()) < kUncompleted);
+    completion_code_ =
+        static_cast<uint16_t>(status.code()) & kCompletionCodeMask;
+  }
 
   // Use custom AddRef/ReleaseRef instead of RefCounted, since the count doesn't
-  // need to be atomic. Also, a uint8_t is sufficient since the ref count peaks
-  // at 5 in normal use (ServerCall, Reader, Writer, ReadFuture, WriteFuture).
+  // need to be atomic. Also, 6 bits (max 63) is sufficient since the ref count
+  // peaks at 5 in normal use (ServerCall, Reader, Writer, ReadFuture,
+  // WriteFuture).
   void AddRef() const {
-    PW_ASSERT(ref_count_ < std::numeric_limits<uint8_t>::max());
+    PW_ASSERT(ref_count_ < kMaxRefCount);
     ++ref_count_;
   }
 
@@ -508,8 +538,11 @@ class Call : public IntrusiveForwardList<Call>::Item, public Recyclable<Call> {
   uint8_t write_flags_ = 0;
   uint8_t read_flags_ = kAttached;
   // Set by the first `Complete()`; `kUncompleted` until then.
-  uint8_t completion_code_ = kUncompleted;
-  mutable uint8_t ref_count_ = 0;
+  uint16_t completion_code_ : kCompletionCodeBits;
+  // Number of in-flight non-terminal `ReserveWriteFuture` / `WriteReservation`
+  // instances holding this call open before a deferred `~Writer` close.
+  uint16_t pending_writes_ : 6;
+  mutable uint16_t ref_count_ : 6;
 
   // While `kAttached` is set, points to the owning `ConnectionTask`. When
   // detached (`ClearConnectionTask()`), replaced with

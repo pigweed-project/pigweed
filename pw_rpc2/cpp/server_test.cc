@@ -15,6 +15,7 @@
 #include "pw_rpc2/server.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <optional>
@@ -1187,6 +1188,67 @@ class StreamRecordingService : public Service {
   bool frame_destroyed_ = false;
   RpcStatus end_status_;
 };
+
+// Verifies that unblocking transport backpressure from another thread while a
+// dropped Writer has an in-flight non-terminal write delivers the message
+// before the deferred finish packet.
+TEST(ServerTest, CrossThreadTransportUnblockWithDeferredWriterDrop) {
+  for (int iter = 0; iter < 16; ++iter) {
+    allocator::test::AllocatorForTest<16384> allocator;
+    async2::DispatcherForTest dispatcher;
+    internal::ServerTask server(allocator, dispatcher);
+    auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+    auto connection_task = dispatcher.Post<internal::ServerConnectionTask>(
+        allocator,
+        internal::EstablishedConnection{std::move(conn)},
+        allocator,
+        server);
+    auto call = test::StartServerCall(*connection_task, 401u);
+
+    raw_conn->SetBlockReserveWrite(true);
+    std::optional<RawWriter> writer =
+        internal::CallAccess::Create<RawWriter>(call);
+    static constexpr std::byte kMsg[2] = {std::byte{0x12}, std::byte{0x34}};
+    async2::FutureTask write_task(writer->WriteCopy(ConstBuf::Unowned(kMsg)));
+    dispatcher.Post(write_task);
+    dispatcher.RunUntilStalled();
+    writer.reset();
+
+    struct UnblockContext {
+      test::MockConnection* conn;
+      std::atomic<bool> unblocked{false};
+    } unblock_ctx{raw_conn};
+    pw::thread::test::TestThreadContext ctx;
+    pw::Thread unblocker(ctx.options(), [&unblock_ctx]() {
+      unblock_ctx.conn->SetBlockReserveWrite(false);
+      // Release: publishes transport unblock to the dispatcher pump loop;
+      // pairs with the acquire load below.
+      unblock_ctx.unblocked.store(true, std::memory_order_release);
+    });
+    // Acquire: pairs with the release store in unblocker before joining.
+    while (!unblock_ctx.unblocked.load(std::memory_order_acquire) ||
+           !write_task.has_value()) {
+      dispatcher.RunUntilStalled();
+    }
+    unblocker.join();
+    PW_TEST_EXPECT_OK(write_task.value());
+    ASSERT_EQ(raw_conn->written_packet_count(), 2u);
+    auto msg_pkt = internal::InboundPacket::Decode(
+        ConstBuf::Unowned(raw_conn->written_packet(0)));
+    ASSERT_NE(msg_pkt, nullptr);
+    EXPECT_EQ(
+        msg_pkt.type(),
+        (internal::PacketType::Make<flags::kServer, flags::kHasPayload>()));
+    test::ExpectBytes(msg_pkt.payload(), kMsg);
+    auto end_pkt = internal::InboundPacket::Decode(
+        ConstBuf::Unowned(raw_conn->written_packet(1)));
+    ASSERT_NE(end_pkt, nullptr);
+    EXPECT_EQ(
+        end_pkt.type(),
+        (internal::PacketType::Make<flags::kServer, flags::kOkTerminal>()));
+    connection_task->Deregister();
+  }
+}
 
 class ServerStartPacketTest : public ::testing::Test {
  protected:

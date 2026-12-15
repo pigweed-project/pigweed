@@ -83,9 +83,9 @@ class CallHandle {
   void reset_call() { call_ = nullptr; }
 
   /// The inputs every outbound packet needs: a reservation attempt, the ID
-  /// of the call the packet belongs to, and a reference to the call (used by
-  /// terminal packets to close the write side upon commit or fall back on
-  /// abandonment).
+  /// of the call the packet belongs to, and a reference to the call (used to
+  /// track in-flight writes and close the write side or flush deferred
+  /// destructor actions upon commit or abandonment).
   struct Reservation {
     RpcResult<transport::ReserveWriteFuture> future;
     uint32_t call_id;
