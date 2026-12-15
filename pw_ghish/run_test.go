@@ -477,6 +477,37 @@ func TestParseRunTargetArgs(t *testing.T) {
 		}
 	})
 
+	t.Run("one arg custom shortlink loads config", func(t *testing.T) {
+		repoDir := t.TempDir()
+		_ = os.Mkdir(filepath.Join(repoDir, ".git"), 0o755)
+		_ = os.WriteFile(filepath.Join(repoDir, ".ghish.toml"), []byte("[gerrit.shortlinks]\n\"acmer\" = \"acme-review.googlesource.com\"\n"), 0o644)
+		t.Cleanup(func() { SetCustomShortlinks(nil) })
+
+		cfgCmd := &cobra.Command{}
+		cfgCmd.SetContext(ctx)
+		SetConfig(cfgCmd, &Config{Git: mockGit, CWD: repoDir})
+		if rawID, builder, _, err := parseRunTargetArgs(cfgCmd, []string{"acmer/12345"}, "", false); err != nil || rawID != "acmer/12345" || builder != "" {
+			t.Errorf("got (%q, %q, %v), want (acmer/12345, \"\", nil)", rawID, builder, err)
+		}
+	})
+
+	t.Run("one arg with jobFlag resolves arg as change", func(t *testing.T) {
+		branchGit := NewMockGit(t).
+			WithCommit("Local HEAD\n\nChange-Id: I1111111111111111111111111111111111111111\n").
+			OnCommand("config --get branch.other.gerrit-change-id", "I2222222222222222222222222222222222222222\n").
+			OnError("rev-parse --verify", errors.New("not a ref")).
+			OnError("show-ref", errors.New("not a ref"))
+		branchCmd := mockCmdWithGit(ctx, branchGit)
+		for _, tc := range []struct{ arg, want string }{
+			{"other", "I2222222222222222222222222222222222222222"},
+			{"unknown/12345", "unknown/12345"},
+		} {
+			if rawID, builder, _, err := parseRunTargetArgs(branchCmd, []string{tc.arg}, "my-job", false); err != nil || rawID != tc.want || builder != "my-job" {
+				t.Errorf("%s: got (%q, %q, %v), want (%q, my-job, nil)", tc.arg, rawID, builder, err, tc.want)
+			}
+		}
+	})
+
 	t.Run("two args change and builder", func(t *testing.T) {
 		rawID, builder, directID, err := parseRunTargetArgs(cmd, []string{"12345", "pos-builder"}, "flag-builder", true)
 		if err != nil {

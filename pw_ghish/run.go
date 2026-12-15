@@ -169,6 +169,9 @@ func parseRunTargetArgs(cmd *cobra.Command, args []string, jobFlag string, allow
 		return id, jobFlag, "", nil
 	}
 	if len(args) == 1 {
+		if _, err := LoadCommandProjectConfig(cmd); err != nil {
+			return "", "", "", err
+		}
 		arg := args[0]
 		if allowBuildID && isDirectBuildIdentifier(arg) {
 			return "", "", arg, nil
@@ -176,7 +179,11 @@ func parseRunTargetArgs(cmd *cobra.Command, args []string, jobFlag string, allow
 		if isChangeIdentifier(arg) {
 			return arg, jobFlag, "", nil
 		}
-		id, err := ResolveTargetChangeID(cmd.Context(), cmd, nil)
+		var targetArgs []string
+		if jobFlag != "" {
+			targetArgs = args
+		}
+		id, err := ResolveTargetChangeID(cmd.Context(), cmd, targetArgs)
 		if err != nil {
 			return "", "", "", err
 		}
