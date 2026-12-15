@@ -310,7 +310,7 @@ pw_add_library(pw_bluetooth.snoop STATIC
     snoop.cc
   PUBLIC_DEPS
     pw_assert.check
-    pw_bluetooth_proxy
+    pw_bluetooth_proxy.h4_packet
     pw_bluetooth.emboss_hci_group
     pw_bluetooth.emboss_snoop
     pw_bluetooth.emboss_util
@@ -397,7 +397,12 @@ pw_add_test(pw_bluetooth.snoop_test
     snoop_test.cc
   PRIVATE_DEPS
     pw_bluetooth.snoop
+    pw_bluetooth_proxy.h4_packet
+    pw_bytes
     pw_chrono.simulated_system_clock
+    pw_containers.vector
+    pw_status
+    pw_string
   GROUPS
     modules
 )

@@ -163,12 +163,12 @@ pw_source_set("snoop") {
     ":emboss_hci_group",
     ":emboss_snoop",
     ":emboss_util",
+    "$dir_pw_bluetooth_proxy:h4_packet",
     "$dir_pw_chrono:system_clock",
     "$dir_pw_containers:inline_var_len_entry_queue",
     "$dir_pw_sync:mutex",
     "$dir_pw_sync:virtual_basic_lockable",
     dir_pw_assert,
-    dir_pw_bluetooth_proxy,
     dir_pw_hex_dump,
     dir_pw_log,
     dir_pw_result,
@@ -508,6 +508,11 @@ pw_test("snoop_test") {
   include_dirs = [ "." ]
   deps = [
     ":snoop",
+    "$dir_pw_bluetooth_proxy:h4_packet",
     "$dir_pw_chrono:simulated_system_clock",
+    "$dir_pw_containers:vector",
+    dir_pw_bytes,
+    dir_pw_status,
+    dir_pw_string,
   ]
 }

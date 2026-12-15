@@ -95,6 +95,20 @@ cc_library(
 )
 
 cc_library(
+    name = "h4_packet",
+    hdrs = ["public/pw_bluetooth_proxy/h4_packet.h"],
+    strip_include_prefix = "public",
+    deps = [
+        "//pw_allocator",
+        "//pw_bluetooth:emboss_hci_h4",
+        "//pw_function",
+        "//pw_result",
+        "//pw_span",
+        "//third_party/fuchsia:stdcompat",
+    ],
+)
+
+cc_library(
     name = "l2cap_snapshot",
     srcs = ["l2cap_snapshot.cc"],
     hdrs = ["public/pw_bluetooth_proxy/l2cap_snapshot.h"],

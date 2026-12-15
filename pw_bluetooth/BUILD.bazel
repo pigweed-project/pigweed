@@ -149,13 +149,12 @@ cc_library(
     hdrs = [
         "public/pw_bluetooth/snoop.h",
     ],
-    implementation_deps = ["//pw_assert:check"],
     strip_include_prefix = "public",
     deps = [
         ":emboss_hci",
         ":emboss_snoop",
         ":emboss_util",
-        "//pw_bluetooth_proxy",
+        "//pw_bluetooth_proxy:h4_packet",
         "//pw_chrono:system_clock",
         "//pw_containers:inline_var_len_entry_queue",
         "//pw_hex_dump",
@@ -168,6 +167,7 @@ cc_library(
         "//pw_sync:virtual_basic_lockable",
         "//pw_trace",
     ],
+    implementation_deps = ["//pw_assert:check"],
 )
 
 cc_library(
@@ -230,8 +230,13 @@ pw_cc_test(
     ],
     deps = [
         ":snoop",
+        "//pw_bluetooth_proxy:h4_packet",
+        "//pw_bytes",
         "//pw_chrono:simulated_system_clock",
+        "//pw_containers:vector",
         "//pw_hex_dump:log_bytes",
+        "//pw_status",
+        "//pw_string",
     ],
 )
 

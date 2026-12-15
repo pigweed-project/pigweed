@@ -89,6 +89,20 @@ pw_add_library(pw_bluetooth_proxy.acl_snapshot STATIC
     acl_snapshot.cc
 )
 
+pw_add_library(pw_bluetooth_proxy.h4_packet INTERFACE
+  HEADERS
+    public/pw_bluetooth_proxy/h4_packet.h
+  PUBLIC_INCLUDES
+    public
+  PUBLIC_DEPS
+    pw_allocator
+    pw_bluetooth.emboss_hci_h4
+    pw_function
+    pw_result
+    pw_span
+    pw_third_party.fuchsia.stdcompat
+)
+
 pw_add_library(pw_bluetooth_proxy.l2cap_snapshot STATIC
   HEADERS
     public/pw_bluetooth_proxy/l2cap_snapshot.h
@@ -114,7 +128,6 @@ set(PW_BLUETOOTH_PROXY_HEADERS
   public/pw_bluetooth_proxy/channel_proxy.h
   public/pw_bluetooth_proxy/direction.h
   public/pw_bluetooth_proxy/gatt_notify_channel.h
-  public/pw_bluetooth_proxy/h4_packet.h
   public/pw_bluetooth_proxy/internal/acl_data_channel.h
   public/pw_bluetooth_proxy/internal/basic_mode_tx_engine.h
   public/pw_bluetooth_proxy/internal/basic_mode_rx_engine.h
@@ -169,6 +182,7 @@ set(PW_BLUETOOTH_PROXY_PUBLIC_DEPS
   pw_bluetooth.emboss_l2cap_frames
   pw_bluetooth_proxy.acl_snapshot
   pw_bluetooth_proxy.config
+  pw_bluetooth_proxy.h4_packet
   pw_bluetooth_proxy.l2cap_snapshot
   pw_bytes
   pw_containers.dynamic_map

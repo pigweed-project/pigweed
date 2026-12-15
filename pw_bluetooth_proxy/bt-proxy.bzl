@@ -71,7 +71,6 @@ def pw_bluetooth_proxy_library(name, **kwargs):
             "public/pw_bluetooth_proxy/connection_handle.h",
             "public/pw_bluetooth_proxy/direction.h",
             "public/pw_bluetooth_proxy/gatt_notify_channel.h",
-            "public/pw_bluetooth_proxy/h4_packet.h",
             "public/pw_bluetooth_proxy/internal/acl_data_channel.h",
             "public/pw_bluetooth_proxy/internal/basic_mode_tx_engine.h",
             "public/pw_bluetooth_proxy/internal/basic_mode_rx_engine.h",
@@ -127,6 +126,7 @@ def pw_bluetooth_proxy_library(name, **kwargs):
         deps = [
             ":acl_snapshot",
             ":config",
+            ":h4_packet",
             ":l2cap_snapshot",
             ":logical_transport",
             "//pw_allocator",
@@ -159,7 +159,7 @@ def pw_bluetooth_proxy_library(name, **kwargs):
             "//pw_thread:id",
         ],
         # LINT.ThenChange(Android.bp, BUILD.gn, CMakeLists.txt)
-        **kwargs
+        **kwargs,
     )
 
 def pw_bluetooth_proxy_test(name, versioned_deps, **kwargs):
@@ -203,7 +203,7 @@ def pw_bluetooth_proxy_test(name, versioned_deps, **kwargs):
             "//pw_thread:yield",
         ] + versioned_deps,
         # LINT.ThenChange(BUILD.gn, CMakeLists.txt)
-        **kwargs
+        **kwargs,
     )
 
 def pw_bluetooth_proxy_test_utils(name, versioned_deps, **kwargs):
@@ -238,5 +238,5 @@ def pw_bluetooth_proxy_test_utils(name, versioned_deps, **kwargs):
             "//pw_async2:notified_dispatcher",
         ] + versioned_deps,
         # LINT.ThenChange(BUILD.gn, CMakeLists.txt)
-        **kwargs
+        **kwargs,
     )
