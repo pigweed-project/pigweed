@@ -538,3 +538,38 @@ func TestAuthStatus_CorpSSO(t *testing.T) {
 		}
 	})
 }
+
+func TestAuthStatus_EmptyGerritHost(t *testing.T) {
+	SetMockGit(t, &MockGitRunner{})
+	WithHermeticAuth(t, AuthResolvers{
+		LUCIToken: func(context.Context) (string, string, error) { return "luci-ok", "luci-auth", nil },
+	})
+
+	for _, tc := range []struct {
+		mode     string
+		wantCode int
+	}{
+		{mode: "none", wantCode: 0},
+		{mode: "googler", wantCode: ExitCodeAuth},
+		{mode: "community", wantCode: ExitCodeAuth},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			ResetAuthTokenCaches()
+			t.Cleanup(ResetAuthTokenCaches)
+			var stdout, stderr bytes.Buffer
+			err := executeCommandIO(RootCmd, nil, &stdout, &stderr, "auth", "status", "--auth-mode", tc.mode)
+			if ExitCodeFor(err) != tc.wantCode {
+				t.Fatalf("ExitCodeFor(%v) = %d, want %d\nstdout:\n%s", err, ExitCodeFor(err), tc.wantCode, stdout.String())
+			}
+			out := stdout.String()
+			for _, bad := range []string{" (Gerrit)", "Gerrit ()", "to  ("} {
+				if strings.Contains(out, bad) || (err != nil && strings.Contains(err.Error(), bad)) {
+					t.Errorf("unexpected %q in output/error:\nstdout:\n%s\nerr: %v", bad, out, err)
+				}
+			}
+			if !strings.Contains(out, "\nGerrit\n") {
+				t.Errorf("expected bare 'Gerrit' service header in stdout:\n%s", out)
+			}
+		})
+	}
+}

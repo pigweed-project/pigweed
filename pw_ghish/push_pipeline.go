@@ -29,6 +29,104 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// LabelVote represents a Gerrit label and score (e.g. "Code-Review", 2).
+type LabelVote struct {
+	Name  string
+	Value int
+}
+
+// PushOptions represents options when creating or pushing a patchset to Gerrit.
+type PushOptions struct {
+	Reviewers  []string
+	CC         []string
+	Draft      bool
+	AutoSubmit bool
+	// AutoSubmitLabel names the label to vote when AutoSubmit is set. It is
+	// resolved from the labels the host reports (the change's, or the
+	// project's for a change that does not exist yet) before the push runs.
+	// There is no compiled-in default: a host that names no auto-submit label
+	// cannot auto-submit, and is reported rather than guessed at.
+	AutoSubmitLabel LabelVote
+	// AutoSubmitUnsupported is non-nil when AutoSubmitLabel is a Commit-Queue
+	// dry run settled for because the host has no auto-submit label.
+	AutoSubmitUnsupported error
+	Ready                 bool
+	CQ                    int
+	CQLabelName           string
+	Publish               bool
+	Topic                 string
+	Hashtags              []string
+	ExtraOptions          []string
+	Nightly               bool
+	SubmitAt              string
+	ChangeNumber          int
+	// SourceRef is the local Git commit/ref pushed to refs/for/<branch>.
+	// Defaults to "HEAD" when empty.
+	SourceRef string
+	// StackChangeIDs lists the Change-Ids of the commits pushed with
+	// --stack, bottom first. When it has more than one entry, --nightly and
+	// --submit-at schedule every change in it rather than only HEAD. It
+	// does not affect the push ref.
+	StackChangeIDs []string
+}
+
+// sourceRef returns the trimmed SourceRef, defaulting to "HEAD" when empty.
+func (o PushOptions) sourceRef() string {
+	if ref := strings.TrimSpace(o.SourceRef); ref != "" {
+		return ref
+	}
+	return "HEAD"
+}
+
+// formatPushRef formats the git push destination ref, including % options.
+func formatPushRef(branch string, opts PushOptions) string {
+	ref := "refs/for/" + branch
+	var options []string
+	for _, r := range opts.Reviewers {
+		options = append(options, "r="+r)
+	}
+	for _, c := range opts.CC {
+		options = append(options, "cc="+c)
+	}
+	if opts.Draft {
+		options = append(options, "wip")
+	}
+	if opts.Ready {
+		options = append(options, "ready")
+	}
+	if opts.Publish {
+		options = append(options, "publish-comments")
+	}
+	cqLabelName := opts.CQLabelName
+	if cqLabelName == "" {
+		cqLabelName = "Commit-Queue"
+	}
+	if opts.CQ > 0 {
+		options = append(options, fmt.Sprintf("l=%s+%d", cqLabelName, opts.CQ))
+	}
+	// The name was resolved from the host before the push; an empty one means
+	// there was nothing to vote. --cq is an explicit request for a specific
+	// score, so it outranks the dry run --auto settles for on a host with no
+	// auto-submit label.
+	if opts.AutoSubmit && opts.AutoSubmitLabel.Name != "" &&
+		!(opts.CQ > 0 && strings.EqualFold(opts.AutoSubmitLabel.Name, cqLabelName)) {
+		options = append(options, fmt.Sprintf("l=%s%+d", opts.AutoSubmitLabel.Name, opts.AutoSubmitLabel.Value))
+	}
+	if opts.Topic != "" {
+		options = append(options, "topic="+opts.Topic)
+	}
+	for _, h := range opts.Hashtags {
+		if h != "" {
+			options = append(options, "t="+h)
+		}
+	}
+	options = append(options, opts.ExtraOptions...)
+	if len(options) > 0 {
+		ref += "%" + strings.Join(options, ",")
+	}
+	return ref
+}
+
 // CommonPushFlags holds parsed CLI flags shared between 'gh pr create' and 'gh pr push'.
 type CommonPushFlags struct {
 	Base        string
@@ -526,8 +624,7 @@ func executePush(ctx context.Context, cmd *cobra.Command, cfg *Config, branch st
 	if cfg == nil {
 		return fmt.Errorf("internal error: cfg is uninitialized in executePush")
 	}
-	profile := cfg.GetProfile(ctx)
-	refStr := profile.FormatPushRef(branch, pushOpts)
+	refStr := formatPushRef(branch, pushOpts)
 
 	remote := cmp.Or(strings.TrimSpace(cfg.Remote), cfg.GetProjectConfig(ctx).Gerrit.Remote, "origin")
 
@@ -582,7 +679,7 @@ func executePush(ctx context.Context, cmd *cobra.Command, cfg *Config, branch st
 func hasMetadataUpdates(opts PushOptions) bool {
 	return opts.CQ > 0 || opts.AutoSubmit || opts.Nightly || opts.SubmitAt != "" ||
 		opts.Topic != "" || len(opts.Hashtags) > 0 ||
-		opts.Draft || opts.Wip || opts.Ready || opts.Publish ||
+		opts.Draft || opts.Ready || opts.Publish ||
 		len(opts.Reviewers) > 0 || len(opts.CC) > 0
 }
 
@@ -687,7 +784,7 @@ func applyPushOptionsViaREST(ctx context.Context, cmd *cobra.Command, cfg *Confi
 		}
 	}
 
-	if pushOpts.Draft || pushOpts.Wip {
+	if pushOpts.Draft {
 		if err := chCtx.SetWorkInProgress(""); err != nil {
 			return err
 		}
@@ -1257,14 +1354,11 @@ func CheckSubmodulePolicy(ctx context.Context, git GitClient, pcfg *ProjectConfi
 		}
 	}
 
-	policy := "allow"
-	if pcfg != nil && strings.TrimSpace(pcfg.Gerrit.SubmodulePolicy) != "" {
-		policy = strings.ToLower(strings.TrimSpace(pcfg.Gerrit.SubmodulePolicy))
-	}
+	policy := pcfg.Gerrit.SubmodulePolicy
 	if hasNoSubmoduleSR {
 		policy = "forbid-manual-rolls"
 	}
-	if policy == "" || policy == "allow" {
+	if policy == "allow" {
 		return nil
 	}
 	if git == nil {
@@ -1278,11 +1372,9 @@ func CheckSubmodulePolicy(ctx context.Context, git GitClient, pcfg *ProjectConfi
 	}
 
 	var refs []string
-	if len(commits) > 0 {
-		for _, c := range commits {
-			if strings.TrimSpace(c.Hash) != "" {
-				refs = append(refs, strings.TrimSpace(c.Hash))
-			}
+	for _, c := range commits {
+		if h := strings.TrimSpace(c.Hash); h != "" {
+			refs = append(refs, h)
 		}
 	}
 	if len(refs) == 0 {

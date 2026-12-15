@@ -343,11 +343,7 @@ var runConsoleCmd = &cobra.Command{
 			return err
 		}
 
-		defaultProj := ""
-		if selectorsNeedDefaultProject(args, runConsoleOpts.projects) {
-			defaultProj = resolveDefaultLUCIProject(cmd, projCfg)
-		}
-		plan, err := ParseConsoleSelectors(runConsoleOpts.projects, args, defaultProj)
+		plan, err := ParseConsoleSelectors(runConsoleOpts.projects, args, projCfg.CI.BuildbucketProject)
 		if err != nil {
 			return err
 		}

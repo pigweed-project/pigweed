@@ -486,7 +486,7 @@ func TestGolden_RunRerunReceipt(t *testing.T) {
 		FakeBuild("112", "pigweed-mac", "FAILURE", WithBucket("pigweed.try")),
 		FakeBuild("113", "pigweed-lint", "SUCCESS", WithBucket("pigweed.try")),
 	)
-	restore := SetRerunExecForTesting(
+	restore := setRerunExecForTesting(
 		func(string) (string, error) { return "/usr/bin/bb", nil },
 		func(context.Context, string, []string, io.Writer, io.Writer) error { return nil },
 	)
@@ -542,8 +542,9 @@ func setupGoldenIssueEnv(t *testing.T) *MockIssueTrackerServer {
 	srv.Install(t)
 	gitRunner := &MockGitRunner{}
 	gitRunner.OnCommand("config --get user.email", "dev@google.com\n")
+	repoDir := writeTestRepoConfig(t, testPigweedIssueConfig)
 	SetupMockConfig(t, gitRunner)
-	SetTestProfile(t, "pigweed")
+	MockCWD = repoDir
 	prevWT := RegisteredWorkspaceIntegration
 	RegisteredWorkspaceIntegration = nil
 	t.Cleanup(func() { RegisteredWorkspaceIntegration = prevWT })

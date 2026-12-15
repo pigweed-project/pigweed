@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestFlexInt64_JSON(t *testing.T) {
@@ -693,12 +695,14 @@ func (f testRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestNewIssueTrackerClientForCommand_CommunityPointsToWebTracker(t *testing.T) {
-	prevMode, prevProfile := AuthModeFlag, ProfileFlag
-	AuthModeFlag, ProfileFlag = string(AuthModeCommunity), "pigweed"
-	t.Cleanup(func() { AuthModeFlag, ProfileFlag = prevMode, prevProfile })
+	setAuthModeFlag(t, string(AuthModeCommunity))
+	repoDir := writeTestRepoConfig(t, "[issue]\nhost = \"issues.pigweed.dev\"\n")
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	SetConfig(cmd, &Config{CWD: repoDir, Git: &MockGitRunner{}})
 
 	WithHermeticAuth(t, AuthResolvers{IssueTrackerToken: ResolveIssueTrackerTokenWithSource})
-	client, err := NewIssueTrackerClientForCommand(t.Context(), nil)
+	client, err := NewIssueTrackerClientForCommand(t.Context(), cmd)
 	if err != nil {
 		t.Fatalf("NewIssueTrackerClientForCommand: %v", err)
 	}

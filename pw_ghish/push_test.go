@@ -63,7 +63,6 @@ func TestPushIntegration(t *testing.T) {
 }
 
 func TestPush_RichOptions(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(472267, WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
 	mockGit := NewMockGit(t).WithBranch("main").
@@ -267,10 +266,8 @@ func TestPush_ExplicitBaseOverridesGerritBranchMemory(t *testing.T) {
 }
 
 // A host whose auto-submit label is plain "Auto-Submit" must be voted under
-// that name even when the profile in effect spells it Pigweed-Auto-Submit;
-// Gerrit rejects a push that votes a label the project does not define.
+// that name; Gerrit rejects a push that votes a label the project does not define.
 func TestPush_AutoSubmitUsesLabelFromChange(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/changes/*", http.StatusOK, []map[string]any{
 		{
@@ -293,16 +290,11 @@ func TestPush_AutoSubmitUsesLabelFromChange(t *testing.T) {
 	if !mockGit.HasCall("l=Auto-Submit+1") {
 		t.Errorf("Expected push to vote the host's Auto-Submit label, calls: %v", mockGit.Calls)
 	}
-	if mockGit.HasCall("l=Pigweed-Auto-Submit+1") {
-		t.Errorf("Expected push not to vote the profile's label when the change names its own, calls: %v", mockGit.Calls)
-	}
 }
 
 // With no change to read and no remote to identify the project, there is no
-// way to learn what the label is called. The profile used to answer this; it
-// no longer does, because its answer was only ever right on its own host.
+// way to learn what the label is called, so --auto must fail rather than guess.
 func TestPush_AutoSubmitWithoutAnyLabelSourceFails(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/changes/*", http.StatusOK, []map[string]any{})
 
@@ -312,9 +304,6 @@ func TestPush_AutoSubmitWithoutAnyLabelSourceFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("Expected an error when the auto-submit label cannot be determined")
 	}
-	if mockGit.HasCall("l=Pigweed-Auto-Submit+1") {
-		t.Errorf("Expected no guessed label vote, calls: %v", mockGit.Calls)
-	}
 	if mockGit.HasCall("push") {
 		t.Errorf("Expected no push when --auto cannot be honored, calls: %v", mockGit.Calls)
 	}
@@ -323,7 +312,6 @@ func TestPush_AutoSubmitWithoutAnyLabelSourceFails(t *testing.T) {
 // Pushing a commit Gerrit has never seen (with --force) creates the change, so
 // there are no labels on it yet; the project knows what they will be called.
 func TestPush_AutoSubmitUsesProjectLabelForNewChange(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/changes/*", http.StatusOK, []map[string]any{})
 	server.OnJSON("GET", "/projects/*", http.StatusOK, []map[string]any{
@@ -340,9 +328,6 @@ func TestPush_AutoSubmitUsesProjectLabelForNewChange(t *testing.T) {
 
 	if !mockGit.HasCall("l=Auto-Submit+1") {
 		t.Errorf("Expected push to vote the project's Auto-Submit label, calls: %v", mockGit.Calls)
-	}
-	if mockGit.HasCall("l=Pigweed-Auto-Submit+1") {
-		t.Errorf("Expected push not to vote the profile's label when the project names its own, calls: %v", mockGit.Calls)
 	}
 }
 
@@ -510,7 +495,6 @@ func TestPush_Stack_NewCommitBelowExistingChange(t *testing.T) {
 // then rejects with "no new changes", the REST fallback must still know the
 // vote was only a dry run and not claim auto-submit was enabled.
 func TestPush_NoNewChanges_AutoSubmitNoLabelDryRunsAndFails(t *testing.T) {
-	SetTestProfile(t, "fuchsia")
 	changeID := "I0000000000000000000000000000000000000001"
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(changeID, WithLabels("Code-Review", "Commit-Queue"))
@@ -612,7 +596,6 @@ func TestPush_TopicForbiddenBySubmitRequirement(t *testing.T) {
 }
 
 func TestPush_Nightly_WithDryRunCQ(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(123456, WithChangeID("I0000000000000000000000000000000000000001"), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
 	server.OnJSON("POST", "/changes/123456/flows", http.StatusCreated, map[string]any{})
@@ -637,7 +620,6 @@ func TestPush_Nightly_WithDryRunCQ(t *testing.T) {
 }
 
 func TestPush_SubmitAt(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(123456, WithChangeID("I0000000000000000000000000000000000000001"), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
 	server.OnJSON("POST", "/changes/123456/flows", http.StatusCreated, map[string]any{})
@@ -717,7 +699,6 @@ func TestPush_ScheduledFlagConflicts(t *testing.T) {
 // A flow failure after a successful push must not read as a failed push: the
 // patchset is on Gerrit, and pushing again would only risk duplicate flows.
 func TestPush_Nightly_FlowFailureIsNotAPushFailure(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(123456, WithChangeID("I0000000000000000000000000000000000000001"), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
 	server.OnString("POST", "/changes/123456/flows", http.StatusInternalServerError, "text/plain", "flows disabled")
@@ -757,7 +738,6 @@ func TestPush_Nightly_FlowsNotEnabledStopsBeforePush(t *testing.T) {
 		{"no flow service", http.StatusMethodNotAllowed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			SetTestProfile(t, "pigweed")
 			server := NewMockGerritServer(t)
 			server.OnDefaultChange(123456, WithChangeID("I0000000000000000000000000000000000000001"), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
 			server.OnFlowsEnabled(123456, tc.status, false)
@@ -830,7 +810,6 @@ func stackScheduleFixture(t *testing.T, failTop bool) (*MockGerritServer, *MockG
 // change above it 30 minutes later, rather than each taking the slot of its
 // own change number.
 func TestPush_Stack_Nightly_StaggersChanges(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server, mockGit := stackScheduleFixture(t, false)
 
 	output, err := executeCommand(RootCmd, "pr", "push", "--base", "main", "--stack", "--nightly")
@@ -861,7 +840,6 @@ func TestPush_Stack_Nightly_StaggersChanges(t *testing.T) {
 // With --stack --submit-at, the bottom change gets the requested time and each
 // change above it 30 minutes later.
 func TestPush_Stack_SubmitAt_StaggersChanges(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	_, _ = stackScheduleFixture(t, false)
 
 	output, err := executeCommand(RootCmd, "pr", "push", "--base", "main", "--stack", "--submit-at", "23:50")
@@ -883,7 +861,6 @@ func TestPush_Stack_SubmitAt_StaggersChanges(t *testing.T) {
 // change still goes to the same day as the bottom change, so the stack keeps
 // its order.
 func TestPush_Stack_SubmitAt_KeepsOrderAcrossNow(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	origNow := scheduleNowFn
 	t.Cleanup(func() { scheduleNowFn = origNow })
 	scheduleNowFn = func() time.Time {
@@ -928,7 +905,6 @@ func TestPush_Stack_PartialFailure(t *testing.T) {
 		{"submit-at", []string{"--submit-at", "20:00"}, "pr merge I2222222222222222222222222222222222222222 --submit-at 20:30"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			SetTestProfile(t, "pigweed")
 			server, _ := stackScheduleFixture(t, true)
 
 			args := append([]string{"pr", "push", "--base", "main", "--stack"}, tc.args...)
@@ -964,7 +940,6 @@ func TestPush_CommitMessageFlags_EndToEnd(t *testing.T) {
 	const changeID = "I1111111111111111111111111111111111111111"
 
 	t.Run("amends message, emits post-amend warnings once, and skips no-op amend on retry", func(t *testing.T) {
-		SetTestProfile(t, "pigweed")
 		repo := newTestGitRepo(t)
 		repo.InstallCommitMsgHook()
 		repo.InstallGerritRefHooks()
@@ -1034,7 +1009,6 @@ func TestPush_CommitMessageFlags_EndToEnd(t *testing.T) {
 	})
 
 	t.Run("targets non-main Gerrit branch without --base", func(t *testing.T) {
-		SetTestProfile(t, "pigweed")
 		repo := newTestGitRepo(t)
 		repo.InstallCommitMsgHook()
 		repo.BindToCLI()
@@ -1076,7 +1050,6 @@ func TestPush_CommitMessageFlags_EndToEnd(t *testing.T) {
 	})
 
 	t.Run("rejects when HEAD has zero unpushed commits ahead of target branch without mutating HEAD", func(t *testing.T) {
-		SetTestProfile(t, "pigweed")
 		repo := newTestGitRepo(t)
 		repo.InstallCommitMsgHook()
 		repo.BindToCLI()
@@ -1135,7 +1108,6 @@ func TestPush_CommitMessageFlags_EndToEnd(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				SetTestProfile(t, "pigweed")
 				repo := newTestGitRepo(t)
 				repo.InstallCommitMsgHook()
 				repo.BindToCLI()
@@ -1164,7 +1136,6 @@ func TestPush_CommitMessageFlags_EndToEnd(t *testing.T) {
 	})
 
 	t.Run("rolls back amended HEAD on push failure and rejects multi-commit stack", func(t *testing.T) {
-		SetTestProfile(t, "pigweed")
 		repo := newTestGitRepo(t)
 		repo.InstallCommitMsgHook()
 		repo.InstallGerritRefHooks()

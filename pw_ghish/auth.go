@@ -778,17 +778,13 @@ func ResolveIssueTrackerTokenWithSource(ctx context.Context) (string, string, er
 // It can be overridden in tests.
 var IssueTrackerTokenResolver = ResolveIssueTrackerTokenWithSource
 
-func issueTrackerCommunityWebURL(profile ProjectProfile) string {
-	return strings.TrimSuffix(profile.IssueWebURL(0), "/issues/0")
-}
-
 // DefaultIssueTrackerToken resolves an OAuth2 access token with Buganizer scope.
 func DefaultIssueTrackerToken(ctx context.Context) (string, error) {
 	tok, _, err := IssueTrackerTokenResolver(ctx)
 	return tok, err
 }
 
-func resolveIssueTrackerCommandAuth(ctx context.Context, cfg *Config, profile ProjectProfile) (func(context.Context) (string, error), error) {
+func resolveIssueTrackerCommandAuth(ctx context.Context, cfg *Config, pcfg *ProjectConfig) (func(context.Context) (string, error), error) {
 	mode, modeReason, err := ResolveAuthMode(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -809,7 +805,7 @@ func resolveIssueTrackerCommandAuth(ctx context.Context, cfg *Config, profile Pr
 				"Remediation:\n"+
 				"  1. View or file issues on the web at %s\n"+
 				"  2. If you are a Google employee on a Corp workstation, pass --auth-mode=googler (or set [auth] mode = \"googler\" in ~/.config/ghish/config.toml).",
-			modeReason, issueTrackerCommunityWebURL(profile))
+			modeReason, pcfg.IssueBaseURL())
 		return func(context.Context) (string, error) {
 			return "", authErr
 		}, nil
@@ -1375,7 +1371,7 @@ var OAuthTokenCommandRunner = func(ctx context.Context, name string, args ...str
 // BUILD_WORKSPACE_DIRECTORY), never probing ambient cwd or Git repo paths.
 //
 // TODO: https://pwbug.dev/567289969 - Replace Pigweed CIPD directory probing
-// once tool discovery is driven by project profile configuration or
+// once tool discovery is driven by project configuration or
 // Bazel-managed toolchains.
 func findLuciAuthBinary(ctx context.Context) string {
 	p, _ := findLuciAuthBinaryWithSearched(ctx)

@@ -30,6 +30,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+const testPigweedIssueConfig = "[issue]\nhost = \"issues.pigweed.dev\"\ndefault_component = 1194524\n"
+
 func TestIssueView_ExplicitAndSmartBranchInference(t *testing.T) {
 	srv := NewMockIssueTrackerServer(t)
 	srv.Install(t)
@@ -208,7 +210,8 @@ func TestIssueList_FiltersAndJSON(t *testing.T) {
 	}
 
 	// Default issue list on a project/component uses componentid:<id>+ so subcomponents are included
-	SetTestProfile(t, "pigweed")
+	repoDir := writeTestRepoConfig(t, testPigweedIssueConfig)
+	MockCWD = repoDir
 	if outComp, err := executeCommand(RootCmd, "issue", "list"); err != nil || !strings.Contains(srv.LastQuery, "componentid:1194524+") || !strings.Contains(outComp, "First open issue") {
 		t.Errorf("issue list (pigweed): query=%q out=%q err=%v", srv.LastQuery, outComp, err)
 	}
@@ -270,14 +273,15 @@ func TestIssueCreate_AndAmend(t *testing.T) {
 	gitRunner.OnCommand("log -1 --format=%B HEAD", "pw_allocator: Refactor block split\n\nChange-Id: I1234567890123456789012345678901234567890\n")
 	SetupMockConfig(t, gitRunner)
 
-	// 0. Creating on generic profile without -C or git config fails with 4-pillar actionable error
+	// 0. Creating without -C or configured default_component fails with 4-pillar actionable error
 	_, errNoComp := executeCommand(RootCmd, "issue", "create", "-t", "Missing component test")
 	if errNoComp == nil || !strings.Contains(errNoComp.Error(), "no Buganizer component ID configured") {
-		t.Fatalf("expected missing component ID error on generic profile, got: %v", errNoComp)
+		t.Fatalf("expected missing component ID error without configured component, got: %v", errNoComp)
 	}
 
-	// Set active profile to pigweed (default component 1194524)
-	SetTestProfile(t, "pigweed")
+	// Configure Pigweed issue host & default component via .ghish.toml
+	repoDir := writeTestRepoConfig(t, testPigweedIssueConfig)
+	MockCWD = repoDir
 
 	// 1. Create with --assignee (status must automatically be ASSIGNED) and --amend
 	out, err := executeCommand(RootCmd, "issue", "create",
@@ -508,9 +512,8 @@ func TestIssue_FailFastOnInvalidConfig(t *testing.T) {
 
 	gitRunner := &MockGitRunner{}
 	SetupMockConfig(t, gitRunner)
-	SetTestProfile(t, "pigweed")
 
-	// 1. Invalid .ghish.toml issue.default_component must fail fast (no silent fallback to pigweed default)
+	// 1. Invalid .ghish.toml issue.default_component must fail fast (no silent fallback)
 	badDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(badDir, ".ghish.toml"), []byte("[issue]\ndefault_component = \"invalid-id\"\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile(.ghish.toml): %v", err)
@@ -540,8 +543,9 @@ func TestIssueViewWeb_OpensBrowser(t *testing.T) {
 	srv.Install(t)
 
 	gitRunner := &MockGitRunner{}
+	repoDir := writeTestRepoConfig(t, testPigweedIssueConfig)
 	SetupMockConfig(t, gitRunner)
-	SetTestProfile(t, "pigweed")
+	MockCWD = repoDir
 
 	var openedURL string
 	origOpen := OpenBrowserFn
@@ -815,8 +819,9 @@ func TestIssueCreate_AmendDeduplicatesExistingBug(t *testing.T) {
 	gitRunner.OnCommand("config user.email", "dev@google.com")
 	// Commit already has b/300001 in Bug: trailer
 	gitRunner.OnCommand("log -1 --format=%B HEAD", "pw_foo: Fix bug\n\nBug: b/111111, b/300001\nChange-Id: I1234567890123456789012345678901234567890\n")
+	repoDir := writeTestRepoConfig(t, testPigweedIssueConfig)
 	SetupMockConfig(t, gitRunner)
-	SetTestProfile(t, "pigweed")
+	MockCWD = repoDir
 
 	_, err := executeCommand(RootCmd, "issue", "create", "-t", "New bug", "-b", "Body", "--amend")
 	if err != nil {
@@ -904,8 +909,9 @@ func TestIssue_BodyFileStdin(t *testing.T) {
 	srv.Install(t)
 
 	gitRunner := &MockGitRunner{}
+	repoDir := writeTestRepoConfig(t, testPigweedIssueConfig)
 	SetupMockConfig(t, gitRunner)
-	SetTestProfile(t, "pigweed")
+	MockCWD = repoDir
 
 	// 1. issue create --body-file - reads description from stdin
 	createBody := "Multi-line issue body from stdin\nwith `backticks` and \"quotes\"."
@@ -1397,7 +1403,6 @@ func TestIssueStatus_FoldsBeyondTenIssues(t *testing.T) {
 	gitRunner := &MockGitRunner{}
 	gitRunner.OnCommand("config --get user.email", "dev@google.com\n")
 	SetupMockConfig(t, gitRunner)
-	SetTestProfile(t, "pigweed")
 
 	for i := 1001; i <= 1012; i++ {
 		srv.SeedIssue(&BuganizerIssue{
@@ -1501,8 +1506,9 @@ func TestIssueCreate_AgentNote(t *testing.T) {
 	t.Setenv("ANTIGRAVITY_AGENT", "1")
 	srv := NewMockIssueTrackerServer(t)
 	srv.Install(t)
+	repoDir := writeTestRepoConfig(t, testPigweedIssueConfig)
 	SetupMockConfig(t, &MockGitRunner{})
-	SetTestProfile(t, "pigweed")
+	MockCWD = repoDir
 
 	if out, err := executeCommand(RootCmd, "issue", "create", "-t", "pw_rpc: Fix framing", "-b", "Repro steps."); err != nil {
 		t.Fatalf("issue create failed: %v\nOutput: %s", err, out)

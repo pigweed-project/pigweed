@@ -15,21 +15,25 @@
 package pw_ghish
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 )
 
-// Type aliases unifying CIProvider signatures with existing LUCI and Gerrit types.
-type (
-	CIBuild        = bbBuild
-	bbBuildDetails = LUCIBuildDetails
-	bbStep         = LUCIStep
-	bbBuilderID    = bbBuilder
-	ChangeRef      = GerritChangeRef
-)
+// ChangeRef represents reference coordinates for a Gerrit change.
+type ChangeRef struct {
+	Host     string
+	Project  string
+	ChangeID int
+	Patchset int
+}
+
+// Type alias unifying CIProvider signatures with existing LUCI types.
+type bbBuildDetails = LUCIBuildDetails
 
 // FailureReportOptions configures failure log extraction across CI providers.
 type FailureReportOptions struct {
@@ -50,10 +54,10 @@ type CIProvider interface {
 
 // BuildbucketProvider implements CIProvider for LUCI Buildbucket v2 and LogDog.
 type BuildbucketProvider struct {
-	LUCIClient *LUCIClient
-	Cfg        *Config
-	Profile    ProjectProfile
-	ErrOut     io.Writer
+	LUCIClient    *LUCIClient
+	Cfg           *Config
+	ProjectConfig *ProjectConfig
+	ErrOut        io.Writer
 }
 
 func (p *BuildbucketProvider) Name() string {
@@ -161,25 +165,28 @@ func (p *BuildbucketProvider) RerunBuilds(ctx context.Context, ch ChangeRef, bui
 	if errOut == nil {
 		errOut = os.Stderr
 	}
-	prof := p.Profile
-	if prof == nil {
-		prof, _ = DetectProfile("", ch.Host, ProfileFlag)
+	var bbProject, hint string
+	if p.ProjectConfig != nil {
+		bbProject = p.ProjectConfig.CI.BuildbucketProject
+		if p.ProjectConfig.CI.LocalPresubmitHint != "" {
+			hint = fmt.Sprintf("(Or reproduce locally: %s)", p.ProjectConfig.CI.LocalPresubmitHint)
+		}
 	}
 
 	for _, b := range builds {
 		bName := b.Builder.Builder
-		rerunSpec := bName
-		if b.Builder.Project != "" && b.Builder.Bucket != "" {
-			rerunSpec = fmt.Sprintf("%s/%s/%s", b.Builder.Project, b.Builder.Bucket, bName)
+		project := cmp.Or(b.Builder.Project, bbProject)
+		args, err := buildRerunArgs(project, b.Builder.Bucket, ch, bName)
+		if err != nil {
+			return fmt.Errorf("failed to rerun %s: %w", bName, err)
 		}
 		if dryRun {
-			cmdStr := prof.FormatRerunCommand(ch, rerunSpec)
-			fmt.Fprintf(out, "[dry-run] %s\n", cmdStr)
+			fmt.Fprintf(out, "[dry-run] %s\n", formatBBCommand(args))
 			continue
 		}
 
 		fmt.Fprintf(out, "Rerunning check: %s...\n", bName)
-		if err := prof.RerunCheck(ctx, ch, rerunSpec, out, errOut); err != nil {
+		if err := rerunCheck(ctx, args, hint, out, errOut); err != nil {
 			return fmt.Errorf("failed to rerun %s: %w", bName, err)
 		}
 	}
@@ -433,7 +440,10 @@ func isBusytownCandidate(host string, change *ChangeInfo) bool {
 // ResolveCIProvider selects and constructs the active CIProvider based on
 // `.ghish.toml` `[ci] providers` configuration or auto-detection from the Gerrit host/change.
 func ResolveCIProvider(cfg *Config, pcfg *ProjectConfig, gerritClient *GerritClient, host string, change *ChangeInfo) CIProvider {
-	bbProv := &BuildbucketProvider{Cfg: cfg}
+	bbProv := &BuildbucketProvider{
+		Cfg:           cfg,
+		ProjectConfig: pcfg,
+	}
 	btProv := NewBusytownProvider()
 	btProv.GerritClient = gerritClient
 	btProv.Cfg = cfg
@@ -447,8 +457,8 @@ func ResolveCIProvider(cfg *Config, pcfg *ProjectConfig, gerritClient *GerritCli
 	wantBB := false
 	wantBT := false
 	for _, raw := range configured {
-		switch strings.ToLower(strings.TrimSpace(raw)) {
-		case "", "auto":
+		switch raw {
+		case "auto":
 			wantAuto = true
 		case "buildbucket":
 			wantBB = true
@@ -477,4 +487,81 @@ func ResolveCIProvider(cfg *Config, pcfg *ProjectConfig, gerritClient *GerritCli
 		}
 	}
 	return bbProv
+}
+
+func buildRerunArgs(project, bucket string, change ChangeRef, builder string) ([]string, error) {
+	if project == "" || bucket == "" || builder == "" {
+		return nil, fmt.Errorf("incomplete Buildbucket builder target (project=%q, bucket=%q, builder=%q)", project, bucket, builder)
+	}
+	clURL := fmt.Sprintf("https://%s/c/%s/+/%d/%d", change.Host, change.Project, change.ChangeID, change.Patchset)
+	return []string{"add", "-cl", clURL, fmt.Sprintf("%s/%s/%s", project, bucket, builder)}, nil
+}
+
+var (
+	rerunLookPathFn func(string) (string, error)
+	execCmdFn       = func(ctx context.Context, name string, args []string, stdout, stderr io.Writer) error {
+		cmd := ExecCommandContext(ctx, name, args...)
+		cmd.Stdout = stdout
+		cmd.Stderr = stderr
+		return runBoundingOrphanedPipes(cmd)
+	}
+)
+
+// setRerunExecForTesting configures custom lookPath and execCommand functions for testing.
+func setRerunExecForTesting(
+	lookPath func(string) (string, error),
+	execCmd func(context.Context, string, []string, io.Writer, io.Writer) error,
+) func() {
+	origLookPath := rerunLookPathFn
+	origExecCmd := execCmdFn
+	rerunLookPathFn = lookPath
+	execCmdFn = execCmd
+	return func() {
+		rerunLookPathFn = origLookPath
+		execCmdFn = origExecCmd
+	}
+}
+
+func isSafeShellBareword(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && !strings.ContainsRune("_./:@%+=,-", rune(c)) {
+			return false
+		}
+	}
+	return true
+}
+
+func formatBBCommand(args []string) string {
+	parts := make([]string, 0, len(args)+1)
+	parts = append(parts, "bb")
+	for _, a := range args {
+		if !isSafeShellBareword(a) {
+			a = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+		}
+		parts = append(parts, a)
+	}
+	return strings.Join(parts, " ")
+}
+
+// rerunCheck executes `bb <args...>` using the local 'bb' binary on PATH.
+// If 'bb' is not found, it returns an actionable error containing the manual command and optional hint.
+func rerunCheck(ctx context.Context, args []string, hint string, stdout, stderr io.Writer) error {
+	lookup := LookPath
+	if rerunLookPathFn != nil {
+		lookup = rerunLookPathFn
+	}
+	bbPath, err := lookup("bb")
+	if err != nil {
+		msg := fmt.Sprintf("'bb' CLI not found on PATH.\nTo run manually:\n  %s", formatBBCommand(args))
+		if hint != "" {
+			msg += "\n" + hint
+		}
+		return errors.New(msg)
+	}
+	return execCmdFn(ctx, bbPath, args, stdout, stderr)
 }

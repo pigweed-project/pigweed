@@ -124,7 +124,7 @@ Supports rich push options:
 
 		// A change that does not exist yet has no labels to read, but the
 		// project it is going to does. Ask, so --auto votes this host's label
-		// rather than whatever the profile happens to be compiled with.
+		// instead of guessing a compiled-in default.
 		var autoSubmit AutoSubmitDecision
 		if flags.PushOptions.AutoSubmit {
 			autoSubmit, err = decideProjectAutoSubmit(ctx, cmd, cfg)

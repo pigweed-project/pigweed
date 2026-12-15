@@ -462,7 +462,7 @@ func TestBuildUpdatedCommitMessage(t *testing.T) {
 		}
 	})
 
-	t.Run("formats trailers with Fuchsia profile template", func(t *testing.T) {
+	t.Run("formats trailers with custom issue.trailer_format template", func(t *testing.T) {
 		fuchsiaOrig := "zircon: Fix timer\n\nOld body.\n\nBug: fxbug.dev/424242\nChange-Id: I2222222222222222222222222222222222222222\n"
 		cmd, flags := newTestCommitMsgCmd(t, "", "-b", "Updated Fuchsia body.", "--fixed", "888888")
 		resolved, err := ResolveAndValidateCommitMessageFlags(cmd, &flags, "gh pr create")
@@ -510,7 +510,7 @@ func TestBuildInitialCommitMessage(t *testing.T) {
 		}
 	})
 
-	t.Run("builds initial message with profile trailer format", func(t *testing.T) {
+	t.Run("builds initial message with custom trailer format", func(t *testing.T) {
 		cmd, flags := newTestCommitMsgCmd(t, "", "-t", "pw_ghish: Initial commit", "-b", "Detailed explanation.", "--bug", "123456")
 		resolved, err := ResolveAndValidateCommitMessageFlags(cmd, &flags, "gh pr create")
 		if err != nil {

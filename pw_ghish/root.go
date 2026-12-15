@@ -35,8 +35,6 @@ var (
 	HostFlag string
 	// VerboseFlag enables verbose logging.
 	VerboseFlag bool
-	// ProfileFlag explicitly specifies the project profile.
-	ProfileFlag string
 )
 
 // configMu guards Config's internal runtime state (loaded ProjectConfig cache,
@@ -55,7 +53,6 @@ type Config struct {
 	Remote        string
 	Git           GitRunner
 	CWD           string
-	Profile       ProjectProfile
 	ProjectConfig *ProjectConfig
 
 	state configState
@@ -137,19 +134,6 @@ func writeConfigWarnings(w io.Writer, warnings []string) {
 	}
 }
 
-func (c *Config) cachedProfile() ProjectProfile {
-	configMu.Lock()
-	defer configMu.Unlock()
-	return c.Profile
-}
-
-func (c *Config) setProfile(p ProjectProfile) ProjectProfile {
-	configMu.Lock()
-	c.Profile = p
-	configMu.Unlock()
-	return p
-}
-
 // ConfiguredDefaultBranch returns any explicitly configured default branch from
 // ProjectConfig without running remote HEAD / ref verification probes.
 func (c *Config) ConfiguredDefaultBranch(ctx context.Context) string {
@@ -221,32 +205,6 @@ func (c *Config) GetProjectConfig(ctx context.Context) *ProjectConfig {
 		return DefaultProjectConfig()
 	}
 	return projCfg
-}
-
-// GetProfile returns the project profile for the configuration.
-func (c *Config) GetProfile(ctx context.Context) ProjectProfile {
-	if p := c.cachedProfile(); p != nil {
-		return p
-	}
-	if ProfileFlag != "" {
-		if p, ok := GetProfile(ProfileFlag); ok {
-			return c.setProfile(p)
-		}
-	}
-	if c.Host != "" {
-		if p, err := DetectProfile("", c.Host, ""); err == nil && p.Name() != "generic" {
-			return c.setProfile(p)
-		}
-	}
-	var remoteURL string
-	if c.Git != nil {
-		remoteURL, _ = c.resolveRemoteURL(ctx)
-	}
-	p, err := DetectProfile(remoteURL, c.Host, ProfileFlag)
-	if err != nil {
-		return profiles["generic"]
-	}
-	return c.setProfile(p)
 }
 
 type contextKey string
@@ -447,11 +405,6 @@ var RootCmd = &cobra.Command{
 		if err := chdirToBuildWorkingDirectory(); err != nil {
 			return err
 		}
-		if ProfileFlag != "" {
-			if _, ok := GetProfile(ProfileFlag); !ok {
-				return fmt.Errorf("unknown profile: %q", ProfileFlag)
-			}
-		}
 		if AuthModeFlag != "" {
 			if _, _, err := ResolveAuthMode(cmd.Context(), nil); err != nil {
 				return err
@@ -546,7 +499,6 @@ func init() {
 	RootCmd.Flags().Bool("version", false, "Print the ghish version")
 	RootCmd.PersistentFlags().StringVar(&HostFlag, "host", "", "Gerrit host to connect to")
 	RootCmd.PersistentFlags().BoolVarP(&VerboseFlag, "verbose", "v", false, "Enable verbose (debug) logging")
-	RootCmd.PersistentFlags().StringVar(&ProfileFlag, "profile", "", "Override auto-detected project profile")
 	RootCmd.PersistentFlags().StringVar(&AuthModeFlag, "auth-mode", "", "Authentication mode (auto, googler, community, none)")
 }
 
@@ -684,9 +636,6 @@ func (c *Config) GerritURL(ctx context.Context) (string, error) {
 	} else {
 		urlStr, err := c.resolveRemoteURL(ctx)
 		if err != nil || urlStr == "" {
-			if defHost := c.GetProfile(ctx).DefaultGerritHost(); defHost != "" {
-				return defHost, nil
-			}
 			return "", fmt.Errorf("could not detect Gerrit host: 'remote.origin.url' is not configured in git config, and no --host flag was provided.\n\n" +
 				"Remedies:\n" +
 				"  1. Run inside a cloned Git repository with an origin remote:\n" +

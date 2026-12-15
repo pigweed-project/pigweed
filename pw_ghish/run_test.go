@@ -15,6 +15,7 @@
 package pw_ghish
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,8 +23,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -700,7 +703,7 @@ func TestRunView_Verbose_IgnoresSupersededFailure(t *testing.T) {
 func TestRunRerun_UsesActualBuildProjectAndBucket(t *testing.T) {
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(12345,
-		WithSubject("Non-Profile Host Rerun"),
+		WithSubject("Generic Host Rerun"),
 		WithProjectName("bar/baz"),
 	)
 	server.OnSearchBuilds(
@@ -710,7 +713,7 @@ func TestRunRerun_UsesActualBuildProjectAndBucket(t *testing.T) {
 		),
 	)
 
-	// Rerun --failed on a host that resolves to DefaultProfile (which has empty Project/Bucket).
+	// Rerun --failed on a host without configured buildbucket_project.
 	outFailed, err := executeCommand(RootCmd, "run", "rerun", "https://acme-review.googlesource.com/c/bar/baz/+/12345/1", "--failed", "--dry-run")
 	if err != nil {
 		t.Fatalf("run rerun --failed failed: %v\nOutput: %s", err, outFailed)
@@ -919,7 +922,7 @@ func TestRunRerun_CompletionReceipt(t *testing.T) {
 		FakeBuild("111", "pigweed-linux", "FAILURE", WithBucket("pigweed.try")),
 	)
 
-	restore := SetRerunExecForTesting(
+	restore := setRerunExecForTesting(
 		func(name string) (string, error) { return "/usr/bin/bb", nil },
 		func(ctx context.Context, name string, args []string, stdout, stderr io.Writer) error { return nil },
 	)
@@ -1729,4 +1732,62 @@ func TestRunView_LogFailed_WindowedEarlyErrorAndFullLog(t *testing.T) {
 	if !strings.Contains(medOut, "medium line 01") || !strings.Contains(medOut, "medium line 40") {
 		t.Errorf("expected all 40 lines preserved without 25-line truncation, got:\n%s", medOut)
 	}
+}
+
+func TestBuildbucketRerun(t *testing.T) {
+	ch := ChangeRef{Host: "example.com", Project: "platform/infra", ChangeID: 100, Patchset: 5}
+
+	t.Run("preserves spaces in builder name and runs bb", func(t *testing.T) {
+		var gotBin string
+		var gotArgs []string
+		t.Cleanup(setRerunExecForTesting(
+			func(file string) (string, error) { return "/opt/bin/" + file, nil },
+			func(_ context.Context, name string, args []string, stdout, _ io.Writer) error {
+				gotBin, gotArgs = name, args
+				_, _ = io.WriteString(stdout, "scheduled\n")
+				return nil
+			},
+		))
+		args, err := buildRerunArgs("proj", "try", ch, "Linux Tests (dbg)")
+		if err != nil {
+			t.Fatalf("buildRerunArgs() failed: %v", err)
+		}
+		var stdout, stderr bytes.Buffer
+		if err := rerunCheck(t.Context(), args, "", &stdout, &stderr); err != nil {
+			t.Fatalf("rerunCheck() failed: %v", err)
+		}
+		wantArgs := []string{"add", "-cl", "https://example.com/c/platform/infra/+/100/5", "proj/try/Linux Tests (dbg)"}
+		if gotBin != "/opt/bin/bb" || !slices.Equal(gotArgs, wantArgs) {
+			t.Errorf("exec = (%q, %q), want (/opt/bin/bb, %q)", gotBin, gotArgs, wantArgs)
+		}
+	})
+
+	t.Run("missing bb reports manual command and hint", func(t *testing.T) {
+		t.Cleanup(setRerunExecForTesting(
+			func(string) (string, error) { return "", exec.ErrNotFound },
+			nil,
+		))
+		args := []string{"add", "-cl", "https://example.com/c/r/+/1/1", "proj/try/b"}
+		err := rerunCheck(t.Context(), args, "(Hint: ./pw presubmit)", io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "'bb' CLI not found on PATH") || !strings.Contains(err.Error(), "(Hint: ./pw presubmit)") {
+			t.Errorf("rerunCheck(missing bb) = %v", err)
+		}
+	})
+
+	t.Run("rejects incomplete target instead of substituting Gerrit repo path", func(t *testing.T) {
+		if _, err := buildRerunArgs("", "try", ch, "my-builder"); err == nil {
+			t.Error("expected error when Buildbucket project is empty")
+		}
+		if _, err := buildRerunArgs("proj", "", ch, "my-builder"); err == nil {
+			t.Error("expected error when Buildbucket bucket is empty")
+		}
+	})
+
+	t.Run("formatBBCommand quotes empty and non-bareword shell args", func(t *testing.T) {
+		got := formatBBCommand([]string{"add", "-cl", "https://example.com/c/r/+/1/1", "", "a`b", "c*d", "e\nf", "it's"})
+		want := "bb add -cl https://example.com/c/r/+/1/1 '' 'a`b' 'c*d' 'e\nf' 'it'\\''s'"
+		if got != want {
+			t.Errorf("formatBBCommand() = %q, want %q", got, want)
+		}
+	})
 }

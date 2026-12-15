@@ -78,7 +78,7 @@ func TestMain(m *testing.M) {
 	SetAuthResolvers(failClosed)
 	// `bb` and the Busytown accelerators (fetch_artifact, ants_cli) carry the
 	// developer's LUCI and LOAS credentials, so tests must stub them.
-	SetRerunExecForTesting(failClosed.LookPath, func(ctx context.Context, name string, args []string, stdout, stderr io.Writer) error {
+	setRerunExecForTesting(nil, func(ctx context.Context, name string, args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("hermetic test: unexpected command %s", name)
 	})
 	defaultBusytownFileExists = func(string) bool { return false }
@@ -125,7 +125,7 @@ func TestHermeticDefaults_FailClosed(t *testing.T) {
 		{"LUCITokenResolver", func() error { _, _, err := LUCITokenResolver(ctx); return err }},
 		{"AndroidBuildTokenResolver", func() error { _, err := AndroidBuildTokenResolver(ctx); return err }},
 		{"IssueTrackerTokenResolver", func() error { _, _, err := IssueTrackerTokenResolver(ctx); return err }},
-		{"DefaultRerunCheck", func() error { return DefaultRerunCheck(ctx, "bb add foo", "", io.Discard, io.Discard) }},
+		{"rerunCheck", func() error { return rerunCheck(ctx, []string{"add", "foo"}, "", io.Discard, io.Discard) }},
 		{"BusytownExecCommandFn", func() error { _, err := NewBusytownProvider().ExecCommandFn(ctx, AntsCLIBinPath); return err }},
 	} {
 		if err := tc.fn(); err == nil {

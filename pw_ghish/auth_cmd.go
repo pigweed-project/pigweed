@@ -102,22 +102,11 @@ func CheckAuthStatus(ctx context.Context, cmd *cobra.Command) (*AuthStatusReport
 		return nil, err
 	}
 
-	profile := cfg.GetProfile(ctx)
+	pcfg, err := cfg.LoadProjectConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
 	gerritHost := cfg.GerritHost(ctx)
-	if gerritHost == "" && profile != nil {
-		gerritHost = CleanGerritHost(profile.DefaultGerritHost())
-	}
-	if gerritHost == "" {
-		gerritHost = "pigweed-review.googlesource.com"
-	}
-	if cfg.Host == "" && cfg.GerritHost(ctx) == "" {
-		cfgCopy := *cfg
-		cfgCopy.Host = gerritHost
-		cfg = &cfgCopy
-		if cmd != nil {
-			SetConfig(cmd, cfg)
-		}
-	}
 
 	// Token resolvers read the auth mode, and so the luci-auth scope set,
 	// from the context's Config; give them the one this report used.
@@ -132,6 +121,9 @@ func CheckAuthStatus(ctx context.Context, cmd *cobra.Command) (*AuthStatusReport
 
 	if mode == AuthModeNone {
 		gerritStatus.Message = "Authentication disabled (--auth-mode=none)"
+	} else if gerritHost == "" {
+		gerritStatus.Message = "No Gerrit host configured (not in a Git repository and no --host / [gerrit] host)"
+		gerritStatus.Remediation = "Run inside a Git repository with a Gerrit remote, pass --host <domain>, or set [gerrit] host in .ghish.toml"
 	} else {
 		var gerritMethod AuthMethod
 		client, clientErr := NewGerritClient(cfgCtx, cmd)
@@ -213,11 +205,7 @@ func CheckAuthStatus(ctx context.Context, cmd *cobra.Command) (*AuthStatusReport
 	}
 
 	// 3. Buganizer (Google Issue Tracker) status
-	issueEndpoint := DefaultIssueTrackerEndpoint
-	if profile != nil && profile.IssueTrackerAPIEndpoint() != "" {
-		issueEndpoint = profile.IssueTrackerAPIEndpoint()
-	}
-	issueHost := CleanGerritHost(issueEndpoint)
+	issueHost := CleanGerritHost(DefaultIssueTrackerEndpoint)
 	buganizerStatus := ServiceAuthStatus{
 		Service: "buganizer",
 		Host:    issueHost,
@@ -226,7 +214,7 @@ func CheckAuthStatus(ctx context.Context, cmd *cobra.Command) (*AuthStatusReport
 		buganizerStatus.Method = "none"
 		buganizerStatus.Message = "Authentication disabled (--auth-mode=none)"
 	} else if mode == AuthModeCommunity {
-		webURL := issueTrackerCommunityWebURL(profile)
+		webURL := pcfg.IssueBaseURL()
 		buganizerStatus.Authenticated = false
 		buganizerStatus.Method = "none"
 		buganizerStatus.Message = fmt.Sprintf("Google Issue Tracker CLI requires Google Corp access (%s)", issueHost)
@@ -310,7 +298,11 @@ func formatAuthStatusReport(r *AuthStatusReport) string {
 		}
 	}
 
-	writeService(r.Gerrit.Host+" (Gerrit)", r.Gerrit, r.Mode != AuthModeNone)
+	gerritTitle := "Gerrit"
+	if r.Gerrit.Host != "" {
+		gerritTitle = r.Gerrit.Host + " (Gerrit)"
+	}
+	writeService(gerritTitle, r.Gerrit, r.Mode != AuthModeNone)
 	sb.WriteString("\n")
 	writeService(r.LUCI.Host+" (LUCI Buildbucket & LogDog)", r.LUCI, r.Mode == AuthModeGoogler)
 	sb.WriteString("\n")
@@ -380,12 +372,19 @@ func runAuthStatus(cmd *cobra.Command, args []string) error {
 		if report.Mode == AuthModeGoogler {
 			var missing []string
 			if !report.Gerrit.Authenticated {
-				missing = append(missing, fmt.Sprintf("Gerrit (%s): %s", report.Gerrit.Host, report.Gerrit.Remediation))
+				if report.Gerrit.Host == "" {
+					missing = append(missing, fmt.Sprintf("Gerrit: %s", report.Gerrit.Remediation))
+				} else {
+					missing = append(missing, fmt.Sprintf("Gerrit (%s): %s", report.Gerrit.Host, report.Gerrit.Remediation))
+				}
 			}
 			if !report.LUCI.Authenticated {
 				missing = append(missing, fmt.Sprintf("LUCI (%s): %s", report.LUCI.Host, report.LUCI.Remediation))
 			}
 			return NewExitCodeError(ExitCodeAuth, "googler authentication check failed:\n  - %s", strings.Join(missing, "\n  - "))
+		}
+		if report.Gerrit.Host == "" {
+			return NewExitCodeError(ExitCodeAuth, "authentication check failed: %s (%s)", report.Gerrit.Message, report.Gerrit.Remediation)
 		}
 		return NewExitCodeError(ExitCodeAuth, "authentication check failed: not logged in to %s (%s)", report.Gerrit.Host, report.Gerrit.Remediation)
 	}

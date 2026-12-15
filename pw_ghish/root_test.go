@@ -195,15 +195,6 @@ func TestGlobalFlagsBeforeSubcommand(t *testing.T) {
 			},
 		},
 		{
-			name:  "profile",
-			flags: []string{"--profile", "fuchsia"},
-			check: func(t *testing.T) {
-				if ProfileFlag != "fuchsia" {
-					t.Errorf("ProfileFlag = %q, want %q", ProfileFlag, "fuchsia")
-				}
-			},
-		},
-		{
 			name:  "auth-mode",
 			flags: []string{"--auth-mode", "community"},
 			check: func(t *testing.T) {
@@ -490,20 +481,6 @@ func TestNewGerritClient_GooglerModeWithoutCredentials(t *testing.T) {
 	}
 	if got := ExitCodeFor(err); got != ExitCodeAuth {
 		t.Errorf("ExitCodeFor(err) = %d, want ExitCodeAuth (%d); err = %v", got, ExitCodeAuth, err)
-	}
-}
-
-func TestRootCmd_UnknownProfileError(t *testing.T) {
-	isolateRootCmdForTest(t)
-	SetTestProfile(t, "nonexistent_profile")
-
-	RootCmd.SetArgs([]string{"pr", "view", "123"})
-	err := RootCmd.Execute()
-	if err == nil {
-		t.Fatal("expected error when unknown profile specified, got nil")
-	}
-	if !strings.Contains(err.Error(), "unknown profile") {
-		t.Errorf("expected error about unknown profile, got: %v", err)
 	}
 }
 

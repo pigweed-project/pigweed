@@ -137,7 +137,6 @@ func TestCreateStandardWorkspaceWithTitleAndBody(t *testing.T) {
 }
 
 func TestCreate_RichPushOptions_Pigweed(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/projects/*", http.StatusOK, []map[string]any{
 		{"name": "Code-Review"},
@@ -198,7 +197,6 @@ func TestCreate_RichPushOptions_Pigweed(t *testing.T) {
 // The change is still pushed and verified, and the error says so rather than
 // letting the user believe it is on its way in.
 func TestCreate_AutoSubmit_NoLabelDryRunsAndFails(t *testing.T) {
-	SetTestProfile(t, "fuchsia")
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/projects/*", http.StatusOK, []map[string]any{
 		{"name": "Code-Review"},
@@ -233,10 +231,9 @@ func TestCreate_AutoSubmit_NoLabelDryRunsAndFails(t *testing.T) {
 	}
 }
 
-// A change being created has no labels to read, but the project it is going to
-// does, and its spelling wins over whatever the profile was compiled with.
+// A change being created has no labels to read, so the target project's
+// configured auto-submit label name is used instead of any hardcoded default.
 func TestCreate_AutoSubmitUsesProjectLabel(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/projects/*", http.StatusOK, []map[string]any{
 		{"name": "Code-Review", "values": map[string]string{"-2": "no", "+2": "yes"}},
@@ -254,15 +251,11 @@ func TestCreate_AutoSubmitUsesProjectLabel(t *testing.T) {
 	if !mockGit.HasCall("l=Auto-Submit+1") {
 		t.Errorf("Expected push to vote the project's Auto-Submit label, calls: %v", mockGit.Calls)
 	}
-	if mockGit.HasCall("l=Pigweed-Auto-Submit+1") {
-		t.Errorf("Expected push not to vote the profile's label when the project names its own, calls: %v", mockGit.Calls)
-	}
 }
 
 // Two plausible labels mean voting one of them would leave the change looking
 // handed off while nothing submits it, so the push is refused instead.
 func TestCreate_AutoSubmitAmbiguousProjectLabelsIsAnError(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/projects/*", http.StatusOK, []map[string]any{
 		{"name": "Auto-Submit"},
@@ -636,7 +629,6 @@ forbid_topics = true
 }
 
 func TestCreate_Nightly(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	changeID := "I0000000000000000000000000000000000000001"
 	server := NewMockGerritServer(t)
 	// QueryChanges before push sees no existing change.
@@ -721,7 +713,6 @@ func TestCreate_ScheduledFlagConflicts(t *testing.T) {
 
 // A flow failure after the change is created must not read as a failed create.
 func TestCreate_Nightly_FlowFailureIsNotACreateFailure(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	changeID := "I0000000000000000000000000000000000000001"
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
@@ -755,7 +746,6 @@ func TestCreate_Nightly_FlowFailureIsNotACreateFailure(t *testing.T) {
 // host without Gerrit Flows the create succeeds and the schedule fails with
 // an actionable error, before the change is otherwise modified.
 func TestCreate_Nightly_FlowsNotEnabled(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	changeID := "I0000000000000000000000000000000000000001"
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
@@ -805,7 +795,6 @@ func recordScheduleSleeps(t *testing.T) *[]time.Duration {
 // replicated to yet does, for the first notFound requests.
 func nightlyReplicationFixture(t *testing.T, notFound int) *MockGerritServer {
 	t.Helper()
-	SetTestProfile(t, "pigweed")
 	changeID := "I0000000000000000000000000000000000000001"
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
@@ -873,7 +862,6 @@ func TestCreate_Nightly_RetriesGiveUp(t *testing.T) {
 
 func TestCreate_RealGit_CommitMessageFlagsAndRollback(t *testing.T) {
 	t.Run("creates commit from dirty tree on upstream tip", func(t *testing.T) {
-		SetTestProfile(t, "pigweed")
 		server := NewMockGerritServer(t)
 		server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
 
@@ -895,7 +883,6 @@ func TestCreate_RealGit_CommitMessageFlagsAndRollback(t *testing.T) {
 	})
 
 	t.Run("creates new commit when local branch sits behind fetched origin/main", func(t *testing.T) {
-		SetTestProfile(t, "pigweed")
 		server := NewMockGerritServer(t)
 		server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
 
@@ -935,7 +922,6 @@ func TestCreate_RealGit_CommitMessageFlagsAndRollback(t *testing.T) {
 	})
 
 	t.Run("amends unpushed commit and rolls back on failure", func(t *testing.T) {
-		SetTestProfile(t, "pigweed")
 		changeID := "I1111111111111111111111111111111111111111"
 
 		repo := newTestGitRepo(t)
@@ -987,7 +973,6 @@ func TestCreate_RealGit_CommitMessageFlagsAndRollback(t *testing.T) {
 	})
 
 	t.Run("rolls back auto-committed dirty tree when push fails", func(t *testing.T) {
-		SetTestProfile(t, "pigweed")
 		changeID := "I1111111111111111111111111111111111111111"
 		server := NewMockGerritServer(t)
 		server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{
@@ -1216,7 +1201,6 @@ func TestCreate_TargetCommitArg(t *testing.T) {
 	})
 
 	t.Run("schedules --nightly submit flow on target commit instead of HEAD", func(t *testing.T) {
-		SetTestProfile(t, "pigweed")
 		server := NewMockGerritServer(t)
 		server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
 		server.OnJSON("GET", "/changes/"+baseID, http.StatusOK,

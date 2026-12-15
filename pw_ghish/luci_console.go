@@ -188,21 +188,6 @@ func extractDescriptionLinks(descHTML string) []BuilderDescriptionLink {
 	return out
 }
 
-func selectorsNeedDefaultProject(args []string, flagProjects []string) bool {
-	if len(flagProjects) > 0 {
-		return false
-	}
-	if len(args) == 0 {
-		return true
-	}
-	for _, raw := range args {
-		if !strings.Contains(strings.TrimSpace(raw), "/") {
-			return true
-		}
-	}
-	return false
-}
-
 func hasGlobMeta(s string) bool {
 	return strings.ContainsAny(s, "*?[")
 }

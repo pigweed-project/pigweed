@@ -38,7 +38,6 @@ func executeLiveCommand(args ...string) (string, error) {
 	setupRootAliases()
 	resetAllFlags(RootCmd)
 	HostFlag = "https://pigweed-review.googlesource.com"
-	ProfileFlag = ""
 	AuthModeFlag = ""
 
 	var outBuf, errBuf bytes.Buffer
@@ -318,17 +317,6 @@ func TestLive_RunRerun_UnknownBuilderIsActionable(t *testing.T) {
 		if !strings.Contains(msg, c.Name) {
 			t.Errorf("error omits available builder %q, got:\n%s", c.Name, msg)
 		}
-	}
-}
-
-// TestLive_ProfileValidation verifies that an invalid --profile is strictly rejected.
-func TestLive_ProfileValidation(t *testing.T) {
-	output, err := executeLiveCommand("pr", "view", "472267", "--profile", "nonexistent_profile")
-	if err == nil {
-		t.Fatalf("Expected error for unknown profile, got success: %s", output)
-	}
-	if !strings.Contains(err.Error(), "unknown profile") {
-		t.Errorf("Expected 'unknown profile' in error, got: %v", err)
 	}
 }
 

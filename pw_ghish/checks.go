@@ -331,13 +331,6 @@ func FormatHiddenByConfigNotice(hiddenCount int, filters []string) string {
 	return fmt.Sprintf("(%d build%s hidden by hide_tag_filters: %s; add --all to see them)", hiddenCount, plural, strings.Join(filters, ", "))
 }
 
-func effectiveLocalPresubmitHint(projCfg *ProjectConfig, _ ProjectProfile) string {
-	if projCfg != nil && strings.TrimSpace(projCfg.CI.LocalPresubmitHint) != "" {
-		return strings.TrimSpace(projCfg.CI.LocalPresubmitHint)
-	}
-	return ""
-}
-
 // getLUCIHTTPClient returns an HTTP client for LUCI Buildbucket queries.
 // It standardizes where the LUCI HTTP client comes from across checks and run commands.
 var getLUCIHTTPClient = func() *http.Client {
@@ -763,7 +756,7 @@ Use --web (-w) to open checks in the browser.`,
 			}
 		}
 		failedBuilds := tally.failed
-		tally.localPresubmitHint = effectiveLocalPresubmitHint(projCfg, res.Profile)
+		tally.localPresubmitHint = projCfg.CI.LocalPresubmitHint
 		gerritGates, failedGates := ExtractGerritGates(res.Change)
 		tally.failedGates = failedGates
 		submitBlockers := []string{}

@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -95,9 +96,6 @@ func ResolveChangeContext(cmd *cobra.Command, args []string) (*ChangeContext, er
 
 	if host != cfg.Host {
 		cfg = cfg.withHost(host)
-		if !isLoopbackHost(host) {
-			cfg.Profile = nil
-		}
 	}
 	if ctx.Value(configKey) != cfg {
 		ctx = context.WithValue(ctx, configKey, cfg)
@@ -458,53 +456,6 @@ func availablePatchsets(change *ChangeInfo) string {
 	return sb.String()
 }
 
-// ResolveProfile resolves the active ProjectProfile using the following precedence:
-// 1. Explicit profile from Config (if set and non-generic).
-// 2. Profile detected from the gerrit host and explicit ProfileFlag.
-// 3. Fallback to change project name if generic and no explicit ProfileFlag was set.
-func ResolveProfile(ctx context.Context, cfg *Config, gerritHost, project string) (ProjectProfile, error) {
-	var profile ProjectProfile
-	if cfg != nil {
-		profile = cfg.GetProfile(ctx)
-	}
-	if profile == nil || profile.Name() == "generic" {
-		p, err := DetectProfile("", gerritHost, ProfileFlag)
-		if err != nil {
-			return nil, err
-		}
-		profile = p
-		if profile.Name() == "generic" && project != "" && ProfileFlag == "" {
-			if p2, err := DetectProfile(project, "", ""); err == nil && p2.Name() != "generic" {
-				profile = p2
-			}
-		}
-	}
-	return profile, nil
-}
-
-// ResolveProfile resolves the active project profile for this change context.
-func (c *ChangeContext) ResolveProfile(project ...string) (ProjectProfile, error) {
-	var proj string
-	if len(project) > 0 {
-		proj = project[0]
-	}
-	if c == nil {
-		return DetectProfile("", "", ProfileFlag)
-	}
-	var gHost string
-	if c.Host != "" && !isLoopbackHost(c.Host) {
-		gHost = c.Host
-	} else if c.Client != nil {
-		gHost = CanonicalGerritHost(c.Client.BaseURL())
-	}
-	if (gHost == "" || isLoopbackHost(gHost)) && c.Config != nil {
-		if cfgHost := c.Config.GerritHost(c.Context); cfgHost != "" {
-			gHost = cfgHost
-		}
-	}
-	return ResolveProfile(c.Context, c.Config, gHost, proj)
-}
-
 // IsEquivalentRevisionKind reports whether a Gerrit RevisionInfo.Kind
 // indicates that a patchset's code is equivalent to its predecessor,
 // allowing tryjob builds from the earlier patchset to remain valid.
@@ -579,7 +530,7 @@ func EquivalentPatchsets(change *ChangeInfo, targetPatchset int) []int {
 	return result
 }
 
-// CIContext encapsulates the resolved Gerrit change, patchset number, profile,
+// CIContext encapsulates the resolved Gerrit change, patchset number,
 // host, CIProvider, and builds for CI/CD commands (checks, run).
 type CIContext struct {
 	*ChangeContext
@@ -587,13 +538,12 @@ type CIContext struct {
 	PatchsetNum         int
 	EquivalentPatchsets []int
 	GerritHost          string
-	Profile             ProjectProfile
 	Provider            CIProvider
 	Builds              []bbBuild
 }
 
 // ResolveCIContext resolves the change context, fetches Gerrit change metadata,
-// determines the target patchset number, resolves the project profile, and queries CI providers.
+// determines the target patchset number, and queries CI providers.
 func ResolveCIContext(cmd *cobra.Command, rawID string) (*CIContext, error) {
 	projCfg, err := LoadCommandProjectConfig(cmd)
 	if err != nil {
@@ -621,21 +571,14 @@ func ResolveCIContext(cmd *cobra.Command, rawID string) (*CIContext, error) {
 		}
 	}
 	equivalentPatchsets := EquivalentPatchsets(change, patchsetNum)
-	profile, err := chCtx.ResolveProfile(change.Project)
-	if err != nil {
-		return nil, err
-	}
 	gerritHost := chCtx.Host
 	if gerritHost == "" && chCtx.Config != nil {
 		gerritHost = chCtx.Config.GerritHost(chCtx.Context)
 	}
-	if gerritHost == "" && profile != nil {
-		gerritHost = CanonicalGerritHost(profile.DefaultGerritHost())
-	}
 	gerritHost = CanonicalGerritHost(gerritHost)
 
 	provider := ResolveCIProvider(chCtx.Config, projCfg, chCtx.Client, gerritHost, change)
-	setProviderProfile(provider, profile, cmd)
+	setCIProviderErrOut(provider, cmd.ErrOrStderr())
 
 	builds, err := SearchProviderBuildsForPatchsets(chCtx.Context, provider, gerritHost, change.Number, equivalentPatchsets, change)
 	if err != nil {
@@ -657,25 +600,19 @@ func ResolveCIContext(cmd *cobra.Command, rawID string) (*CIContext, error) {
 		PatchsetNum:         patchsetNum,
 		EquivalentPatchsets: equivalentPatchsets,
 		GerritHost:          gerritHost,
-		Profile:             profile,
 		Provider:            provider,
 		Builds:              builds,
 	}, nil
 }
 
-func setProviderProfile(p CIProvider, profile ProjectProfile, cmd *cobra.Command) {
+func setCIProviderErrOut(p CIProvider, errOut io.Writer) {
 	switch v := p.(type) {
 	case *BuildbucketProvider:
-		v.Profile = profile
-		if cmd != nil {
-			v.ErrOut = cmd.ErrOrStderr()
-		}
+		v.ErrOut = errOut
 	case *CompositeCIProvider:
-		if cmd != nil {
-			v.ErrOut = cmd.ErrOrStderr()
-		}
+		v.ErrOut = errOut
 		for _, sub := range v.Providers {
-			setProviderProfile(sub, profile, cmd)
+			setCIProviderErrOut(sub, errOut)
 		}
 	}
 }

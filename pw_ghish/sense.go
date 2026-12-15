@@ -307,7 +307,7 @@ func (w *senseWarnCollector) items() []string {
 }
 
 // senseProjectMeta encapsulates project-specific conventions (shortlinks, base branch,
-// and URL templates) derived from ProjectConfig and ProjectProfile so `sense` has zero hardcoded
+// and URL templates) derived from ProjectConfig so `sense` has zero hardcoded
 // project assumptions.
 type senseProjectMeta struct {
 	remote            string
@@ -320,13 +320,7 @@ type senseProjectMeta struct {
 func resolveSenseProjectMeta(ctx context.Context, cfg *Config, projCfg *ProjectConfig) senseProjectMeta {
 	remote := cmp.Or(cfg.ResolveRemote(ctx), "origin")
 	defBranch := cmp.Or(cfg.ResolveDefaultBranch(ctx), "main")
-
 	gHost := CanonicalGerritHost(cfg.GerritHost(ctx))
-	if gHost == "" {
-		if profile := cfg.GetProfile(ctx); profile != nil {
-			gHost = CanonicalGerritHost(profile.DefaultGerritHost())
-		}
-	}
 
 	return senseProjectMeta{
 		remote:            remote,
@@ -349,29 +343,10 @@ func (m senseProjectMeta) clRef(num int) string {
 	return fmt.Sprintf("#%d", num)
 }
 
-func (m senseProjectMeta) issueWebURL(ctx context.Context, cfg *Config, projCfg *ProjectConfig, issueID int64) string {
-	if projCfg.Issue.Host != defaultIssueHost {
-		return projCfg.IssueWebURL(issueID)
-	}
-	if cfg != nil {
-		if p := cfg.GetProfile(ctx); p != nil {
-			if u := p.IssueWebURL(issueID); u != "" {
-				return u
-			}
-		}
-	}
-	return projCfg.IssueWebURL(issueID)
-}
-
 func (m senseProjectMeta) clWebURL(ctx context.Context, cfg *Config, gHost, project string, number int) string {
 	host := CanonicalGerritHost(gHost)
 	if host == "" && cfg != nil {
 		host = CanonicalGerritHost(cfg.GerritHost(ctx))
-		if host == "" {
-			if p := cfg.GetProfile(ctx); p != nil {
-				host = CanonicalGerritHost(p.DefaultGerritHost())
-			}
-		}
 	}
 	if host != "" && project != "" {
 		return fmt.Sprintf("https://%s/c/%s/+/%d", host, project, number)
@@ -522,12 +497,6 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	// Fail fast if an explicit --profile flag is unknown
-	if strings.TrimSpace(ProfileFlag) != "" {
-		if _, err := DetectProfile("", "", ProfileFlag); err != nil {
-			return nil, err
-		}
 	}
 
 	cfg := GetConfig(cmd)
@@ -833,7 +802,7 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 		}
 	}
 
-	modality, confidence, summary, steps, gates := classifySenseModalityWithMeta(gitState, wtState, activeCL, targetSt, user, len(candidateIssues), meta)
+	modality, confidence, summary, steps, gates := classifySenseModality(gitState, wtState, activeCL, targetSt, user, len(candidateIssues), meta)
 
 	// Deduplicate targetSt.CL before returning if it is identical to activeCL so JSON doesn't emit it twice
 	if targetSt != nil && activeCL != nil && targetSt.CL != nil && targetSt.CL.Number == activeCL.Number {
@@ -1486,7 +1455,7 @@ func senseBugTarget(
 			Priority:    iss.State.Priority,
 			Assignee:    assignee,
 			Description: truncateLines(desc, 25, 1200),
-			URL:         meta.issueWebURL(ctx, cfg, projCfg, int64(iss.IssueID)),
+			URL:         projCfg.IssueWebURL(int64(iss.IssueID)),
 		}
 	}()
 
@@ -1627,14 +1596,9 @@ func senseCandidateIssues(ctx context.Context, cmd *cobra.Command, cfg *Config, 
 
 	// Scope to the project's component tree so a shared tracker doesn't
 	// surface other projects' issues.
-	compID, err := projectComponentID(qCtx, cfg, projCfg)
-	if err != nil {
-		warnings.addf("candidate issues component lookup failed: %v", firstLine(err.Error()))
-		return nil
-	}
 	scope := ""
-	if compID > 0 {
-		scope = fmt.Sprintf(" componentid:%d+", compID)
+	if projCfg.Issue.DefaultComponent > 0 {
+		scope = fmt.Sprintf(" componentid:%d+", projCfg.Issue.DefaultComponent)
 	}
 
 	exclude := func(iss *BuganizerIssue) bool {
@@ -2000,23 +1964,6 @@ func enrichCommentsWithLocalCode(cwd string, items []UnresolvedComment) []Unreso
 }
 
 func classifySenseModality(
-	git SenseGitState,
-	wt SenseWorktreeState,
-	activeCL *SenseCLState,
-	target *SenseTargetState,
-	user SenseUserState,
-	candidateCount int,
-) (modality string, confidence string, summary string, steps []string, gates []string) {
-	defaultMeta := senseProjectMeta{
-		remote:            "origin",
-		defaultBranch:     "main",
-		baseRef:           git.effectiveBaseRef(),
-		clShortlinkPrefix: "pwrev/",
-	}
-	return classifySenseModalityWithMeta(git, wt, activeCL, target, user, candidateCount, defaultMeta)
-}
-
-func classifySenseModalityWithMeta(
 	git SenseGitState,
 	wt SenseWorktreeState,
 	activeCL *SenseCLState,

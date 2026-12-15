@@ -517,7 +517,7 @@ func TestCanSafelyPrepareWorktree_NonClobberingSafetyGates(t *testing.T) {
 
 func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 	// 1. Closed bug recommends punting rather than creating a duplicate CL
-	mod, conf, summary, steps, gates := classifySenseModality(
+	mod, conf, summary, steps, gates := classifyTestSenseModality(
 		SenseGitState{Branch: "main"},
 		SenseWorktreeState{},
 		nil,
@@ -544,7 +544,7 @@ func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 		PassingChecksCount: 42,
 		ChecksSummary:      "42 passing",
 	}
-	mod2, _, _, _, _ := classifySenseModality(
+	mod2, _, _, _, _ := classifyTestSenseModality(
 		SenseGitState{Branch: "b-469150426", CommitsAhead: 1, BugID: "b/469150426"},
 		SenseWorktreeState{},
 		activeBugCL,
@@ -568,7 +568,7 @@ func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 	}
 
 	// 3. Non-existent CL target sets LOW confidence and GATE_7_TARGET_NOT_FOUND
-	mod3, conf3, _, _, gates3 := classifySenseModality(
+	mod3, conf3, _, _, gates3 := classifyTestSenseModality(
 		SenseGitState{Branch: "main"},
 		SenseWorktreeState{},
 		nil,
@@ -619,7 +619,7 @@ func TestClassifySenseModality_BugAndTargetEdgeCases(t *testing.T) {
 		{"ActiveOwnAccountOtherEmail", dirty, &SenseCLState{Number: 472267, Status: "NEW", Owner: "me@chromium.org", OwnerID: 7}, nil, SenseUserState{UserEmail: "me@example.com", UserAccountID: 7}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, _, steps, _ := classifySenseModality(tc.git, SenseWorktreeState{}, tc.activeCL, tc.target, tc.user, 0)
+			_, _, _, steps, _ := classifyTestSenseModality(tc.git, SenseWorktreeState{}, tc.activeCL, tc.target, tc.user, 0)
 			all := strings.Join(steps, "\n")
 			if gotPush := strings.Contains(all, "pr push"); gotPush != tc.wantPush {
 				t.Errorf("suggests push = %v, want %v; steps=%v", gotPush, tc.wantPush, steps)
@@ -651,7 +651,7 @@ func TestSense_MultiProjectAndShortlinkNeutrality(t *testing.T) {
 		t.Errorf("ParseSenseTargetArg(customrev/424242) = (%q, %q), want (cl, 424242)", targetType, normID)
 	}
 
-	// 3. Running `gh sense --profile fuchsia` with custom git config remote/branch uses upstream/trunk, fxrev/, and fxb/.
+	// 3. Running `gh sense` with custom TOML remote/branch uses upstream/trunk.
 	server := NewMockGerritServer(t)
 	server.OnAccountSelf(1001)
 	server.OnDefaultChange(888777,
@@ -680,9 +680,9 @@ func TestSense_MultiProjectAndShortlinkNeutrality(t *testing.T) {
 	gitRunner.OnCommand("log -1 --format=%B HEAD", "[zircon] Fix handle table race\n\nBug: 987654\nChange-Id: Ic7c9a23e0aeef1af97a936896bfbf8a17cd5f96e\n")
 	gitRunner.OnCommand("status --porcelain", "")
 
-	outJSON, err := executeCommand(RootCmd, "sense", "--profile", "fuchsia", "--json")
+	outJSON, err := executeCommand(RootCmd, "sense", "--json")
 	if err != nil {
-		t.Fatalf("gh sense --profile fuchsia --json failed: %v\nOutput: %s", err, outJSON)
+		t.Fatalf("gh sense --json failed: %v\nOutput: %s", err, outJSON)
 	}
 	var report SenseReport
 	if err := json.Unmarshal([]byte(outJSON), &report); err != nil {
@@ -716,14 +716,8 @@ func TestSense_NoSilentFailures(t *testing.T) {
 	gitRunner.OnCommand("rev-parse HEAD", "deadbeef\n")
 	gitRunner.OnCommand("rev-list --left-right --count origin/main...HEAD", "0\t0\n")
 
-	// 1. Invalid --profile fails fast.
-	_, err := executeCommand(RootCmd, "sense", "--profile", "unknown-nonexistent-profile")
-	if err == nil || !strings.Contains(err.Error(), "unknown profile") {
-		t.Errorf("expected fail-fast error for invalid profile, got %v", err)
-	}
-
-	// 2. HTTP 500 on target CL sets FetchError and Warnings (NOT NotFound: true).
-	outJSON, err := executeCommand(RootCmd, "sense", "--profile", "pigweed", "--json", "pwrev/555666")
+	// 1. HTTP 500 on target CL sets FetchError and Warnings (NOT NotFound: true).
+	outJSON, err := executeCommand(RootCmd, "sense", "--json", "pwrev/555666")
 	if err != nil {
 		t.Fatalf("gh sense --json pwrev/555666 failed: %v\nOutput: %s", err, outJSON)
 	}
@@ -811,7 +805,7 @@ func TestSense_NoWorktreePoolAssumptionsWhenUnmanaged(t *testing.T) {
 	}
 
 	// 1. Standard Git repo (no ./gh wt pool configured) should NOT recommend `./gh wt use` or print `project=(unmanaged)`.
-	_, _, _, stepsUnmanaged, _ := classifySenseModality(dirtyGit, SenseWorktreeState{}, nil, bugTarget, SenseUserState{}, 0)
+	_, _, _, stepsUnmanaged, _ := classifyTestSenseModality(dirtyGit, SenseWorktreeState{}, nil, bugTarget, SenseUserState{}, 0)
 	if len(stepsUnmanaged) == 0 || strings.Contains(stepsUnmanaged[0], "gh wt use") {
 		t.Errorf("expected standard Git checkout not to recommend `./gh wt use`, got steps=%v", stepsUnmanaged)
 	}
@@ -828,7 +822,7 @@ func TestSense_NoWorktreePoolAssumptionsWhenUnmanaged(t *testing.T) {
 
 	// 2. Pool-managed checkout (`TotalSlots > 0`) SHOULD recommend `./gh wt use` and print `Worktree: project=...`.
 	poolWT := SenseWorktreeState{CurrentProject: "my-proj", CurrentSlot: "slot-1", TotalSlots: 2}
-	_, _, _, stepsManaged, _ := classifySenseModality(dirtyGit, poolWT, nil, bugTarget, SenseUserState{}, 0)
+	_, _, _, stepsManaged, _ := classifyTestSenseModality(dirtyGit, poolWT, nil, bugTarget, SenseUserState{}, 0)
 	if len(stepsManaged) == 0 || !strings.Contains(stepsManaged[0], "gh wt use") {
 		t.Errorf("expected pool-managed checkout to recommend `./gh wt use`, got steps=%v", stepsManaged)
 	}
@@ -859,14 +853,13 @@ func TestSenseCandidateIssues_ScopedToProjectComponent(t *testing.T) {
 	}{{component: 1194524, want: 1}, {component: 0, want: 2}} {
 		pcfg := DefaultProjectConfig()
 		pcfg.Issue.DefaultComponent = tc.component
-		cfg := &Config{Git: gitRunner, ProjectConfig: pcfg, Profile: &genericProfile{}}
+		cfg := &Config{Git: gitRunner, ProjectConfig: pcfg}
 		if got := senseCandidateIssues(t.Context(), nil, cfg, pcfg, "", &senseWarnCollector{}); len(got) != tc.want {
 			t.Errorf("default_component=%d: got %d candidate issues %+v, want %d", tc.component, len(got), got, tc.want)
 		}
 	}
 
 	// When activeCL is MERGED and HEAD has Bug: b/1, issue #1 is filtered out of candidate_issues while #2 remains
-	SetTestProfile(t, "generic")
 	cid := "Ic7c9a23e0aeef1af97a936896bfbf8a17cd5f96e"
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(100, WithChangeID(cid), WithStatus("MERGED"))
@@ -945,7 +938,7 @@ func TestFormatSenseStatusCard_BoundsIssueCommentsAndCandidates(t *testing.T) {
 	}
 
 	// Verify PICK_BUG_FROM_BUGANIZER recommends `gh issue develop <id> --worktree` instead of `/crank`
-	_, _, _, pickSteps, _ := classifySenseModality(
+	_, _, _, pickSteps, _ := classifyTestSenseModality(
 		SenseGitState{Branch: "main"},
 		SenseWorktreeState{CurrentStatusBadge: "READY_FOR_NEXT"},
 		nil,
@@ -1169,7 +1162,6 @@ func TestFetchSenseBaseRef(t *testing.T) {
 // The local git state compares HEAD with the base branch, so it must be read
 // only after the base-branch fetch that runs in parallel with other sensing.
 func TestBuildSenseReport_GitStateWaitsForBaseFetch(t *testing.T) {
-	SetTestProfile(t, "generic")
 	NewMockGerritServer(t)
 	runner := NewMockGit(t).WithBranch("feature").
 		OnCommand("rev-list --left-right --count origin/main...HEAD", "0\t1\n")
@@ -1188,4 +1180,21 @@ func TestBuildSenseReport_GitStateWaitsForBaseFetch(t *testing.T) {
 	if fetchAt < 0 || revListAt < 0 || fetchAt > revListAt {
 		t.Errorf("fetch at call %d, rev-list at call %d in %v; want the fetch first", fetchAt, revListAt, runner.Calls)
 	}
+}
+
+func classifyTestSenseModality(
+	git SenseGitState,
+	wt SenseWorktreeState,
+	activeCL *SenseCLState,
+	target *SenseTargetState,
+	user SenseUserState,
+	candidateCount int,
+) (modality string, confidence string, summary string, steps []string, gates []string) {
+	defaultMeta := senseProjectMeta{
+		remote:            "origin",
+		defaultBranch:     "main",
+		baseRef:           git.effectiveBaseRef(),
+		clShortlinkPrefix: "pwrev/",
+	}
+	return classifySenseModality(git, wt, activeCL, target, user, candidateCount, defaultMeta)
 }

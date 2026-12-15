@@ -322,19 +322,14 @@ func DecideCQSubmit(labels map[string]LabelInfo, subject string) ([]LabelVote, e
 
 // DecideCQSubmit resolves the label vote(s) for `gh pr merge --cq` on this
 // change, dynamically inspecting the change's labels when available and
-// falling back to the profile's CQLabel or Commit-Queue+2 when GetChange is
-// unmocked or returns no labels.
+// falling back to Commit-Queue+2 when GetChange is unmocked or returns no
+// labels.
 func (c *ChangeContext) DecideCQSubmit() ([]LabelVote, error) {
 	if c == nil {
 		return nil, fmt.Errorf("internal error: ChangeContext is nil")
 	}
 	if change, err := c.GetChange("DETAILED_LABELS"); err == nil && change != nil && len(change.Labels) > 0 {
 		return DecideCQSubmit(change.Labels, fmt.Sprintf("change %s", c.ChangeID))
-	}
-	if profile, err := c.ResolveProfile(); err == nil && profile != nil {
-		if cqLabel, ok := profile.CQLabel(); ok {
-			return []LabelVote{cqLabel}, nil
-		}
 	}
 	return []LabelVote{{Name: "Commit-Queue", Value: 2}}, nil
 }
@@ -451,8 +446,8 @@ func GerritProjectFromRemote(remoteURL string) string {
 // GerritProject returns the Gerrit project name for the current checkout.
 func (c *Config) GerritProject(ctx context.Context) (string, error) {
 	if c != nil {
-		if projCfg, err := c.LoadProjectConfig(ctx); err == nil && projCfg != nil && strings.TrimSpace(projCfg.Gerrit.Project) != "" {
-			return strings.TrimSpace(projCfg.Gerrit.Project), nil
+		if projCfg, err := c.LoadProjectConfig(ctx); err == nil && projCfg.Gerrit.Project != "" {
+			return projCfg.Gerrit.Project, nil
 		}
 	}
 	if c == nil || c.Git == nil {

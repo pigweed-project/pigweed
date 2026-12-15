@@ -344,10 +344,10 @@ func TestGitDir_OnDiskMatchesRevParse(t *testing.T) {
 	}
 }
 
-// TestConfigPrefetch_SharedAcrossProfileAndProjectConfig checks that a config
-// lookup issued before LoadProjectConfig (as GetProfile does) triggers the
-// single shared prefetch while LoadProjectConfig reads .ghish.toml from disk.
-func TestConfigPrefetch_SharedAcrossProfileAndProjectConfig(t *testing.T) {
+// TestConfigPrefetch_SharedAcrossGerritURLAndProjectConfig checks that a config
+// lookup issued before LoadProjectConfig triggers the single shared prefetch
+// while LoadProjectConfig reads .ghish.toml from disk without spawning git.
+func TestConfigPrefetch_SharedAcrossGerritURLAndProjectConfig(t *testing.T) {
 	isolateGitEnv(t)
 	dir := initTestRepo(t)
 	runTestGit(t, dir, "config", "--unset", "user.email")
@@ -360,7 +360,9 @@ func TestConfigPrefetch_SharedAcrossProfileAndProjectConfig(t *testing.T) {
 	var projCfg *ProjectConfig
 	var err error
 	calls := recordGitCalls(t, func() {
-		_ = cfg.GetProfile(t.Context())
+		if _, gErr := cfg.GerritURL(t.Context()); gErr != nil {
+			t.Errorf("GerritURL() failed: %v", gErr)
+		}
 		if _, uErr := cfg.GitClient().UserEmail(t.Context()); uErr == nil {
 			t.Errorf("UserEmail() unexpectedly succeeded in an isolated repo without user.email")
 		}

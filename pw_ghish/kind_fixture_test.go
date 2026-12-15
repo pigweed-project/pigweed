@@ -156,10 +156,8 @@ func NewKindSmokeFixture(t *testing.T) *KindSmokeFixture {
 		t.Fatal(err)
 	}
 
-	// executeCommand's flag reset preserves --profile, and --verbose is a
-	// package global, so values left by earlier tests would change which
-	// code paths (and how many git calls) a command takes. Pin the defaults.
-	SetTestProfile(t, "")
+	// --verbose is a package global, so values left by earlier tests would
+	// change which code paths a command takes. Pin the default.
 	prevVerbose := VerboseFlag
 	VerboseFlag = false
 	t.Cleanup(func() { VerboseFlag = prevVerbose })
@@ -169,7 +167,7 @@ func NewKindSmokeFixture(t *testing.T) *KindSmokeFixture {
 	prevWT := RegisteredWorkspaceIntegration
 	RegisteredWorkspaceIntegration = nil
 	t.Cleanup(func() { RegisteredWorkspaceIntegration = prevWT })
-	t.Cleanup(SetRerunExecForTesting(
+	t.Cleanup(setRerunExecForTesting(
 		func(string) (string, error) { return "/usr/bin/bb", nil },
 		func(context.Context, string, []string, io.Writer, io.Writer) error { return nil },
 	))

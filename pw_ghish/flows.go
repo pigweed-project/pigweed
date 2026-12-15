@@ -262,7 +262,7 @@ type flowVotes struct {
 // the labels the change itself reports: the host's dry-run vote (see
 // commitQueueDryRunVote) and its auto-submit vote.
 //
-// The labels are looked up rather than guessed from the host or profile. A
+// The labels are looked up rather than guessed from the host. A
 // flow is accepted when it is created but only acts hours later, so voting a
 // label the host does not define fails when nobody is watching, and the change
 // silently never submits. Refusing up front, before any flow exists, is the

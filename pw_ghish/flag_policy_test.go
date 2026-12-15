@@ -111,7 +111,6 @@ var baselineFlagPolicyCatalog = map[string]flagPolicySpec{
 	// Root persistent flags
 	"*:host":      {Mode: flagModeExtension, Reason: "Gerrit host override"},
 	"*:verbose":   {Mode: flagModeExtension, Reason: "Debug logging toggle"},
-	"*:profile":   {Mode: flagModeExtension, Reason: "ProjectProfile selector"},
 	"*:auth-mode": {Mode: flagModeExtension, Reason: "Authentication mode selector (googler/community/auto/none)"},
 
 	// auth

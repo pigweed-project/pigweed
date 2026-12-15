@@ -115,7 +115,7 @@ Gerrit rejects immediate submission. Use --auto or --trigger (alias --cq) for au
 					}
 				} else {
 					// Ask the host what its auto-submit label is called rather
-					// than assuming the profile's spelling. Hosts disagree
+					// than assuming a hardcoded spelling. Hosts disagree
 					// (Pigweed-Auto-Submit, Fuchsia-Auto-Submit, Auto-Submit),
 					// and voting a name the host does not have is rejected.
 					decision, err := chCtx.DecideAutoSubmit()

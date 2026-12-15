@@ -15,10 +15,9 @@
 // This file enforces architectural, style, and safety invariants across the
 // pw_ghish Go source tree using static AST inspection (go/parser and go/ast).
 // It verifies that production files do not use legacy Go idioms (`interface{}`,
-// `io/ioutil`), do not call `os.Exit` outside `cmd/main.go`, do not hardcode
-// Fuchsia or Pigweed project policy outside `profile.go`, do not leak
-// internal 1P partner names, and do not introduce new unannotated
-// `if err != nil { return nil }` silent failure branches.
+// `io/ioutil`), do not call `os.Exit` outside `cmd/main.go`, respect
+// `//ghish:wraps` wrapper boundaries, read only allowlisted environment
+// variables, and stay free of legacy `pw_gh` / `PW_GH_` naming.
 
 package pw_ghish
 

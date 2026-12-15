@@ -223,7 +223,7 @@ func NewIssueTrackerClient(endpoint string, httpClient *http.Client) *IssueTrack
 	}
 }
 
-// NewIssueTrackerClientForCommand creates an IssueTrackerClient for a CLI command using the active profile.
+// NewIssueTrackerClientForCommand creates an IssueTrackerClient for a CLI command.
 var NewIssueTrackerClientForCommand = func(ctx context.Context, cmd *cobra.Command) (*IssueTrackerClient, error) {
 	cfg := GetConfig(cmd)
 	if cfg == nil {
@@ -232,12 +232,15 @@ var NewIssueTrackerClientForCommand = func(ctx context.Context, cmd *cobra.Comma
 			Git:  DefaultGitRunner,
 		}
 	}
-	profile := cfg.GetProfile(ctx)
-	tokenProvider, err := resolveIssueTrackerCommandAuth(ctx, cfg, profile)
+	pcfg, err := cfg.LoadProjectConfig(ctx)
 	if err != nil {
 		return nil, err
 	}
-	client := NewIssueTrackerClient(profile.IssueTrackerAPIEndpoint(), nil)
+	tokenProvider, err := resolveIssueTrackerCommandAuth(ctx, cfg, pcfg)
+	if err != nil {
+		return nil, err
+	}
+	client := NewIssueTrackerClient(DefaultIssueTrackerEndpoint, nil)
 	if tokenProvider != nil {
 		client.TokenProvider = tokenProvider
 	}
@@ -963,7 +966,7 @@ func ValidateIssueJSONFields(fieldsStr string) ([]string, error) {
 }
 
 // IssueToJSONMap projects a BuganizerIssue and its comments into a map matching the requested --json fields.
-func IssueToJSONMap(issue *BuganizerIssue, comments []BuganizerComment, profile ProjectProfile, fields []string) map[string]any {
+func IssueToJSONMap(issue *BuganizerIssue, comments []BuganizerComment, pcfg *ProjectConfig, fields []string) map[string]any {
 	stateStr := "CLOSED"
 	stateReason := "COMPLETED"
 	if IsIssueOpen(issue.State.Status) {
@@ -1035,7 +1038,7 @@ func IssueToJSONMap(issue *BuganizerIssue, comments []BuganizerComment, profile 
 		"createdAt":   issue.CreatedTime.Format(time.RFC3339),
 		"updatedAt":   issue.ModifiedTime.Format(time.RFC3339),
 		"closedAt":    closedAt,
-		"url":         profile.IssueWebURL(int64(issue.IssueID)),
+		"url":         pcfg.IssueWebURL(int64(issue.IssueID)),
 		"priority":    issue.State.Priority,
 		"severity":    issue.State.Severity,
 		"type":        issue.State.Type,

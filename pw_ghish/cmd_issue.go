@@ -124,18 +124,14 @@ func ParseOwnersComponent(content string) (int64, bool) {
 //  1. Explicit --component / -C flag (explicitFlag > 0)
 //  2. Nearest OWNERS file (# COMPONENT: <id> or # Buganizer component: <id>)
 //  3. [issue] default_component in .ghish.toml
-//  4. ProjectProfile.DefaultComponentID()
 func ResolveIssueComponent(ctx context.Context, cfg *Config, explicitFlag int64, modifiedPaths []string) (int64, error) {
 	if explicitFlag > 0 {
 		return explicitFlag, nil
 	}
 
-	var pcfg *ProjectConfig
-	if cfg != nil {
-		var err error
-		if pcfg, err = cfg.LoadProjectConfig(ctx); err != nil {
-			return 0, err
-		}
+	pcfg, err := cfg.LoadProjectConfig(ctx)
+	if err != nil {
+		return 0, err
 	}
 
 	candidatePaths := append([]string(nil), modifiedPaths...)
@@ -203,24 +199,8 @@ func ResolveIssueComponent(ctx context.Context, cfg *Config, explicitFlag int64,
 		}
 	}
 
-	return projectComponentID(ctx, cfg, pcfg)
-}
-
-// projectComponentID resolves the project-wide component from project config,
-// git config, or profile defaults, ignoring OWNERS-based mappings.
-func projectComponentID(ctx context.Context, cfg *Config, pcfg *ProjectConfig) (int64, error) {
 	// Tier 3: ProjectConfig default_component
-	if pcfg != nil && pcfg.Issue.DefaultComponent > 0 {
-		return pcfg.Issue.DefaultComponent, nil
-	}
-
-	// Tier 4: Profile default component ID
-	if cfg != nil {
-		if def := cfg.GetProfile(ctx).DefaultComponentID(); def > 0 {
-			return def, nil
-		}
-	}
-	return 0, nil
+	return pcfg.Issue.DefaultComponent, nil
 }
 
 func resolveComponentID(ctx context.Context, cfg *Config, explicitFlag int64) (int64, error) {
@@ -443,14 +423,13 @@ var issueViewCmd = &cobra.Command{
 			return err
 		}
 
-		cfg := GetConfig(cmd)
-		if cfg == nil {
-			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
+		pcfg, err := LoadCommandProjectConfig(cmd)
+		if err != nil {
+			return err
 		}
-		profile := cfg.GetProfile(ctx)
 
 		if issueViewWeb {
-			urlStr := profile.IssueWebURL(issueID)
+			urlStr := pcfg.IssueWebURL(issueID)
 			fmt.Fprintf(cmd.OutOrStdout(), "Opening %s in your browser.\n", urlStr)
 			return OpenBrowserFn(urlStr)
 		}
@@ -495,7 +474,7 @@ var issueViewCmd = &cobra.Command{
 		}
 
 		if len(jsonFields) > 0 {
-			m := IssueToJSONMap(issue, comments, profile, jsonFields)
+			m := IssueToJSONMap(issue, comments, pcfg, jsonFields)
 			out, err := json.MarshalIndent(m, "", "  ")
 			if err != nil {
 				return fmt.Errorf("failed to serialize issue JSON: %w", err)
@@ -552,7 +531,7 @@ var issueViewCmd = &cobra.Command{
 		if issue.State.Reporter != nil && issue.State.Reporter.EmailAddress != "" {
 			fmt.Fprintf(out, "Reporter:  %s\n", shortIssueUser(issue.State.Reporter.EmailAddress))
 		}
-		fmt.Fprintf(out, "URL:       %s\n\n", profile.IssueWebURL(int64(issue.IssueID)))
+		fmt.Fprintf(out, "URL:       %s\n\n", pcfg.IssueWebURL(int64(issue.IssueID)))
 
 		desc := ""
 		if effDesc := issue.EffectiveDescription(); effDesc != nil {
@@ -661,8 +640,8 @@ var issueListCmd = &cobra.Command{
 		if cfg == nil {
 			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
 		}
-		profile := cfg.GetProfile(ctx)
-		if _, err := cfg.LoadProjectConfig(ctx); err != nil {
+		pcfg, err := cfg.LoadProjectConfig(ctx)
+		if err != nil {
 			return err
 		}
 
@@ -730,7 +709,7 @@ var issueListCmd = &cobra.Command{
 		if len(jsonFields) > 0 {
 			outList := make([]map[string]any, 0, len(resp.Issues))
 			for _, iss := range resp.Issues {
-				outList = append(outList, IssueToJSONMap(iss, nil, profile, jsonFields))
+				outList = append(outList, IssueToJSONMap(iss, nil, pcfg, jsonFields))
 			}
 			data, err := json.MarshalIndent(outList, "", "  ")
 			if err != nil {
@@ -793,7 +772,10 @@ var issueStatusCmd = &cobra.Command{
 				"    git config user.email \"you@example.com\"")
 		}
 		email = strings.TrimSpace(email)
-		profile := cfg.GetProfile(ctx)
+		pcfg, err := cfg.LoadProjectConfig(ctx)
+		if err != nil {
+			return err
+		}
 
 		client, err := NewIssueTrackerClientForCommand(ctx, cmd)
 		if err != nil {
@@ -812,11 +794,11 @@ var issueStatusCmd = &cobra.Command{
 		if len(jsonFields) > 0 {
 			assignedMaps := make([]map[string]any, 0, len(assignedResp.Issues))
 			for _, iss := range assignedResp.Issues {
-				assignedMaps = append(assignedMaps, IssueToJSONMap(iss, nil, profile, jsonFields))
+				assignedMaps = append(assignedMaps, IssueToJSONMap(iss, nil, pcfg, jsonFields))
 			}
 			reportedMaps := make([]map[string]any, 0, len(reportedResp.Issues))
 			for _, iss := range reportedResp.Issues {
-				reportedMaps = append(reportedMaps, IssueToJSONMap(iss, nil, profile, jsonFields))
+				reportedMaps = append(reportedMaps, IssueToJSONMap(iss, nil, pcfg, jsonFields))
 			}
 			payload := map[string]any{
 				"assigned": assignedMaps,
@@ -933,18 +915,14 @@ var issueCreateCmd = &cobra.Command{
 			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
 		}
 
-		var trailerFmt string
 		if issueCreateAmend {
 			if err := cfg.GitClient().CheckAmendAllowed(ctx); err != nil {
 				return err
 			}
-			trailerFmt, err = ResolveBugTrailerFormat(ctx, cfg)
-			if err != nil {
-				return err
-			}
 		}
 
-		if _, err := cfg.LoadProjectConfig(ctx); err != nil {
+		pcfg, err := cfg.LoadProjectConfig(ctx)
+		if err != nil {
 			return err
 		}
 
@@ -1040,7 +1018,6 @@ var issueCreateCmd = &cobra.Command{
 			}
 		}
 
-		profile := cfg.GetProfile(ctx)
 		out := cmd.OutOrStdout()
 		var details []ReceiptField
 
@@ -1050,6 +1027,7 @@ var issueCreateCmd = &cobra.Command{
 				return fmt.Errorf("created issue b/%d, but failed to read HEAD commit message for --amend: %w", created.IssueID, err)
 			}
 
+			trailerFmt := pcfg.Issue.TrailerFormat
 			existingLinks := ExtractBugLinks(origMsg)
 			var bugValues []string
 			for _, link := range existingLinks {
@@ -1067,10 +1045,8 @@ var issueCreateCmd = &cobra.Command{
 			bugValues = append(bugValues, FormatBugIDWithFormat(int64(created.IssueID), trailerFmt))
 
 			trailerKeyName := "Bug"
-			if trailerFmt != "" {
-				if kPart, _, hasColon := strings.Cut(trailerFmt, ":"); hasColon && strings.TrimSpace(kPart) != "" {
-					trailerKeyName = strings.TrimSpace(kPart)
-				}
+			if kPart, _, hasColon := strings.Cut(trailerFmt, ":"); hasColon && strings.TrimSpace(kPart) != "" {
+				trailerKeyName = strings.TrimSpace(kPart)
 			}
 			trailerLine := fmt.Sprintf("%s: %s", trailerKeyName, strings.Join(bugValues, ", "))
 
@@ -1090,7 +1066,7 @@ var issueCreateCmd = &cobra.Command{
 		PrintReceipt(out, Receipt{
 			Summary: fmt.Sprintf("Created issue b/%d: %s", created.IssueID, SanitizeUntrustedText(created.State.Title)),
 			Details: details,
-			URL:     profile.IssueWebURL(int64(created.IssueID)),
+			URL:     pcfg.IssueWebURL(int64(created.IssueID)),
 			Next:    fmt.Sprintf("gh issue develop %d", created.IssueID),
 		})
 		return nil
@@ -1130,7 +1106,8 @@ var issueEditCmd = &cobra.Command{
 		if cfg == nil {
 			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
 		}
-		if _, err := cfg.LoadProjectConfig(ctx); err != nil {
+		pcfg, err := cfg.LoadProjectConfig(ctx)
+		if err != nil {
 			return err
 		}
 
@@ -1269,10 +1246,9 @@ var issueEditCmd = &cobra.Command{
 			}
 		}
 
-		profile := cfg.GetProfile(ctx)
 		PrintReceipt(cmd.OutOrStdout(), Receipt{
 			Summary: fmt.Sprintf("Updated issue b/%d (%s)", updated.IssueID, updated.State.Status),
-			URL:     profile.IssueWebURL(int64(updated.IssueID)),
+			URL:     pcfg.IssueWebURL(int64(updated.IssueID)),
 			Next:    fmt.Sprintf("gh issue view %d", updated.IssueID),
 		})
 		return nil
@@ -1324,6 +1300,11 @@ var issueCloseCmd = &cobra.Command{
 			targetStatus = norm
 		}
 
+		pcfg, err := LoadCommandProjectConfig(cmd)
+		if err != nil {
+			return err
+		}
+
 		client, err := NewIssueTrackerClientForCommand(ctx, cmd)
 		if err != nil {
 			return err
@@ -1334,14 +1315,9 @@ var issueCloseCmd = &cobra.Command{
 			return err
 		}
 
-		cfg := GetConfig(cmd)
-		if cfg == nil {
-			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
-		}
-		profile := cfg.GetProfile(ctx)
 		PrintReceipt(cmd.OutOrStdout(), Receipt{
 			Summary: fmt.Sprintf("Closed issue b/%d as %s", updated.IssueID, updated.State.Status),
-			URL:     profile.IssueWebURL(int64(updated.IssueID)),
+			URL:     pcfg.IssueWebURL(int64(updated.IssueID)),
 			Next:    fmt.Sprintf("gh issue view %d", updated.IssueID),
 		})
 		return nil
@@ -1373,6 +1349,11 @@ var issueReopenCmd = &cobra.Command{
 			commentText = strings.TrimSpace(issueReopenMessage)
 		}
 
+		pcfg, err := LoadCommandProjectConfig(cmd)
+		if err != nil {
+			return err
+		}
+
 		client, err := NewIssueTrackerClientForCommand(ctx, cmd)
 		if err != nil {
 			return err
@@ -1383,14 +1364,9 @@ var issueReopenCmd = &cobra.Command{
 			return err
 		}
 
-		cfg := GetConfig(cmd)
-		if cfg == nil {
-			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
-		}
-		profile := cfg.GetProfile(ctx)
 		PrintReceipt(cmd.OutOrStdout(), Receipt{
 			Summary: fmt.Sprintf("Reopened issue b/%d (%s)", updated.IssueID, updated.State.Status),
-			URL:     profile.IssueWebURL(int64(updated.IssueID)),
+			URL:     pcfg.IssueWebURL(int64(updated.IssueID)),
 			Next:    fmt.Sprintf("gh issue develop %d", updated.IssueID),
 		})
 		return nil
@@ -1450,6 +1426,11 @@ var issueCommentCmd = &cobra.Command{
 			return fmt.Errorf("comment body cannot be empty; pass --message (-m), --body (-b), or --body-file (-F)")
 		}
 
+		pcfg, err := LoadCommandProjectConfig(cmd)
+		if err != nil {
+			return err
+		}
+
 		client, err := NewIssueTrackerClientForCommand(ctx, cmd)
 		if err != nil {
 			return err
@@ -1460,14 +1441,9 @@ var issueCommentCmd = &cobra.Command{
 			return err
 		}
 
-		cfg := GetConfig(cmd)
-		if cfg == nil {
-			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
-		}
-		profile := cfg.GetProfile(ctx)
 		PrintReceipt(cmd.OutOrStdout(), Receipt{
 			Summary: fmt.Sprintf("Added comment #%d to issue b/%d", comment.CommentNumber, issueID),
-			URL:     profile.IssueWebURL(issueID),
+			URL:     pcfg.IssueWebURL(issueID),
 			Next:    fmt.Sprintf("gh issue view %d --comments", issueID),
 		})
 		return nil
@@ -1493,6 +1469,15 @@ var issueDevelopCmd = &cobra.Command{
 			return err
 		}
 
+		cfg := GetConfig(cmd)
+		if cfg == nil {
+			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
+		}
+		pcfg, err := cfg.LoadProjectConfig(ctx)
+		if err != nil {
+			return err
+		}
+
 		client, err := NewIssueTrackerClientForCommand(ctx, cmd)
 		if err != nil {
 			return err
@@ -1508,12 +1493,6 @@ var issueDevelopCmd = &cobra.Command{
 			branchName = SlugifyBranchName(issueID, issue.State.Title)
 		}
 
-		cfg := GetConfig(cmd)
-		if cfg == nil {
-			cfg = &Config{Host: HostFlag, Git: DefaultGitRunner}
-		}
-
-		profile := cfg.GetProfile(ctx)
 		if issueDevelopWorktree {
 			if err := CheckWorktreeEnabled(cmd); err != nil {
 				return err
@@ -1540,7 +1519,7 @@ var issueDevelopCmd = &cobra.Command{
 					{Key: "Directory", Value: symlinkPath},
 					{Key: "Branch", Value: branchName},
 				},
-				URL:  profile.IssueWebURL(int64(issue.IssueID)),
+				URL:  pcfg.IssueWebURL(int64(issue.IssueID)),
 				Next: fmt.Sprintf("cd %s", symlinkPath),
 			})
 			return nil
@@ -1573,7 +1552,7 @@ var issueDevelopCmd = &cobra.Command{
 			Details: []ReceiptField{
 				{Key: "Branch", Value: branchName},
 			},
-			URL:  profile.IssueWebURL(int64(issue.IssueID)),
+			URL:  pcfg.IssueWebURL(int64(issue.IssueID)),
 			Next: "gh pr create",
 		})
 		if RegisteredWorkspaceIntegration != nil && RegisteredWorkspaceIntegration.IsEnabled() && CheckWorktreeEnabled(cmd) == nil {

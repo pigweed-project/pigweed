@@ -155,12 +155,13 @@ func TestResolveTargetIssueID_ZeroCommitGap_WorktreeHookFallback(t *testing.T) {
 
 	gitRunner := &MockGitRunner{}
 	SetupMockConfig(t, gitRunner)
-	MockCWD = "/home/user/wrk/projects/custom-proj"
+	projDir := filepath.Join(t.TempDir(), "projects", "custom-proj")
+	MockCWD = projDir
 
 	mockWT := &mockWorkspaceIntegration{
 		enabled: true,
 		pathIssues: map[string]int64{
-			"/home/user/wrk/projects/custom-proj": 315378787,
+			projDir: 315378787,
 		},
 	}
 	prevWT := RegisteredWorkspaceIntegration

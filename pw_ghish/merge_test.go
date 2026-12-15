@@ -42,7 +42,6 @@ func TestMergeIntegration_ImmediateSubmit(t *testing.T) {
 }
 
 func TestMergeIntegration_AutoSubmit_Pigweed(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(12345, WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
 	server.OnReview(12345)
@@ -75,7 +74,6 @@ func TestMergeIntegration_AutoSubmit_Pigweed(t *testing.T) {
 }
 
 func TestMergeIntegration_AutoSubmit_NoLabelDryRunsAndFails(t *testing.T) {
-	SetTestProfile(t, "fuchsia")
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(54321, WithLabels("Code-Review", "Commit-Queue"))
 	server.OnReview(54321)
@@ -116,7 +114,6 @@ func TestMergeIntegration_ErrorOnExplicitPatchset(t *testing.T) {
 }
 
 func TestMergeIntegration_CQ_Pigweed(t *testing.T) {
-	SetTestProfile(t, "pigweed")
 	server := NewMockGerritServer(t)
 	server.OnReview(12345)
 
@@ -142,14 +139,12 @@ func TestMergeIntegration_CQ_Pigweed(t *testing.T) {
 }
 
 // TestMergeIntegration_LabelSelection checks which label pr merge votes on
-// for a change's labels under each profile, and how it fails when the change
-// has no usable label.
+// for a change's labels, and how it fails when the change has no usable label.
 func TestMergeIntegration_LabelSelection(t *testing.T) {
 	tests := []struct {
-		name    string
-		profile string
-		labels  []string
-		args    []string
+		name   string
+		labels []string
+		args   []string
 		// wantErr lists substrings of the returned error; empty means success.
 		wantErr     []string
 		wantOut     []string
@@ -160,28 +155,24 @@ func TestMergeIntegration_LabelSelection(t *testing.T) {
 	}{
 		{
 			name:      "auto-submit alias",
-			profile:   "pigweed",
 			labels:    []string{"Code-Review", "Pigweed-Auto-Submit"},
 			args:      []string{"--auto-submit"},
 			wantVotes: map[string]int{"Pigweed-Auto-Submit": 1},
 		},
 		{
 			name:         "change with no labels",
-			profile:      "pigweed",
 			args:         []string{"--auto"},
 			wantErr:      []string{"reports no labels"},
 			wantNoReview: true,
 		},
 		{
 			name:    "error lists available labels",
-			profile: "generic",
 			labels:  []string{"Code-Review", "Verified"},
 			args:    []string{"--auto"},
 			wantErr: []string{"has no auto-submit label", "Code-Review, Verified", "--add-label"},
 		},
 		{
-			name:        "fuchsia prefers the change's label",
-			profile:     "fuchsia",
+			name:        "Fuchsia-Auto-Submit",
 			labels:      []string{"Code-Review", "Commit-Queue", "Fuchsia-Auto-Submit"},
 			args:        []string{"--auto"},
 			wantVotes:   map[string]int{"Fuchsia-Auto-Submit": 1},
@@ -189,32 +180,27 @@ func TestMergeIntegration_LabelSelection(t *testing.T) {
 		},
 		{
 			name:         "no auto-submit label and no Commit-Queue",
-			profile:      "generic",
 			labels:       []string{"Code-Review"},
 			args:         []string{"--auto"},
 			wantErr:      []string{"has no auto-submit label"},
 			wantNoReview: true,
 		},
 		{
-			name:        "uses the change's label over the profile's",
-			profile:     "pigweed",
-			labels:      []string{"Code-Review", "Commit-Queue", "Auto-Submit"},
-			args:        []string{"--auto"},
-			wantOut:     []string{"Auto-submit enabled for change 12345 (Auto-Submit+1)"},
-			wantVotes:   map[string]int{"Auto-Submit": 1},
-			wantNoVotes: []string{"Pigweed-Auto-Submit"},
+			name:      "uses the change's Auto-Submit label",
+			labels:    []string{"Code-Review", "Commit-Queue", "Auto-Submit"},
+			args:      []string{"--auto"},
+			wantOut:   []string{"Auto-submit enabled for change 12345 (Auto-Submit+1)"},
+			wantVotes: map[string]int{"Auto-Submit": 1},
 		},
 		{
-			name:      "generic --cq with Autosubmit and Presubmit-Ready",
-			profile:   "generic",
+			name:      "cq with Autosubmit and Presubmit-Ready",
 			labels:    []string{"Code-Review", "Autosubmit", "Presubmit-Ready"},
 			args:      []string{"--cq"},
 			wantOut:   []string{"Autosubmit+1", "Presubmit-Ready+1"},
 			wantVotes: map[string]int{"Autosubmit": 1, "Presubmit-Ready": 1},
 		},
 		{
-			name:      "generic --cq with Commit-Queue",
-			profile:   "generic",
+			name:      "cq with Commit-Queue",
 			labels:    []string{"Code-Review", "Commit-Queue"},
 			args:      []string{"--cq"},
 			wantOut:   []string{"Commit-Queue enabled for change 12345 (Commit-Queue+2)"},
@@ -223,7 +209,6 @@ func TestMergeIntegration_LabelSelection(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			SetTestProfile(t, tc.profile)
 			server := NewMockGerritServer(t)
 			var opts []func(map[string]any)
 			if len(tc.labels) > 0 {
@@ -307,7 +292,6 @@ func TestMergeIntegration_SubmitConflictOfframp(t *testing.T) {
 }
 
 func TestMergeIntegration_Trigger(t *testing.T) {
-	SetTestProfile(t, "generic")
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(12345, WithLabels("Code-Review", "Autosubmit", "Presubmit-Ready"))
 	server.OnReview(12345)
@@ -347,7 +331,6 @@ func TestMergeIntegration_ScheduledFlow(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			SetTestProfile(t, "pigweed")
 			server := NewMockGerritServer(t)
 			server.OnDefaultChange(123456, WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
 			server.OnJSON("POST", "/changes/123456/flows", http.StatusCreated, map[string]any{})

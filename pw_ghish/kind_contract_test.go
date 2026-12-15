@@ -188,16 +188,10 @@ type kindBudgetPin struct {
 // the hot commands). Raise a pin only with a CL description justifying the
 // extra work.
 var kindSmokeBudgetPins = map[string]kindBudgetPin{
-	"ghish auth":           {subprocesses: 3, rpcs: 1, why: "resolves branch, shared config prefetch, and git-common-dir probe"},
-	"ghish auth status":    {subprocesses: 3, rpcs: 1, why: "resolves branch, shared config prefetch, and git-common-dir probe"},
-	"ghish issue list":     {subprocesses: 3, rpcs: 1, why: "resolves branch, shared config prefetch, and HEAD diff-tree for commit context"},
-	"ghish issue develop":  {subprocesses: 6, rpcs: 2, why: "resolves default branch, verifies target branch, and creates/switches branch"},
-	"ghish pr checkout":    {subprocesses: 6, rpcs: 1, why: "fetches patchset ref and checks out local branch"},
-	"ghish pr cherry-pick": {subprocesses: 6, rpcs: 1, why: "fetches patchset ref and cherry-picks onto current branch"},
 	// The push pipeline validates the commit stack, resolves the target
 	// branch, and pushes.
-	"ghish pr create": {subprocesses: 12, rpcs: 1, why: "push pipeline: stack validation, target branch resolution, existing-change check, push"},
-	"ghish pr push":   {subprocesses: 10, rpcs: 1, why: "push pipeline: stack validation and push"},
+	"ghish pr create": {subprocesses: 11, rpcs: 1, why: "push pipeline: stack validation, target branch resolution, existing-change check, push"},
+	"ghish pr push":   {subprocesses: 8, rpcs: 1, why: "push pipeline: stack validation and push"},
 	// Worktree management is git work by definition.
 	"ghish wt close": {subprocesses: 7, rpcs: 0, why: "inspects the slot (log, rev-list, status) and detaches it"},
 	"ghish wt init":  {subprocesses: 7, rpcs: 0, why: "creates one git worktree per slot and prunes"},

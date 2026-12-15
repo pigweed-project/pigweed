@@ -836,65 +836,6 @@ func TestChangeContext_ResolveFetchRef(t *testing.T) {
 	}
 }
 
-func TestResolveProfile(t *testing.T) {
-	ctx := context.Background()
-
-	// 1. Detect from gerrit host
-	p, err := ResolveProfile(ctx, nil, "pigweed-review.googlesource.com", "")
-	if err != nil {
-		t.Fatalf("ResolveProfile failed: %v", err)
-	}
-	if p.Name() != "pigweed" {
-		t.Errorf("ResolveProfile by host = %q, want pigweed", p.Name())
-	}
-
-	// 2. Fallback to change project name
-	p, err = ResolveProfile(ctx, nil, "custom-gerrit.example.com", "fuchsia/src")
-	if err != nil {
-		t.Fatalf("ResolveProfile failed: %v", err)
-	}
-	if p.Name() != "fuchsia" {
-		t.Errorf("ResolveProfile by project = %q, want fuchsia", p.Name())
-	}
-
-	// 3. Fallback to generic
-	p, err = ResolveProfile(ctx, nil, "custom-gerrit.example.com", "other/project")
-	if err != nil {
-		t.Fatalf("ResolveProfile failed: %v", err)
-	}
-	if p.Name() != "generic" {
-		t.Errorf("ResolveProfile generic fallback = %q, want generic", p.Name())
-	}
-
-	// 4. ChangeContext.ResolveProfile with populated context
-	client := NewGerritClientWithHTTP("https://pigweed-review.googlesource.com", nil, GerritAuth{})
-	chCtx := &ChangeContext{
-		Context:  ctx,
-		Client:   client,
-		ChangeID: "123",
-	}
-	p, err = chCtx.ResolveProfile("pigweed/pigweed")
-	if err != nil {
-		t.Fatalf("chCtx.ResolveProfile failed: %v", err)
-	}
-	if p.Name() != "pigweed" {
-		t.Errorf("chCtx.ResolveProfile = %q, want pigweed", p.Name())
-	}
-
-	// 5. Nil ChangeContext and nil Client safety
-	var nilCtx *ChangeContext
-	p, err = nilCtx.ResolveProfile()
-	if err != nil || p == nil {
-		t.Fatalf("nil ChangeContext.ResolveProfile() failed: %v, p=%v", err, p)
-	}
-
-	emptyCtx := &ChangeContext{Context: ctx}
-	p, err = emptyCtx.ResolveProfile("pigweed/pigweed")
-	if err != nil || p == nil || p.Name() != "pigweed" {
-		t.Fatalf("empty ChangeContext.ResolveProfile() = %v, %v; want pigweed", p, err)
-	}
-}
-
 func TestResolveCIContext(t *testing.T) {
 	server := NewMockGerritServer(t)
 	server.OnDefaultChange(12345, WithSubject("CI Context Change"))
@@ -1082,24 +1023,20 @@ func TestIsLoopbackHost(t *testing.T) {
 }
 
 func TestResolveChangeContext_PreservesTargetHost(t *testing.T) {
-	SetTestProfile(t, "")
-
 	// Even when cfg.Host or HostFlag is already populated (without an explicit
 	// --host flag), an explicit URL or shortlink argument should override it
 	// without mutating the caller's Config or cmd's context.
 	tests := []struct {
-		name       string
-		hasConfig  bool
-		cfgHost    string
-		cfgProfile ProjectProfile
-		hostFlag   string
-		wantReuse  bool
+		name      string
+		hasConfig bool
+		cfgHost   string
+		hostFlag  string
+		wantReuse bool
 	}{
 		{
-			name:       "populated_config_host",
-			hasConfig:  true,
-			cfgHost:    "pigweed-review.googlesource.com",
-			cfgProfile: profiles["pigweed"],
+			name:      "populated_config_host",
+			hasConfig: true,
+			cfgHost:   "pigweed-review.googlesource.com",
 		},
 		{
 			name:      "empty_config_host_and_empty_host_flag",
@@ -1149,9 +1086,8 @@ func TestResolveChangeContext_PreservesTargetHost(t *testing.T) {
 			var callerCfg *Config
 			if tc.hasConfig {
 				callerCfg = &Config{
-					Host:    tc.cfgHost,
-					Profile: tc.cfgProfile,
-					Git:     DefaultGitRunner,
+					Host: tc.cfgHost,
+					Git:  DefaultGitRunner,
 				}
 				SetConfig(cmd, callerCfg)
 			}
@@ -1181,15 +1117,9 @@ func TestResolveChangeContext_PreservesTargetHost(t *testing.T) {
 			if gotCmdCfg := GetConfig(cmd); gotCmdCfg != callerCfg {
 				t.Errorf("GetConfig(cmd) after ResolveChangeContext = %p, want %p", gotCmdCfg, callerCfg)
 			}
-			if prof, err := chCtx.ResolveProfile("fuchsia"); err != nil || prof.Name() != "fuchsia" {
-				t.Errorf("chCtx.ResolveProfile(\"fuchsia\") = (%v, %v), want fuchsia profile", prof, err)
-			}
 			if callerCfg != nil {
 				if callerCfg.Host != tc.cfgHost {
 					t.Errorf("callerCfg.Host = %q, want %q", callerCfg.Host, tc.cfgHost)
-				}
-				if !tc.wantReuse && callerCfg.Profile != tc.cfgProfile {
-					t.Errorf("callerCfg.Profile = %v, want %v", callerCfg.Profile, tc.cfgProfile)
 				}
 				if gotReuse := (chCtx.Config == callerCfg); gotReuse != tc.wantReuse {
 					t.Errorf("chCtx.Config == callerCfg is %v, want %v", gotReuse, tc.wantReuse)
@@ -1200,7 +1130,6 @@ func TestResolveChangeContext_PreservesTargetHost(t *testing.T) {
 }
 
 func TestResolveChangeContext_ExplicitHostFlagPrecedence(t *testing.T) {
-	SetTestProfile(t, "")
 	oldHost := HostFlag
 	t.Cleanup(func() { HostFlag = oldHost })
 
@@ -1212,9 +1141,8 @@ func TestResolveChangeContext_ExplicitHostFlagPrecedence(t *testing.T) {
 	})
 
 	callerCfg := &Config{
-		Host:    "pigweed-review.googlesource.com",
-		Profile: profiles["pigweed"],
-		Git:     DefaultGitRunner,
+		Host: "pigweed-review.googlesource.com",
+		Git:  DefaultGitRunner,
 	}
 	cmd := &cobra.Command{}
 	cmd.SetContext(t.Context())
@@ -1240,35 +1168,9 @@ func TestResolveChangeContext_ExplicitHostFlagPrecedence(t *testing.T) {
 	if callerCfg.Host != "pigweed-review.googlesource.com" {
 		t.Errorf("callerCfg.Host mutated to %q, want pigweed-review.googlesource.com", callerCfg.Host)
 	}
-	if callerCfg.Profile != profiles["pigweed"] {
-		t.Errorf("callerCfg.Profile mutated to %v, want pigweed profile", callerCfg.Profile)
-	}
-	if chCtx.Config.Profile != nil {
-		t.Errorf("chCtx.Config.Profile = %v, want nil before lazy resolution", chCtx.Config.Profile)
-	}
-	if prof, err := chCtx.ResolveProfile(""); err != nil || prof.Name() != "generic" {
-		t.Errorf("chCtx.ResolveProfile(\"\") = (%v, %v), want generic profile", prof, err)
-	}
 	if gotCmdCfg := GetConfig(cmd); gotCmdCfg != callerCfg {
 		t.Errorf("GetConfig(cmd) after ResolveChangeContext = %p, want callerCfg %p", gotCmdCfg, callerCfg)
 	}
-
-	t.Run("explicit_profile_flag_overrides_stale_caller_profile", func(t *testing.T) {
-		SetTestProfile(t, "fuchsia")
-		chCtx2, err := ResolveChangeContext(cmd, []string{"https://chromium-review.googlesource.com/c/chromium/src/+/12345"})
-		if err != nil {
-			t.Fatalf("ResolveChangeContext failed: %v", err)
-		}
-		if chCtx2.Config.Profile != nil {
-			t.Errorf("chCtx2.Config.Profile = %v, want nil before GetProfile", chCtx2.Config.Profile)
-		}
-		if gotProf := chCtx2.Config.GetProfile(chCtx2.Context); gotProf != profiles["fuchsia"] {
-			t.Errorf("chCtx2.Config.GetProfile() = %v, want fuchsia profile from ProfileFlag", gotProf)
-		}
-		if callerCfg.Profile != profiles["pigweed"] {
-			t.Errorf("callerCfg.Profile mutated to %v, want pigweed profile", callerCfg.Profile)
-		}
-	})
 }
 
 func TestResolveChangeContext_PreservesLoopbackHostFlagOnShortlink(t *testing.T) {
@@ -1296,10 +1198,9 @@ func TestResolveChangeContext_PreservesLoopbackHostFlagOnShortlink(t *testing.T)
 		}
 	})
 
-	t.Run("config_with_empty_host_preserves_profile", func(t *testing.T) {
+	t.Run("config_with_empty_host_preserves_caller_config", func(t *testing.T) {
 		callerCfg := &Config{
-			Profile: profiles["fuchsia"],
-			Git:     DefaultGitRunner,
+			Git: DefaultGitRunner,
 		}
 		cmd := &cobra.Command{}
 		cmd.SetContext(t.Context())
@@ -1311,9 +1212,6 @@ func TestResolveChangeContext_PreservesLoopbackHostFlagOnShortlink(t *testing.T)
 		}
 		if chCtx.Config.Host != server.URL {
 			t.Errorf("chCtx.Config.Host = %q, want loopback %q", chCtx.Config.Host, server.URL)
-		}
-		if chCtx.Config.Profile != profiles["fuchsia"] {
-			t.Errorf("chCtx.Config.Profile = %v, want pre-populated fuchsia profile preserved on loopback host", chCtx.Config.Profile)
 		}
 		if chCtx.Host != "pigweed-review.googlesource.com" {
 			t.Errorf("chCtx.Host = %q, want pigweed-review.googlesource.com", chCtx.Host)

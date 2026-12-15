@@ -127,20 +127,14 @@ ghish pr review 12345 --comment -m "Just a question"`,
 				input.Drafts = "PUBLISH_ALL_REVISIONS"
 			}
 
-			reviewLabel := LabelVote{Name: "Code-Review", Value: 2}
-			if p, err := chCtx.ResolveProfile(); err == nil && p != nil {
-				if rl := p.ReviewLabel(); rl.Name != "" {
-					reviewLabel = rl
-				}
-			}
 			var actions []string
 			votedCQ := false
 			if opts.approve {
-				input.Labels[reviewLabel.Name] = reviewLabel.Value
-				actions = append(actions, fmt.Sprintf("%s+%d", reviewLabel.Name, reviewLabel.Value))
+				input.Labels["Code-Review"] = 2
+				actions = append(actions, "Code-Review+2")
 			} else if opts.requestChanges {
-				input.Labels[reviewLabel.Name] = -1
-				actions = append(actions, fmt.Sprintf("%s-1", reviewLabel.Name))
+				input.Labels["Code-Review"] = -1
+				actions = append(actions, "Code-Review-1")
 			}
 			if hasCQ {
 				requestedCQ := opts.cq

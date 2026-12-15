@@ -245,8 +245,7 @@ func TestExecutePush(t *testing.T) {
 		},
 	}
 	cfg := &Config{
-		Git:     mockGit,
-		Profile: profiles["pigweed"],
+		Git: mockGit,
 	}
 
 	cmd := &cobra.Command{}
@@ -305,7 +304,7 @@ func TestExecutePush_MissingChangeIdInStderr(t *testing.T) {
 					return nil
 				},
 			}
-			cfg := &Config{Git: mockGit, Host: "pigweed-review.googlesource.com", Profile: profiles["pigweed"]}
+			cfg := &Config{Git: mockGit, Host: "pigweed-review.googlesource.com"}
 			cmd := &cobra.Command{}
 			cmd.SetOut(io.Discard)
 			cmd.SetErr(io.Discard)
@@ -496,7 +495,7 @@ func TestExecutePush_HTTPSAuthRetry(t *testing.T) {
 			if remote == "" {
 				remote = "origin"
 			}
-			cfg := &Config{Git: git, Host: "pigweed-review.googlesource.com", Remote: remote, Profile: profiles["pigweed"]}
+			cfg := &Config{Git: git, Host: "pigweed-review.googlesource.com", Remote: remote}
 			cmd := &cobra.Command{}
 			var stderr bytes.Buffer
 			cmd.SetOut(io.Discard)
@@ -577,8 +576,7 @@ func TestExecutePush_WithTopicAndHashtags(t *testing.T) {
 		},
 	}
 	cfg := &Config{
-		Git:     mockGit,
-		Profile: profiles["pigweed"],
+		Git: mockGit,
 	}
 
 	cmd := &cobra.Command{}
@@ -630,9 +628,8 @@ func runNoNewChangesPush(t *testing.T, pushOpts PushOptions, setup func(*MockGer
 		},
 	}
 	cfg := &Config{
-		Git:     mockGit,
-		Host:    server.URL,
-		Profile: profiles["pigweed"],
+		Git:  mockGit,
+		Host: server.URL,
 	}
 	cmd := &cobra.Command{}
 	var outBuf bytes.Buffer
@@ -664,7 +661,7 @@ func TestExecutePush_NoNewChanges_FallbackREST(t *testing.T) {
 }
 
 // --auto with nothing to push still has to land on the label this host names,
-// which means asking the change rather than replaying the profile default.
+// which means asking the change rather than replaying a hardcoded default.
 func TestExecutePush_NoNewChanges_FallbackREST_AutoSubmit(t *testing.T) {
 	server, out, err := runNoNewChangesPush(t, PushOptions{AutoSubmit: true}, func(s *MockGerritServer) {
 		s.OnDefaultChange(noNewChangesChangeID, WithLabels("Code-Review", "Auto-Submit"))
@@ -677,9 +674,6 @@ func TestExecutePush_NoNewChanges_FallbackREST_AutoSubmit(t *testing.T) {
 	capturedInput := DecodeRequest[ReviewInput](t, server.LastRequest())
 	if capturedInput.Labels["Auto-Submit"] != 1 {
 		t.Errorf("Labels got %v, want Auto-Submit=1", capturedInput.Labels)
-	}
-	if _, voted := capturedInput.Labels["Pigweed-Auto-Submit"]; voted {
-		t.Errorf("Labels got %v, want no vote on the profile's label", capturedInput.Labels)
 	}
 	if !strings.Contains(out, "Auto-submit enabled (Auto-Submit+1)") {
 		t.Errorf("expected output to name the label voted, got: %s", out)
@@ -805,7 +799,6 @@ func TestHasMetadataUpdates(t *testing.T) {
 		{"Topic", PushOptions{Topic: "fix"}},
 		{"Hashtags", PushOptions{Hashtags: []string{"tag"}}},
 		{"Draft", PushOptions{Draft: true}},
-		{"Wip", PushOptions{Wip: true}},
 		{"Ready", PushOptions{Ready: true}},
 		{"Publish", PushOptions{Publish: true}},
 		{"Reviewers", PushOptions{Reviewers: []string{"a@b.com"}}},
@@ -1219,7 +1212,6 @@ func TestChangeWebURL(t *testing.T) {
 			OnError("config --get remote.origin.url", fmt.Errorf("no origin")).
 			OnError("remote get-url origin", fmt.Errorf("no origin"))
 
-		SetTestProfile(t, "generic")
 		oldHostFlag := HostFlag
 		HostFlag = "fallback-review.googlesource.com"
 		t.Cleanup(func() { HostFlag = oldHostFlag })
@@ -1319,4 +1311,55 @@ func TestVerifyStackChanges_ExistingHeadFallback(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestFormatPushRef(t *testing.T) {
+	tests := []struct {
+		name string
+		opts PushOptions
+		want string
+	}{
+		{
+			name: "reviewer and resolved auto-submit label",
+			opts: PushOptions{
+				Reviewers:       []string{"reviewer@google.com"},
+				AutoSubmit:      true,
+				AutoSubmitLabel: LabelVote{Name: "Pigweed-Auto-Submit", Value: 1},
+			},
+			want: "refs/for/main%r=reviewer@google.com,l=Pigweed-Auto-Submit+1",
+		},
+		{
+			name: "rich push options",
+			opts: PushOptions{
+				Reviewers: []string{"alice@google.com"},
+				CC:        []string{"bob@google.com"},
+				Draft:     true,
+				CQ:        1,
+				Publish:   true,
+				Topic:     "test-topic",
+			},
+			want: "refs/for/main%r=alice@google.com,cc=bob@google.com,wip,publish-comments,l=Commit-Queue+1,topic=test-topic",
+		},
+		{
+			name: "unresolved auto-submit votes nothing",
+			opts: PushOptions{AutoSubmit: true},
+			want: "refs/for/main",
+		},
+		{
+			name: "explicit CQ outranks auto-submit dry run",
+			opts: PushOptions{
+				CQ:              2,
+				AutoSubmit:      true,
+				AutoSubmitLabel: LabelVote{Name: "Commit-Queue", Value: 1},
+			},
+			want: "refs/for/main%l=Commit-Queue+2",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := formatPushRef("main", tc.opts); got != tc.want {
+				t.Errorf("formatPushRef() = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }

@@ -253,11 +253,10 @@ var perfBudgetPins = []commandBudget{
 	// Two batched multi-q queries, self account, current-branch change
 	// (+drafts/comments) and its builds.
 	{name: "pr status", args: []string{"pr", "status"}, subprocesses: 3, requests: 8},
-	{name: "pr checks", args: []string{"pr", "checks", "12345"}, subprocesses: 2, requests: 3, allowErr: true},
-	{name: "run list", args: []string{"run", "list", "12345"}, subprocesses: 2, requests: 3},
-	// issue view resolves the Gerrit remote (for profile detection) from
-	// the shared config prefetch and current branch lookup.
-	{name: "issue view", args: []string{"issue", "view", "345678"}, subprocesses: 2, issueRequests: 1},
+	{name: "pr checks", args: []string{"pr", "checks", "12345"}, subprocesses: 1, requests: 3, allowErr: true},
+	{name: "run list", args: []string{"run", "list", "12345"}, subprocesses: 1, requests: 3},
+	// issue view reads TOML config from disk with zero git subprocesses.
+	{name: "issue view", args: []string{"issue", "view", "345678"}, subprocesses: 0, issueRequests: 1},
 	// Prefetch, current branch, symbolic-ref, one `git log` for HEAD's
 	// SHA/time/message, one for-each-ref default-branch probe, rev-list,
 	// status, worktree list.

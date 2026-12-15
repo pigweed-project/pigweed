@@ -235,8 +235,7 @@ func TestDecideAutoSubmit_CommitQueueWithoutDryRunIsNotOffered(t *testing.T) {
 }
 
 // Labels are how the host says what it supports. Without them there is nothing
-// to reason from, and the profile is not consulted: guessing is what this whole
-// path exists to stop.
+// to reason from: guessing is what this whole path exists to stop.
 func TestDecideAutoSubmit_NoLabelsAtAllIsAnError(t *testing.T) {
 	if got, err := DecideAutoSubmit(nil, "change 1"); err == nil {
 		t.Errorf("DecideAutoSubmit(nil) = %+v, nil; want an error", got)

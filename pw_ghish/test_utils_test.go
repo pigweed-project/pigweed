@@ -41,12 +41,12 @@ import (
 
 // resetAllFlags resets every flag in the command tree to its default and
 // clears its Changed bit, except the flags in testPreservedFlags: tests set
-// their package variables directly (e.g. HostFlag = server.URL or
-// SetTestProfile) before executing, so only their Changed bit is cleared here.
+// their package variables directly (e.g. HostFlag = server.URL) before
+// executing, so only their Changed bit is cleared here.
 // Callers that execute commands use snapshotFlags (via
 // executeCommandWithStdin or isolateRootCmdForTest) to undo the execution's
 // flag values and Changed bits afterwards, so a parsed command line (e.g.
-// `--host`, `--profile fuchsia`) never leaks into later tests that read flag
+// `--host`) never leaks into later tests that read flag
 // state directly (isHostFlagChanged, cmd.Flags().Changed, package flag vars).
 func resetAllFlags(cmd *cobra.Command) {
 	if !cmd.HasParent() {
@@ -152,7 +152,7 @@ func isolateRootCmdForTest(t *testing.T) {
 
 // testPreservedFlags names the flags whose package variables tests assign
 // directly; see resetAllFlags.
-var testPreservedFlags = map[string]bool{"host": true, "profile": true, "milo-host": true}
+var testPreservedFlags = map[string]bool{"host": true, "milo-host": true}
 
 func init() {
 	setupRootAliases()
@@ -564,14 +564,6 @@ func SetMockGerritClient(t *testing.T, fn func(ctx context.Context, cmd *cobra.C
 	t.Cleanup(func() { NewGerritClient = orig })
 }
 
-// SetTestProfile sets ProfileFlag for the duration of the test and restores it on cleanup.
-func SetTestProfile(t *testing.T, profile string) {
-	t.Helper()
-	oldProfile := ProfileFlag
-	ProfileFlag = profile
-	t.Cleanup(func() { ProfileFlag = oldProfile })
-}
-
 // setAuthModeFlag sets AuthModeFlag for the duration of the test and restores it on cleanup.
 func setAuthModeFlag(t testing.TB, mode string) {
 	t.Helper()
@@ -703,6 +695,18 @@ func writeTestUserConfig(t testing.TB, content string) string {
 		}
 	}
 	return path
+}
+
+// writeTestRepoConfig creates a temp directory with .ghish.toml containing
+// content and returns its path.
+func writeTestRepoConfig(t testing.TB, content string) string {
+	t.Helper()
+	repoDir := t.TempDir()
+	path := filepath.Join(repoDir, ".ghish.toml")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("WriteFile(%s): %v", path, err)
+	}
+	return repoDir
 }
 
 func hermeticCacheEnv() cacheEnv {

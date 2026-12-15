@@ -66,20 +66,6 @@ func writeIndentedJSON(out io.Writer, v any) error {
 	return nil
 }
 
-func resolveDefaultLUCIProject(cmd *cobra.Command, projCfg *ProjectConfig) string {
-	if projCfg != nil {
-		if proj := strings.TrimSpace(projCfg.CI.BuildbucketProject); proj != "" {
-			return proj
-		}
-	}
-	if cfg := GetConfig(cmd); cfg != nil {
-		if prof := cfg.GetProfile(cmd.Context()); prof != nil {
-			return prof.BuildbucketProject()
-		}
-	}
-	return ""
-}
-
 func readStdinLines(in io.Reader, what string) ([]string, error) {
 	if in == nil {
 		return nil, fmt.Errorf("cannot read %s from '-': stdin is nil", what)
@@ -277,17 +263,10 @@ Commands:
   watch    Watch checks until completion`,
 }
 
-func runBuilderListMode(cmd *cobra.Command, projCfg *ProjectConfig, specs []string) error {
+func runBuilderListMode(cmd *cobra.Command, defaultProj string, specs []string) error {
 	ctx := cmd.Context()
-	defaultProj := ""
-	defaultProjResolved := false
 	parsed := make([]bbBuilder, 0, len(specs))
 	for _, spec := range specs {
-		trimmed := strings.TrimPrefix(strings.TrimSpace(spec), "buildbucket/")
-		if strings.Count(trimmed, "/") == 1 && !strings.HasPrefix(trimmed, "luci.") && !defaultProjResolved {
-			defaultProj = resolveDefaultLUCIProject(cmd, projCfg)
-			defaultProjResolved = true
-		}
 		b, err := ParseBuilderSelector(spec, defaultProj)
 		if err != nil {
 			return err
@@ -387,7 +366,7 @@ var runListCmd = &cobra.Command{
 			return err
 		}
 		if len(args) == 0 && len(specs) > 0 {
-			return runBuilderListMode(cmd, projCfg, specs)
+			return runBuilderListMode(cmd, projCfg.CI.BuildbucketProject, specs)
 		}
 
 		rawID, err := ResolveTargetChangeID(ctx, cmd, args)
@@ -1139,8 +1118,8 @@ var runViewCmd = &cobra.Command{
 		fmt.Fprintf(cmd.OutOrStdout(), "To view step tree:     gh run view %d -j <builder>\n", res.Change.Number)
 		if verdict.failed > 0 {
 			fmt.Fprintf(cmd.OutOrStdout(), "If flaky, rerun:       gh run rerun %d --failed\n", res.Change.Number)
-			if hint := effectiveLocalPresubmitHint(projCfg, res.Profile); hint != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "To reproduce locally:  %s\n", hint)
+			if projCfg.CI.LocalPresubmitHint != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "To reproduce locally:  %s\n", projCfg.CI.LocalPresubmitHint)
 			}
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "To view in browser:    gh run view %d -w\n", res.Change.Number)
@@ -1157,10 +1136,6 @@ var runRerunCmd = &cobra.Command{
 	Args:         cobra.MaximumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := cmd.Context()
-		projCfg, err := LoadCommandProjectConfig(cmd)
-		if err != nil {
-			return err
-		}
 
 		rawID, targetBuilder, _, err := parseRunTargetArgs(cmd, args, runRerunJob, false)
 		if err != nil {
@@ -1203,20 +1178,14 @@ var runRerunCmd = &cobra.Command{
 			return fmt.Errorf("no builder specified to rerun and no failed checks found on this change: specify a builder name or pass --failed.\n\nUsage:\n  gh run rerun %[1]d <builder-name>\n\nRun 'gh pr checks %[1]d' to view check status", res.Change.Number)
 		}
 
-		chRef := GerritChangeRef{
+		chRef := ChangeRef{
 			Host:     res.GerritHost,
 			Project:  res.Change.Project,
 			ChangeID: res.Change.Number,
 			Patchset: res.PatchsetNum,
 		}
 
-		provider := res.Provider
-		if provider == nil {
-			provider = ResolveCIProvider(res.Config, projCfg, res.Client, res.GerritHost, res.Change)
-			setProviderProfile(provider, res.Profile, cmd)
-		}
-
-		if err := provider.RerunBuilds(ctx, chRef, buildsToRerun, runRerunDryRun, cmd.OutOrStdout()); err != nil {
+		if err := res.Provider.RerunBuilds(ctx, chRef, buildsToRerun, runRerunDryRun, cmd.OutOrStdout()); err != nil {
 			return err
 		}
 		if !runRerunDryRun {

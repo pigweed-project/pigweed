@@ -488,9 +488,10 @@ func (c *defaultGitClient) seedPrefetchedGitConfigLocked(entries []gitConfigEntr
 
 // ensurePrefetchedLocked runs the shared `git config -z --get-regexp`
 // prefetch (prefetchedGitConfigRegexp) the first time a prefetched-section
-// key is needed, so remote/branch/user lookups cost one subprocess in total
-// instead of one per key. It reports whether the cache is seeded. Only real
-// git runners prefetch; mock runners keep per-key lookups.
+// key is needed, so remote/branch/user lookups (e.g. GerritURL or auth-mode
+// detection) cost one subprocess in total instead of one per key. It reports
+// whether the cache is seeded. Only real git runners prefetch; mock runners
+// keep per-key lookups.
 //
 // Best-effort contract: if the prefetch fails, lookups fall back to per-key
 // `git config --get` and the prefetch is not retried until the cache is
