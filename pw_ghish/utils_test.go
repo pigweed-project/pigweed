@@ -248,6 +248,30 @@ func TestParseChangeTarget(t *testing.T) {
 			},
 		},
 		{
+			input: "https://fuchsia-review.googlesource.com/c/12345",
+			want: ParsedChangeTarget{
+				Host:     "fuchsia-review.googlesource.com",
+				ChangeID: "12345",
+				Revision: "current",
+			},
+		},
+		{
+			input: "https://fuchsia-review.googlesource.com/c/12345/2/",
+			want: ParsedChangeTarget{
+				Host:     "fuchsia-review.googlesource.com",
+				ChangeID: "12345",
+				Revision: "2",
+			},
+		},
+		{
+			input: "https://fuchsia-review.googlesource.com/#/c/12345",
+			want: ParsedChangeTarget{
+				Host:     "fuchsia-review.googlesource.com",
+				ChangeID: "12345",
+				Revision: "current",
+			},
+		},
+		{
 			input: "pwrev/472267/5",
 			want: ParsedChangeTarget{
 				Host:     "pigweed-review.googlesource.com",

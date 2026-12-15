@@ -68,8 +68,9 @@ var (
 	// gerritChangesURLRegex matches Gerrit REST API URLs like /changes/<id>(/revisions/<rev>)?
 	gerritChangesURLRegex = regexp.MustCompile(`/changes/([0-9]+|I[0-9a-fA-F]{40}|[^/]+~[^/]+~I[0-9a-fA-F]{40})(?:/revisions/([0-9]+|current))?/?$`)
 
-	// gerritDirectURLRegex matches short Gerrit web URLs like https://<host>/<change-number>(/<rev>)?
-	gerritDirectURLRegex = regexp.MustCompile(`^https?://[^/]+/([0-9]+)(?:/([0-9]+))?/?$`)
+	// gerritDirectURLRegex matches short Gerrit web URLs like
+	// https://<host>/<change-number>(/<rev>)? or https://<host>/c/<change-number>(/<rev>)?
+	gerritDirectURLRegex = regexp.MustCompile(`^https?://[^/]+/(?:c/)?([0-9]+)(?:/([0-9]+))?/?$`)
 
 	// gerritShortlinkRegex matches pwrev/12345, pwrev.dev/i/12345, fxrev/12345, fxrev.dev/i/12345, crrev.com/c/12345, https://pwrev.dev/12345
 	gerritShortlinkRegex = regexp.MustCompile(`^(?:https?://)?(?:[a-zA-Z0-9-]+\.)?(?:pwrev|fxrev|crrev)(?:\.dev|\.com)?(?:/[ci])?/([0-9]+)(?:/([0-9]+))?/?$`)
@@ -426,7 +427,7 @@ func ParseChangeTarget(arg string) ParsedChangeTarget {
 		}
 	}
 
-	// 4. Check direct URLs (https://<host>/12345 or https://<host>/12345/3)
+	// 4. Check direct URLs (https://<host>/12345, https://<host>/c/12345/3)
 	if m := gerritDirectURLRegex.FindStringSubmatch(clean); len(m) > 1 {
 		rev := "current"
 		if len(m) > 2 && m[2] != "" {
