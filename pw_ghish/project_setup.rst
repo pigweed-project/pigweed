@@ -17,8 +17,8 @@ Project setup
    decouple project policies.
 
 This page documents the build targets, repository wrapper pattern, and
-``ProjectProfile`` architecture used to configure ``ghish`` for Gerrit and
-LUCI repositories.
+2-file TOML configuration used to configure ``ghish`` for Gerrit and LUCI
+repositories.
 
 .. note::
 
@@ -219,13 +219,12 @@ syncing ``SKILL.md``:
 
 .. _module-pw_ghish-config:
 
------------------------------------------------------------------------
-Declarative Repository Configuration (``.ghish.toml`` & ``git config``)
------------------------------------------------------------------------
-Repositories can configure ``pw_ghish`` declaratively without modifying Go source
-code by checking in a ``.ghish.toml`` file at the repository root (or in
-subdirectories for monorepo overrides) and/or setting ``git config ghish.*``
-keys locally.
+----------------------------------------------
+Declarative Configuration (TOML Config Layers)
+----------------------------------------------
+``pw_ghish`` is configured declaratively using two TOML files: per-user
+preferences at ``~/.config/ghish/config.toml`` and checked-in repository
+configuration at ``<repo-root>/.ghish.toml``.
 
 Resolution & precedence rules
 =============================
@@ -236,119 +235,123 @@ Discovery and merge order
 sources override earlier ones):
 
 1. **Built-in defaults** (``DefaultProjectConfig()``).
-2. **Repository root** ``.ghish.toml`` at the Git top-level directory
-   (``git rev-parse --show-toplevel``, or the nearest ancestor directory
-   containing ``.git`` on disk).
-3. **Subdirectory** ``.ghish.toml`` files along the path from the repository
-   root down to the current working directory (``$PWD``), applied in top-down
-   directory order. For example, when running inside
-   ``<repo>/components/sensor``, ``pw_ghish`` merges ``<repo>/.ghish.toml``,
-   then ``<repo>/components/.ghish.toml`` (if present), and finally
-   ``<repo>/components/sensor/.ghish.toml``.
+2. **User configuration** at ``~/.config/ghish/config.toml`` (or
+   ``$XDG_CONFIG_HOME/ghish/config.toml``). Accepts ``user``-scoped keys
+   (``auth.mode``, ``worktree.ide_sync``) and ``both``-scoped keys
+   (``gerrit.shortlinks``); rejects ``repo``-scoped keys so personal config
+   cannot hijack Git auto-detection across repositories.
+3. **Repository configuration** at ``<repo-root>/.ghish.toml`` (repo root only;
+   accepts ``repo``-scoped and ``both``-scoped keys, rejects ``user``-scoped
+   keys).
+4. **Explicit CLI flags** (such as ``--host``, ``--auth-mode``, ``--base``,
+   ``--project``, ``--all-projects``, ``--all``, and ``--component`` / ``-C``).
 
-   * **Scalar and array keys** in a deeper ``.ghish.toml`` replace values from
-     parent directories.
-   * **Map tables** (``[gerrit.shortlinks]`` and ``[issue.path_components]``)
-     are merged across layers, with deeper entries overriding identical keys.
+Merge semantics across layers:
 
-4. **Local or global** ``git config ghish.*`` settings (queried via
-   ``git config --get-regexp ^ghish\.``). Subkeys are matched
-   case-insensitively with ``_`` and ``-`` stripped (for example,
-   ``ghish.gerrit.defaultBranch``, ``ghish.gerrit.default_branch``, and
-   ``ghish.gerrit.default-branch`` are equivalent). For ``[]string`` settings,
-   ``git config`` values are parsed as comma-separated lists (CSV).
-5. **Explicit CLI flags** (such as ``--host``, ``--profile``, ``--base``,
-   ``--all-projects``, ``--all``, ``--experimental``, and
-   ``--component`` / ``-C``).
+* **Scalar and array keys** set in a file replace the built-in default.
+* **Map tables** (``[gerrit.shortlinks]``) merge entries across user and
+  repository files, with ``.ghish.toml`` overriding identical prefixes.
 
-Strict validation behavior
---------------------------
-Every ``.ghish.toml`` file in the hierarchy and every ``git config ghish.*``
-override is strictly validated before any command executes:
+Validation behavior
+-------------------
+Configuration files are validated as they are loaded:
 
-* **Syntax errors**: Malformed TOML syntax halts immediately with an exact
-  ``<file>:<line>: <error>`` diagnostic.
-* **Unsectioned keys**: Any top-level key placed outside a ``[section]`` header
-  fails with ``<file>: key "<key>" outside of any [section]``.
-* **Unknown sections or keys**: Unknown ``[section]`` headers fail with
-  ``<file>: unknown section [<section>]``, and unrecognized keys inside known
-  sections (``[gerrit]``, ``[ci]``, ``[issue]``, ``[bugs]``, ``[worktree]``,
-  ``[oncall]``) fail with
-  ``<file>: unknown key "<key>" in section [<section>]``.
-* **Invalid types, enum values, or globs**: Invalid value types, unsupported
-  enum values (``gerrit.submodule_policy``, ``ci.providers``,
-  ``worktree.warmup_driver``), or malformed glob syntax in
-  ``[issue.path_components]`` fail fast in both ``.ghish.toml`` and
-  ``git config ghish.*``.
+* **Syntax and type errors**: Malformed TOML or mismatched value types fail fast
+  with the file path and error (including ``:<line>:`` for syntax errors).
+* **Scope enforcement**: Setting a ``user``-scoped key in ``.ghish.toml`` or a
+  ``repo``-scoped key in ``~/.config/ghish/config.toml`` fails fast.
+* **Invalid values**: Invalid ``gerrit.remote`` names, unsupported enum
+  values (``gerrit.submodule_policy``, ``ci.providers``), invalid
+  ``issue.host`` values, empty ``gerrit.shortlinks`` prefixes/hosts, or
+  negative ``issue.default_component`` fail fast.
+  (``auth.mode`` is validated during auth resolution instead so
+  ``--auth-mode=<mode>`` can override an invalid TOML value.)
+* **Unknown keys**: Unrecognized keys are emitted once per invocation as
+  warnings on stderr (``<file>: ignoring unknown config key "<key>"``)
+  rather than aborting execution.
 
 Section & key reference
 =======================
 
-``[gerrit]`` section
---------------------
-Configures Gerrit host discovery, Git remote/branch resolution, query scoping,
-submodule safety policies, and topic restrictions.
+``[auth]`` section
+------------------
+User-scoped authentication settings (allowed in ``~/.config/ghish/config.toml``;
+rejected in checked-in ``.ghish.toml``).
 
 .. list-table::
    :header-rows: 1
-   :widths: 18 10 12 20 20 20
+   :widths: 18 10 12 10 22 28
 
    * - Key
      - Type
      - Default
+     - Scope
      - Allowed Values
-     - ``git config`` Equivalent
+     - Behavior
+   * - ``mode``
+     - ``string``
+     - ``"auto"``
+     - ``user``
+     - ``"auto"``, ``"googler"``, ``"community"``, ``"none"``
+     - Selects the authentication policy when ``--auth-mode`` is not passed on
+       the CLI.
+
+``[gerrit]`` section
+--------------------
+Configures Gerrit host discovery, Git remote/branch resolution, submodule
+safety policies, and topic restrictions.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 10 12 10 22 28
+
+   * - Key
+     - Type
+     - Default
+     - Scope
+     - Allowed Values
      - Behavior
    * - ``host``
      - ``string``
      - ``""`` *(auto)*
+     - ``repo``
      - Gerrit hostname or URL
-     - ``ghish.gerrit.host``
      - Default Gerrit review server hostname when ``--host`` is not passed on
        the CLI.
    * - ``project``
      - ``string``
      - ``""`` *(auto)*
+     - ``repo``
      - Gerrit project path (e.g. ``"pigweed/pigweed"``)
-     - ``ghish.gerrit.project``
      - Gerrit project identifier used for change URLs and default ``gh pr list``
        query scoping.
    * - ``remote``
      - ``string``
      - ``""`` *(cascade)*
+     - ``repo``
      - Git remote name (e.g. ``"origin"``, ``"goog"``, ``"aosp"``, ``"partner"``)
-     - ``ghish.gerrit.remote``
      - Git remote used for ``git fetch`` and ``git push``. See
        `Remote resolution cascade`_ below.
    * - ``default_branch``
      - ``string``
      - ``""`` *(cascade ->* ``"main"`` *)*
+     - ``repo``
      - Branch name (e.g. ``"main"``, ``"dev"``)
-     - ``ghish.gerrit.defaultBranch``
      - Default upstream target branch for ``refs/for/<branch>`` pushes, rebases,
-       and worktree creation. See `Default branch resolution cascade`_ below.
-   * - ``scope_list_to_project``
-     - ``bool``
-     - ``true``
-     - ``true``, ``false``
-     - ``ghish.gerrit.scopeListToProject``
-     - When ``true``, ``gh pr list`` automatically adds ``project:<project>``
-       to Gerrit queries unless ``--all-projects`` is passed, ``-S`` already
-       contains ``project:``, or ``--host`` targets a different server than
-       ``remote.origin.url``.
+       and ``gh sense``. See `Default branch resolution cascade`_ below.
    * - ``submodule_policy``
      - ``string``
      - ``"allow"``
+     - ``repo``
      - ``"allow"``, ``"warn-unpushed"``, ``"require-pushed"``,
        ``"forbid-manual-rolls"``
-     - ``ghish.gerrit.submodulePolicy``
      - Pre-push safety policy for gitlink (``mode 160000``) submodule changes.
        See `Submodule policies & No-Submodule-Changes`_ below.
    * - ``forbid_topics``
      - ``bool``
      - ``false``
+     - ``repo``
      - ``true``, ``false``
-     - ``ghish.gerrit.forbidTopics``
      - When ``true``, rejects ``--topic`` and ``-o topic=...`` before pushing
        and blocks ``gh pr edit --topic``. See
        `Topic restrictions & Topics-Not-Supported`_ below.
@@ -358,22 +361,20 @@ Remote resolution cascade
 When resolving which Git remote to query or push to, ``pw_ghish`` evaluates the
 following cascade in priority order:
 
-1. ``.ghish.toml`` ``gerrit.remote`` or ``git config ghish.gerrit.remote``.
+1. ``gerrit.remote`` from ``.ghish.toml``.
 2. The active local branch's tracking remote (``git config branch.<cur>.remote``
    or the remote prefix of ``@{u}``).
-3. ``"origin"`` if present in ``git remote``.
-4. Preferred Gerrit remote names present in ``git remote`` in order:
+3. Preferred Gerrit remote names present in ``git remote`` in order:
    ``"origin"``, ``"goog"``, ``"aosp"``, ``"partner"`` (or the first remote
    listed by ``git remote``).
-5. Fallback ``"origin"``.
+4. Fallback ``"origin"``.
 
 Default branch resolution cascade
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 When determining the repository's default upstream branch, ``pw_ghish``
 evaluates:
 
-1. ``.ghish.toml`` ``gerrit.default_branch`` or
-   ``git config ghish.gerrit.defaultBranch``.
+1. ``gerrit.default_branch`` from ``.ghish.toml``.
 2. The active local branch's tracked upstream merge ref
    (``git config branch.<cur>.merge`` when ``branch.<cur>.remote`` is set and
    the merge target differs from the local branch name).
@@ -430,17 +431,17 @@ change target (``gh pr view``, ``gh pr checkout``, ``gh pr diff``,
 
 .. list-table::
    :header-rows: 1
-   :widths: 22 14 14 25 25
+   :widths: 22 14 14 10 40
 
    * - Key
      - Type
      - Default
-     - ``git config`` Equivalent
+     - Scope
      - Behavior
    * - ``"<prefix>" = "<host>"``
      - ``map[string]string``
      - ``{}`` *(plus built-ins)*
-     - ``ghish.gerrit.shortlinks.<prefix>`` or ``ghish.shortlink.<prefix>``
+     - ``both`` *(merges user and repo entries)*
      - Maps ``<prefix>/<id>[/<ps>]`` and ``go/<prefix>/<id>`` to ``<host>``.
 
 * **Resolution rules**: Custom prefixes are normalized with a trailing ``/`` and
@@ -457,78 +458,47 @@ change target (``gh pr view``, ``gh pr checkout``, ``gh pr diff``,
 
 ``[ci]`` section
 ----------------
-Configures CI/CD provider selection, Buildbucket hosts/buckets, orchestrator
-subbuild tag filtering, failure log extraction, and local presubmit hints.
+Configures CI/CD provider selection, Buildbucket project defaults, orchestrator
+subbuild tag filtering, and local presubmit hints.
 
 .. list-table::
    :header-rows: 1
-   :widths: 18 10 14 18 18 22
+   :widths: 18 10 14 10 20 28
 
    * - Key
      - Type
      - Default
+     - Scope
      - Allowed Values
-     - ``git config`` Equivalent
      - Behavior
    * - ``providers``
      - ``[]string``
      - ``["auto"]``
-     - ``"auto"``, ``"buildbucket"`` (``"luci"``), ``"busytown"``
-       (``"android-build"``, ``"android_build"``, ``"treehugger"``,
-       ``"treetop"``)
-     - ``ghish.ci.providers`` *(CSV)*
+     - ``repo``
+     - ``"auto"``, ``"buildbucket"``, ``"busytown"``
      - Selects CI backend(s) for ``gh pr checks``, ``gh run``, and ``gh sense``.
        See `CI provider modes`_ below.
-   * - ``buildbucket_host``
-     - ``string``
-     - ``"cr-buildbucket.appspot.com"``
-     - Hostname
-     - ``ghish.ci.buildbucketHost``
-     - LUCI Buildbucket v2 pRPC server hostname.
    * - ``buildbucket_project``
      - ``string``
-     - ``""`` *(profile default)*
+     - ``""``
+     - ``repo``
      - LUCI project name (e.g. ``"pigweed"``)
-     - ``ghish.ci.buildbucketProject``
      - Default LUCI Buildbucket project used by ``gh run list -w`` and
        ``gh run console`` when selectors omit a project prefix.
    * - ``hide_tag_filters``
      - ``[]string``
      - ``["hide-in-gerrit:subbuild"]``
+     - ``repo``
      - Buildbucket ``"<key>:<value>"`` tags
-     - ``ghish.ci.hideTagFilters`` *(CSV)*
      - Omits builds matching any listed tag (by default
        ``["hide-in-gerrit:subbuild"]``) from ``gh pr checks``, ``gh run list``,
        ``gh run view``, and ``gh sense`` unless ``--all`` is passed. Set to
        ``[]`` to disable default subbuild hiding.
-   * - ``skip_retry_tag_filters``
-     - ``[]string``
-     - ``["skip-retry-in-gerrit:subbuild"]``
-     - Buildbucket ``"<key>:<value>"`` tags
-     - ``ghish.ci.skipRetryTagFilters`` *(CSV)*
-     - Skips matching builds when collecting failed builders for
-       ``gh run rerun --failed`` so child subbuilds are retried via their
-       parent orchestrator builder instead of scheduled standalone.
-   * - ``preferred_logs``
-     - ``[]string``
-     - ``["failure summary", "failure_summary", "stdout", "stderr"]``
-     - Step log names
-     - ``ghish.ci.preferredLogs`` *(CSV)*
-     - Ordered preference list of step log streams extracted by
-       ``gh run view --log-failed``, ``gh pr checks --log-failed``, and
-       ``gh sense``.
-   * - ``include_summary_markdown``
-     - ``bool``
-     - ``true``
-     - ``true``, ``false``
-     - ``ghish.ci.includeSummaryMarkdown``
-     - When ``true``, includes top-level build ``SummaryMarkdown`` in CI
-       failure reports alongside failed step logs.
    * - ``local_presubmit_hint``
      - ``string``
      - ``""``
+     - ``repo``
      - Shell command string
-     - ``ghish.ci.localPresubmitHint``
      - Project-specific local verification command surfaced in diagnostic hints
        (e.g. ``"./pw presubmit"`` or ``"fx test"``).
 
@@ -537,518 +507,170 @@ CI provider modes
 * ``["auto"]`` *(default)*: Queries LUCI Buildbucket by default, and
   automatically activates composite ``BuildbucketProvider`` +
   ``BusytownProvider`` mode when the Gerrit hostname contains ``"android"``,
-  when the CL has ``Presubmit-Ready``, ``Presubmit-Verified``, or
-  ``Autosubmit`` labels, or when Gerrit change messages mention ``TreeHugger``
-  or ``ci.android.com``.
-* ``["buildbucket"]`` / ``["luci"]``: Queries LUCI Buildbucket v2 and LogDog
-  only.
-* ``["busytown"]`` / ``["android-build"]`` / ``["treehugger"]``: Queries
-  Android Busytown / TreeHugger (``treetop~`` Gerrit checks, ``ci.android.com``,
-  Android Build v3 REST API, and local workstation accelerators
-  ``fetch_artifact`` and ``ants_cli``) only.
+  when the CL has ``Presubmit-Ready`` or ``Autosubmit`` labels, or when Gerrit
+  change messages mention ``TreeHugger`` or ``ci.android.com``.
+* ``["buildbucket"]``: Queries LUCI Buildbucket v2 and LogDog only.
+* ``["busytown"]``: Queries Android Busytown / TreeHugger (``treetop~`` Gerrit
+  checks, ``ci.android.com``, Android Build v3 REST API, and local workstation
+  accelerators ``fetch_artifact`` and ``ants_cli``) only.
 * ``["buildbucket", "busytown"]``: Explicitly enables dual-stack
   ``CompositeCIProvider`` fan-out across both LUCI Buildbucket and Android
   Busytown, routing build detail queries and ``gh run rerun`` actions to the
   appropriate backend per build ID.
 
-``[issue]`` section (and ``[bugs]`` alias)
-------------------------------------------
-Configures Google Issue Tracker (Buganizer) defaults, quota projects, commit
-message trailer templates, and ``OWNERS`` component discovery. All keys under
-``[issue]`` are also accepted under ``[bugs]`` (and ``ghish.bugs.*`` in
-``git config``).
+``[issue]`` section
+-------------------
+Configures Google Issue Tracker (Buganizer) defaults and commit message trailer
+templates.
 
 .. list-table::
    :header-rows: 1
-   :widths: 18 10 14 18 18 22
+   :widths: 18 10 14 10 20 28
 
    * - Key
      - Type
      - Default
+     - Scope
      - Allowed Values
-     - ``git config`` Equivalent
      - Behavior
-   * - ``system``
-     - ``string``
-     - ``""`` (``"buganizer"``)
-     - ``"buganizer"``
-     - ``ghish.issue.system``
-     - Issue tracker backend identifier.
-   * - ``prefix``
-     - ``string``
-     - ``""`` (``"b/"``)
-     - Shorthand prefix (e.g. ``"b/"``, ``"fxb/"``, ``"pwbug/"``)
-     - ``ghish.issue.prefix``
-     - Default issue prefix for the repository.
    * - ``host``
      - ``string``
-     - ``""`` *(profile default)*
+     - ``"issuetracker.google.com"``
+     - ``repo``
      - Hostname (e.g. ``"issues.pigweed.dev"``, ``"issuetracker.google.com"``)
-     - ``ghish.issue.host``
      - Web hostname used when rendering issue URLs.
-   * - ``default_component`` *(alias* ``default_component_id`` *)*
-     - ``int64`` *(or numeric string)*
+   * - ``default_component``
+     - ``int64``
      - ``0``
-     - Positive integer (e.g. ``1194524``)
-     - ``ghish.issue.defaultComponent``
+     - ``repo``
+     - Non-negative integer (e.g. ``1194524``)
      - Fallback Buganizer component ID for ``gh issue list`` and
        ``gh issue create``.
-   * - ``quota_project``
+   * - ``trailer_format``
      - ``string``
-     - ``""``
-     - GCP project ID or number
-     - ``ghish.issue.quotaProject``
-     - Optional Google Cloud project sent via ``X-Goog-User-Project`` on
-       Issue Tracker requests. Not needed with luci-auth credentials.
-       Overridden by ``GOOGLE_CLOUD_QUOTA_PROJECT``.
-   * - ``trailer_format`` *(alias* ``require_trailer`` *)*
-     - ``string`` *(or* ``bool`` *for* ``require_trailer`` *)*
      - ``"Bug: b/{id}"``
+     - ``repo``
      - Template with ``{id}`` or ``<id>`` (e.g. ``"Bug: b/{id}"``,
-       ``"Bug: {id}"``, ``"Bug: fxbug.dev/{id}"``, ``"Bug: pwbug.dev/{id}"``,
-       ``"b/{id}"``, ``"{id}"``)
-     - ``ghish.issue.trailerFormat`` / ``ghish.issue.requireTrailer``
+       ``"Bug: {id}"``, ``"Bug: fxbug.dev/{id}"``, ``"Bug: pwbug.dev/{id}"``)
      - Template used by ``gh issue create --amend``,
        ``gh pr create --bug/--fixed``, and commit trailer normalization. Both
-       ``{id}`` and ``<id>`` placeholders expand to the numeric issue ID. Setting
-       ``require_trailer = true`` defaults ``trailer_format`` to
-       ``"Bug: b/{id}"``.
-   * - ``use_owners_components``
-     - ``bool``
-     - ``true``
-     - ``true``, ``false``
-     - ``ghish.issue.useOwnersComponents``
-     - When ``true``, walks upward from modified files (or ``$PWD``) to the
-       repository root inspecting ``OWNERS`` files for
-       ``# COMPONENT: [b/]<id>`` or ``# Buganizer component: [b/]<id>``.
+       ``{id}`` and ``<id>`` placeholders expand to the numeric issue ID.
 
-``[issue.path_components]`` section (and ``[bugs.path_components]`` alias)
---------------------------------------------------------------------------
-Maps repository directory prefixes or glob patterns to Buganizer component IDs.
+Component resolution cascade
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+``gh issue create`` and ``gh issue list`` resolve the target Buganizer
+component ID using a 3-tier cascade:
 
-.. list-table::
-   :header-rows: 1
-   :widths: 22 14 14 25 25
-
-   * - Key
-     - Type
-     - Default
-     - ``git config`` Equivalent
-     - Behavior
-   * - ``"<path-or-glob>" = <id>``
-     - ``map[string]int64``
-     - ``{}``
-     - ``ghish.issue.pathComponents.<path>`` *(also* ``path_components`` *,*
-       ``path-components`` *)*
-     - Routes matching file paths or ``$PWD`` to Buganizer component ``<id>``.
-
-Path matching & 6-tier component resolution cascade
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Patterns in ``[issue.path_components]`` support directory prefixes
-(``"pw_kernel/"`` or ``"pw_kernel"``), single-level globs
-(``"pw_bluetooth_sapphire/*"``), recursive globs (``"targets/**"`` or ``"**"``),
-and standard ``path.Match`` character classes. When multiple patterns match a
-candidate path, the **longest pattern string** (``len(pattern)``) **wins**.
-
-``ResolveIssueComponent`` resolves the target Buganizer component ID using a
-6-tier cascade:
-
-1. **Explicit CLI flag**: ``--component <id>`` / ``-C <id>``.
-2. **Path component rules** (``[issue.path_components]`` in ``.ghish.toml`` or
-   ``git config``): Matched against files modified in ``HEAD``
-   (``git diff-tree --no-commit-id --name-only -r HEAD``) or, when ``HEAD`` has
-   no candidate paths, ``$PWD`` relative to the repository root. Longest
-   matching pattern wins.
-3. **Nearest** ``OWNERS`` **file** (when ``use_owners_components = true``): Walks
-   upward from each modified file's directory (or ``$PWD``) to the repository
-   root looking for ``# COMPONENT: [b/]<id>`` or
-   ``# Buganizer component: [b/]<id>``.
-4. **Project config default**: ``[issue] default_component`` (or
-   ``default_component_id``) in ``.ghish.toml`` or
-   ``git config ghish.issue.defaultComponent``.
-5. **Project profile default**: ``ProjectProfile.DefaultComponentID()`` (e.g.
-   ``1194524`` for the ``pigweed`` profile).
-
-``[issue.components]`` & ``[issue.hotlists]`` sections
-------------------------------------------------------
-Maps symbolic alias names to numeric Buganizer component IDs and hotlist IDs
-for use in ``-l component:<alias>``, ``-l hotlist:<alias>``, ``--add-hotlist``,
-and ``--remove-hotlist``.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 22 14 14 25 25
-
-   * - Key
-     - Type
-     - Default
-     - ``git config`` Equivalent
-     - Behavior
-   * - ``components."<alias>" = <id>``
-     - ``map[string]int64``
-     - ``{}``
-     - ``ghish.issue.components.<alias>``
-     - Expands ``component:<alias>`` labels to ``component:<id>``.
-   * - ``hotlists."<alias>" = <id>``
-     - ``map[string]int64``
-     - ``{}``
-     - ``ghish.issue.hotlists.<alias>``
-     - Expands ``hotlist:<alias>`` labels and ``--add-hotlist`` /
-       ``--remove-hotlist <alias>`` arguments to Buganizer hotlist ID ``<id>``.
+1. **Explicit CLI flag**: ``--component <id>`` / ``-C <id>`` (or ``-l component:<id>``).
+2. **Nearest** ``OWNERS`` **file**: Walks upward from each modified file's
+   directory (or ``$PWD``) to the repository root looking for
+   ``# COMPONENT: [b/]<id>`` or ``# Buganizer component: [b/]<id>``.
+3. **Project config default**: ``[issue] default_component`` in ``.ghish.toml``.
 
 ``[worktree]`` section
 ----------------------
-Configures warm Git worktree slot naming and build cache warmup behavior for
-``gh wt`` (``gh worktree``).
+Configures warm Git worktree availability, slot naming, and IDE sync behavior
+for ``gh wt`` (``gh worktree``).
 
 .. list-table::
    :header-rows: 1
-   :widths: 18 10 14 18 18 22
+   :widths: 18 10 14 10 20 28
 
    * - Key
      - Type
      - Default
+     - Scope
      - Allowed Values
-     - ``git config`` Equivalent
      - Behavior
    * - ``enabled``
      - ``bool``
      - ``true``
-     - ``true`` / ``false``
-     - ``ghish.worktree.enabled``
-     - Enables or disables ``gh wt`` / ``gh worktree`` subcommands and
-       ``gh issue develop --worktree`` for the repository. Set to ``false`` in
-       ``.ghish.toml`` in repositories that manage worktrees via a
-       project-specific tool; individual developers can re-enable locally with
-       ``git config --local ghish.worktree.enabled true``.
+     - ``repo``
+     - ``true``, ``false``
+     - Enables or disables ``gh wt`` / ``gh worktree`` subcommands,
+       ``gh issue develop --worktree``, and worktree probing in ``gh sense``.
+       Set to ``false`` in ``.ghish.toml`` in repositories that manage
+       worktrees via a project-specific tool.
    * - ``disabled_hint``
      - ``string``
      - ``""``
+     - ``repo``
      - Command or guidance string
-     - ``ghish.worktree.disabledHint``
      - Optional remediation hint printed when ``worktree.enabled = false``
        (for example, ``"Use 'fx worktree' instead."``).
    * - ``slot_prefix``
      - ``string``
-     - ``"pw-"`` *(->* ``pw-01..N`` *)*
-     - Non-empty prefix string
-     - ``ghish.worktree.slotPrefix``
+     - ``""`` *(defaults to* ``"pw"`` *)*
+     - ``repo``
+     - Prefix string
      - Prefix used for physical worktree slot directories in
        ``~/wrk/slots/<prefix>-01..N`` and IDE workspace project names. Trailing
        ``-`` is normalized automatically.
    * - ``ide_sync``
      - ``bool``
      - ``true``
-     - ``true`` / ``false``
-     - *(user TOML)*
-     - Controls automatic IDE workspace synchronization for ``gh wt``.
+     - ``user``
+     - ``true``, ``false``
+     - Enables or disables automatic Jetski/Antigravity IDE project file sync.
 
-``[auth]`` section
-------------------
-Configures authentication mode in user TOML configuration.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 18 10 14 24 34
-
-   * - Key
-     - Type
-     - Default
-     - Allowed Values
-     - Behavior
-   * - ``mode``
-     - ``string``
-     - ``"auto"``
-     - ``"auto"``, ``"googler"``, ``"community"``, ``"none"``
-     - Overrides automatic authentication mode detection (user TOML only;
-       rejected in repo ``.ghish.toml``).
-
-Overriding settings via ``git config``
-======================================
-Any ``.ghish.toml`` setting can be configured or overridden locally via
-``git config``:
-
-.. code-block:: console
-
-   # Configure Gerrit remote and default upstream branch:
-   $ git config --local ghish.gerrit.remote "goog"
-   $ git config --local ghish.gerrit.defaultBranch "main"
-
-   # Enforce submodule policy ("allow", "warn-unpushed", "require-pushed", "forbid-manual-rolls"):
-   $ git config --local ghish.gerrit.submodulePolicy "forbid-manual-rolls"
-
-   # Configure CI providers (CSV for slices) and hidden subbuild tags:
-   $ git config --local ghish.ci.providers "buildbucket,busytown"
-   $ git config --local ghish.ci.hideTagFilters "hide-in-gerrit:subbuild,hide-in-gerrit:experimental"
-
-   # Register a custom Gerrit shortlink prefix:
-   $ git config --local ghish.gerrit.shortlinks.myrev "myproject-review.googlesource.com"
-
-   # Configure Buganizer component, path mapping, and trailer format:
-   $ git config --local ghish.issue.defaultComponent 1194524
-   $ git config --local ghish.issue.pathComponents.pw_kernel/ 1456790
-   $ git config --local ghish.issue.trailerFormat "Bug: b/{id}"
-
-   # Set a custom local presubmit hint:
-   $ git config --local ghish.ci.localPresubmitHint "fx test"
-
-End-to-end cookbook recipes
-===========================
-
-1. LUCI Buildbucket monorepo with orchestrator subbuilds
---------------------------------------------------------
-For a LUCI monorepo where a top-level orchestrator builder spawns child
-subbuilds tagged with ``hide-in-gerrit:subbuild`` and
-``skip-retry-in-gerrit:subbuild``, and subdirectories map to dedicated
-Buganizer components:
+Per-user configuration
+======================
+Place personal preferences and cross-repo shortlinks in
+``~/.config/ghish/config.toml``:
 
 .. code-block:: toml
 
-   # .ghish.toml
-   [gerrit]
-   host = "pigweed-review.googlesource.com"
-   project = "pigweed/pigweed"
-   remote = "origin"
-   default_branch = "main"
-   scope_list_to_project = true
-   submodule_policy = "warn-unpushed"
+   # ~/.config/ghish/config.toml (user-wide preferences)
+   [auth]
+   mode = "googler"
+
+   [worktree]
+   ide_sync = false
 
    [gerrit.shortlinks]
-   "pwrev" = "pigweed-review.googlesource.com"
-   "pwrev/i" = "pigweed-internal-review.googlesource.com"
+   "acmerev" = "acme-review.googlesource.com"
 
+Example configurations
+======================
+Only non-default values need to be specified; Gerrit host/project/remote and
+built-in shortlinks (``pwrev``, ``fxrev``, ``ag``, etc.) are auto-detected.
+
+1. LUCI Buildbucket repository
+------------------------------
+.. code-block:: toml
+
+   # .ghish.toml
    [ci]
-   providers = ["buildbucket"]
-   buildbucket_host = "cr-buildbucket.appspot.com"
-   try_buckets = ["pigweed/try"]
-   hide_tag_filters = ["hide-in-gerrit:subbuild"]
-   skip_retry_tag_filters = ["skip-retry-in-gerrit:subbuild"]
-   preferred_logs = ["failure summary", "stdout", "stderr"]
-   include_summary_markdown = true
+   buildbucket_project = "pigweed"
    local_presubmit_hint = "./pw presubmit"
 
    [issue]
-   system = "buganizer"
-   prefix = "b/"
    host = "issues.pigweed.dev"
    default_component = 1194524
-   trailer_format = "Bug: b/{id}"
-   use_owners_components = true
 
-   [issue.path_components]
-   "pw_bluetooth_sapphire/**" = 1456789
-   "pw_kernel/**" = 1456790
-
-   [issue.components]
-   security = 1456791
-
-   [issue.hotlists]
-   triage = 9876543
-
-   [worktree]
-   slot_prefix = "pw-"
-   warmup_driver = "bazel"
-
-2. Android Busytown / TreeHugger (``Presubmit-Ready`` + ``Autosubmit``) repository
-----------------------------------------------------------------------------------
-For an Android Gerrit repository that uses ``goog`` as its remote, runs
-presubmits via TreeHugger / Android Busytown (``ci.android.com``), and forbids
-manual submodule gitlink modifications:
-
+2. Android Busytown / superproject repository
+---------------------------------------------
 .. code-block:: toml
 
    # .ghish.toml
    [gerrit]
-   host = "googleplex-android-review.googlesource.com"
-   project = "platform/external/myproject"
    remote = "goog"
-   default_branch = "main"
-   scope_list_to_project = true
    submodule_policy = "forbid-manual-rolls"
-
-   [gerrit.shortlinks]
-   "ag" = "googleplex-android-review.googlesource.com"
-
-   [ci]
-   providers = ["busytown"]
-   include_summary_markdown = true
-   local_presubmit_hint = "atest MyProjectTests"
-
-   [issue]
-   system = "buganizer"
-   prefix = "b/"
-   host = "issuetracker.google.com"
-   default_component = 1357924
-   trailer_format = "Bug: {id}"
-   use_owners_components = true
-
-   [worktree]
-   slot_prefix = "and-"
-   warmup_driver = "none"
-
-3. Dual-stack LUCI Buildbucket + Android Busytown repository
-------------------------------------------------------------
-For a partner or firmware repository hosted on an Android or partner Gerrit
-instance that runs both LUCI Buildbucket tryjobs and Android Busytown
-presubmits on every CL:
-
-.. code-block:: toml
-
-   # .ghish.toml
-   [gerrit]
-   host = "partner-android-review.googlesource.com"
-   project = "device/google/firmware"
-   remote = "partner"
-   default_branch = "main"
-   scope_list_to_project = true
-
-   [ci]
-   # Fan out `gh pr checks`, `gh run view`, and `gh run rerun` across both backends:
-   providers = ["buildbucket", "busytown"]
-   buildbucket_host = "cr-buildbucket.appspot.com"
-   try_buckets = ["firmware/try"]
-   hide_tag_filters = ["hide-in-gerrit:subbuild"]
-   skip_retry_tag_filters = ["skip-retry-in-gerrit:subbuild"]
-
-   [issue]
-   default_component = 1928374
-   trailer_format = "Bug: b/{id}"
-
-4. Multi-remote / submodule superproject configuration
-------------------------------------------------------
-For a superproject repository with submodules where all submodule gitlink
-updates must already be pushed to a remote branch before uploading a superproject
-CL, topics are forbidden by the Gerrit ``Topics-Not-Supported`` submit
-requirement, and a subdirectory overrides the Gerrit project and Buganizer
-component:
-
-.. code-block:: toml
-
-   # Root .ghish.toml
-   [gerrit]
-   host = "acme-internal-review.googlesource.com"
-   project = "acme/superproject"
-   remote = "origin"
-   default_branch = "main"
-   submodule_policy = "require-pushed"
    forbid_topics = true
 
    [gerrit.shortlinks]
-   "acmerev" = "acme-internal-review.googlesource.com"
-
-   [issue]
-   default_component = 1000100
-   trailer_format = "Bug: b/{id}"
-
-.. code-block:: toml
-
-   # Subdirectory vendor/sensor/.ghish.toml (overrides root settings when CWD is under vendor/sensor/)
-   [gerrit]
-   remote = "partner"
-   forbid_topics = false
+   "acmerev" = "acme-review.googlesource.com"
 
    [ci]
-   local_presubmit_hint = "bazelisk test //vendor/sensor/..."
+   providers = ["busytown"]
+   local_presubmit_hint = "atest MyProjectTests"
 
    [issue]
-   default_component = 2000200
-   [issue.path_components]
-   "vendor/sensor/dsp/**" = 2000201
+   default_component = 1357924
+   trailer_format = "Bug: {id}"
 
-----------------------------
-Project Profile Architecture
-----------------------------
-Every Gerrit project has unique review conventions: differing label names
-(such as ``Code-Review`` vs. ``Commit-Queue`` vs. ``Presubmit-Ready`` vs.
-``Auto-Submit``), varying presubmit gates, and dedicated LUCI build buckets.
-
-``pw_ghish`` combines automatic Gerrit server introspection with **Project
-Profiles** and ``.ghish.toml`` configuration.
-
-Built-in profiles
-=================
-``pw_ghish`` includes built-in profiles for common Google open-source projects:
-
-.. list-table::
-   :header-rows: 1
-
-   * - Profile
-     - Gerrit Host Match
-     - Commit-Queue
-     - Code-Review
-     - Try Bucket
-   * - **pigweed**
-     - ``pigweed-review.googlesource.com``
-     - ``Commit-Queue+2``
-     - ``Code-Review+2``
-     - ``pigweed/try``
-   * - **fuchsia**
-     - ``fuchsia-review.googlesource.com``
-     - ``Commit-Queue+2``
-     - ``Code-Review+2``
-     - ``fuchsia/try``
-   * - **generic**
-     - *(fallback)*
-     - *(none)*
-     - ``Code-Review+2``
-     - *(custom)*
-
-Auto-submit labels (such as ``Pigweed-Auto-Submit`` or ``Auto-Submit``) do not
-need to be configured in a profile: ``--auto`` queries Gerrit for the change's
-or project's labels and votes the matching auto-submit label automatically.
-
-Automatic profile detection
-===========================
-``pw_ghish`` automatically selects the appropriate profile by inspecting:
-
-1. The Git remote URL (e.g. ``origin``) for the repository.
-2. The Gerrit review host hostname.
-
-Explicit profile override
-=========================
-You can force a specific profile on any command using the ``--profile`` flag:
-
-.. code-block:: console
-
-   $ ghish pr list --profile fuchsia
-   $ ghish pr status --profile pigweed
-
-Profile names are strictly validated. Passing an invalid profile name halts with
-an error listing all available profiles.
-
-Adding a new project profile
-============================
-To add a profile for your project, implement the ``ProjectProfile`` interface in
-``pw_ghish/profile.go`` (or embed ``genericProfile`` for default behavior) and
-register it with ``RegisterProfile``:
-
-.. code-block:: go
-
-   type myProjectProfile struct {
-       genericProfile
-   }
-
-   func (p *myProjectProfile) Name() string {
-       return "myproject"
-   }
-
-   func (p *myProjectProfile) DefaultGerritHost() string {
-       return "https://myproject-review.googlesource.com/a"
-   }
-
-   func (p *myProjectProfile) CQLabel() (LabelVote, bool) {
-       return LabelVote{Name: "Commit-Queue", Value: 2}, true
-   }
-
-   func (p *myProjectProfile) BuildbucketProject() string {
-       return "myproject"
-   }
-
-   func init() {
-       RegisterProfile(&myProjectProfile{})
-   }
-
-Add a test case in ``pw_ghish/profile_test.go`` verifying detection and behavior.
+   [worktree]
+   slot_prefix = "and"
 
 -----------------------------------
 Authentication and Credential Setup
@@ -1058,8 +680,8 @@ Google Issue Tracker (Buganizer), supporting both ``googler`` (internal +
 public builders required) and ``community`` (public builders + ``luci-auth``
 or anonymous reads) authentication modes.
 
-For full details on authentication modes, credential lookup order, and
-``GHISH_AUTH_MODE``, see :ref:`module-pw_ghish-auth`.
+For full details on authentication modes and credential lookup order, see
+:ref:`module-pw_ghish-auth`.
 
 -----------------------------------
 LUCI CI and Buildbucket Integration
@@ -1088,7 +710,7 @@ log URLs to retrieve the tail of failed build steps in the terminal:
 Builder reruns
 ==============
 ``ghish run rerun`` automatically constructs and executes ``bb add`` commands
-targeting your profile's try bucket:
+using each build's recorded Buildbucket ``<project>/<bucket>/<builder>`` tuple:
 
 .. code-block:: console
 

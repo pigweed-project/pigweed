@@ -71,7 +71,7 @@ For common commands, ``./gh`` provides top-level aliases and global flags:
   (``pr status``), ``./gh view`` (``pr view``), ``./gh diff`` (``pr diff``),
   ``./gh checks`` (``pr checks``), and ``./gh worktree`` (``wt``).
 * **Global flags**: ``--host <domain>`` (override Gerrit host),
-  ``--profile <name>`` (force ``pigweed``, ``fuchsia``, or ``generic`` profile),
+  ``--auth-mode <mode>`` (override authentication mode),
   and ``-v, --verbose`` (enable debug logging).
 
 -------------
@@ -121,9 +121,9 @@ Documentation
       :link-type: ref
       :class-item: sales-pitch-cta-secondary
 
-      Building standalone binaries, setting up repository wrappers,
-      ``.ghish.toml`` and ``git config ghish.*`` reference, and project
-      profiles.
+      Building standalone binaries, setting up repository wrappers, and the
+      2-file TOML configuration reference (``~/.config/ghish/config.toml``
+      and ``.ghish.toml``).
 
    .. grid-item-card:: :octicon:`tools` Developing
       :link: module-pw_ghish-developing

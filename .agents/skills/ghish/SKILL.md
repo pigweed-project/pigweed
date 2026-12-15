@@ -29,7 +29,7 @@ Subcommands accepting `[<id>]` support:
   Git branch.
 - **Change number**: `472267` or with patchset `472267/3`.
 - **Gerrit URL**: `https://pigweed-review.googlesource.com/c/pigweed/pigweed/+/472267` (or `/+/472267/3`); routes to the URL's Gerrit host from any repo.
-- **Shortlink**: `pwrev/472267`, `pwrev.dev/472267`, `pwrev.dev/i/472267`, `fxrev.dev/472267`, `fxr/472267`, `fxrev.dev/i/472267`, `ag/472267`, `aosp/472267`, `crrev.com/c/472267`, `crrev.com/i/472267` (`go/<shortlink>` forms included), plus `[gerrit.shortlinks]` in `.ghish.toml` or `git config ghish.gerrit.shortlinks.<prefix>`.
+- **Shortlink**: `pwrev/472267`, `pwrev.dev/472267`, `pwrev.dev/i/472267`, `fxrev.dev/472267`, `fxr/472267`, `fxrev.dev/i/472267`, `tqr/472267`, `ag/472267`, `aosp/472267`, `crrev.com/c/472267`, `crrev.com/i/472267` (`go/<shortlink>` forms included), plus `[gerrit.shortlinks]` in `~/.config/ghish/config.toml` or `.ghish.toml`.
 - **Branch name**: `my-feature`, `cl/472267`, `change-472267` (via `Change-Id` or `branch.<name>.gerrit-change-id`).
 
 Commands:
@@ -200,12 +200,11 @@ Commands:
   `./gh pr sense`, `./gh wt sense`): Fast parallel context sensor for autonomous
   workflows (`/crank`). Inspects local Git state, manual & `./gh wt` worktrees
   (including whether `<target>` bug/CL is already tracked in another slot),
-  active/target Gerrit CL comments & drafts, Buildbucket CI checks, and
-  optional `.ghish.toml` oncall status in `<500ms`, classifying the recommended
-  next-step modality.
+  active/target Gerrit CL comments & drafts, and Buildbucket CI checks in
+  `<500ms`, classifying the recommended next-step modality.
 
 ### 6. Buganizer Issue Management (`./gh issue`)
-- **`./gh issue status`** & **`./gh issue list [--assignee @me|<email>] [--state open|closed|all] [--label P1|S2|bug|vulnerability|component:<id|alias>|hotlist:<id|alias>|!hotlist:<id|alias>] [--search "<q>"]`**.
+- **`./gh issue status`** & **`./gh issue list [--assignee @me|<email>] [--state open|closed|all] [--label P1|S2|bug|vulnerability|component:<id>|hotlist:<id>|!hotlist:<id>] [--search "<q>"]`**.
 - **`./gh issue view [<id>|<url>] [--comments] [--json <fields>]`**: View issue
   (resolves `Bug:`/`Fixed:`/`Fixes:` trailer from `HEAD` if `<id>` is omitted).
 - **`./gh issue develop [<id>] [-b <base>] [-n <name>] [-w|--worktree]`**:
@@ -213,7 +212,7 @@ Commands:
 - **`./gh issue create -t <txt> (-b <msg> | -F <file|->) [-C <id>] [--amend]`**
   Create issue (`--amend` adds `Bug: b/<id>` or `issue.trailer_format` to
   `HEAD`; pre-commit, pass `--bug b/<id>` to `./gh pr create -t ...`); resolves
-  component via `-C`/`-l`, `.ghish.toml`, or `OWNERS`.
+  component via `-C`/`-l`, `OWNERS`, or `.ghish.toml`.
 - **`./gh issue comment [<id>] (-m|-b <msg> | -F <file|->)`**
 - **`./gh issue edit [<id>] [-t <txt>] [--add-assignee <email>] [-l <label>] [-C <id>]`**
 - **`./gh issue close [<id>] [-r <reason>] [--duplicate-of <n>] [-c|-m <msg>]`**
@@ -236,7 +235,7 @@ Use the long form for `--auto` (`-a` is `--assignee`), `--publish` (`-p` is
 | `--json` status values | strings | always bare ASCII enums (`"status": "READY_TO_LAND"`, `"status": "ok"`); text-mode glyphs (`✓`, `●`) never appear in them, so compare values directly. |
 | `pr review --request-changes` | blocks the PR | votes `Code-Review-1`, which is **advisory**. `Code-Review-2` is the veto. |
 | `pr comment --draft` | (n/a) | an unpublished draft **comment** nobody else can see — not a WIP change. |
-| `issue -l/--label` | free-form text | Buganizer priority/severity/type/hotlist/component (`P0`–`P4`, `S0`–`S4`, `bug`, `feature`, `task`, `vulnerability`, `hotlist:<id\|alias>`, `component:<id\|alias>`, prefix `-`/`!` to negate in `list`). |
+| `issue -l/--label` | free-form text | Buganizer priority/severity/type/hotlist/component (`P0`–`P4`, `S0`–`S4`, `bug`, `feature`, `task`, `vulnerability`, `hotlist:<id>`, `component:<id>`, prefix `-`/`!` to negate in `list`). |
 
 ---
 

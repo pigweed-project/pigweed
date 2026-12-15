@@ -87,8 +87,6 @@ For common operations, ``./gh`` provides top-level aliases and global flags:
 * **Global flags**:
 
   * ``--host <domain>``: Override the target Gerrit host.
-  * ``--profile <name>``: Force the ``pigweed``, ``fuchsia``, or ``generic``
-    project profile.
   * ``--auth-mode <mode>``: Set the authentication mode (``auto``, ``googler``,
     ``community``, or ``none``). See :ref:`module-pw_ghish-auth-modes`.
   * ``-v, --verbose``: Enable debug logging.

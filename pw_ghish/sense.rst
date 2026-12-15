@@ -120,8 +120,6 @@ your broader workspace to help you pick up the next task:
 * If you use ``./gh wt`` worktree pools, it highlights other active or parked
   workstreams that have new reviewer comments, failing presubmits, or passing
   approvals ready to land.
-* If your project configures an oncall rotation schedule and you are currently
-  on duty, it surfaces your rotation status so you can step straight into triage.
 * Otherwise, it lists your highest-priority open assigned issues so you can
   start the next bug fix immediately.
 

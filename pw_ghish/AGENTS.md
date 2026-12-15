@@ -5,7 +5,7 @@
 `pw_ghish` (`./gh`) provides GitHub CLI (`gh pr`, `gh run`, `gh issue`, `gh auth`) commands and multi-agent worktree management (`gh wt`, `gh sense`, `gh hook`) for projects across the **Gerrit and LUCI ecosystem** (including Pigweed, Fuchsia, Chromium, Android, and downstream repositories).
 
 * **Decoupled Policy**: Avoid baking project-specific assumptions directly into core commands. High-level commands (`pr view`, `diff`, `comment`, `checks`, `run view`, `run rerun`, `issue`, `push`, `create`) rely on standard Gerrit REST, git push `refs/for/*`, Buildbucket / LogDog / Busytown, and Buganizer APIs.
-* **Project Profiles & `.ghish.toml`**: Project-specific policies (such as commit-queue labels, try bucket locations, shortlinks, default Buganizer components, and rerun command syntax) belong strictly in `.ghish.toml` (`ProjectConfig` in [`project_config.go`](project_config.go)) or `ProjectProfile` implementations in [`profile.go`](profile.go), rather than hardcoded in the core CLI handlers.
+* **Declarative TOML Configuration**: Project-specific policies (such as Gerrit host/project/shortlinks, CI providers/Buildbucket project, default Buganizer components, and worktree slot prefixes) belong strictly in the two-file TOML configuration (`ProjectConfig` / `LoadConfig` in [`project_config.go`](project_config.go)), rather than hardcoded in core CLI handlers.
 
 ---
 
@@ -50,17 +50,17 @@ Every change to `pw_ghish` (and every review via `/review`, `.agents/agents/go_g
   * **HTTP 404 / 409**: Distinguish missing change vs. missing patchset; translate 409 conflicts into domain explanations (`change is already merged`, `change is already closed`).
   * **Validation & Enum Guards**: Strictly validate `--json <fields>` and enum flags (`--state`, `--mode`, `--reason`), listing all valid choices on mismatch.
 
-### 6. CONFIG SCHEMA POLICY (THE 3-LAYER RULE)
-* **Layer 1 — `.ghish.toml` (Checked-in Repository Policy)**: Shared project settings (`[gerrit]`, `[ci]`, `[issue]`, `[worktree]`, `[oncall]`). Strictly validated via `md.Undecoded()` in `ParseProjectConfigTOML`—unknown sections or keys fail immediately with `file:line`.
-* **Layer 2 — `git config ghish.<section>.<key>` (Local User Override)**: Every `.ghish.toml` setting MUST have a 1:1 local override in `applyGitConfigOverrides` in [`project_config.go`](project_config.go), plus a minimal set of user/machine-only Git config keys (`ghish.authmode`, `ghish.blockrawpush`).
-* **Layer 3 — `ProjectProfile` (`profile.go`)**: Built-in fallback defaults when no `.ghish.toml` is present.
-* **STRICTLY PROHIBITED**: NEVER add ad-hoc `git.ConfigGet(ctx, "ghish.<foo>")` calls inside individual command files (`cmd_issue.go`, `push.go`, etc.). All configuration keys MUST be declared on `ProjectConfig` in [`project_config.go`](project_config.go) and documented in [`project_setup.rst`](project_setup.rst) (enforced by `invariants_ast_test.go` and `doc_sync_test.go`).
+### 6. TOML CONFIG SCHEMA & ENVIRONMENT ALLOWLIST
+* **Two-File TOML Config (`LoadConfig` in [`project_config.go`](project_config.go))**: Configuration merges in order: built-in defaults (`DefaultProjectConfig()`), user preferences (`~/.config/ghish/config.toml`, which rejects `repo`-scoped keys), checked-in repository policy (`<repo-root>/.ghish.toml`, which rejects `user`-scoped keys), and CLI flags. Unknown TOML keys warn once per invocation on command stderr, while syntax, type, scope, and validation errors fail fast.
+* **Single Typed Schema (`ProjectConfig` in [`project_config.go`](project_config.go))**: Every configuration key (`[auth]`, `[gerrit]`, `[ci]`, `[issue]`, `[worktree]`) MUST be declared with `toml` and `scope` (`repo`, `user`, or `both`) struct tags on `ProjectConfig`, loaded via `LoadCommandProjectConfig` / `Config.LoadProjectConfig`, and documented in [`project_setup.rst`](project_setup.rst) (enforced by `doc_sync_test.go`).
+* **Closed Environment Allowlist (`allowedEnvVars` in [`invariants_ast_test.go`](invariants_ast_test.go))**: Production code uses plain `os.Getenv` / `os.LookupEnv` (and `ResolveUserConfigDir` instead of `os.UserConfigDir`), and every read MUST pass a string literal declared in `allowedEnvVars` (enforced by `invariants_ast_test.go` and `doc_sync_test.go`).
+* **STRICTLY PROHIBITED**: NEVER add ad-hoc `git config` reads for tool settings or scatter bespoke config parsing in command files (`cmd_issue.go`, `push.go`, etc.); Git configuration access is encapsulated inside [`git_client.go`](git_client.go) via typed repository-metadata methods.
 
 ### 7. ZERO PIGWEED / FUCHSIA POLICY LEAKAGE & MECHANISM VS. POLICY
-* **Zero Hardcoded Project Policy Outside `profile.go`**: Core command handlers (`push_pipeline.go`, `cmd_issue.go`, `luci.go`, `sense.go`, `worktree/`) MUST NOT hardcode Pigweed or Fuchsia hostnames, shortlinks (`pwbug.dev`), directory paths (`~/wrk/pigweed`), or GCP project IDs (`pigweed-gce`). Always read from `ProjectConfig` or `ProjectProfile`.
+* **Zero Hardcoded Project Policy**: Core command handlers (`push_pipeline.go`, `cmd_issue.go`, `luci.go`, `sense.go`, `worktree/`) MUST NOT hardcode Pigweed or Fuchsia hostnames, shortlinks (`pwbug.dev`), directory paths (`~/wrk/pigweed`), or GCP project IDs (`pigweed-gce`). Always read declarative configuration from `ProjectConfig` (`LoadCommandProjectConfig` / `Config.LoadProjectConfig`).
 * **Mechanism vs. Policy Boundary**: `pw_ghish` is a fast Go transport and workflow engine (`<100ms`), NOT a general-purpose linter or build runner:
   * **Belongs in `pw_ghish` (Mechanism)**: Checks that require Gerrit/Git transport state or protect `refs/for/*` integrity (`Change-Id` presence and per-stack uniqueness, `Fixes #123` GitHub syntax trap, multi-commit `--stack` guard, `submodule_policy`, `forbid_topics`).
-  * **Does NOT belong hardcoded in `pw_ghish` (Repo Policy)**: Project-specific commit message subject-length limits (50/72 chars), module-prefix rules (`pw_foo:`), or language linters—unless opt-in and driven by declarative `[commit]` schema in `.ghish.toml`.
+  * **Does NOT belong in `pw_ghish` (Repo Policy)**: Project-specific commit message subject-length limits (50/72 chars), module-prefix rules (`pw_foo:`), or language linters; keep those in the repository's own presubmit tooling.
 
 ### 8. 1P vs. 3P & WORKSTATION PORTABILITY (CLOUDTOP / MAC / CHROMEBOOK)
 * **3P / External Open-Source Safety**: Never assume `@google.com` identity, `sso://` remotes, `gosso`, or `/google/data/ro/...` paths exist unless `ResolveAuthMode` confirms `googler` mode AND `LookPathFn` / `os.Stat` confirms the binary exists on disk.
@@ -95,7 +95,7 @@ Every change to `pw_ghish` (and every review via `/review`, `.agents/agents/go_g
 * Follow the Pigweed Go Style Guide ([`docs/sphinx/style/go.rst`](../docs/sphinx/style/go.rst)): use Go 1.27+ standard library generics (`slices`, `maps`, `cmp`), `%w` error wrapping with `errors.Is`/`errors.As`, command option structs instead of new package-level flag globals, and `t.Context()` / `t.TempDir()` / `t.Setenv()` / `cmp.Diff` in tests.
 
 ### 14. DOCUMENTATION & SKILL SYNCHRONIZATION
-* **Programmatic Doc Sync (`doc_sync_test.go`)**: Every non-hidden Cobra subcommand and flag MUST be documented in its `pw_ghish/<family>.rst` reference page, every `.ghish.toml` `[section]` and `key` MUST be documented in [`project_setup.rst`](project_setup.rst), and every `./gh` example in [`.agents/skills/ghish/SKILL.md`](../.agents/skills/ghish/SKILL.md) MUST use valid subcommands and flags.
+* **Programmatic Doc Sync (`doc_sync_test.go`)**: Verifies that every `ProjectConfig` `[section]` and `key` struct tag is documented in [`project_setup.rst`](project_setup.rst), every non-hidden Cobra subcommand is documented in its `pw_ghish/<family>.rst` page, docs/guides/skills use canonical `ghish` naming, documented `GHISH_*` env vars are registered, and no stale git-config references remain.
 * **Skill Conciseness Budget**: Keep [`.agents/skills/ghish/SKILL.md`](../.agents/skills/ghish/SKILL.md) high-density and under **300 lines**—put exhaustive tutorials and prose in `pw_ghish/*.rst`, not in the always-loaded skill file.
 
 ### 15. UI DESIGN LANGUAGE, RECEIPTS & CONTEXT BUDGETING

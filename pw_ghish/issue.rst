@@ -165,22 +165,14 @@ the issue first without ``--amend`` and pass ``--bug b/<new-id>`` (or
 Automatic Buganizer component resolution
 ----------------------------------------
 When creating or listing issues, ``pw_ghish`` resolves the target Buganizer
-component ID using a 6-tier priority order:
+component ID in the following priority order:
 
 1. Explicit CLI flag: ``-C <id>`` / ``--component <id>`` or
-   ``-l component:<id|alias>`` (where aliases are defined under
-   ``[issue.components]`` in ``.ghish.toml``).
-2. ``[issue.path_components]`` in ``.ghish.toml`` (or ``git config
-   ghish.issue.pathComponents.<prefix>``): matches modified files in ``HEAD`` or
-   the current working directory against configured path prefixes or globs
-   (longest match wins).
-3. Nearest ``OWNERS`` file (when ``issue.use_owners_components = true``, the
-   default): walks upward from modified files or the current working directory
-   to the repository root looking for ``# COMPONENT: <id>`` or
-   ``# Buganizer component: <id>``.
-4. ``issue.default_component`` in ``.ghish.toml`` (or ``git config
-   ghish.issue.defaultComponent``).
-5. Active ``ProjectProfile.DefaultComponentID()``.
+   ``-l component:<id>``.
+2. Nearest ``OWNERS`` file: walks upward from modified files or the current
+   working directory to the repository root looking for ``# COMPONENT: <id>``
+   or ``# Buganizer component: <id>``.
+3. ``issue.default_component`` in ``.ghish.toml``.
 
 ---------------------------------
 Step 3: Working in branch context
@@ -255,12 +247,11 @@ Modify the title, description, assignee, or structured Buganizer fields using
    # Update priority or severity using GitHub-style label syntax:
    $ ./gh issue edit --add-label priority:P1,severity:S1
 
-   # Move an issue to another component (the label form also accepts
-   # [issue.components] aliases from .ghish.toml):
+   # Move an issue to another component:
    $ ./gh issue edit -C 654321
    $ ./gh issue edit --add-label component:654321
 
-   # Add or remove an issue from a Buganizer hotlist (by numeric ID or .ghish.toml alias):
+   # Add or remove an issue from a Buganizer hotlist (by numeric ID):
    $ ./gh issue edit --add-hotlist 9876543 --remove-hotlist 1112223
    $ ./gh issue edit --severity S1 --status ACCEPTED
    $ ./gh issue edit --add-label hotlist:9876543
@@ -288,12 +279,12 @@ Modify the title, description, assignee, or structured Buganizer fields using
    * - ``type:<TYPE>``
      - Issue Type
      - ``--add-label type:BUG`` (``bug``, ``feature``, ``task``, ``cleanup``, ``process``, ``vulnerability``)
-   * - ``component:<id|alias>``
-     - Component ID (or ``[issue.components]`` alias)
+   * - ``component:<id>``
+     - Component ID
      - ``--add-label component:123456`` (``issue edit`` moves the issue;
        components can't be removed)
-   * - ``hotlist:<id|alias>``
-     - Hotlist IDs (or ``[issue.hotlists]`` alias)
+   * - ``hotlist:<id>``
+     - Hotlist IDs
      - ``--add-label hotlist:9876543``
 
 ------------------------
@@ -425,33 +416,7 @@ Authentication
 ``./gh issue`` uses shared ``luci-auth`` credentials in ``googler`` mode (see
 :ref:`module-pw_ghish-auth`).
 
-If you are a Googler on a machine detected as ``community``, set
-``GHISH_AUTH_MODE=googler``. Run ``gcert`` on Corp Linux, or ``./gh auth status``
-elsewhere to see the login command when needed.
-
-API quota project configuration
-===============================
-Buganizer requests made with ``ghish``'s ``luci-auth`` credentials do not need a
-Google Cloud quota project. If Issue Tracker rejects requests with
-``SERVICE_DISABLED`` or ``USER_PROJECT_DENIED``, or your team wants its own
-rate-limit bucket, set a quota project explicitly. It is sent as
-``X-Goog-User-Project`` and resolved from ``GOOGLE_CLOUD_QUOTA_PROJECT``,
-``git config ghish.issue.quotaProject``, or ``issue.quota_project`` in
-``.ghish.toml``, in that order:
-
-.. code-block:: console
-
-   # 1. Enable the Google Issue Tracker API on your GCP project:
-   $ gcloud services enable issuetracker.corp.googleapis.com --project=<gcp-project-id>
-
-   # 2. Configure ghish to use that project for rate-limit quota:
-   $ git config --global ghish.issue.quotaProject <gcp-project-id>
-
-.. note::
-
-   Older versions of ``ghish`` wrote ``ghish.quotaproject`` to your git
-   config automatically. That key is now ignored. Remove any stale value with:
-
-   .. code-block:: console
-
-      $ git config --global --unset ghish.quotaproject
+If you are a Googler on a machine detected as ``community``, pass
+``--auth-mode=googler`` or set ``[auth] mode = "googler"`` in
+``~/.config/ghish/config.toml``. Run ``gcert`` on Corp Linux, or
+``./gh auth status`` elsewhere to see the login command when needed.

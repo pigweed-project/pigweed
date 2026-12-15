@@ -12,9 +12,9 @@ remaining work required before the tool can be used outside upstream Pigweed.
 .. warning::
 
    **EXPERIMENTAL**: ``pw_ghish`` is **experimental for upstream Pigweed** and
-   is **not ready for other projects yet**. While multi-project profile
-   hooks exist in the codebase, non-Pigweed Gerrit and CI workflows are not yet
-   supported.
+   is **not ready for other projects yet**. While declarative ``.ghish.toml``
+   configuration exists in the codebase, non-Pigweed Gerrit and CI workflows
+   are not yet fully supported.
 
 --------------------------------
 Current status: what works today
@@ -50,15 +50,11 @@ Current status: what works today
      - **Very Experimental**
      - Pool warm Git/Bazel worktree slots and sync Antigravity (Jetski) IDE
        projects. See :ref:`module-pw_ghish-worktree`.
-   * - **Project Profiles**
-     - **Working (Code-defined)**
-     - Go profiles for ``pigweed``, ``fuchsia``, and ``generic`` hosts. See
-       :ref:`module-pw_ghish-project-integration`.
-   * - **Declarative Config** (``.ghish.toml``)
+   * - **Declarative Config** (TOML)
      - **Experimental**
-     - Configure Gerrit host, project, shortlinks, CI buckets, and issue
-       trailers via ``.ghish.toml`` and ``git config ghish.*``. See
-       :ref:`module-pw_ghish-project-integration`.
+     - Configure Gerrit host, project, shortlinks, CI providers, worktrees, and
+       issue defaults across ``~/.config/ghish/config.toml`` and
+       ``.ghish.toml``. See :ref:`module-pw_ghish-config`.
    * - **Alternative SCM** (``jj``)
      - **Under Evaluation**
      - Evaluate interoperability with Jujutsu (``jj``) branchless workflows.
@@ -69,26 +65,25 @@ Roadmap: planned capabilities
 
 Multi-project policy decoupling
 ===============================
-While ``pw_ghish`` includes built-in project profiles (``pigweed``, ``fuchsia``,
-and ``generic``), project policies and several Pigweed-specific defaults still
-live in Go code.
+While ``pw_ghish`` supports declarative 2-file TOML configuration
+(``~/.config/ghish/config.toml`` and ``.ghish.toml``), several Pigweed-specific
+defaults still live in Go code.
 
 Planned work to support external Gerrit and LUCI repositories:
 
-* **Declarative project configuration**: Support repository-level configuration
-  files (e.g. ``.ghish.toml`` or Git configuration) defining project behavior
-  without modifying Go code.
-* **Removing remaining Pigweed-isms**: Extract hardcoded Pigweed defaults (such
-  as bootstrapped CIPD binary paths and slot prefixes) into project
-  configuration.
+* **Complete declarative project configuration**: Expand ``.ghish.toml``
+  coverage so external repositories can configure all project behavior without
+  modifying Go code.
+* **Removing remaining Pigweed-isms**: Extract remaining hardcoded Pigweed
+  defaults (such as bootstrapped CIPD binary paths and default worktree slot
+  prefix fallback) into project configuration.
 * **Configurable gating labels**: Allow projects to declare custom Commit-Queue
   votes and gating labels (e.g. ``Presubmit-Verified``,
   ``Integration-Verified``) alongside automatic auto-submit label detection.
-* **Dynamic Buildbucket & Buganizer mapping**: Configure LUCI bucket names,
-  builder classification rules, and default Buganizer component IDs per
-  repository.
-* **Project-specific URL templates**: Support custom shortlink resolvers and
-  web UI links for private or downstream Gerrit instances.
+* **Dynamic Buildbucket mapping**: Configure LUCI bucket names and builder
+  classification rules per repository.
+* **Project-specific web UI links**: Support custom web UI URL templates for
+  private or downstream Gerrit instances.
 
 Alternative SCM evaluation (Jujutsu / jj)
 =========================================

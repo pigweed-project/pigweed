@@ -18,7 +18,7 @@ system.
   (``install``, ``uninstall``, ``status``, ``pre-tool-use``, ``commit-msg``,
   and ``pre-push``).
 * :ref:`module-pw_ghish-project-setup`: For repository maintainers
-  adopting ``ghish`` and configuring ``ProjectProfile`` in a Gerrit/LUCI repo.
+  adopting ``ghish`` and configuring ``.ghish.toml`` in a Gerrit/LUCI repo.
 * :ref:`module-pw_ghish-agent-workflows`: Day-to-day pair-programming workflows
   (private draft steering, staged review replies, and automated CI triage).
 

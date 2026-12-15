@@ -69,7 +69,7 @@ Pass ``--json`` to output specific fields for scripts or tools:
 Authentication modes
 --------------------
 ``pw_ghish`` supports four authentication modes via ``--auth-mode`` or
-``GHISH_AUTH_MODE``:
+``[auth] mode`` in ``~/.config/ghish/config.toml``:
 
 .. list-table::
    :header-rows: 1
@@ -101,9 +101,10 @@ Configuration precedence
 The active authentication mode is resolved in the following order:
 
 1. **CLI flag**: ``--auth-mode <auto|googler|community|none>``
-2. **Environment variable**: ``GHISH_AUTH_MODE=<auto|googler|community|none>``
-3. **Git configuration**: ``git config ghish.authmode <auto|googler|community|none>``
-4. **Default**: ``auto``
+2. **User config**: ``[auth] mode`` in ``~/.config/ghish/config.toml``
+3. **Default**: ``auto``
+
+(``[auth] mode`` is user-scoped and is rejected in checked-in ``.ghish.toml``.)
 
 ---------------------
 Credential resolution
@@ -130,8 +131,8 @@ To log in:
 
 If you are a Googler on a machine detected as ``community`` (for example,
 without Corp tools on ``PATH`` and with a non-``@google.com`` ``user.email``),
-set ``GHISH_AUTH_MODE=googler`` or
-``git config --global ghish.authmode googler`` before logging in.
+pass ``--auth-mode=googler`` or set ``[auth] mode = "googler"`` in
+``~/.config/ghish/config.toml`` before logging in.
 
 Gerrit Code Review & Git Push
 =============================

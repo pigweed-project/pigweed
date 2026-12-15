@@ -91,10 +91,10 @@ omitted from the display. Pass ``--experimental`` (or ``-e``) to include them.
 When more than 5 passing checks are present, ``pr checks`` and ``run view``
 order failing, in-progress, and canceled checks first and collapse passing
 checks into a single summary line (``<N> passing checks omitted (use --all to
-list)``). When ``ci.hide_tag_filters`` is configured in ``.ghish.toml`` or
-``git config`` (for example, ``hide-in-gerrit:subbuild`` on orchestrator
-builds), matching child subbuilds are also hidden by default and can be shown
-with ``--all``:
+list)``). Child subbuilds matching ``ci.hide_tag_filters`` (which defaults to
+``["hide-in-gerrit:subbuild"]`` and can be customized or cleared with
+``[ci] hide_tag_filters = []`` in ``.ghish.toml``) are also hidden by default and can be
+shown with ``--all``:
 
 .. code-block:: console
 
@@ -366,13 +366,12 @@ returning a ``[]LUCIBuildDetails`` JSON array in batch mode (or a single
 
 On **LUCI Buildbucket** builds, ``run view --log-failed`` prioritizes curated
 ``failure summary`` (or ``failure_summary``) streams before falling back to
-``stdout`` and ``stderr`` (configurable via ``ci.preferred_logs`` in
-``.ghish.toml``). When extracting a snippet, it strips ANSI/control sequences and
-scans the full bounded log to anchor a window around the first high-signal
-build/test error marker plus the non-overlapping tail summary (separated by
-``[... N lines omitted ...]``; pass ``--log`` for the complete cleaned log).
-For orchestrator builds where compilation or test failures occur in a child
-subbuild, ``run view --log-failed`` also includes the top-level build
+``stdout`` and ``stderr``. When extracting a snippet, it strips ANSI/control
+sequences and scans the full bounded log to anchor a window around the first
+high-signal build/test error marker plus the non-overlapping tail summary
+(separated by ``[... N lines omitted ...]``; pass ``--log`` for the complete
+cleaned log). For orchestrator builds where compilation or test failures occur
+in a child subbuild, ``run view --log-failed`` also includes the top-level build
 ``SummaryMarkdown`` (including reproduction hints such as ``fx repro``) while
 deduplicating truncated summary blocks against the full ``failure summary`` log
 snippet.
@@ -395,9 +394,9 @@ Rerun specific or all failed builders on a change:
 
 * **LUCI Buildbucket**: Constructs and executes the ``bb add`` invocation using
   each build's recorded Buildbucket ``<project>/<bucket>/<builder>`` tuple.
-  Child subbuilds tagged with ``skip-retry-in-gerrit:subbuild`` (or matching
-  ``ci.skip_retry_tag_filters`` in ``.ghish.toml``) are automatically skipped
-  during ``--failed`` reruns so only top-level parent builders are scheduled.
+  Child subbuilds tagged with ``skip-retry-in-gerrit:subbuild`` are
+  automatically skipped during ``--failed`` reruns so only top-level parent
+  builders are scheduled.
 * **Android Busytown / TreeHugger**: Triggers a presubmit rerun via Gerrit's
   ``POST /changes/<id>/revisions/<ps>/treetop~runaction?service-id=presubmit&action-id=run``
   endpoint, automatically falling back to voting ``Presubmit-Ready+1`` if the
@@ -437,12 +436,12 @@ enriches experimental flags and description links via
 ``buildbucket.v2.Builds/Batch``. Pass ``--project <project>`` (repeatable) or
 ``<project>/<console>`` selectors (supporting ``path.Match`` globs such as
 ``pigweed.*``); bare ``<console>`` selectors or omitted targets resolve the
-default LUCI project from ``ci.try_buckets`` in ``.ghish.toml`` or the host
-profile. Experimental builders (``experimental: YES``, ``.non_production``, or
-``cq_experimental``) are skipped unless ``-e, --experimental`` is passed,
-``-L, --limit`` and ``-s, --status`` filter fetched builds per builder,
-``--all`` / ``-v`` expands collapsed passing builders, and ``--json`` emits
-the structured ``[]ConsoleBuilderItem`` array.
+default LUCI project from ``ci.buildbucket_project`` in ``.ghish.toml``.
+Experimental builders (``experimental: YES``,
+``.non_production``, or ``cq_experimental``) are skipped unless
+``-e, --experimental`` is passed, ``-L, --limit`` and ``-s, --status`` filter
+fetched builds per builder, ``--all`` / ``-v`` expands collapsed passing
+builders, and ``--json`` emits the structured ``[]ConsoleBuilderItem`` array.
 
 .. code-block:: console
 

@@ -164,12 +164,13 @@ four orthogonal axes:
 - **Non-Existent (`404`) & Malformed Inputs**: Test `pwrev.dev/999999999`,
   `b/999999999`, and `not-a-valid-target`.
 
-### Axis 3: Modes, Flags & Environment Overrides
+### Axis 3: Modes, Flags & Config Overrides
 - **`--help` Inspection**: Always read `<subcmd> --help` first. Are all flags,
   defaults, and examples accurate?
 - **Output Modes**: Default human/LLM compact output vs. `--json` vs. `--status`.
-- **Scope Flags & Env Vars**: Test flags like `--fleet` / `--all` and
-  environment overrides (e.g. `GHISH_ONCALL_FILE=/tmp/mock-oncall.cfg`).
+- **Scope Flags & Config Overrides**: Test flags like `--fleet` / `--all` and
+  TOML overrides (e.g. `[worktree] ide_sync = false` in
+  `~/.config/ghish/config.toml` or `[gerrit] remote = ...` in `.ghish.toml`).
 
 ### Axis 4: Mutating Flags, Safety Gates & Idempotency
 - **Blocked Safety Gates**: Run mutating flags (e.g. `--prepare <target>`) while

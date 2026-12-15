@@ -682,8 +682,8 @@ following target formats:
   ``fxrev.dev/i/472267``, ``ag/472267``, ``aosp/472267``, ``crrev.com/c/472267``,
   or ``crrev.com/i/472267`` (including ``go/<shortlink>`` and
   ``goto.google.com/<shortlink>`` forms), plus any custom shortlink prefixes
-  configured in ``.ghish.toml`` (``[gerrit.shortlinks]``) or ``git config
-  ghish.gerrit.shortlinks.<prefix>``.
+  configured under ``[gerrit.shortlinks]`` in ``~/.config/ghish/config.toml``
+  or ``.ghish.toml``.
 * **Branch name**: Local branch names (e.g. ``my-feature``, ``cl/472267``,
   ``change-472267``), resolved by inspecting the branch tip commit's
   ``Change-Id`` or ``branch.<name>.gerrit-change-id`` in Git config.
