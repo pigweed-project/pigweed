@@ -106,6 +106,24 @@ members, or instance attributes. To document these for `autodoc`_, use Sphinx's
        #: Name of the test case.
        test_name: str
 
+.. _docs-style-python-docs-hide-init:
+
+Hiding non-public constructors
+==============================
+For classes or exceptions that callers never instantiate directly (for example,
+handles returned by a client or factory whose ``__init__`` takes internal state
+objects), pass ``:exclude-members: __init__`` on ``.. autoclass::`` or
+``.. autoexception::``. Pigweed's Sphinx configuration
+(:cs:`docs/sphinx/conf.py`) honors this by omitting both the ``__init__``
+method and the constructor signature on the class header:
+
+.. code-block:: rst
+
+   .. autoclass:: pw_rpc2.UnaryCall
+      :members:
+      :inherited-members:
+      :exclude-members: __init__
+
 .. _docs-style-python-tests:
 
 -----

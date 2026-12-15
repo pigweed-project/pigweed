@@ -17,3 +17,11 @@ immediately before the definition or inline on the same line (single-line only):
 MAX_RETRIES = 3
 DEFAULT_TIMEOUT_S = 5.0  #: Single-line inline doc comment.
 ```
+
+## Hiding non-public constructors
+
+For classes or exceptions that callers never instantiate directly (for example,
+handles whose `__init__` accepts internal/private types), add
+`:exclude-members: __init__` to `.. autoclass::` or `.. autoexception::`.
+`//docs/sphinx/conf.py` omits both the `__init__` method and the class-header
+constructor signature when `__init__` is excluded.

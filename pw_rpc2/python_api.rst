@@ -15,6 +15,11 @@ pw_rpc2
 -------
 .. automodule:: pw_rpc2
 
+.. Non-user-constructible classes and exceptions below pass
+   `:exclude-members: __init__` so Sphinx omits their internal constructors
+   (which take private types such as CallState, Method, and ProtocolError).
+   See https://pwbug.dev/596030489 for details.
+
 Client and services
 ===================
 .. autoclass:: pw_rpc2.Client
@@ -22,17 +27,21 @@ Client and services
 
 .. autoclass:: pw_rpc2.Services
    :members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.Package
    :members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.ServiceClient
    :members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.MethodClient
    :members:
    :inherited-members:
    :special-members: __call__
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.MethodType
    :members:
@@ -47,33 +56,40 @@ Calls
 .. autoclass:: pw_rpc2.Call
    :members:
    :inherited-members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.Reader
    :members:
    :inherited-members:
    :special-members: __iter__
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.Writer
    :members:
    :inherited-members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.UnaryCall
    :members:
    :inherited-members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.ServerStreamingCall
    :members:
    :inherited-members:
    :special-members: __iter__
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.ClientStreamingCall
    :members:
    :inherited-members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.BidirectionalStreamingCall
    :members:
    :inherited-members:
    :special-members: __iter__
+   :exclude-members: __init__
 
 Errors and status codes
 =======================
@@ -82,9 +98,11 @@ Errors and status codes
 
 .. autoexception:: pw_rpc2.RpcError
    :members:
+   :exclude-members: __init__
 
 .. autoexception:: pw_rpc2.RpcTimeout
    :members:
+   :exclude-members: __init__
 
 .. autoexception:: pw_rpc2.HandshakeError
    :members:
@@ -112,41 +130,50 @@ Client and services
 ===================
 .. autoclass:: pw_rpc2.aio.Client
    :members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.aio.MethodClient
    :members:
    :inherited-members:
    :special-members: __call__
+   :exclude-members: __init__
 
 Calls
 =====
 .. autoclass:: pw_rpc2.aio.Call
    :members:
    :inherited-members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.aio.Reader
    :members:
    :inherited-members:
    :special-members: __aiter__
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.aio.Writer
    :members:
    :inherited-members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.aio.UnaryCall
    :members:
    :inherited-members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.aio.ServerStreamingCall
    :members:
    :inherited-members:
    :special-members: __aiter__
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.aio.ClientStreamingCall
    :members:
    :inherited-members:
+   :exclude-members: __init__
 
 .. autoclass:: pw_rpc2.aio.BidirectionalStreamingCall
    :members:
    :inherited-members:
    :special-members: __aiter__
+   :exclude-members: __init__

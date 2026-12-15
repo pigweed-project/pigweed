@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from typing import Any
 
 
 from docutils import nodes
@@ -315,10 +316,50 @@ def _resolve_canonical_python_target(
         node['reftarget'] = target
 
 
+# Support hiding non-public constructors on classes/exceptions that callers
+# obtain from factories or clients rather than instantiating directly.
+# Upstream Sphinx autodoc has no per-directive option to suppress the
+# class-header constructor signature in `mixed` mode. See
+# https://pwbug.dev/596030489 for background and alternatives considered.
+def _init_is_excluded(options: Any) -> bool:
+    """Returns True if ``:exclude-members:`` explicitly excludes ``__init__``."""
+    exclude = (
+        options.get('exclude-members')
+        if isinstance(options, dict)
+        else getattr(options, 'exclude_members', None)
+    )
+    return bool(exclude and '__init__' in exclude)
+
+
 def do_not_skip_init(app, what, name, obj, would_skip, options):
     if name == '__init__':
-        return False  # never skip __init__ functions
+        if _init_is_excluded(options):
+            return True
+        return False  # never skip __init__ functions unless excluded
     return would_skip
+
+
+def _hide_excluded_init_signature(
+    app: Sphinx,
+    what: str,
+    name: str,
+    obj: object,
+    options: Any,
+    signature: str | None,
+    return_annotation: str | None,
+) -> tuple[str | None, str | None] | None:
+    """Omit class/exception header signatures when ``__init__`` is excluded.
+
+    For classes and exceptions that are not meant to be instantiated directly
+    by callers (e.g. whose ``__init__`` takes internal state objects), passing
+    ``:exclude-members: __init__`` on ``.. autoclass::`` or
+    ``.. autoexception::`` hides both the ``__init__`` method and the
+    constructor signature on the class header. See https://pwbug.dev/596030489.
+    """
+    del app, name, obj, signature, return_annotation
+    if what in ('class', 'exception') and _init_is_excluded(options):
+        return (None, None)
+    return None
 
 
 # Problem: CSS files aren't copied after modifying them. Solution:
@@ -372,4 +413,5 @@ def setup(app: Sphinx) -> None:
     app.connect('builder-inited', _remove_disabled_virtual_labels)
     app.connect('env-get-outdated', env_get_outdated)
     app.connect('autodoc-skip-member', do_not_skip_init)
+    app.connect('autodoc-process-signature', _hide_excluded_init_signature)
     app.connect('missing-reference', _resolve_canonical_python_target)
