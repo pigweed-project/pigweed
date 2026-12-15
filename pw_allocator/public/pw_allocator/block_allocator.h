@@ -286,7 +286,7 @@ template <typename BlockType>
 constexpr Capabilities GenericBlockAllocator::GetCapabilities() {
   Capabilities common = kImplementsGetUsableLayout |
                         kImplementsGetAllocatedLayout | kImplementsGetCapacity |
-                        kImplementsRecognizes;
+                        kImplementsRecognizes | kImplementsGetAllocatedBytes;
   if constexpr (has_layout_v<BlockType>) {
     return common | kImplementsGetRequestedLayout;
   } else {

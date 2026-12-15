@@ -76,7 +76,8 @@ class PW_ATTRIBUTE_OWNER GenericBuddyAllocator : public AbstractAllocator {
  public:
   static constexpr Capabilities kCapabilities =
       kImplementsGetUsableLayout | kImplementsGetAllocatedLayout |
-      kImplementsGetCapacity | kImplementsRecognizes;
+      kImplementsGetCapacity | kImplementsRecognizes |
+      kImplementsGetAllocatedBytes;
 
   static constexpr size_t kDefaultMinOuterSize = 16;
   static constexpr size_t kDefaultNumBuckets = 16;

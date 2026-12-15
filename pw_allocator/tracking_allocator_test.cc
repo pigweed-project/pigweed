@@ -20,12 +20,15 @@
 #include <optional>
 
 #include "pw_allocator/allocator.h"
+#include "pw_allocator/capability.h"
 #include "pw_allocator/fault_injecting_allocator.h"
 #include "pw_allocator/first_fit.h"
+#include "pw_allocator/forwarding_allocator.h"
 #include "pw_allocator/fragmentation.h"
 #include "pw_allocator/layout.h"
 #include "pw_allocator/metrics.h"
 #include "pw_allocator/testing.h"
+#include "pw_compilation_testing/negative_compilation.h"
 #include "pw_log/log.h"
 #include "pw_metric/metric.h"
 #include "pw_polyfill/language_feature_macros.h"
@@ -192,6 +195,8 @@ using ConstinitBaseAllocator =
 
 constexpr pw::metric::Token kConstinitSinglePhaseToken =
     PW_METRIC_TOKEN("constinit_single_phase");
+constexpr pw::metric::Token kConstinitSinglePhaseAllMetricsToken =
+    PW_METRIC_TOKEN("constinit_single_phase_all_metrics");
 constexpr pw::metric::Token kConstinitTwoPhaseToken =
     PW_METRIC_TOKEN("constinit_two_phase");
 constexpr pw::metric::Token kConstinitParentToken =
@@ -207,6 +212,15 @@ PW_CONSTINIT TrackingAllocator<CounterMetrics> constinit_single_phase_tracker(
     constinit_single_phase_base,
     ConstinitBaseAllocator::kCapabilities);
 
+alignas(ConstinitBlockType::kAlignment) PW_CONSTINIT
+    std::array<std::byte, 128> constinit_single_phase_all_metrics_buffer{};
+PW_CONSTINIT ConstinitBaseAllocator constinit_single_phase_all_metrics_base;
+PW_CONSTINIT TrackingAllocator<TestMetrics>
+    constinit_single_phase_all_metrics_tracker(
+        kConstinitSinglePhaseAllMetricsToken,
+        constinit_single_phase_all_metrics_base,
+        ConstinitBaseAllocator::kCapabilities);
+
 alignas(ConstinitBlockType::kAlignment)
     PW_CONSTINIT std::array<std::byte, 128> constinit_two_phase_buffer{};
 PW_CONSTINIT ConstinitBaseAllocator constinit_two_phase_base;
@@ -221,11 +235,10 @@ struct ConstinitAllocatorTree {
   alignas(ConstinitBlockType::kAlignment) std::array<std::byte, 128> buffer{};
   pw::metric::Group root{kConstinitParentToken};
   ConstinitBaseAllocator base;
-  TrackingAllocator<CounterMetrics> tracker{
-      kConstinitCompositeToken,
-      constinit_external_base,
-      ConstinitBaseAllocator::kCapabilities,
-      root.children()};
+  TrackingAllocator<TestMetrics> tracker{kConstinitCompositeToken,
+                                         constinit_external_base,
+                                         ConstinitBaseAllocator::kCapabilities,
+                                         root.children()};
   TrackingAllocator<TestMetrics> two_phase_tracker{
       kConstinitTwoPhaseToken,
       ConstinitBaseAllocator::kCapabilities,
@@ -260,6 +273,40 @@ TEST(TrackingAllocatorConstinitTest, SinglePhaseCounterMetrics) {
   constinit_single_phase_tracker.Deallocate(ptr);
   EXPECT_EQ(constinit_single_phase_tracker.metrics().num_deallocations.value(),
             prev_deallocs + 1U);
+}
+
+TEST(TrackingAllocatorConstinitTest, SinglePhaseAllMetrics) {
+  EXPECT_EQ(constinit_single_phase_all_metrics_tracker.capabilities(),
+            constinit_single_phase_all_metrics_base.capabilities());
+
+  static bool initialized = false;
+  if (!initialized) {
+    constinit_single_phase_all_metrics_base.Init(
+        constinit_single_phase_all_metrics_buffer);
+    initialized = true;
+  }
+
+  constexpr Layout layout = Layout::Of<uint32_t[2]>();
+  void* ptr = constinit_single_phase_all_metrics_tracker.Allocate(layout);
+  ASSERT_NE(ptr, nullptr);
+  EXPECT_EQ(constinit_single_phase_all_metrics_tracker.metrics()
+                .requested_bytes.value(),
+            layout.size());
+  EXPECT_GT(constinit_single_phase_all_metrics_tracker.metrics()
+                .allocated_bytes.value(),
+            0U);
+  EXPECT_GE(constinit_single_phase_all_metrics_tracker.metrics()
+                .peak_allocated_bytes.value(),
+            constinit_single_phase_all_metrics_tracker.metrics()
+                .allocated_bytes.value());
+
+  constinit_single_phase_all_metrics_tracker.Deallocate(ptr);
+  EXPECT_EQ(constinit_single_phase_all_metrics_tracker.metrics()
+                .requested_bytes.value(),
+            0U);
+  EXPECT_EQ(constinit_single_phase_all_metrics_tracker.metrics()
+                .allocated_bytes.value(),
+            0U);
 }
 
 TEST(TrackingAllocatorConstinitTest, TwoPhaseAllMetrics) {
@@ -302,7 +349,9 @@ TEST(TrackingAllocatorConstinitTest, CompositeTreeWithParentGroup) {
 
   void* ptr1 = constinit_tree.tracker.Allocate(Layout::Of<uint32_t>());
   ASSERT_NE(ptr1, nullptr);
+  EXPECT_GT(constinit_tree.tracker.metrics().allocated_bytes.value(), 0U);
   constinit_tree.tracker.Deallocate(ptr1);
+  EXPECT_EQ(constinit_tree.tracker.metrics().allocated_bytes.value(), 0U);
 
   void* ptr2 =
       constinit_tree.two_phase_tracker.Allocate(Layout::Of<uint32_t>());
@@ -313,6 +362,62 @@ TEST(TrackingAllocatorConstinitTest, CompositeTreeWithParentGroup) {
   EXPECT_EQ(constinit_tree.two_phase_tracker.metrics().allocated_bytes.value(),
             0U);
 }
+
+TEST(TrackingAllocatorConstinitTest, LegacyAllocatorWithoutCapabilityFlags) {
+  AllocatorForTest<256> backing;
+  // Wraps `backing` with zero capability flags while still forwarding
+  // `DoGetAllocatedBytes()` and `DoGetInfo(kRequestedLayoutOf)`.
+  class LegacyAllocator : public pw::allocator::ForwardingAllocator {
+   public:
+    explicit LegacyAllocator(pw::Allocator& allocator)
+        : ForwardingAllocator(allocator, pw::allocator::Capabilities(0)) {}
+  };
+  LegacyAllocator legacy(backing);
+  EXPECT_FALSE(legacy.HasCapability(
+      pw::allocator::Capability::kImplementsGetAllocatedBytes));
+  EXPECT_FALSE(legacy.HasCapability(
+      pw::allocator::Capability::kImplementsGetRequestedLayout));
+
+  TrackingAllocator<TestMetrics> tracker(kConstinitSinglePhaseToken, legacy);
+  constexpr Layout layout = Layout::Of<uint32_t[2]>();
+  void* ptr1 = tracker.Allocate(layout);
+  ASSERT_NE(ptr1, nullptr);
+  EXPECT_EQ(tracker.metrics().requested_bytes.value(), layout.size());
+  EXPECT_GT(tracker.metrics().allocated_bytes.value(), 0U);
+  tracker.Deallocate(ptr1);
+  EXPECT_EQ(tracker.metrics().allocated_bytes.value(), 0U);
+
+  pw::metric::Group group(kConstinitParentToken);
+  TrackingAllocator<TestMetrics> grouped_tracker(
+      kConstinitCompositeToken, legacy, group.children());
+  void* ptr2 = grouped_tracker.Allocate(layout);
+  ASSERT_NE(ptr2, nullptr);
+  EXPECT_GT(grouped_tracker.metrics().allocated_bytes.value(), 0U);
+  grouped_tracker.Deallocate(ptr2);
+  EXPECT_EQ(grouped_tracker.metrics().allocated_bytes.value(), 0U);
+}
+
+#if PW_NC_TEST(ConstinitMissingRequestedLayoutCapability)
+PW_NC_EXPECT("PW_ASSERT_failed_in_constant_expression");
+struct RequestedOnlyMetrics : public ::pw::allocator::NoMetrics {
+  PW_ALLOCATOR_METRICS_ENABLE(requested_bytes);
+};
+PW_CONSTINIT ConstinitBaseAllocator nc_requested_base;
+PW_CONSTINIT TrackingAllocator<RequestedOnlyMetrics> nc_requested_tracker(
+    kConstinitSinglePhaseToken,
+    nc_requested_base,
+    pw::allocator::Capability::kImplementsGetAllocatedBytes);
+#elif PW_NC_TEST(ConstinitMissingAllocatedBytesCapability)
+PW_NC_EXPECT("PW_ASSERT_failed_in_constant_expression");
+struct AllocatedOnlyMetrics : public ::pw::allocator::NoMetrics {
+  PW_ALLOCATOR_METRICS_ENABLE(allocated_bytes);
+};
+PW_CONSTINIT ConstinitBaseAllocator nc_allocated_base;
+PW_CONSTINIT TrackingAllocator<AllocatedOnlyMetrics> nc_allocated_tracker(
+    kConstinitSinglePhaseToken,
+    nc_allocated_base,
+    pw::allocator::Capability::kImplementsGetRequestedLayout);
+#endif  // PW_NC_TEST
 
 TEST_F(TrackingAllocatorTest, AllocateDeallocate) {
   const TestMetrics& metrics = tracker_.metrics();

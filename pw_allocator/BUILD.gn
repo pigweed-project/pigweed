@@ -779,6 +779,8 @@ pw_test("fault_injecting_allocator_test") {
 pw_test("fallback_allocator_test") {
   deps = [
     ":fallback_allocator",
+    ":forwarding_allocator",
+    ":null_allocator",
     ":testing",
     dir_pw_status,
   ]
@@ -960,6 +962,7 @@ pw_test("tlsf_allocator_test") {
 pw_test("tracking_allocator_test") {
   deps = [
     ":first_fit",
+    ":forwarding_allocator",
     ":metrics",
     ":pw_allocator",
     ":testing",
@@ -969,6 +972,7 @@ pw_test("tracking_allocator_test") {
     dir_pw_polyfill,
   ]
   sources = [ "tracking_allocator_test.cc" ]
+  negative_compilation_tests = true
 }
 
 pw_test("typed_pool_test") {

@@ -45,6 +45,8 @@ TEST_F(AllocatorTest, HasFlags) {
   EXPECT_TRUE(
       allocator_.HasCapability(Capability::kImplementsGetRequestedLayout));
   EXPECT_TRUE(allocator_.HasCapability(Capability::kImplementsGetUsableLayout));
+  EXPECT_TRUE(
+      allocator_.HasCapability(Capability::kImplementsGetAllocatedBytes));
 }
 
 TEST_F(AllocatorTest, NewAndDelete) {

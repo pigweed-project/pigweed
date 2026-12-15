@@ -75,7 +75,8 @@ class Owned : public GenericOwned {
 /// small amount of overhead to the allocation.
 class PW_ATTRIBUTE_OWNER BumpAllocator : public AbstractAllocator {
  public:
-  static constexpr Capabilities kCapabilities = kSkipsDestroy;
+  static constexpr Capabilities kCapabilities =
+      kSkipsDestroy | kImplementsGetAllocatedBytes;
 
   /// Constructs a BumpAllocator without initializing it.
   constexpr BumpAllocator() : AbstractAllocator(kCapabilities) {}

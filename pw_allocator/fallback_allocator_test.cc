@@ -17,8 +17,11 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "pw_allocator/capability.h"
 #include "pw_allocator/deallocator.h"
+#include "pw_allocator/forwarding_allocator.h"
 #include "pw_allocator/layout.h"
+#include "pw_allocator/null_allocator.h"
 #include "pw_allocator/testing.h"
 #include "pw_status/status.h"
 #include "pw_status/status_with_size.h"
@@ -55,6 +58,37 @@ class FallbackAllocatorTest : public ::testing::Test {
 };
 
 // Unit tests.
+
+TEST_F(FallbackAllocatorTest, GetAllocatedBytesCapability) {
+  using ::pw::allocator::Capability;
+
+  // Both primary and secondary support GetAllocatedBytes.
+  EXPECT_TRUE(
+      allocator_.HasCapability(Capability::kImplementsGetAllocatedBytes));
+
+  // Primary supports GetAllocatedBytes, secondary does not.
+  FallbackAllocator primary_only(primary_, pw::allocator::GetNullAllocator());
+  EXPECT_FALSE(
+      primary_only.HasCapability(Capability::kImplementsGetAllocatedBytes));
+
+  // Minimal primary that supports Recognizes but not GetAllocatedBytes.
+  class RecognizesOnlyAllocator : public pw::allocator::ForwardingAllocator {
+   public:
+    explicit RecognizesOnlyAllocator(pw::Allocator& allocator)
+        : ForwardingAllocator(allocator, Capability::kImplementsRecognizes) {}
+  };
+  RecognizesOnlyAllocator no_allocated_bytes(primary_);
+
+  // Primary does not support GetAllocatedBytes, secondary does.
+  FallbackAllocator secondary_only(no_allocated_bytes, secondary_);
+  EXPECT_FALSE(
+      secondary_only.HasCapability(Capability::kImplementsGetAllocatedBytes));
+
+  // Neither primary nor secondary supports GetAllocatedBytes.
+  FallbackAllocator neither(no_allocated_bytes,
+                            pw::allocator::GetNullAllocator());
+  EXPECT_FALSE(neither.HasCapability(Capability::kImplementsGetAllocatedBytes));
+}
 
 TEST_F(FallbackAllocatorTest, GetCapacity) {
   pw::StatusWithSize capacity = allocator_.GetCapacity();

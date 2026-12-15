@@ -883,6 +883,8 @@ pw_cc_test(
     srcs = ["fallback_allocator_test.cc"],
     deps = [
         ":fallback_allocator",
+        ":forwarding_allocator",
+        ":null_allocator",
         ":pw_allocator",
         ":testing",
         "//pw_status",
@@ -1104,8 +1106,10 @@ pw_cc_test(
 pw_cc_test(
     name = "tracking_allocator_test",
     srcs = ["tracking_allocator_test.cc"],
+    has_nc_test = True,
     deps = [
         ":first_fit",
+        ":forwarding_allocator",
         ":fragmentation",
         ":metrics",
         ":pw_allocator",

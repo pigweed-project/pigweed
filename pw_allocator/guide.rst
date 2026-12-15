@@ -436,9 +436,10 @@ You can also register a ``TrackingAllocator`` directly with a
 
 For static allocators that must avoid dynamic static constructors,
 ``TrackingAllocator`` supports constant initialization with ``PW_CONSTINIT``.
-When the metrics struct only enables counter metrics (such as
-``num_allocations``, ``num_deallocations``, or ``num_failures``), pass explicit
-capabilities for single-phase constant initialization:
+Pass explicit capabilities (including
+``Capability::kImplementsGetRequestedLayout`` when ``requested_bytes`` is
+enabled and ``Capability::kImplementsGetAllocatedBytes`` when
+``allocated_bytes`` is enabled) for single-phase constant initialization:
 
 .. literalinclude:: examples/metrics.cc
    :language: cpp
@@ -446,12 +447,12 @@ capabilities for single-phase constant initialization:
    :start-after: [pw_allocator-examples-metrics-constinit]
    :end-before: [pw_allocator-examples-metrics-constinit]
 
-When ``requested_bytes`` or ``allocated_bytes`` metrics are enabled, construct
-with ``TrackingAllocator(kToken, capabilities)`` under ``PW_CONSTINIT`` and call
-``tracker.Init(base_allocator)`` at early boot so runtime capability assertions
-are verified. Standalone ``PW_CONSTINIT`` trackers cannot register with an
-external global ``GroupList`` such as ``pw::metric::global_groups`` at compile
-time; instead, link them into external lists during early boot (for example
+Two-phase constant initialization via ``TrackingAllocator(kToken,
+capabilities)`` and ``tracker.Init(base_allocator)`` is also supported when the
+wrapped allocator is bound at runtime. Standalone ``PW_CONSTINIT`` trackers
+cannot register with an external global ``GroupList`` such as
+``pw::metric::global_groups`` at compile time; instead, link them into external
+lists during early boot (for example
 ``pw::metric::global_groups.push_front(tracker.metric_group())``) or group the
 parent ``pw::metric::Group`` and ``TrackingAllocator`` inside a single
 ``PW_CONSTINIT`` struct.

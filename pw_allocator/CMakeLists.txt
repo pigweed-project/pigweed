@@ -842,6 +842,8 @@ pw_add_test(pw_allocator.fault_injecting_allocator_test
 pw_add_test(pw_allocator.fallback_allocator_test
   PRIVATE_DEPS
     pw_allocator.fallback_allocator
+    pw_allocator.forwarding_allocator
+    pw_allocator.null_allocator
     pw_allocator.testing
     pw_status
   SOURCES
@@ -1067,9 +1069,11 @@ pw_add_test(pw_allocator.tracking_allocator_test
   PRIVATE_DEPS
     pw_allocator
     pw_allocator.first_fit
+    pw_allocator.forwarding_allocator
     pw_allocator.metrics
     pw_allocator.testing
     pw_allocator.tracking_allocator
+    pw_compilation_testing._pigweed_only_negative_compilation
     pw_log
     pw_metric
     pw_polyfill

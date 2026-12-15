@@ -34,6 +34,7 @@ enum Capability : uint32_t {
   kImplementsGetCapacity        = 1 << 4,
   kImplementsRecognizes         = 1 << 5,
   kSkipsDestroy                 = 1 << 6,
+  kImplementsGetAllocatedBytes  = 1 << 7,
   // clang-format on
 };
 

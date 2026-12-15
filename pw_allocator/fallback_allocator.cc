@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
 #include "pw_allocator/allocator.h"
@@ -39,11 +40,24 @@ std::optional<T> Accumulate(const std::optional<T>& primary,
   return std::make_optional(*primary + *secondary);
 }
 
+Capabilities ComputeCapabilities(const pw::Allocator& primary,
+                                 const pw::Allocator& secondary) {
+  const Capabilities capabilities =
+      primary.capabilities() | secondary.capabilities();
+  if (!primary.HasCapability(Capability::kImplementsGetAllocatedBytes) ||
+      !secondary.HasCapability(Capability::kImplementsGetAllocatedBytes)) {
+    return Capabilities(
+        capabilities.get() &
+        ~static_cast<uint32_t>(Capability::kImplementsGetAllocatedBytes));
+  }
+  return capabilities;
+}
+
 }  // namespace
 
 FallbackAllocator::FallbackAllocator(pw::Allocator& primary,
                                      pw::Allocator& secondary)
-    : pw::Allocator(primary.capabilities() | secondary.capabilities()),
+    : pw::Allocator(ComputeCapabilities(primary, secondary)),
       primary_(primary),
       secondary_(secondary) {
   if constexpr (Hardening::kIncludesBasicChecks) {

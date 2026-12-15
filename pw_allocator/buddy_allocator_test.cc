@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "pw_allocator/capability.h"
 #include "pw_allocator/deallocator.h"
 #include "pw_allocator/fragmentation.h"
 #include "pw_allocator/fuzzing.h"
@@ -35,6 +36,7 @@ namespace {
 // Test fixtures.
 
 using BuddyAllocator = ::pw::allocator::BuddyAllocator<>;
+using ::pw::allocator::Capability;
 using ::pw::allocator::Fragmentation;
 using ::pw::allocator::Layout;
 
@@ -47,6 +49,14 @@ class TestBuddyAllocator : public BuddyAllocator {
 static constexpr size_t kBufferSize = 0x400;
 
 // Unit tests.
+
+TEST(BuddyAllocatorTest, HasCapabilities) {
+  static_assert(BuddyAllocator::kCapabilities.has(
+      Capability::kImplementsGetAllocatedBytes));
+  BuddyAllocator allocator;
+  EXPECT_TRUE(
+      allocator.HasCapability(Capability::kImplementsGetAllocatedBytes));
+}
 
 TEST(BuddyAllocatorTest, ExplicitlyInit) {
   std::array<std::byte, kBufferSize> buffer;

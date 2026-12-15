@@ -90,17 +90,11 @@ void CollectRegisteredMetrics(pw::Allocator& allocator) {
   auto ptr = tracker.MakeUnique<NamedU32>("test", 111u);
 }
 
-struct CounterMetrics : public ::pw::allocator::NoMetrics {
-  PW_ALLOCATOR_METRICS_ENABLE(num_allocations);
-  PW_ALLOCATOR_METRICS_ENABLE(num_deallocations);
-  PW_ALLOCATOR_METRICS_ENABLE(num_failures);
-};
-
 // DOCSTAG: [pw_allocator-examples-metrics-constinit]
 constexpr pw::metric::Token kConstinitToken =
     PW_METRIC_TOKEN("ConstinitTracker");
 PW_CONSTINIT pw::allocator::FirstFitAllocator<> base_allocator;
-PW_CONSTINIT pw::allocator::TrackingAllocator<CounterMetrics> constinit_tracker(
+PW_CONSTINIT pw::allocator::TrackingAllocator<CustomMetrics> constinit_tracker(
     kConstinitToken,
     base_allocator,
     pw::allocator::FirstFitAllocator<>::kCapabilities);
@@ -165,6 +159,9 @@ TEST_F(MetricsExampleTest, ConstinitTracker) {
   auto ptr =
       examples::constinit_tracker.MakeUnique<examples::NamedU32>("test", 333u);
   ASSERT_NE(ptr, nullptr);
+  EXPECT_GT(examples::constinit_tracker.metrics().allocated_bytes.value(), 0u);
+  EXPECT_GE(examples::constinit_tracker.metrics().peak_allocated_bytes.value(),
+            examples::constinit_tracker.metrics().allocated_bytes.value());
 }
 
 }  // namespace pw::allocator

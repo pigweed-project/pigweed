@@ -20,6 +20,7 @@
 #include <cstring>
 
 #include "lib/stdcompat/bit.h"
+#include "pw_allocator/capability.h"
 #include "pw_allocator/layout.h"
 #include "pw_unit_test/framework.h"
 
@@ -28,6 +29,7 @@ namespace {
 // Test fixtures.
 
 using ::pw::allocator::BumpAllocator;
+using ::pw::allocator::Capability;
 using ::pw::allocator::Layout;
 
 class DestroyCounter final {
@@ -40,6 +42,14 @@ class DestroyCounter final {
 };
 
 // Unit tests.
+
+TEST(BumpAllocatorTest, HasCapabilities) {
+  static_assert(BumpAllocator::kCapabilities.has(
+      Capability::kImplementsGetAllocatedBytes));
+  BumpAllocator allocator;
+  EXPECT_TRUE(
+      allocator.HasCapability(Capability::kImplementsGetAllocatedBytes));
+}
 
 TEST(BumpAllocatorTest, ExplicitlyInit) {
   alignas(16) std::array<std::byte, 256> buffer;

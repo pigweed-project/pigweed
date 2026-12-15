@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "pw_allocator/capability.h"
 #include "pw_allocator/internal/counter.h"
 #include "pw_allocator/layout.h"
 #include "pw_allocator/testing.h"
@@ -39,9 +40,13 @@ struct U64 {
 // Unit tests.
 
 TEST_F(ChunkPoolTest, Capabilities) {
+  static_assert(pw::allocator::ChunkPool::kCapabilities.has(
+      pw::allocator::Capability::kImplementsGetAllocatedBytes));
   std::array<std::byte, 256> buffer;
   pw::allocator::ChunkPool pool(buffer, Layout::Of<U64>());
   EXPECT_EQ(pool.capabilities(), pw::allocator::ChunkPool::kCapabilities);
+  EXPECT_TRUE(pool.HasCapability(
+      pw::allocator::Capability::kImplementsGetAllocatedBytes));
 }
 
 TEST_F(ChunkPoolTest, AllocateDeallocate) {

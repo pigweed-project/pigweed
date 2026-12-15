@@ -38,7 +38,7 @@ class PW_ATTRIBUTE_OWNER ChunkPool : public AbstractPool {
   static constexpr Capabilities kCapabilities =
       kImplementsGetRequestedLayout | kImplementsGetUsableLayout |
       kImplementsGetAllocatedLayout | kImplementsGetCapacity |
-      kImplementsRecognizes;
+      kImplementsRecognizes | kImplementsGetAllocatedBytes;
   static constexpr size_t kMinSize = sizeof(void*);
   static constexpr size_t kMinAlignment = alignof(void*);
 

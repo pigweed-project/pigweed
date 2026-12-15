@@ -74,22 +74,29 @@ class PW_ATTRIBUTE_OWNER TrackingAllocator : public ForwardingAllocator {
   /// `capabilities`.
   ///
   /// Unlike `TrackingAllocator(metric::Token, Allocator&)`, this constructor
-  /// does not read `allocator.capabilities()`, so it can be used with
-  /// `PW_CONSTINIT` for single-phase constant initialization when wrapping a
-  /// separate static allocator and `MetricsType` only enables counter metrics
-  /// (i.e. neither `requested_bytes` nor `allocated_bytes` is enabled). When
-  /// `requested_bytes` or `allocated_bytes` is enabled, use two-phase
-  /// initialization via `TrackingAllocator(token, capabilities)` and `Init()`.
+  /// does not read `allocator.capabilities()` or invoke virtual methods on
+  /// `allocator`, so it can be used with `PW_CONSTINIT` for single-phase
+  /// constant initialization when wrapping a separate static allocator. When
+  /// `requested_bytes` or `allocated_bytes` is enabled, `capabilities` must
+  /// include `Capability::kImplementsGetRequestedLayout` or
+  /// `Capability::kImplementsGetAllocatedBytes`, respectively.
   ///
   /// @param[in] token Tokenized name of this allocator's metric group.
   /// @param[in,out] allocator Wrapped allocator to forward requests to. Must
   /// remain valid for the lifetime of this object.
   /// @param[in] capabilities Capabilities exposed by this allocator.
+  ///
+  /// @pre `capabilities` must accurately reflect the capabilities actually
+  /// implemented by `allocator`, and must include
+  /// `Capability::kImplementsGetRequestedLayout` /
+  /// `Capability::kImplementsGetAllocatedBytes` when `requested_bytes` /
+  /// `allocated_bytes` metrics are enabled (asserted at compile time under
+  /// `PW_CONSTINIT`).
   constexpr TrackingAllocator(metric::Token token,
                               Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND,
                               const Capabilities& capabilities)
-      : TrackingAllocator(token, capabilities) {
-    Init(allocator);
+      : Base(allocator, capabilities), metrics_(token) {
+    AssertCapabilities(capabilities);
   }
 
   /// Constructs a tracking allocator wrapping `allocator` and inheriting
@@ -101,7 +108,9 @@ class PW_ATTRIBUTE_OWNER TrackingAllocator : public ForwardingAllocator {
   constexpr TrackingAllocator(metric::Token token,
                               Allocator& allocator
                               PW_ATTRIBUTE_LIFETIME_BOUND) noexcept
-      : TrackingAllocator(token, allocator, allocator.capabilities()) {}
+      : TrackingAllocator(token, allocator.capabilities()) {
+    Init(allocator);
+  }
 
   /// Constructs a tracking allocator without setting its wrapped allocator and
   /// registers its `metric_group()` in `groups` (for example
@@ -126,10 +135,12 @@ class PW_ATTRIBUTE_OWNER TrackingAllocator : public ForwardingAllocator {
   /// Constructs a tracking allocator wrapping `allocator` with explicit
   /// `capabilities` and registers its `metric_group()` in `groups`.
   ///
-  /// Does not read `allocator.capabilities()`, so it can be used with
-  /// `PW_CONSTINIT` inside a composite struct containing `groups` when wrapping
-  /// a separate static allocator and `MetricsType` only enables counter
-  /// metrics.
+  /// Does not read `allocator.capabilities()` or invoke virtual methods on
+  /// `allocator`, so it can be used with `PW_CONSTINIT` inside a composite
+  /// struct containing `groups` when wrapping a separate static allocator.
+  /// When `requested_bytes` or `allocated_bytes` is enabled, `capabilities`
+  /// must include `Capability::kImplementsGetRequestedLayout` or
+  /// `Capability::kImplementsGetAllocatedBytes`, respectively.
   ///
   /// @param[in] token Tokenized name of this allocator's metric group.
   /// @param[in,out] allocator Wrapped allocator to forward requests to. Must
@@ -137,14 +148,19 @@ class PW_ATTRIBUTE_OWNER TrackingAllocator : public ForwardingAllocator {
   /// @param[in] capabilities Capabilities exposed by this allocator.
   /// @param[in,out] groups Metric group list to register `metric_group()` in.
   ///
-  /// @pre `groups` must already be initialized, and access to `groups` during
-  /// construction and destruction must be externally synchronized.
+  /// @pre `groups` must already be initialized, access to `groups` during
+  /// construction and destruction must be externally synchronized, and
+  /// `capabilities` must accurately reflect the capabilities actually
+  /// implemented by `allocator` (including
+  /// `Capability::kImplementsGetRequestedLayout` /
+  /// `Capability::kImplementsGetAllocatedBytes` when `requested_bytes` /
+  /// `allocated_bytes` metrics are enabled).
   constexpr TrackingAllocator(metric::Token token,
                               Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND,
                               const Capabilities& capabilities,
                               metric::GroupList& groups)
-      : TrackingAllocator(token, capabilities, groups) {
-    Init(allocator);
+      : Base(allocator, capabilities), metrics_(token, groups) {
+    AssertCapabilities(capabilities);
   }
 
   /// Constructs a tracking allocator wrapping `allocator` and registers its
@@ -164,7 +180,9 @@ class PW_ATTRIBUTE_OWNER TrackingAllocator : public ForwardingAllocator {
   constexpr TrackingAllocator(metric::Token token,
                               Allocator& allocator PW_ATTRIBUTE_LIFETIME_BOUND,
                               metric::GroupList& groups)
-      : TrackingAllocator(token, allocator, allocator.capabilities(), groups) {}
+      : TrackingAllocator(token, allocator.capabilities(), groups) {
+    Init(allocator);
+  }
 
   /// Constructs a tracking allocator wrapping `parent` and adds its
   /// `metric_group()` as a child of `parent.metric_group()`.
@@ -228,6 +246,16 @@ class PW_ATTRIBUTE_OWNER TrackingAllocator : public ForwardingAllocator {
   void DoAfterReallocateDone(Layout new_layout, void* new_ptr) override;
 
  private:
+  static constexpr void AssertCapabilities(
+      [[maybe_unused]] const Capabilities& capabilities) {
+    if constexpr (MetricsType::requested_bytes_enabled()) {
+      PW_ASSERT(capabilities.has(Capability::kImplementsGetRequestedLayout));
+    }
+    if constexpr (MetricsType::allocated_bytes_enabled()) {
+      PW_ASSERT(capabilities.has(Capability::kImplementsGetAllocatedBytes));
+    }
+  }
+
   internal::Metrics<MetricsType> metrics_;
 };
 
@@ -252,6 +280,7 @@ void* TrackingAllocator<MetricsType>::DoAllocate(Layout layout) {
   std::optional<size_t> pre_allocated;
   if constexpr (MetricsType::allocated_bytes_enabled()) {
     pre_allocated = DoGetAllocatedBytes();
+    PW_ASSERT(pre_allocated.has_value());
   }
   auto* new_ptr = Base::DoAllocate(layout);
   if (new_ptr == nullptr) {
@@ -264,6 +293,7 @@ void* TrackingAllocator<MetricsType>::DoAllocate(Layout layout) {
   }
   if constexpr (MetricsType::allocated_bytes_enabled()) {
     auto post_allocated = DoGetAllocatedBytes();
+    PW_ASSERT(post_allocated.has_value());
     metrics_.ModifyAllocated(*post_allocated, *pre_allocated);
   }
   return new_ptr;
@@ -273,13 +303,16 @@ template <typename MetricsType>
 void TrackingAllocator<MetricsType>::DoDeallocate(void* ptr) {
   std::optional<size_t> requested;
   if constexpr (MetricsType::requested_bytes_enabled()) {
-    if (auto result = GetRequestedLayout(ptr); result.ok()) {
+    auto result = GetRequestedLayout(ptr);
+    PW_ASSERT(result.status() != Status::Unimplemented());
+    if (result.ok()) {
       requested = result->size();
     }
   }
   std::optional<size_t> pre_allocated;
   if constexpr (MetricsType::allocated_bytes_enabled()) {
     pre_allocated = DoGetAllocatedBytes();
+    PW_ASSERT(pre_allocated.has_value());
   }
   Base::DoDeallocate(ptr);
   metrics_.IncrementDeallocations();
@@ -290,6 +323,7 @@ void TrackingAllocator<MetricsType>::DoDeallocate(void* ptr) {
   }
   if constexpr (MetricsType::allocated_bytes_enabled()) {
     auto post_allocated = DoGetAllocatedBytes();
+    PW_ASSERT(post_allocated.has_value());
     metrics_.ModifyAllocated(*post_allocated, *pre_allocated);
   }
 }
@@ -298,13 +332,16 @@ template <typename MetricsType>
 bool TrackingAllocator<MetricsType>::DoResize(void* ptr, size_t new_size) {
   std::optional<size_t> old_size;
   if constexpr (MetricsType::requested_bytes_enabled()) {
-    if (auto result = GetRequestedLayout(ptr); result.ok()) {
+    auto result = GetRequestedLayout(ptr);
+    PW_ASSERT(result.status() != Status::Unimplemented());
+    if (result.ok()) {
       old_size = result->size();
     }
   }
   std::optional<size_t> pre_allocated;
   if constexpr (MetricsType::allocated_bytes_enabled()) {
     pre_allocated = DoGetAllocatedBytes();
+    PW_ASSERT(pre_allocated.has_value());
   }
   if (!Base::DoResize(ptr, new_size)) {
     metrics_.RecordFailure(new_size);
@@ -318,6 +355,7 @@ bool TrackingAllocator<MetricsType>::DoResize(void* ptr, size_t new_size) {
   }
   if constexpr (MetricsType::allocated_bytes_enabled()) {
     auto post_allocated = DoGetAllocatedBytes();
+    PW_ASSERT(post_allocated.has_value());
     metrics_.ModifyAllocated(*post_allocated, *pre_allocated);
   }
   return true;
