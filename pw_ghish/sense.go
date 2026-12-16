@@ -315,6 +315,7 @@ type senseProjectMeta struct {
 	baseRef           string
 	clShortlinkPrefix string
 	localCheckHint    string
+	hostFlagChanged   bool
 }
 
 func resolveSenseProjectMeta(ctx context.Context, cfg *Config, projCfg *ProjectConfig) senseProjectMeta {
@@ -519,6 +520,9 @@ func BuildSenseReportWithOptions(ctx context.Context, cmd *cobra.Command, target
 	}
 
 	meta := resolveSenseProjectMeta(ctx, cfg, projCfg)
+	// Read Cobra flag state before spawning goroutines; InheritedFlags mutates
+	// cmd's internal flag maps lazily and races under concurrent calls.
+	meta.hostFlagChanged = isHostFlagChanged(cmd)
 	warnings := &senseWarnCollector{}
 
 	var baseFetch sync.WaitGroup
@@ -1724,13 +1728,22 @@ func senseGerritCL(
 	if parsed.ChangeID == "" {
 		return nil, fmt.Errorf("empty change identifier from %q", rawTarget)
 	}
+
+	if host := resolveTargetGerritHost(cfg, parsed.Host, meta.hostFlagChanged); host != cfg.Host {
+		cfg = cfg.withHost(host)
+		ctx = context.WithValue(ctx, configKey, cfg)
+		// Fresh command so sibling sense goroutines never race on cmd's context.
+		cmd = &cobra.Command{}
+		cmd.SetContext(ctx)
+		meta.clShortlinkPrefix = projCfg.ShortlinkForHost(host)
+	}
 	client, err := NewGerritClient(ctx, cmd)
 	if err != nil || client == nil {
 		return nil, err
 	}
 
 	gHost := parsed.Host
-	if gHost == "" && cfg != nil {
+	if (meta.hostFlagChanged || gHost == "") && cfg != nil {
 		gHost = cfg.GerritHost(ctx)
 	}
 	gHost = CanonicalGerritHost(gHost)

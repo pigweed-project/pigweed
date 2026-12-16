@@ -15,6 +15,7 @@
 package pw_ghish
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestParseSenseTargetArg(t *testing.T) {
@@ -1179,6 +1182,74 @@ func TestBuildSenseReport_GitStateWaitsForBaseFetch(t *testing.T) {
 	}
 	if fetchAt < 0 || revListAt < 0 || fetchAt > revListAt {
 		t.Errorf("fetch at call %d, rev-list at call %d in %v; want the fetch first", fetchAt, revListAt, runner.Calls)
+	}
+}
+
+func TestSenseGerritCL_RoutesCrossHostTarget(t *testing.T) {
+	server := NewMockGerritServer(t)
+	server.OnDefaultChange(1959944, WithProjectName("vendor/google"), WithStatus("MERGED"))
+
+	var gotCmdHost, gotCtxHost string
+	SetMockGerritClient(t, func(ctx context.Context, cmd *cobra.Command) (*GerritClient, error) {
+		gotCmdHost = GetConfig(cmd).Host
+		gotCtxHost = ctx.Value(configKey).(*Config).Host
+		return server.Client(), nil
+	})
+
+	localCfg := &Config{Host: "fuchsia-review.googlesource.com", Git: NewMockGit(t)}
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	SetConfig(cmd, localCfg)
+
+	got, err := senseGerritCL(t.Context(), cmd, localCfg, DefaultProjectConfig(), senseProjectMeta{clShortlinkPrefix: "fxr/"}, "tqr/1959944", "", "", false, &senseWarnCollector{})
+	if err != nil {
+		t.Fatalf("senseGerritCL() error = %v", err)
+	}
+	wantHost := "turquoise-internal-review.googlesource.com"
+	if gotCmdHost != wantHost || gotCtxHost != wantHost {
+		t.Errorf("NewGerritClient host = (cmd:%q, ctx:%q), want %q", gotCmdHost, gotCtxHost, wantHost)
+	}
+	if GetConfig(cmd).Host != "fuchsia-review.googlesource.com" {
+		t.Errorf("caller cmd host mutated to %q", GetConfig(cmd).Host)
+	}
+	if got.ShortRef != "tqr/1959944" || got.URL != "https://"+wantHost+"/c/vendor/google/+/1959944" {
+		t.Errorf("got (%q, %q), want (tqr/1959944, https://%s/c/vendor/google/+/1959944)", got.ShortRef, got.URL, wantHost)
+	}
+}
+
+func TestSenseGerritCL_HostFlagOverridesCrossHostTarget(t *testing.T) {
+	server := NewMockGerritServer(t)
+	server.OnDefaultChange(1959944, WithProjectName("vendor/google"), WithStatus("MERGED"))
+
+	wantHost := "pigweed-review.googlesource.com"
+	origHostFlag := HostFlag
+	HostFlag = wantHost
+	t.Cleanup(func() { HostFlag = origHostFlag })
+
+	var gotCmdHost, gotCtxHost string
+	SetMockGerritClient(t, func(ctx context.Context, cmd *cobra.Command) (*GerritClient, error) {
+		gotCmdHost = GetConfig(cmd).Host
+		gotCtxHost = ctx.Value(configKey).(*Config).Host
+		return server.Client(), nil
+	})
+
+	localCfg := &Config{Host: "fuchsia-review.googlesource.com", Git: NewMockGit(t)}
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	SetConfig(cmd, localCfg)
+
+	projCfg := DefaultProjectConfig()
+	got, err := senseGerritCL(t.Context(), cmd, localCfg, projCfg, senseProjectMeta{clShortlinkPrefix: "fxr/", hostFlagChanged: true}, "tqr/1959944", "", "", false, &senseWarnCollector{})
+	if err != nil {
+		t.Fatalf("senseGerritCL() error = %v", err)
+	}
+	if gotCmdHost != wantHost || gotCtxHost != wantHost {
+		t.Errorf("NewGerritClient host = (cmd:%q, ctx:%q), want %q", gotCmdHost, gotCtxHost, wantHost)
+	}
+	wantRef := projCfg.ShortlinkForHost(wantHost) + "1959944"
+	wantURL := "https://" + wantHost + "/c/vendor/google/+/1959944"
+	if got.ShortRef != wantRef || got.URL != wantURL {
+		t.Errorf("got (%q, %q), want (%q, %q)", got.ShortRef, got.URL, wantRef, wantURL)
 	}
 }
 

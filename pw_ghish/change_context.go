@@ -55,6 +55,16 @@ func (c *ChangeContext) ChangeURL(change *ChangeInfo) string {
 	return fmt.Sprintf("https://%s/c/%s/+/%d", strings.TrimSuffix(c.Host, "/a"), project, change.Number)
 }
 
+func resolveTargetGerritHost(cfg *Config, parsedHost string, hostFlagChanged bool) string {
+	host := cmp.Or(cfg.Host, HostFlag)
+	if hostFlagChanged && HostFlag != "" {
+		host = HostFlag
+	} else if parsedHost != "" && !hostFlagChanged && !isLoopbackHost(host) {
+		host = parsedHost
+	}
+	return host
+}
+
 // ResolveChangeContext resolves the target change ID from args or git branch,
 // parses change ID and revision, initializes the Gerrit client, and returns a ChangeContext.
 // It fails fast if target ID resolution fails or client creation fails.
@@ -87,12 +97,7 @@ func ResolveChangeContext(cmd *cobra.Command, args []string) (*ChangeContext, er
 	}
 
 	hostFlagChanged := isHostFlagChanged(cmd)
-	host := cmp.Or(cfg.Host, HostFlag)
-	if hostFlagChanged && HostFlag != "" {
-		host = HostFlag
-	} else if parsed.Host != "" && !hostFlagChanged && !isLoopbackHost(host) {
-		host = parsed.Host
-	}
+	host := resolveTargetGerritHost(cfg, parsed.Host, hostFlagChanged)
 
 	if host != cfg.Host {
 		cfg = cfg.withHost(host)
