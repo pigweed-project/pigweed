@@ -1,5 +1,5 @@
 {
-  "checksum": "983879988663f31e4d904c5aaa357c39a24f709ecb1d4038e7e85b3ad3d65927",
+  "checksum": "c1e6a0fed64a1e1b47a85c76181e2dcb241af8470d7b24005a1fe4f73b9657e4",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -18,6 +18,18 @@
       "aarch64-apple-darwin"
     ],
     "cfg(all(target_arch = \"loongarch64\", target_os = \"linux\"))": [],
+    "cfg(any(target_arch = \"arm\", target_pointer_width = \"32\", target_pointer_width = \"64\"))": [
+      "aarch64-apple-darwin",
+      "aarch64-unknown-linux-gnu",
+      "aarch64-unknown-none",
+      "riscv32imac-unknown-none-elf",
+      "riscv32imc-unknown-none-elf",
+      "thumbv6m-none-eabi",
+      "thumbv7m-none-eabi",
+      "thumbv8m.main-none-eabihf",
+      "x86_64-apple-darwin",
+      "x86_64-unknown-linux-gnu"
+    ],
     "cfg(target_arch = \"aarch64\")": [
       "aarch64-apple-darwin",
       "aarch64-unknown-linux-gnu",
@@ -1729,19 +1741,25 @@
       ],
       "version": "0.17.1"
     },
-    "heapless 0.8.0": {
+    "heapless 0.9.4": {
       "build_script_attrs": {},
       "common_attrs": {
-        "deps": [
-          {
-            "id": "hash32 0.3.1",
-            "target": "hash32"
-          },
-          {
-            "id": "stable_deref_trait 1.2.1",
-            "target": "stable_deref_trait"
+        "deps": {
+          "common": [
+            {
+              "id": "hash32 0.3.1",
+              "target": "hash32"
+            }
+          ],
+          "selects": {
+            "cfg(any(target_arch = \"arm\", target_pointer_width = \"32\", target_pointer_width = \"64\"))": [
+              {
+                "id": "stable_deref_trait 1.2.1",
+                "target": "stable_deref_trait"
+              }
+            ]
           }
-        ],
+        },
         "edition": "2021",
         "extra_deps": [
           ":build_script_build"
@@ -1758,8 +1776,8 @@
       "package_url": "https://github.com/rust-embedded/heapless",
       "repository": {
         "Http": {
-          "sha256": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
-          "url": "https://static.crates.io/crates/heapless/0.8.0/download"
+          "sha256": "411fdef4df93751117bd9ef8caa0e7f99c65dafec5bd84313eb8e2fdd75e32f2",
+          "url": "https://static.crates.io/crates/heapless/0.9.4/download"
         }
       },
       "targets": [
@@ -1776,7 +1794,7 @@
           }
         }
       ],
-      "version": "0.8.0"
+      "version": "0.9.4"
     },
     "indexmap 2.14.0": {
       "common_attrs": {
@@ -3849,7 +3867,7 @@
               "target": "sha2_const_stable"
             },
             {
-              "id": "usb-device 0.3.2",
+              "id": "usb-device 0.3.3",
               "target": "usb_device"
             },
             {
@@ -4729,11 +4747,11 @@
       ],
       "version": "0.2.6"
     },
-    "usb-device 0.3.2": {
+    "usb-device 0.3.3": {
       "common_attrs": {
         "deps": [
           {
-            "id": "heapless 0.8.0",
+            "id": "heapless 0.9.4",
             "target": "heapless"
           },
           {
@@ -4753,8 +4771,8 @@
       "package_url": "https://github.com/rust-embedded-community/usb-device",
       "repository": {
         "Http": {
-          "sha256": "98816b1accafbb09085168b90f27e93d790b4bfa19d883466b5e53315b5f06a6",
-          "url": "https://static.crates.io/crates/usb-device/0.3.2/download"
+          "sha256": "933ddfe67aeea136ba2f65e202de8a5944c3da53639ffc301aabbca2e8b4f06b",
+          "url": "https://static.crates.io/crates/usb-device/0.3.3/download"
         }
       },
       "targets": [
@@ -4765,7 +4783,7 @@
           }
         }
       ],
-      "version": "0.3.2"
+      "version": "0.3.3"
     },
     "vcell 0.1.3": {
       "common_attrs": {

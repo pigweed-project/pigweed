@@ -2,7 +2,7 @@
   "binary_crates": [
     "protoc-gen-prost 0.5.0"
   ],
-  "checksum": "5e74e2de3f9b736a70714b93b7938612a3b94c1428762e92c80964b9d2a224bd",
+  "checksum": "4cd7cd5b1f76683038dcf636fbdaae0f3daf3887717c12d0ae5fc7a910a00bd1",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1601,7 +1601,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.157",
             "target": "serde_json"
           },
           {
@@ -1617,7 +1617,7 @@
             "target": "thiserror"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.2",
             "target": "tokio"
           },
           {
@@ -4092,7 +4092,7 @@
             "target": "memchr"
           },
           {
-            "id": "ruzstd 0.9.0",
+            "id": "ruzstd 0.9.1",
             "target": "ruzstd"
           }
         ],
@@ -5396,7 +5396,7 @@
       ],
       "version": "0.1.28"
     },
-    "rustix 1.1.4": {
+    "rustix 1.1.6": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
@@ -5487,8 +5487,8 @@
       "package_url": "https://github.com/bytecodealliance/rustix",
       "repository": {
         "Http": {
-          "sha256": "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190",
-          "url": "https://static.crates.io/crates/rustix/1.1.4/download"
+          "sha256": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
+          "url": "https://static.crates.io/crates/rustix/1.1.6/download"
         }
       },
       "targets": [
@@ -5505,7 +5505,7 @@
           }
         }
       ],
-      "version": "1.1.4"
+      "version": "1.1.6"
     },
     "rustversion 1.0.23": {
       "build_script_attrs": {},
@@ -5546,7 +5546,7 @@
       ],
       "version": "1.0.23"
     },
-    "ruzstd 0.9.0": {
+    "ruzstd 0.9.1": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -5571,8 +5571,8 @@
       "package_url": "https://github.com/KillingSpark/zstd-rs",
       "repository": {
         "Http": {
-          "sha256": "a252f5e20f038fe7b4ea53e073e65398d652c864cc162fc77c56c2f13717b888",
-          "url": "https://static.crates.io/crates/ruzstd/0.9.0/download"
+          "sha256": "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5",
+          "url": "https://static.crates.io/crates/ruzstd/0.9.1/download"
         }
       },
       "targets": [
@@ -5583,7 +5583,7 @@
           }
         }
       ],
-      "version": "0.9.0"
+      "version": "0.9.1"
     },
     "scopeguard 1.2.0": {
       "common_attrs": {
@@ -5772,7 +5772,7 @@
       ],
       "version": "1.0.229"
     },
-    "serde_json 1.0.151": {
+    "serde_json 1.0.157": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
@@ -5823,8 +5823,8 @@
       "package_url": "https://github.com/serde-rs/json",
       "repository": {
         "Http": {
-          "sha256": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
-          "url": "https://static.crates.io/crates/serde_json/1.0.151/download"
+          "sha256": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+          "url": "https://static.crates.io/crates/serde_json/1.0.157/download"
         }
       },
       "targets": [
@@ -5841,7 +5841,7 @@
           }
         }
       ],
-      "version": "1.0.151"
+      "version": "1.0.157"
     },
     "serde_json5 0.2.1": {
       "common_attrs": {
@@ -6446,7 +6446,7 @@
           "selects": {
             "cfg(any(unix, target_os = \"wasi\"))": [
               {
-                "id": "rustix 1.1.4",
+                "id": "rustix 1.1.6",
                 "target": "rustix"
               }
             ],
@@ -6625,7 +6625,7 @@
       ],
       "version": "2.0.20"
     },
-    "tokio 1.53.1": {
+    "tokio 1.54.2": {
       "common_attrs": {
         "crate_features": [
           "bytes",
@@ -6697,8 +6697,8 @@
       "package_url": "https://github.com/tokio-rs/tokio",
       "repository": {
         "Http": {
-          "sha256": "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed",
-          "url": "https://static.crates.io/crates/tokio/1.53.1/download"
+          "sha256": "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312",
+          "url": "https://static.crates.io/crates/tokio/1.54.2/download"
         }
       },
       "targets": [
@@ -6709,7 +6709,7 @@
           }
         }
       ],
-      "version": "1.53.1"
+      "version": "1.54.2"
     },
     "tokio-macros 2.7.2": {
       "common_attrs": {
@@ -6782,7 +6782,7 @@
             "target": "pin_project_lite"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.2",
             "target": "tokio"
           }
         ],
@@ -8196,11 +8196,11 @@
     "quote 1.0.47",
     "rustc-demangle 0.1.28",
     "serde 1.0.229",
-    "serde_json 1.0.151",
+    "serde_json 1.0.157",
     "serde_json5 0.2.1",
     "syn 3.0.4",
     "thiserror 2.0.20",
-    "tokio 1.53.1",
+    "tokio 1.54.2",
     "tokio-util 0.7.19",
     "toml 1.1.4+spec-1.1.0",
     "zerocopy 0.8.56",
