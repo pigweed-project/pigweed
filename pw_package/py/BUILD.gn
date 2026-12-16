@@ -53,6 +53,7 @@ pw_python_package("py") {
   tests = [
     "git_repo_test.py",
     "package_manager_test.py",
+    "zephyr_test.py",
   ]
   pylintrc = "$dir_pigweed/.pylintrc"
   mypy_ini = "$dir_pigweed/.mypy.ini"

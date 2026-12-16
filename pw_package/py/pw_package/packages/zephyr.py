@@ -155,6 +155,14 @@ class Zephyr(pw_package.git_repo.GitRepo):
                 'tree-sitter-cmake',
             )
 
+            # pylint is only used by Zephyr's compliance checks, which are not
+            # run here. Newer Zephyr requires pylint>=4.0.9, which conflicts
+            # with Pigweed's constraint.list pin (pylint==3.3.8).
+            _comment_out_requirement(
+                path / 'scripts' / 'requirements-compliance.txt',
+                'pylint',
+            )
+
             subprocess.check_call(
                 [
                     sys.executable,
