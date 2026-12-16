@@ -9,7 +9,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "version:3@3.13.14.chromium.1"
+        "version:3@3.13.17.chromium.3"
       ],
       "version_file": ".versions/cpython3.cipd_version"
     },
