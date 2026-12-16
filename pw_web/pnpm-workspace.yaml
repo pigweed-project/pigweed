@@ -26,7 +26,6 @@ minimumReleaseAgeExclude:
   - elliptic@6.6.2
   - semver@4.3.2 || 5.7.2
   - serialize-javascript@7.0.3 || 7.0.5
-  - vite@6.4.2 || 6.4.3
   - adm-zip@0.6.0
   - brace-expansion@5.0.8
 overrides:
@@ -39,5 +38,4 @@ overrides:
   semver@>=2.0.0-alpha <5.7.2: ^5.7.2
   serialize-javascript@<=7.0.2: ^7.0.3
   serialize-javascript@>=5.0.0 <7.0.5: ^7.0.5
-  vite@<=6.4.1: ^6.4.2
-  vite@<=6.4.2: ^6.4.3
+  vite@<=6.4.5: ^6.4.6
