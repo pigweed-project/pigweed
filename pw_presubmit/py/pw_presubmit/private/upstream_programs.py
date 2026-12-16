@@ -48,7 +48,6 @@ EXCLUDES = (
     "\\bthird_party/.*\\.json$",
     "\\bpackage\\.lock$",
     "\\bpw_presubmit/py/pw_presubmit/format/test_data/.*",
-    "\\bpw_web/log-viewer/package(-lock)?\\.json",
     "\\bpw_web/log-viewer/src/assets/material_symbols_rounded_subset\\.woff2",
     "^patches\\.json$",
 )
