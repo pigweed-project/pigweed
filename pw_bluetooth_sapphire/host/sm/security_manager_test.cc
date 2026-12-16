@@ -389,7 +389,13 @@ class SecurityManagerTest : public l2cap::testing::FakeChannelTest,
   void OnDataReceived(std::unique_ptr<const ByteBuffer> packet) {
     PW_DCHECK(packet);
 
-    PacketReader reader(packet.get());
+    fit::result<ErrorCode, ValidPacketReader> maybe_reader =
+        ValidPacketReader::ParseSdu(packet.get());
+    ASSERT_TRUE(maybe_reader.is_ok())
+        << "Sent invalid packet: "
+        << ProtocolErrorTraits<sm::ErrorCode>::ToString(
+               maybe_reader.error_value());
+    ValidPacketReader reader = maybe_reader.value();
     switch (reader.code()) {
       case kPairingFailed:
         pairing_failed_count_++;
@@ -1062,7 +1068,10 @@ class InitiatorPairingTest : public SecurityManagerTest {
                                    kPeerAddr);
 
     UInt128 r_array{0};
-    PacketReader reader(&local_pairing_cmd());
+    fit::result<ErrorCode, ValidPacketReader> maybe_reader =
+        ValidPacketReader::ParseSdu(&local_pairing_cmd());
+    ASSERT_TRUE(maybe_reader.is_ok());
+    ValidPacketReader reader = maybe_reader.value();
     PairingResponseParams preq = reader.payload<PairingRequestParams>();
     UInt128 dhkey_check_a = *util::F6(f5.mac_key,
                                       pairing_random(),
@@ -1321,7 +1330,10 @@ class ResponderPairingTest : public SecurityManagerTest {
                                    kLocalAddr);
 
     UInt128 r_array{0};
-    PacketReader reader(&local_pairing_cmd());
+    fit::result<ErrorCode, ValidPacketReader> maybe_reader =
+        ValidPacketReader::ParseSdu(&local_pairing_cmd());
+    ASSERT_TRUE(maybe_reader.is_ok());
+    ValidPacketReader reader = maybe_reader.value();
     PairingResponseParams pres = reader.payload<PairingResponseParams>();
     UInt128 dhkey_check_a = *util::F6(f5.mac_key,
                                       peer_rand,
@@ -6408,7 +6420,10 @@ TEST_F(
                   sc_vals.random,
                   kLocalAddr,
                   kPeerAddr);
-    const PacketReader pres_reader(&peer_pairing_cmd());
+    fit::result<ErrorCode, ValidPacketReader> maybe_pres_reader =
+        ValidPacketReader::ParseSdu(&peer_pairing_cmd());
+    ASSERT_TRUE(maybe_pres_reader.is_ok());
+    const ValidPacketReader pres_reader = maybe_pres_reader.value();
     const PairingResponseParams& pres =
         pres_reader.payload<PairingResponseParams>();
     const UInt128 dhkey_check_b = *util::F6(f5.mac_key,

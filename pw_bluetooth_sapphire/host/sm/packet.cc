@@ -24,21 +24,18 @@
 
 namespace bt::sm {
 
-PacketReader::PacketReader(const ByteBuffer* buffer)
+ValidPacketReader::ValidPacketReader(const ByteBuffer* buffer)
     : PacketView<Header>(buffer, buffer->size() - sizeof(Header)) {}
 
-ValidPacketReader::ValidPacketReader(const ByteBuffer* buffer)
-    : PacketReader(buffer) {}
-
 fit::result<ErrorCode, ValidPacketReader> ValidPacketReader::ParseSdu(
-    const ByteBufferPtr& sdu) {
+    const ByteBuffer* sdu) {
   PW_CHECK(sdu);
   size_t length = sdu->size();
   if (length < sizeof(Header)) {
     bt_log(DEBUG, "sm", "PDU too short!");
     return fit::error(ErrorCode::kInvalidParameters);
   }
-  auto reader = PacketReader(sdu.get());
+  ValidPacketReader reader(sdu);
   auto expected_payload_size = kCodeToPayloadSize.find(reader.code());
   if (expected_payload_size == kCodeToPayloadSize.end()) {
     bt_log(DEBUG, "sm", "smp code not recognized: %#.2X", reader.code());
@@ -48,7 +45,12 @@ fit::result<ErrorCode, ValidPacketReader> ValidPacketReader::ParseSdu(
     bt_log(DEBUG, "sm", "malformed packet with code %#.2X", reader.code());
     return fit::error(ErrorCode::kInvalidParameters);
   }
-  return fit::ok(ValidPacketReader(sdu.get()));
+  return fit::ok(reader);
+}
+
+fit::result<ErrorCode, ValidPacketReader> ValidPacketReader::ParseSdu(
+    const ByteBufferPtr& sdu) {
+  return ParseSdu(sdu.get());
 }
 
 PacketWriter::PacketWriter(Code code, MutableByteBuffer* buffer)

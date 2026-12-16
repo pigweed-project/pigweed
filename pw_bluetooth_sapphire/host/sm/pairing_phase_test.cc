@@ -141,8 +141,11 @@ TEST_F(PairingPhaseTest, AbortSendsFailureMessageAndNotifiesListener) {
 
   // Check the PairingFailed message was sent to the channel
   ASSERT_TRUE(msg_sent);
-  auto reader = PacketReader(msg_sent.get());
-  ASSERT_EQ(ErrorCode::kDHKeyCheckFailed, reader.payload<ErrorCode>());
+  fit::result<ErrorCode, ValidPacketReader> reader =
+      ValidPacketReader::ParseSdu(msg_sent);
+  ASSERT_TRUE(reader.is_ok());
+  EXPECT_EQ(kPairingFailed, reader.value().code());
+  ASSERT_EQ(ErrorCode::kDHKeyCheckFailed, reader.value().payload<ErrorCode>());
 
   // Check the listener PairingFailed callback was made.
   ASSERT_EQ(1, listener()->pairing_error_count());

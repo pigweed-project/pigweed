@@ -15,6 +15,8 @@
 #pragma once
 #include <lib/fit/result.h>
 
+#include <cstddef>
+
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/packet_view.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/smp.h"
@@ -22,30 +24,30 @@
 namespace bt::sm {
 
 // Utilities for processing SMP packets.
-// TODO(fxbug.dev/42125894): Merge PacketReader & ValidPacketReader types into
-// one type for validating & accessing SM packets once PacketReader is no longer
-// used.
-class PacketReader : public PacketView<Header> {
- public:
-  explicit PacketReader(const ByteBuffer* buffer);
-  inline Code code() const { return header().code; }
-};
 
 // A type which has been verified to satisfy all the preconditions of a valid
 // SMP packet. Namely, 1.) The packet's length is at least that of an SMP
 // header. 2.) The packet's header code is a valid SMP code that our stack
 // supports. 3.) The length of the packet's payload matches the payload
 // associated with its header code.
-class ValidPacketReader : public PacketReader {
+class ValidPacketReader : public PacketView<Header> {
  public:
-  // Convert a ByteBufferPtr to a ValidPacketReader if possible to allow
-  // unchecked access to its payload, or an error explaining why we could not.
+  // Convert a ByteBuffer to a ValidPacketReader if possible to allow unchecked
+  // access to its payload, or an error explaining why we could not. |sdu| must
+  // be non-null (asserted) and must outlive the returned ValidPacketReader,
+  // which does not take ownership of it.
+  static fit::result<ErrorCode, ValidPacketReader> ParseSdu(
+      const ByteBuffer* sdu);
   static fit::result<ErrorCode, ValidPacketReader> ParseSdu(
       const ByteBufferPtr& sdu);
+  static fit::result<ErrorCode, ValidPacketReader> ParseSdu(std::nullptr_t) =
+      delete;
+
+  inline Code code() const { return header().code; }
 
  private:
-  // Private constructor because a valid PacketReader must be parsed from a
-  // ByteBufferPtr
+  // Private constructor because a ValidPacketReader must be validated via
+  // ParseSdu.
   explicit ValidPacketReader(const ByteBuffer* buffer);
 };
 

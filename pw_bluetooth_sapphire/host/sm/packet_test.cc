@@ -14,11 +14,27 @@
 
 #include "pw_bluetooth_sapphire/internal/host/sm/packet.h"
 
+#include <cstddef>
+#include <type_traits>
+
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_unit_test/framework.h"
 
 namespace bt::sm {
 namespace {
+
+template <typename T, typename = void>
+struct CanParseSdu : std::false_type {};
+
+template <typename T>
+struct CanParseSdu<
+    T,
+    std::void_t<decltype(ValidPacketReader::ParseSdu(std::declval<T>()))>>
+    : std::true_type {};
+
+static_assert(CanParseSdu<const ByteBuffer*>::value);
+static_assert(CanParseSdu<const ByteBufferPtr&>::value);
+static_assert(!CanParseSdu<std::nullptr_t>::value);
 
 TEST(PacketTest, ParseValidPacket) {
   StaticByteBuffer kValidPacket(kPairingFailed, ErrorCode::kEncryptionKeySize);
@@ -84,6 +100,49 @@ TEST(PacketTest, PayloadSizeDoesNotMatchHeaderGivesError) {
   ASSERT_TRUE(maybe_reader.is_error());
   ErrorCode ecode = maybe_reader.error_value();
   ASSERT_EQ(ecode, ErrorCode::kInvalidParameters);
+}
+
+TEST(PacketTest, ParseValidPacketFromByteBufferPointer) {
+  const StaticByteBuffer kValidPacket(kPairingFailed,
+                                      ErrorCode::kEncryptionKeySize);
+  fit::result<ErrorCode, ValidPacketReader> maybe_reader =
+      ValidPacketReader::ParseSdu(&kValidPacket);
+  ASSERT_TRUE(maybe_reader.is_ok());
+  ValidPacketReader reader = maybe_reader.value();
+  EXPECT_EQ(reader.code(), kPairingFailed);
+  EXPECT_EQ(reader.payload<ErrorCode>(), ErrorCode::kEncryptionKeySize);
+}
+
+TEST(PacketTest, EmptyByteBufferPointerGivesError) {
+  const BufferView kEmptyPacket;
+  fit::result<ErrorCode, ValidPacketReader> maybe_reader =
+      ValidPacketReader::ParseSdu(&kEmptyPacket);
+  ASSERT_TRUE(maybe_reader.is_error());
+  EXPECT_EQ(maybe_reader.error_value(), ErrorCode::kInvalidParameters);
+}
+
+TEST(PacketTest, UnknownSmpCodeFromByteBufferPointerGivesError) {
+  const StaticByteBuffer kUnknownCodePacket(
+      0xFF,  // Not a valid SMP packet header code.
+      ErrorCode::kEncryptionKeySize);
+  fit::result<ErrorCode, ValidPacketReader> maybe_reader =
+      ValidPacketReader::ParseSdu(&kUnknownCodePacket);
+  ASSERT_TRUE(maybe_reader.is_error());
+  EXPECT_EQ(maybe_reader.error_value(), ErrorCode::kCommandNotSupported);
+}
+
+TEST(PacketTest, PayloadSizeMismatchFromByteBufferPointerGivesError) {
+  const StaticByteBuffer kMalformedPacket(kPairingFailed, 0x01, 0x01, 0x01);
+  fit::result<ErrorCode, ValidPacketReader> maybe_reader =
+      ValidPacketReader::ParseSdu(&kMalformedPacket);
+  ASSERT_TRUE(maybe_reader.is_error());
+  EXPECT_EQ(maybe_reader.error_value(), ErrorCode::kInvalidParameters);
+}
+
+TEST(PacketDeathTest, NullByteBufferPointerDies) {
+  const ByteBuffer* null_packet = nullptr;
+  ASSERT_DEATH_IF_SUPPORTED(
+      static_cast<void>(ValidPacketReader::ParseSdu(null_packet)), ".*sdu.*");
 }
 
 }  // namespace

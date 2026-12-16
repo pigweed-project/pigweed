@@ -16,6 +16,8 @@
 
 #include "pw_bluetooth_sapphire/internal/host/sm/phase_1.h"
 
+#include <pw_assert/check.h>
+
 #include <memory>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
@@ -101,6 +103,16 @@ class Phase1Test : public l2cap::testing::MockChannelTest {
   PairingFeatures features() { return features_; }
   ByteBuffer* last_preq() { return last_pairing_req_.get(); }
   ByteBuffer* last_pres() { return last_pairing_res_.get(); }
+
+  static PairingRequestParams ParsePairingRequest(const ByteBuffer& packet) {
+    fit::result<ErrorCode, ValidPacketReader> maybe_reader =
+        ValidPacketReader::ParseSdu(&packet);
+    PW_CHECK(maybe_reader.is_ok(),
+             "Tried to ParsePairingRequest from invalid SMP packet");
+    PW_CHECK(maybe_reader.value().code() == kPairingRequest,
+             "Expected kPairingRequest packet");
+    return maybe_reader.value().payload<PairingRequestParams>();
+  }
 
  private:
   std::unique_ptr<FakeListener> listener_;
@@ -1056,8 +1068,7 @@ TEST_F(Phase1Test, FeatureExchangeResponderFailedAuthenticationRequirements) {
   const StaticByteBuffer kFailure(0x05,  // code: Pairing Failed
                                   0x03   // reason: Authentication requirements
   );
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest),
                                .io_capability = IOCapability::kNoInputNoOutput};
   NewPhase1(Role::kResponder, phase_args);
 
@@ -1088,8 +1099,7 @@ TEST_F(Phase1Test, FeatureExchangeResponderJustWorks) {
                                    KeyDistGen::kEncKey  // responder keys
   );
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest),
                                .io_capability = IOCapability::kNoInputNoOutput};
 
   NewPhase1(Role::kResponder, phase_args);
@@ -1134,8 +1144,7 @@ TEST_F(Phase1Test, FeatureExchangeResponderRequestInitiatorEncKey) {
                                    KeyDistGen::kEncKey   // responder keys
   );
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest),
                                .io_capability = IOCapability::kNoInputNoOutput};
 
   NewPhase1(Role::kResponder, phase_args);
@@ -1176,8 +1185,7 @@ TEST_F(Phase1Test, FeatureExchangeResponderSendsOnlyRequestedKeys) {
                                    0x00                 // responder keys: none
   );
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest),
                                .io_capability = IOCapability::kNoInputNoOutput};
   NewPhase1(Role::kResponder, phase_args);
   EXPECT_PACKET_OUT(kResponse);
@@ -1205,8 +1213,7 @@ TEST_F(Phase1Test, FeatureExchangeResponderMITM) {
                                    KeyDistGen::kEncKey  // responder keys
   );
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest),
                                .io_capability = IOCapability::kDisplayYesNo};
   NewPhase1(Role::kResponder, phase_args);
 
@@ -1255,8 +1262,7 @@ TEST_F(Phase1Test, FeatureExchangeResponderRespectsDesiredLevel) {
       KeyDistGen::kEncKey  // responder keys
   );
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest),
                                .io_capability = IOCapability::kDisplayYesNo,
                                .level = SecurityLevel::kAuthenticated,
                                .sc_supported = true};
@@ -1291,8 +1297,7 @@ TEST_F(Phase1Test,
   const auto kFailure =
       StaticByteBuffer(kPairingFailed, ErrorCode::kAuthenticationRequirements);
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest),
                                .io_capability = IOCapability::kDisplayYesNo,
                                .level = SecurityLevel::kAuthenticated,
                                .sc_supported = true};
@@ -1325,8 +1330,7 @@ TEST_F(Phase1Test,
   const auto kFailure =
       StaticByteBuffer(kPairingFailed, ErrorCode::kAuthenticationRequirements);
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest),
                                .io_capability = IOCapability::kDisplayYesNo,
                                .level = SecurityLevel::kSecureAuthenticated,
                                .sc_supported = true};
@@ -1366,9 +1370,8 @@ TEST_F(Phase1Test, FeatureExchangeResponderDoesntSupportScDoNotGenerateCtKey) {
                                    KeyDistGen::kEncKey   // responder keys
   );
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
-                               .sc_supported = false};
+  auto phase_args =
+      Phase1Args{.preq = ParsePairingRequest(kRequest), .sc_supported = false};
   NewPhase1(Role::kResponder, phase_args);
   EXPECT_PACKET_OUT(kResponse);
   phase_1()->Start();
@@ -1525,8 +1528,7 @@ TEST_F(Phase1Test, FeatureExchangeResponderReqBondResNoBond) {
       0x00            // responder keys: none - should not change request field
   );
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>(),
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest),
                                .bondable_mode = BondableMode::NonBondable};
   NewPhase1(Role::kResponder, phase_args);
   EXPECT_PACKET_OUT(kResponse);
@@ -1560,9 +1562,8 @@ TEST_F(Phase1Test, FeatureExchangeResponderReqNoBondResNoBond) {
       0x00            // responder keys: none - should not change request field
   );
 
-  auto reader = PacketReader(&kRequest);
   auto phase_args = Phase1Args{
-      .preq = reader.payload<PairingRequestParams>(),
+      .preq = ParsePairingRequest(kRequest),
       .bondable_mode = BondableMode::Bondable,  // local mode is bondable,
                                                 // although peer is not
   };
@@ -1589,8 +1590,7 @@ TEST_F(Phase1Test, FeatureExchangeResponderReqNoBondWithKeys) {
       KeyDistGen::kEncKey | KeyDistGen::kIdKey   // responder keys
   );
 
-  auto reader = PacketReader(&kRequest);
-  auto phase_args = Phase1Args{.preq = reader.payload<PairingRequestParams>()};
+  auto phase_args = Phase1Args{.preq = ParsePairingRequest(kRequest)};
   NewPhase1(Role::kResponder, phase_args);
 
   const StaticByteBuffer kFailed(0x05,  // code: Pairing Failed
