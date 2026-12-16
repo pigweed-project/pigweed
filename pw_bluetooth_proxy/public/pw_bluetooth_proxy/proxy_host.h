@@ -196,20 +196,97 @@ class ProxyHost : public L2capChannelManagerInterface {
   // ##### Container API
   // Containers are expected to call these functions (in addition to ctor).
 
-  /// Called by container to ask proxy to handle a H4 HCI packet sent from the
+  /// Called by container to ask proxy to handle an H4 HCI packet sent from the
   /// host side towards the controller side. Proxy will in turn call the
   /// `send_to_controller_fn` provided during construction to pass the packet
-  /// on to the controller. Some packets may be modified, added, or removed.
+  /// on to the controller. Some packets may be modified, added, queued, or
+  /// removed.
   ///
-  /// The proxy host currently does not require any from-host packets to support
-  /// its current functionality. It will pass on all packets, so containers can
-  /// choose to just pass all from-host packets through it.
+  /// To support all of its current functionality, the proxy host needs at least
+  /// the following from-host packets passed through it. Other valid packets are
+  /// passed on with unmodified contents (subject to the async-dispatch and
+  /// allocation behavior below), though malformed L2CAP signaling frames on
+  /// tracked connections are dropped even without client channels or
+  /// `L2capStatusDelegate`. Containers can therefore choose to pass all
+  /// from-host packets through the proxy host.
   ///
-  /// Container is required to call this function synchronously (one packet at a
-  /// time).
+  /// HCI ACL Data packets:
+  /// - In dynamic credit sharing mode: all ACL data packets on tracked
+  ///   connections (required for shared controller ACL credit accounting and
+  ///   queueing, in addition to the features below).
+  /// - On connections with proxy-managed channels (both credit modes): all ACL
+  ///   data packets (required to prevent interleaving proxy packets between
+  ///   fragments of a host L2CAP PDU, for fair
+  ///   `HCI_Number_Of_Completed_Packets` credit attribution, to close
+  ///   proxy-managed channels on host-sent `L2CAP_DISCONNECTION_RSP` (BR/EDR
+  ///   CID `0x0001` or LE CID `0x0005`) in response to a remote-initiated
+  ///   `L2CAP_DISCONNECTION_REQ`, and to deliver packets to basic-mode channels
+  ///   with a `payload_from_host_fn` callback).
+  /// - If using `L2capStatusDelegate` (both credit modes): BR/EDR L2CAP
+  ///   signaling packets (CID `0x0001`) on all tracked connections (required
+  ///   for `L2CAP_CONNECTION_REQ`, `L2CAP_CONNECTION_RSP`,
+  ///   `L2CAP_CONFIGURATION_REQ`, `L2CAP_CONFIGURATION_RSP`, and
+  ///   `L2CAP_DISCONNECTION_RSP`; `L2capStatusDelegate` does not currently
+  ///   handle credit-based L2CAP channels).
+  /// - When filtering ACL packets in fixed credit reservation mode: if the
+  ///   first fragment of any fragmented L2CAP PDU (including a fragmented
+  ///   signaling PDU) is passed on a tracked connection, all continuing
+  ///   fragments (`CONTINUING_FRAGMENT`, which have no L2CAP header or CID)
+  ///   for that PDU must also be passed. Otherwise, host fragmentation tracking
+  ///   remains in progress on that connection and stalls all proxy TX across
+  ///   every connection sharing that transport.
   ///
-  /// If using async mode, this function must only be called from the thread
-  /// that the dispatcher is running on.
+  /// HCI Command packets:
+  /// - `HCI_Reset` command (7.3.2), unless the container calls `Reset()`
+  ///   directly on controller reset. In async mode, `Reset()` is not ordered
+  ///   against queued off-dispatcher packets, so callers invoking `Reset()`
+  ///   directly must ensure previously queued packets have been drained by the
+  ///   dispatcher first.
+  ///
+  /// @pre Calls to this function must be serialized (one packet at a time; it
+  /// must not be called concurrently or reentrantly). In async mode
+  /// (`PW_BLUETOOTH_PROXY_ASYNC != 0`), `SetDispatcher()` must be called before
+  /// invoking this function.
+  ///
+  /// In async mode (`PW_BLUETOOTH_PROXY_ASYNC != 0`), this function may be
+  /// called from any thread:
+  /// - When called from the dispatcher thread, the packet is handled
+  ///   synchronously with no thread hop or async-dispatch copy.
+  /// - When called from another thread, the packet is sent to the dispatcher
+  ///   thread over a bounded internal channel to be handled asynchronously (so
+  ///   `send_to_controller_fn` runs on the dispatcher thread). This may block
+  ///   the calling thread until the dispatcher thread drains the channel, and
+  ///   copies the packet using the proxy's `allocator` if no `release_fn` is
+  ///   set.
+  ///
+  /// @warning
+  /// - In async mode, do not mix calls from the dispatcher thread and
+  ///   non-dispatcher threads unless previously queued packets have been
+  ///   drained by the dispatcher. A dispatcher-thread call bypasses the
+  ///   internal channel and executes synchronously, which can reorder packets
+  ///   even when calls are strictly serialized.
+  /// - A `release_fn` attached to @p h4_packet must not call
+  ///   `HandleH4HciFromHost()`; doing so violates serialization and deadlocks
+  ///   in dynamic credit sharing sync mode.
+  ///
+  /// @param[in] h4_packet The H4 HCI packet from the host. Providing a
+  ///                      `release_fn` avoids copying the packet buffer when
+  ///                      queued in dynamic credit sharing mode or called from
+  ///                      a non-dispatcher thread in async mode; however, the
+  ///                      caller must keep the backing buffer valid and
+  ///                      unmodified after `HandleH4HciFromHost()` returns
+  ///                      until `release_fn` is invoked (which may happen
+  ///                      asynchronously on the dispatcher thread, when drained
+  ///                      or dropped in dynamic credit sharing mode, or when
+  ///                      `send_to_controller_fn` releases the packet). If
+  ///                      `release_fn` is not set, those paths copy the packet
+  ///                      using the proxy's `allocator` with an internal
+  ///                      deallocating `release_fn` (so `send_to_controller_fn`
+  ///                      will see `HasReleaseFn() == true`) and drop the
+  ///                      packet if allocation fails. In dynamic credit sharing
+  ///                      mode, a packet can also be dropped if the internal
+  ///                      queue fails to allocate, even when `release_fn` is
+  ///                      set.
   void HandleH4HciFromHost(H4PacketWithH4&& h4_packet);
 
   /// Called by container to ask proxy to handle a H4 packet sent from the
