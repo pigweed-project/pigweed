@@ -484,7 +484,10 @@ subbuild tag filtering, and local presubmit hints.
      - ``repo``
      - LUCI project name (e.g. ``"pigweed"``)
      - Default LUCI Buildbucket project used by ``gh run list -w`` and
-       ``gh run console`` when selectors omit a project prefix.
+       ``gh run console`` when selectors omit a project prefix. Does not filter
+       change-scoped CI commands (``gh pr checks``, ``gh run list <cl>``,
+       ``gh run view``, ``gh run rerun``, ``gh sense``), which query Buildbucket
+       by Gerrit change across all visible LUCI projects and buckets.
    * - ``hide_tag_filters``
      - ``[]string``
      - ``["hide-in-gerrit:subbuild"]``
