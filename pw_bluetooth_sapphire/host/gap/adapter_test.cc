@@ -33,6 +33,7 @@
 #include "pw_bluetooth_sapphire/internal/host/testing/fake_controller.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/fake_peer.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/inspect.h"
+#include "pw_bluetooth_sapphire/internal/host/testing/inspect_util.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_packets.h"
 #include "pw_result/expected.h"
 
@@ -2109,6 +2110,103 @@ TEST_F(AdapterTest, InspectHierarchy) {
   EXPECT_THAT(hierarchy,
               AllOf(NodeMatches(NameMatches("root")),
                     ChildrenMatch(UnorderedElementsAre(bt_host_matcher))));
+}
+
+TEST_F(AdapterTest, LowEnergyAdvertisingMetrics) {
+  inspect::Inspector inspector;
+  auto bt_host_node = inspector.GetRoot().CreateChild("bt-host");
+  adapter()->AttachInspect(bt_host_node, "adapter");
+
+  FakeController::Settings settings;
+  settings.ApplyLegacyLEConfig();
+  test_device()->set_settings(settings);
+  bool init_success = false;
+  InitializeAdapter([&](bool success) { init_success = success; });
+  ASSERT_TRUE(init_success);
+
+  auto start_events = [&]() {
+    return bt::testing::GetInspectValue<inspect::UintPropertyValue>(
+        inspector,
+        {"bt-host", "adapter", "metrics", "le", "start_advertising_events"});
+  };
+  auto stop_events = [&]() {
+    return bt::testing::GetInspectValue<inspect::UintPropertyValue>(
+        inspector,
+        {"bt-host", "adapter", "metrics", "le", "stop_advertising_events"});
+  };
+
+  EXPECT_THAT(start_events(), ::testing::Optional(0u));
+  EXPECT_THAT(stop_events(), ::testing::Optional(0u));
+
+  // Start and explicitly stop a non-connectable advertisement.
+  AdvertisementInstance instance;
+  adapter()->le()->StartAdvertising(
+      AdvertisingData(),
+      AdvertisingData(),
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*connectable=*/std::nullopt,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+  ASSERT_NE(kInvalidAdvertisementId, instance.id());
+  EXPECT_THAT(start_events(), ::testing::Optional(1u));
+  EXPECT_THAT(stop_events(), ::testing::Optional(0u));
+
+  instance = AdvertisementInstance();
+  RunUntilIdle();
+  EXPECT_THAT(start_events(), ::testing::Optional(1u));
+  EXPECT_THAT(stop_events(), ::testing::Optional(1u));
+
+  // Start a connectable advertisement and stop it via an incoming connection.
+  std::optional<Adapter::LowEnergy::ConnectionResult> conn_result;
+  Adapter::LowEnergy::ConnectionCallback connect_cb =
+      [&](AdvertisementId, Adapter::LowEnergy::ConnectionResult result) {
+        conn_result = std::move(result);
+      };
+  adapter()->le()->StartAdvertising(
+      AdvertisingData(),
+      AdvertisingData(),
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      Adapter::LowEnergy::ConnectableAdvertisingParameters{
+          .connection_cb = std::move(connect_cb),
+          .bondable_mode = sm::BondableMode::NonBondable},
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+  ASSERT_NE(kInvalidAdvertisementId, instance.id());
+  EXPECT_THAT(start_events(), ::testing::Optional(2u));
+  EXPECT_THAT(stop_events(), ::testing::Optional(1u));
+
+  test_device()->AddPeer(std::make_unique<FakePeer>(kTestAddr, dispatcher()));
+  test_device()->ConnectLowEnergy(kTestAddr);
+  RunUntilIdle();
+  ASSERT_TRUE(conn_result);
+  ASSERT_EQ(fit::ok(), *conn_result);
+  EXPECT_THAT(start_events(), ::testing::Optional(2u));
+  EXPECT_THAT(stop_events(), ::testing::Optional(2u));
+
+  // Destroying the AdvertisementInstance after an incoming connection must not
+  // double-count stop_advertising_events.
+  instance = AdvertisementInstance();
+  RunUntilIdle();
+  EXPECT_THAT(start_events(), ::testing::Optional(2u));
+  EXPECT_THAT(stop_events(), ::testing::Optional(2u));
+
+  conn_result.reset();
 }
 #endif  // NINSPECT
 

@@ -140,8 +140,11 @@ class FakeLowEnergyAdvertiser final : public hci::LowEnergyAdvertiser {
   }
   void StopAdvertising(AdvertisementId adv_id,
                        fit::function<void(hci::Result<>)>) override {
+    stop_advertising_count_++;
     ads_->erase(adv_id);
   }
+
+  size_t stop_advertising_count() const { return stop_advertising_count_; }
 
   void OnIncomingConnection(hci_spec::ConnectionHandle handle,
                             pwemb::ConnectionRole role,
@@ -239,6 +242,7 @@ class FakeLowEnergyAdvertiser final : public hci::LowEnergyAdvertiser {
   hci::Transport::WeakPtr hci_;
   pw::async::Dispatcher& dispatcher_;
   AdvertisementId::value_t next_id_{1};
+  size_t stop_advertising_count_ = 0;
 
   BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(FakeLowEnergyAdvertiser);
 };
@@ -311,6 +315,8 @@ class LowEnergyAdvertisingManagerTest : public TestingBase {
     adv_mgr_ = std::make_unique<LowEnergyAdvertisingManager>(
         advertiser(), &fake_address_delegate_, dispatcher());
   }
+
+  void DeleteAdvertisingManager() { adv_mgr_ = nullptr; }
 
   hci::FakeLocalAddressDelegate* fake_address_delegate() {
     return &fake_address_delegate_;
@@ -1070,6 +1076,209 @@ TEST_F(LowEnergyAdvertisingManagerTest, ForwardsIncludeTxPowerFlags) {
       DestroyAdvertisementInstance();
     }
   }
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       OnAdvertisingStoppedCallbackCalledOnInstanceDestruction) {
+  size_t stopped_count = 0;
+  adv_mgr()->set_on_advertising_stopped_callback([&] { stopped_count++; });
+
+  AdvertisementInstance instance1;
+  AdvertisementInstance instance2;
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      /*connect_callback=*/nullptr,
+      AdvertisingInterval::FAST2,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance1 = std::move(i);
+      });
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      /*connect_callback=*/nullptr,
+      AdvertisingInterval::SLOW,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance2 = std::move(i);
+      });
+  RunUntilIdle();
+  EXPECT_EQ(0u, stopped_count);
+
+  instance1 = AdvertisementInstance();
+  EXPECT_EQ(1u, stopped_count);
+
+  instance2 = AdvertisementInstance();
+  EXPECT_EQ(2u, stopped_count);
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       OnAdvertisingStoppedCallbackNotDoubleCountedAfterIncomingConnection) {
+  size_t stopped_count = 0;
+  adv_mgr()->set_on_advertising_stopped_callback([&] { stopped_count++; });
+
+  bool connected = false;
+  AdvertisementInstance instance;
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      [&](AdvertisementId, std::unique_ptr<hci::LowEnergyConnection>) {
+        connected = true;
+        EXPECT_EQ(1u, stopped_count);
+      },
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+  EXPECT_EQ(0u, stopped_count);
+
+  DeviceAddress peer_address(DeviceAddress::Type::kLEPublic,
+                             {3, 2, 1, 1, 2, 3});
+  advertiser()->OnIncomingConnection(1,
+                                     pwemb::ConnectionRole::PERIPHERAL,
+                                     peer_address,
+                                     hci_spec::LEConnectionParameters());
+  RunUntilIdle();
+  EXPECT_TRUE(connected);
+  EXPECT_EQ(1u, stopped_count);
+
+  // Destroying |instance| after the connection stopped the advertisement must
+  // not invoke the callback a second time.
+  instance = AdvertisementInstance();
+  EXPECT_EQ(1u, stopped_count);
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       DestroyingInstanceAfterIncomingConnectionDoesNotStopAdvertiser) {
+  bool connected = false;
+  AdvertisementInstance instance;
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      [&](AdvertisementId, std::unique_ptr<hci::LowEnergyConnection>) {
+        connected = true;
+      },
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+  ASSERT_NE(kInvalidAdvertisementId, instance.id());
+  EXPECT_EQ(0u, advertiser()->stop_advertising_count());
+
+  DeviceAddress peer_address(DeviceAddress::Type::kLEPublic,
+                             {3, 2, 1, 1, 2, 3});
+  advertiser()->OnIncomingConnection(1,
+                                     pwemb::ConnectionRole::PERIPHERAL,
+                                     peer_address,
+                                     hci_spec::LEConnectionParameters());
+  RunUntilIdle();
+  EXPECT_TRUE(connected);
+  EXPECT_EQ(0u, advertiser()->stop_advertising_count());
+
+  // Destroying |instance| after an incoming connection must not issue a
+  // redundant StopAdvertising(AdvertisementId) call to the advertiser.
+  instance = AdvertisementInstance();
+  RunUntilIdle();
+  EXPECT_EQ(0u, advertiser()->stop_advertising_count());
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       OnAdvertisingStoppedCallbackNotCalledOnManagerDestruction) {
+  size_t stopped_count = 0;
+  adv_mgr()->set_on_advertising_stopped_callback([&] { stopped_count++; });
+
+  AdvertisementInstance instance;
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      /*connect_callback=*/nullptr,
+      AdvertisingInterval::FAST2,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+  EXPECT_EQ(0u, stopped_count);
+
+  DeleteAdvertisingManager();
+  EXPECT_EQ(0u, stopped_count);
+
+  instance = AdvertisementInstance();
+  EXPECT_EQ(0u, stopped_count);
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       OnAdvertisingStoppedCallbackCalledOnSynchronousDestructionInStatusCb) {
+  size_t stopped_count = 0;
+  adv_mgr()->set_on_advertising_stopped_callback([&] { stopped_count++; });
+
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      /*connect_callback=*/nullptr,
+      AdvertisingInterval::FAST2,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance /*dropped*/, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        EXPECT_EQ(0u, stopped_count);
+      });
+  RunUntilIdle();
+  EXPECT_EQ(1u, stopped_count);
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       OnAdvertisingStoppedCallbackNotCalledOnStartFailure) {
+  size_t stopped_count = 0;
+  adv_mgr()->set_on_advertising_stopped_callback([&] { stopped_count++; });
+
+  advertiser()->ErrorOnNext(
+      ToResult(pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS));
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              AdvertisingInterval::FAST2,
+                              /*extended_pdu=*/false,
+                              /*anonymous=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+  EXPECT_EQ(0u, stopped_count);
 }
 
 #ifndef NINSPECT

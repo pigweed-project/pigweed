@@ -466,7 +466,15 @@ void LowEnergyAdvertisingManager::StartAdvertising(
               return;
             }
 
-            self->RemoveActiveAdvertisement(advertisement_id);
+            const bool removed =
+                self->RemoveActiveAdvertisement(advertisement_id);
+            if (removed && self->on_advertising_stopped_cb_) {
+              self->on_advertising_stopped_cb_();
+            }
+            if (!self.is_alive()) {
+              return;
+            }
+
             on_connect_cb(advertisement_id, std::move(link));
           };
         }
@@ -505,9 +513,15 @@ void LowEnergyAdvertisingManager::StartAdvertising(
               self->advertising_.Set(!self->active_advertisements_.empty());
 
               auto stop_advertising_cb = [self](AdvertisementId stop_id) {
-                if (self.is_alive()) {
-                  self->RemoveActiveAdvertisement(stop_id);
-                  self->advertiser_->StopAdvertising(stop_id);
+                if (!self.is_alive()) {
+                  return;
+                }
+                if (!self->RemoveActiveAdvertisement(stop_id)) {
+                  return;
+                }
+                self->advertiser_->StopAdvertising(stop_id);
+                if (self.is_alive() && self->on_advertising_stopped_cb_) {
+                  self->on_advertising_stopped_cb_();
                 }
               };
               result_cb(

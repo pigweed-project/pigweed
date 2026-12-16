@@ -1865,6 +1865,12 @@ void AdapterImpl::InitializeStep4() {
       hci_le_advertiser_.get(), le_address_manager_.get(), dispatcher_);
   le_advertising_manager_->AttachInspect(
       adapter_node_, kInspectLowEnergyAdvertisingManagerNodeName);
+  le_advertising_manager_->set_on_advertising_stopped_callback(
+      [self = weak_self_.GetWeakPtr()] {
+        if (self.is_alive()) {
+          self->metrics_.le.stop_advertising_events.Add();
+        }
+      });
   le_advertising_manager_->set_slow_advertising_interval(
       config_.le_slow_adv_interval_min, config_.le_slow_adv_interval_max);
   le_advertising_manager_->set_fast_advertising_interval(

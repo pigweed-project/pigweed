@@ -16,6 +16,7 @@
 #include <lib/fit/function.h>
 #include <pw_async/dispatcher.h>
 #include <pw_chrono/system_clock.h>
+#include <pw_function/function.h>
 
 #include <string>
 #include <unordered_map>
@@ -151,6 +152,15 @@ class LowEnergyAdvertisingManager final {
   void set_fast_adv_max_tx_power(int8_t power);
   void set_very_fast_adv_max_tx_power(int8_t power);
 
+  // Registers a callback invoked once whenever an active advertisement stops
+  // (either explicitly via AdvertisementInstance destruction or due to an
+  // incoming connection). Not invoked when LowEnergyAdvertisingManager is
+  // destroyed. The callback must not destroy LowEnergyAdvertisingManager or
+  // replace this callback reentrantly while invoked.
+  void set_on_advertising_stopped_callback(pw::Function<void()> callback) {
+    on_advertising_stopped_cb_ = std::move(callback);
+  }
+
  private:
   struct ActiveAdvertisement {
     AdvertisementId id;
@@ -205,6 +215,8 @@ class LowEnergyAdvertisingManager final {
       hci_spec::kLEExtendedAdvertisingTxPowerNoPreference;
   int8_t very_fast_adv_max_tx_power_ =
       hci_spec::kLEExtendedAdvertisingTxPowerNoPreference;
+
+  pw::Function<void()> on_advertising_stopped_cb_;
 
   // Note: Should remain the last member so it'll be destroyed and
   // invalidate it's pointers before other members are destroyed.
