@@ -22,6 +22,7 @@ pw_add_library(pw_ring_buffer STATIC
   PUBLIC_DEPS
     pw_containers
     pw_function
+    pw_preprocessor
     pw_result
     pw_span
     pw_status
@@ -39,6 +40,19 @@ pw_add_test(pw_ring_buffer.prefixed_entry_ring_buffer_test
     pw_ring_buffer
     pw_assert
     pw_varint
+  GROUPS
+    modules
+    pw_ring_buffer
+)
+
+pw_add_test(pw_ring_buffer.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_preprocessor
+    pw_ring_buffer
+    pw_span
   GROUPS
     modules
     pw_ring_buffer

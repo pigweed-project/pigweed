@@ -36,6 +36,7 @@ cc_library(
         "//pw_assert:check",
         "//pw_containers:intrusive_list",
         "//pw_function",
+        "//pw_preprocessor",
         "//pw_result",
         "//pw_span",
         "//pw_status",
@@ -55,6 +56,17 @@ pw_cc_test(
         "//pw_assert:check",
         "//pw_containers:vector",
         "//pw_varint",
+    ],
+)
+
+pw_cc_test(
+    name = "lifetime_test",
+    srcs = ["lifetime_test.cc"],
+    has_nc_test = True,
+    deps = [
+        ":pw_ring_buffer",
+        "//pw_preprocessor",
+        "//pw_span",
     ],
 )
 

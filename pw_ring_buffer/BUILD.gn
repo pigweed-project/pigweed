@@ -30,6 +30,7 @@ pw_source_set("pw_ring_buffer") {
     "$dir_pw_result",
     "$dir_pw_span",
     "$dir_pw_status",
+    dir_pw_preprocessor,
   ]
   sources = [ "prefixed_entry_ring_buffer.cc" ]
   public = [ "public/pw_ring_buffer/prefixed_entry_ring_buffer.h" ]
@@ -40,7 +41,10 @@ pw_source_set("pw_ring_buffer") {
 }
 
 pw_test_group("tests") {
-  tests = [ ":prefixed_entry_ring_buffer_test" ]
+  tests = [
+    ":lifetime_test",
+    ":prefixed_entry_ring_buffer_test",
+  ]
 }
 
 pw_test("prefixed_entry_ring_buffer_test") {
@@ -50,4 +54,14 @@ pw_test("prefixed_entry_ring_buffer_test") {
     "$dir_pw_varint",
   ]
   sources = [ "prefixed_entry_ring_buffer_test.cc" ]
+}
+
+pw_test("lifetime_test") {
+  deps = [
+    ":pw_ring_buffer",
+    dir_pw_preprocessor,
+    dir_pw_span,
+  ]
+  sources = [ "lifetime_test.cc" ]
+  negative_compilation_tests = true
 }

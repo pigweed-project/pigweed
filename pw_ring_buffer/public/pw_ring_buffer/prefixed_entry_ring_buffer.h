@@ -21,6 +21,7 @@
 #include "pw_assert/check.h"
 #include "pw_containers/intrusive_list.h"
 #include "pw_function/function.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_span/span.h"
 #include "pw_status/status.h"
@@ -45,7 +46,7 @@ namespace ring_buffer {
 // is needed to push a new entry. When making space, the buffer will push slow
 // readers forward to the new oldest entry. Entries are internally wrapped
 // around as needed.
-class PrefixedEntryRingBufferMulti {
+class PW_ATTRIBUTE_OWNER PrefixedEntryRingBufferMulti {
  public:
   using ReadOutput = pw::Function<Status(span<const std::byte>)>;
 
@@ -66,7 +67,7 @@ class PrefixedEntryRingBufferMulti {
   // When the attached ring buffer needs to make space, it may push the reader
   // index forward. Users of this class should consider the possibility of data
   // loss if they read slower than the writer.
-  class Reader : public IntrusiveList<Reader>::Item {
+  class PW_ATTRIBUTE_VIEW Reader : public IntrusiveList<Reader>::Item {
    public:
     constexpr Reader() : buffer_(nullptr), read_idx_(0), entry_count_(0) {}
 
@@ -309,7 +310,9 @@ class PrefixedEntryRingBufferMulti {
     }
 
     // Returns entry at current position.
-    const Entry<kIsConst>& operator*() const {
+    // The returned reference/pointer refers to iterator-owned `entry_` and is
+    // invalidated when the iterator is incremented or destroyed.
+    const Entry<kIsConst>& operator*() const PW_ATTRIBUTE_LIFETIME_BOUND {
       PW_DCHECK_OK(iteration_status_);
       PW_DCHECK_INT_NE(entry_count_, 0);
 
@@ -324,7 +327,9 @@ class PrefixedEntryRingBufferMulti {
       };
       return entry_;
     }
-    const Entry<kIsConst>* operator->() const { return &operator*(); }
+    const Entry<kIsConst>* operator->() const PW_ATTRIBUTE_LIFETIME_BOUND {
+      return &operator*();
+    }
 
     template <bool kOtherIsConst>
     constexpr bool operator==(const BasicIterator<kOtherIsConst>& rhs) const {
@@ -372,10 +377,14 @@ class PrefixedEntryRingBufferMulti {
   using iterator = BasicIterator<false>;
   using const_iterator = BasicIterator<true>;
 
-  iterator begin() { return iterator(GetSlowestReaderWritable()); }
-  iterator end() { return iterator(); }
-  const_iterator cbegin() { return const_iterator(GetSlowestReaderWritable()); }
-  const_iterator cend() { return const_iterator(); }
+  iterator begin() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return iterator(GetSlowestReaderWritable());
+  }
+  iterator end() PW_ATTRIBUTE_LIFETIME_BOUND { return iterator(); }
+  const_iterator cbegin() PW_ATTRIBUTE_LIFETIME_BOUND {
+    return const_iterator(GetSlowestReaderWritable());
+  }
+  const_iterator cend() PW_ATTRIBUTE_LIFETIME_BOUND { return const_iterator(); }
 
   // TODO: b/235351861 - Consider changing bool to an enum, to explicitly
   // enumerate what this variable means in clients.
@@ -640,8 +649,9 @@ class PrefixedEntryRingBufferMulti {
       std::numeric_limits<size_t>::max() / 2;
 };
 
-class PrefixedEntryRingBuffer : public PrefixedEntryRingBufferMulti,
-                                public PrefixedEntryRingBufferMulti::Reader {
+class PW_ATTRIBUTE_OWNER PrefixedEntryRingBuffer
+    : public PrefixedEntryRingBufferMulti,
+      public PrefixedEntryRingBufferMulti::Reader {
  public:
   PrefixedEntryRingBuffer(bool user_preamble = false)
       : PrefixedEntryRingBufferMulti(user_preamble) {
