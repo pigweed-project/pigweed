@@ -1268,6 +1268,149 @@ TEST_F(LegacyLowEnergyAdvertiserTest,
   EXPECT_FALSE(advertiser());
 }
 
+TEST_F(LegacyLowEnergyAdvertiserTest,
+       StopByIdWhileStartingPreservesQueuedStart) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  // Start an initial advertisement so a subsequent StopAdvertising occupies
+  // hci_cmd_runner() and lets us queue two StartAdvertising calls behind it.
+  advertiser()->StartAdvertising(kPublicAddress,
+                                 ad,
+                                 scan_data,
+                                 options,
+                                 nullptr,
+                                 MakeExpectSuccessCallback());
+  RunUntilIdle();
+  auto first_status = last_status();
+  ASSERT_TRUE(first_status.has_value());
+  ASSERT_TRUE(first_status->is_ok());
+
+  fit::closure resume_set_params;
+  test_device()->pause_responses_for_opcode(
+      hci_spec::kLESetAdvertisingParameters,
+      [&](fit::closure resume) { resume_set_params = std::move(resume); });
+  auto clear_pause = fit::defer([this] {
+    test_device()->clear_pause_listener_for_opcode(
+        hci_spec::kLESetAdvertisingParameters);
+  });
+
+  advertiser()->StopAdvertising(first_status->value());
+
+  std::optional<Result<AdvertisementId>> second_start_status;
+  advertiser()->StartAdvertising(
+      kPublicAddress,
+      ad,
+      scan_data,
+      options,
+      nullptr,
+      [&](Result<AdvertisementId> result) { second_start_status = result; });
+
+  std::optional<Result<AdvertisementId>> third_start_status;
+  advertiser()->StartAdvertising(
+      kPublicAddress,
+      ad,
+      scan_data,
+      options,
+      nullptr,
+      [&](Result<AdvertisementId> result) { third_start_status = result; });
+
+  // Stop #1 completes and pops Start #2 from op_queue_, which pauses on
+  // LE_Set_Advertising_Parameters while Start #3 remains queued.
+  RunUntilIdle();
+  ASSERT_TRUE(resume_set_params);
+  EXPECT_FALSE(second_start_status.has_value());
+  EXPECT_FALSE(third_start_status.has_value());
+
+  // Cancel Start #2 by ID. Canceling Start #2 pops Start #3 synchronously;
+  // StopAdvertising must not clobber Start #3's state afterward.
+  std::optional<Result<>> stop_second_status;
+  advertiser()->StopAdvertising(AdvertisementId(2), [&](Result<> result) {
+    stop_second_status = result;
+  });
+
+  ASSERT_TRUE(second_start_status.has_value());
+  ASSERT_TRUE(second_start_status->is_error());
+  EXPECT_EQ(Error(HostError::kCanceled), second_start_status->error_value());
+  ASSERT_TRUE(stop_second_status.has_value());
+  EXPECT_TRUE(stop_second_status->is_error());
+  EXPECT_FALSE(advertiser()->AllowsRandomAddressChange());
+
+  clear_pause.call();
+  std::exchange(resume_set_params, nullptr)();
+  RunUntilIdle();
+
+  ASSERT_TRUE(third_start_status.has_value());
+  ASSERT_TRUE(third_start_status->is_ok());
+  AdvertisementId third_id = third_start_status->value();
+  EXPECT_TRUE(advertiser()->IsAdvertising(third_id));
+  EXPECT_TRUE(test_device()->legacy_advertising_state().enabled);
+
+  // Stopping Start #3 by ID succeeds only if active_advertisement_id_ was not
+  // cleared after Start #3 began.
+  std::optional<Result<>> stop_third_status;
+  advertiser()->StopAdvertising(
+      third_id, [&](Result<> result) { stop_third_status = result; });
+  RunUntilIdle();
+  ASSERT_TRUE(stop_third_status.has_value());
+  EXPECT_TRUE(stop_third_status->is_ok());
+  EXPECT_FALSE(advertiser()->IsAdvertising());
+}
+
+TEST_F(LegacyLowEnergyAdvertiserTest,
+       StartInSynchronousStopCallbackPreservesState) {
+  AdvertisingData ad = GetExampleData();
+  AdvertisingData scan_data;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/true,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  std::optional<Result<>> stop_status;
+  std::optional<Result<AdvertisementId>> start_status;
+  // When idle, StopAdvertising invokes result_cb synchronously. Starting a new
+  // advertisement inside that callback must not have its starting_,
+  // staged_params_, or active_advertisement_id_ clobbered on return.
+  advertiser()->StopAdvertising([&](Result<> result) {
+    stop_status = result;
+    advertiser()->StartAdvertising(kPublicAddress,
+                                   ad,
+                                   scan_data,
+                                   options,
+                                   nullptr,
+                                   [&](Result<AdvertisementId> start_result) {
+                                     start_status = start_result;
+                                   });
+  });
+
+  ASSERT_TRUE(stop_status.has_value());
+  EXPECT_TRUE(stop_status->is_ok());
+  EXPECT_FALSE(advertiser()->AllowsRandomAddressChange());
+
+  RunUntilIdle();
+  ASSERT_TRUE(start_status.has_value());
+  ASSERT_TRUE(start_status->is_ok());
+  AdvertisementId adv_id = start_status->value();
+  EXPECT_TRUE(advertiser()->IsAdvertising(adv_id));
+  EXPECT_TRUE(test_device()->legacy_advertising_state().enabled);
+
+  std::optional<Result<>> stop_new_status;
+  advertiser()->StopAdvertising(
+      adv_id, [&](Result<> result) { stop_new_status = result; });
+  RunUntilIdle();
+  ASSERT_TRUE(stop_new_status.has_value());
+  EXPECT_TRUE(stop_new_status->is_ok());
+  EXPECT_FALSE(advertiser()->IsAdvertising());
+}
+
 }  // namespace
 }  // namespace hci
 }  // namespace bt

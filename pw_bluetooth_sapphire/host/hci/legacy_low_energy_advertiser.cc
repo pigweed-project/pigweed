@@ -325,10 +325,10 @@ void LegacyLowEnergyAdvertiser::StartAdvertising(
 void LegacyLowEnergyAdvertiser::StopAdvertising(
     fit::function<void(Result<>)> result_cb) {
   op_queue_ = {};
+  ResetAdvertisingState();
   if (!StopAdvertisingInternal(std::move(result_cb))) {
     return;
   }
-  ResetAdvertisingState();
 }
 
 void LegacyLowEnergyAdvertiser::StopAdvertising(
@@ -341,6 +341,8 @@ void LegacyLowEnergyAdvertiser::StopAdvertising(
     return;
   }
 
+  ResetAdvertisingState();
+
   if (!hci_cmd_runner().IsReady()) {
     auto self = weak_self_.GetWeakPtr();
     hci_cmd_runner().Cancel();
@@ -352,7 +354,6 @@ void LegacyLowEnergyAdvertiser::StopAdvertising(
   if (!StopAdvertisingInternal(advertisement_id, std::move(result_cb))) {
     return;
   }
-  ResetAdvertisingState();
 }
 
 void LegacyLowEnergyAdvertiser::OnIncomingConnection(
