@@ -47,6 +47,10 @@ platform(
         # TODO: https://fxbug.dev/534361287 - This can be removed after the
         # Fuchsia SDK is updated.
         "--copt=-Wno-unused-template",
+        # TODO: https://pwbug.dev/515084904 - Starlark cc_library in rules_cc
+        # passes external includes via -I when @fuchsia_clang lacks
+        # external_include_paths, exposing gtest-printers.h to Clang warnings.
+        "--cxxopt=-Wno-character-conversion",
     ],
     parents = ["@bazel_tools//tools:host_platform"],
 )
