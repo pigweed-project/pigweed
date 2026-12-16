@@ -40,6 +40,7 @@ cc_library(
         "//pw_bytes",
         "//pw_function",
         "//pw_log",
+        "//pw_preprocessor",
         "//pw_result",
         "//pw_ring_buffer",
         "//pw_sync:interrupt_spin_lock",
@@ -89,6 +90,20 @@ pw_cc_test(
         "//pw_function",
         "//pw_preprocessor",
         "//pw_status",
+    ],
+)
+
+pw_cc_test(
+    name = "lifetime_test",
+    srcs = [
+        "lifetime_test.cc",
+    ],
+    has_nc_test = True,
+    deps = [
+        ":pw_multisink",
+        "//pw_bytes",
+        "//pw_preprocessor",
+        "//pw_result",
     ],
 )
 

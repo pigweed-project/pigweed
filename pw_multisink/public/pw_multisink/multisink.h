@@ -20,6 +20,7 @@
 #include "pw_bytes/span.h"
 #include "pw_function/function.h"
 #include "pw_multisink/config.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_ring_buffer/prefixed_entry_ring_buffer.h"
 #include "pw_status/status.h"
@@ -35,16 +36,16 @@ namespace multisink {
 //
 // This class is thread-safe but NOT IRQ-safe when
 // PW_MULTISINK_LOCK_INTERRUPT_SAFE is disabled.
-class MultiSink {
+class PW_ATTRIBUTE_OWNER MultiSink {
  public:
   // An asynchronous reader which is attached to a MultiSink via AttachDrain.
   // Each Drain holds a PrefixedEntryRingBufferMulti::Reader and abstracts away
   // entry sequence information for clients when popping.
-  class Drain {
+  class PW_ATTRIBUTE_VIEW Drain {
    public:
     // Holds the context for a peeked entry, tha the user may pass to `PopEntry`
     // to advance the drain.
-    class PeekedEntry {
+    class PW_ATTRIBUTE_VIEW PeekedEntry {
      public:
       // Provides access to the peeked entry's data.
       ConstByteSpan entry() const { return entry_; }
@@ -53,7 +54,8 @@ class MultiSink {
       friend MultiSink;
       friend MultiSink::Drain;
 
-      constexpr PeekedEntry(ConstByteSpan entry, uint32_t sequence_id)
+      constexpr PeekedEntry(ConstByteSpan entry PW_ATTRIBUTE_LIFETIME_BOUND,
+                            uint32_t sequence_id)
           : entry_(entry), sequence_id_(sequence_id) {}
 
       uint32_t sequence_id() const { return sequence_id_; }
@@ -134,7 +136,7 @@ class MultiSink {
     // FAILED_PRECONDITION - The drain must be attached to a sink.
     // RESOURCE_EXHAUSTED - The provided buffer was not large enough to store
     // the next available entry, which was discarded.
-    Result<ConstByteSpan> PopEntry(ByteSpan buffer,
+    Result<ConstByteSpan> PopEntry(ByteSpan buffer PW_ATTRIBUTE_LIFETIME_BOUND,
                                    uint32_t& drain_drop_count_out,
                                    uint32_t& ingress_drop_count_out)
         PW_LOCKS_EXCLUDED(multisink_->lock_);
@@ -142,8 +144,8 @@ class MultiSink {
     // TODO(cachinchilla): remove when downstream projects migrated to new API.
     [[deprecated("Use PopEntry with different drop count outputs")]] Result<
         ConstByteSpan>
-    PopEntry(ByteSpan buffer, uint32_t& drop_count_out)
-        PW_LOCKS_EXCLUDED(multisink_->lock_) {
+    PopEntry(ByteSpan buffer PW_ATTRIBUTE_LIFETIME_BOUND,
+             uint32_t& drop_count_out) PW_LOCKS_EXCLUDED(multisink_->lock_) {
       uint32_t ingress_drop_count = 0;
       Result<ConstByteSpan> result =
           PopEntry(buffer, drop_count_out, ingress_drop_count);
@@ -194,7 +196,7 @@ class MultiSink {
     // FAILED_PRECONDITION - The drain must be attached to a sink.
     // RESOURCE_EXHAUSTED - The provided buffer was not large enough to store
     // the next available entry, which was discarded.
-    Result<PeekedEntry> PeekEntry(ByteSpan buffer,
+    Result<PeekedEntry> PeekEntry(ByteSpan buffer PW_ATTRIBUTE_LIFETIME_BOUND,
                                   uint32_t& drain_drop_count_out,
                                   uint32_t& ingress_drop_count_out)
         PW_LOCKS_EXCLUDED(multisink_->lock_);
@@ -266,7 +268,7 @@ class MultiSink {
     virtual void OnNewEntryAvailable() = 0;
   };
 
-  class iterator {
+  class PW_ATTRIBUTE_VIEW iterator {
    public:
     iterator& operator++() {
       it_++;
@@ -288,11 +290,15 @@ class MultiSink {
       return original;
     }
 
-    ConstByteSpan& operator*() {
+    // The returned reference/pointer refers to iterator-owned `entry_` and is
+    // invalidated when the iterator is incremented or destroyed.
+    ConstByteSpan& operator*() PW_ATTRIBUTE_LIFETIME_BOUND {
       entry_ = (*it_).buffer;
       return entry_;
     }
-    ConstByteSpan* operator->() { return &operator*(); }
+    ConstByteSpan* operator->() PW_ATTRIBUTE_LIFETIME_BOUND {
+      return &operator*();
+    }
 
     constexpr bool operator==(const iterator& rhs) const {
       return it_ == rhs.it_;
@@ -322,7 +328,7 @@ class MultiSink {
     ConstByteSpan entry_;
   };
 
-  class UnsafeIterationWrapper {
+  class PW_ATTRIBUTE_VIEW UnsafeIterationWrapper {
    public:
     using element_type = ConstByteSpan;
     using value_type = std::remove_cv_t<ConstByteSpan>;
@@ -343,17 +349,18 @@ class MultiSink {
     ring_buffer::PrefixedEntryRingBufferMulti::Reader* reader_;
   };
 
-  UnsafeIterationWrapper UnsafeIteration() PW_NO_LOCK_SAFETY_ANALYSIS {
+  UnsafeIterationWrapper UnsafeIteration()
+      PW_ATTRIBUTE_LIFETIME_BOUND PW_NO_LOCK_SAFETY_ANALYSIS {
     return UnsafeIterationWrapper(oldest_entry_drain_.reader_);
   }
 
   // Constructs a multisink using a ring buffer backed by the provided buffer.
   // If we're using a virtual lock, then the lock needs to be passed in.
 #if PW_MULTISINK_CONFIG_LOCK_TYPE == PW_MULTISINK_VIRTUAL_LOCK
-  MultiSink(ByteSpan buffer, LockType lock)
+  MultiSink(ByteSpan buffer PW_ATTRIBUTE_LIFETIME_BOUND, LockType lock)
       : lock_(lock),
 #else
-  MultiSink(ByteSpan buffer)
+  MultiSink(ByteSpan buffer PW_ATTRIBUTE_LIFETIME_BOUND)
       :
 #endif
         ring_buffer_(true),
@@ -465,7 +472,8 @@ class MultiSink {
   // RESOURCE_EXHAUSTED - The provided buffer was not large enough to store
   // the next available entry, which was discarded.
   Result<ConstByteSpan> PeekOrPopEntry(Drain& drain,
-                                       ByteSpan buffer,
+                                       ByteSpan buffer
+                                       PW_ATTRIBUTE_LIFETIME_BOUND,
                                        Request request,
                                        uint32_t& drain_drop_count_out,
                                        uint32_t& ingress_drop_count_out,

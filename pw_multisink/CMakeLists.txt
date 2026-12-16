@@ -35,6 +35,7 @@ pw_add_library(pw_multisink STATIC
     pw_containers
     pw_function
     pw_multisink.config
+    pw_preprocessor
     pw_result
     pw_ring_buffer
     pw_status
@@ -100,6 +101,20 @@ pw_add_test(pw_multisink.multisink_test
     pw_multisink
     pw_span
     pw_status
+  GROUPS
+    modules
+    pw_multisink
+)
+
+pw_add_test(pw_multisink.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_bytes
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_multisink
+    pw_preprocessor
+    pw_result
   GROUPS
     modules
     pw_multisink

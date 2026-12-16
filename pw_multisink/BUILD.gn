@@ -50,6 +50,7 @@ pw_source_set("pw_multisink") {
     dir_pw_bytes,
     dir_pw_containers,
     dir_pw_function,
+    dir_pw_preprocessor,
     dir_pw_result,
     dir_pw_ring_buffer,
     dir_pw_status,
@@ -112,6 +113,17 @@ pw_test("multisink_test") {
   ]
 }
 
+pw_test("lifetime_test") {
+  sources = [ "lifetime_test.cc" ]
+  deps = [
+    ":pw_multisink",
+    dir_pw_bytes,
+    dir_pw_preprocessor,
+    dir_pw_result,
+  ]
+  negative_compilation_tests = true
+}
+
 pw_source_set("stl_test_thread") {
   sources = [ "stl_test_thread.cc" ]
   deps = [
@@ -131,6 +143,7 @@ pw_test("stl_multisink_threaded_test") {
 
 pw_test_group("tests") {
   tests = [
+    ":lifetime_test",
     ":multisink_test",
     ":stl_multisink_threaded_test",
   ]
