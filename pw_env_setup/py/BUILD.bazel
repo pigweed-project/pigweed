@@ -171,7 +171,6 @@ pw_py_library(
         "pw_env_setup/cipd_setup/pigweed.json",
         "pw_env_setup/cipd_setup/probe_rs.json",
         "pw_env_setup/cipd_setup/python.json",
-        "pw_env_setup/cipd_setup/python310.json",
         "pw_env_setup/cipd_setup/python311.json",
         "pw_env_setup/cipd_setup/python313.json",
         "pw_env_setup/cipd_setup/python314.json",

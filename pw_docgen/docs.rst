@@ -259,7 +259,7 @@ To step through your Pigweed extension code with
       breakpoint()
 
 #. Build ``python.install`` to install the code change into the bootstrap venv
-   (``environment/pigweed-venv/lib/python3.8/site-packages/pw_docgen``):
+   (``environment/pigweed-venv/lib/python3.11/site-packages/pw_docgen``):
 
    .. code-block::
 

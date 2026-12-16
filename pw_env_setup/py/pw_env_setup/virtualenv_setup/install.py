@@ -387,7 +387,7 @@ def _flatten(*items):
 
 def _python_version(python_path: str):
     """Returns the version (major, minor, rev) of the `python_path` binary."""
-    # Prints values like "3.10.0"
+    # Prints values like "3.11.0"
     command = (
         python_path,
         '-c',
