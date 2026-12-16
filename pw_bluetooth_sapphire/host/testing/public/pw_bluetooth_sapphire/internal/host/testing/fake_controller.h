@@ -296,6 +296,8 @@ class FakeController final : public ControllerTestDoubleBase,
     packet_filter_state_.max_filters = settings_.max_apcf_filters;
   }
 
+  const Settings& settings() const { return settings_; }
+
   // Always respond to the given command |opcode| with an Command Status event
   // specifying |status|.
   void SetDefaultCommandStatus(hci_spec::OpCode opcode,

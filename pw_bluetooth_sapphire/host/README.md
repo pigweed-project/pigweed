@@ -59,6 +59,7 @@ adapter:
         acl_data_channel:
             bredr:
                 num_sent_packets
+                recent_flush_events
             le:
                 num_sent_packets
                 independent_from_bredr

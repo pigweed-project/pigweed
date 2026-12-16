@@ -15,6 +15,7 @@
 #include "pw_bluetooth_sapphire/internal/host/transport/acl_data_channel.h"
 
 #include <gmock/gmock.h>
+#include <pw_bluetooth/hci_common.emb.h>
 
 #include <unordered_map>
 
@@ -195,16 +196,219 @@ TEST_F(AclDataChannelTest, InspectHierarchyContainsOutboundQueueState) {
   using namespace ::inspect::testing;
   auto bredr_matcher =
       NodeMatches(AllOf(NameMatches("bredr"),
-                        PropertyList(ElementsAre(UintIs(
-                            "num_sent_packets", kBufferMaxNumPackets)))));
+                        PropertyList(UnorderedElementsAre(
+                            UintIs("num_sent_packets", kBufferMaxNumPackets),
+                            UintIs("recent_flush_events", 0)))));
 
   auto le_matcher =
       NodeMatches(AllOf(NameMatches("le"),
                         PropertyList(UnorderedElementsAre(
                             UintIs("num_sent_packets", kBufferMaxNumPackets),
                             BoolIs("independent_from_bredr", true)))));
+
+  EXPECT_THAT(
+      inspect::ReadFromVmo(inspector.DuplicateVmo()).value(),
+      ChildrenMatch(ElementsAre(AllOf(
+          NodeMatches(NameMatches(kNodeName)),
+          ChildrenMatch(UnorderedElementsAre(bredr_matcher, le_matcher))))));
+}
+
+void ExpectBrEdrInspectCounts(inspect::Inspector& inspector,
+                              const std::string& node_name,
+                              uint64_t expected_sent_packets,
+                              uint64_t expected_recent_flush_events) {
+  using namespace ::inspect::testing;
+  auto bredr_matcher = NodeMatches(
+      AllOf(NameMatches("bredr"),
+            PropertyList(UnorderedElementsAre(
+                UintIs("num_sent_packets", expected_sent_packets),
+                UintIs("recent_flush_events", expected_recent_flush_events)))));
+  auto adc_matcher = AllOf(NodeMatches(NameMatches(node_name)),
+                           ChildrenMatch(Contains(bredr_matcher)));
+  EXPECT_THAT(inspect::ReadFromVmo(inspector.DuplicateVmo()).value(),
+              ChildrenMatch(ElementsAre(adc_matcher)));
+}
+
+TEST_F(AclDataChannelTest, FlushOccurredIncrementsAndExpiresInspectProperty) {
+  InitializeACLDataChannel(DataBufferInfo(kMaxMtu, kBufferMaxNumPackets),
+                           DataBufferInfo());
+
+  inspect::Inspector inspector;
+  const std::string kNodeName = "adc_node_name";
+  acl_data_channel()->AttachInspect(inspector.GetRoot(), kNodeName);
+
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 0);
+
+  test_device()->SendCommandChannelPacket(
+      bt::testing::FlushOccurredEventPacket(kConnectionHandle0));
+  RunUntilIdle();
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 1);
+
+  RunFor(AclDataChannel::kInspectRecentFlushEventsExpiryDuration);
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 0);
 }
 #endif  // NINSPECT
+
+TEST_F(AclDataChannelTest,
+       FlushOccurredAccumulatesWithoutAffectingFlowControl) {
+  InitializeACLDataChannel(DataBufferInfo(kMaxMtu, kBufferMaxNumPackets),
+                           DataBufferInfo());
+
+#ifndef NINSPECT
+  inspect::Inspector inspector;
+  const std::string kNodeName = "adc_node_name";
+  acl_data_channel()->AttachInspect(inspector.GetRoot(), kNodeName);
+#endif  // NINSPECT
+
+  FakeAclConnection connection_0(
+      acl_data_channel(), kConnectionHandle0, bt::LinkType::kACL);
+  acl_data_channel()->RegisterConnection(connection_0.GetWeakPtr());
+
+  FillControllerBufferThenQueuePacket(connection_0);
+  EXPECT_EQ(connection_0.queued_packets().size(), 1u);
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, kBufferMaxNumPackets, 0);
+#endif  // NINSPECT
+
+  test_device()->SendCommandChannelPacket(
+      bt::testing::FlushOccurredEventPacket(kConnectionHandle0));
+  RunUntilIdle();
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, kBufferMaxNumPackets, 1);
+#endif  // NINSPECT
+  EXPECT_EQ(connection_0.queued_packets().size(), 1u);
+
+  RunFor(AclDataChannel::kInspectRecentFlushEventsMinResolution);
+  test_device()->SendCommandChannelPacket(
+      bt::testing::FlushOccurredEventPacket(kConnectionHandle0));
+  RunUntilIdle();
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, kBufferMaxNumPackets, 2);
+#endif  // NINSPECT
+  EXPECT_EQ(connection_0.queued_packets().size(), 1u);
+
+  // Flushing must not decrement pending packet counts; the queued packet is
+  // only sent after HCI_Number_Of_Completed_Packets frees buffer slots.
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      StaticByteBuffer(LowerBits(kConnectionHandle0),
+                       UpperBits(kConnectionHandle0),
+                       0x01,
+                       0x00,
+                       static_cast<uint8_t>(kBufferMaxNumPackets)));
+  test_device()->SendCommandChannelPacket(
+      bt::testing::NumberOfCompletedPacketsPacket(kConnectionHandle0,
+                                                  kBufferMaxNumPackets));
+  RunUntilIdle();
+  EXPECT_EQ(connection_0.queued_packets().size(), 0u);
+  EXPECT_TRUE(test_device()->AllExpectedDataPacketsSent());
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 1, 2);
+#endif  // NINSPECT
+
+  test_device()->SendCommandChannelPacket(
+      bt::testing::NumberOfCompletedPacketsPacket(kConnectionHandle0, 1));
+  RunUntilIdle();
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 2);
+#endif  // NINSPECT
+
+  RunFor(AclDataChannel::kInspectRecentFlushEventsExpiryDuration -
+         AclDataChannel::kInspectRecentFlushEventsMinResolution);
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 1);
+#endif  // NINSPECT
+
+  RunFor(AclDataChannel::kInspectRecentFlushEventsMinResolution);
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 0);
+#endif  // NINSPECT
+}
+
+TEST_F(AclDataChannelTest, FlushOccurredCountsAllEventsAcrossLogInterval) {
+  InitializeACLDataChannel(DataBufferInfo(kMaxMtu, kBufferMaxNumPackets),
+                           DataBufferInfo());
+
+#ifndef NINSPECT
+  inspect::Inspector inspector;
+  const std::string kNodeName = "adc_node_name";
+  acl_data_channel()->AttachInspect(inspector.GetRoot(), kNodeName);
+#endif  // NINSPECT
+
+  // First event starts the WARN-log rate-limit window.
+  test_device()->SendCommandChannelPacket(
+      bt::testing::FlushOccurredEventPacket(kConnectionHandle0));
+  RunUntilIdle();
+
+  // Subsequent events within kFlushOccurredWarnLogInterval still count toward
+  // Inspect even while WARN logging is rate-limited.
+  test_device()->SendCommandChannelPacket(
+      bt::testing::FlushOccurredEventPacket(kConnectionHandle0));
+  RunUntilIdle();
+
+  RunFor(AclDataChannel::kFlushOccurredWarnLogInterval / 2);
+  test_device()->SendCommandChannelPacket(
+      bt::testing::FlushOccurredEventPacket(kConnectionHandle0));
+  RunUntilIdle();
+
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 3);
+#endif  // NINSPECT
+
+  // Events after kFlushOccurredWarnLogInterval continue to count toward
+  // Inspect.
+  RunFor(AclDataChannel::kFlushOccurredWarnLogInterval -
+         AclDataChannel::kFlushOccurredWarnLogInterval / 2);
+  test_device()->SendCommandChannelPacket(
+      bt::testing::FlushOccurredEventPacket(kConnectionHandle0));
+  RunUntilIdle();
+
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 4);
+#endif  // NINSPECT
+}
+
+TEST_F(AclDataChannelTest, FlushOccurredIgnoresMalformedEvents) {
+  InitializeACLDataChannel(DataBufferInfo(kMaxMtu, kBufferMaxNumPackets),
+                           DataBufferInfo());
+
+#ifndef NINSPECT
+  inspect::Inspector inspector;
+  const std::string kNodeName = "adc_node_name";
+  acl_data_channel()->AttachInspect(inspector.GetRoot(), kNodeName);
+#endif  // NINSPECT
+
+  // Truncated HCI_Flush_Occurred event (missing second byte of handle).
+  const StaticByteBuffer kTruncatedEvent(
+      static_cast<uint8_t>(pw::bluetooth::emboss::EventCode::FLUSH_OCCURRED),
+      0x01,
+      0x00);
+  test_device()->SendCommandChannelPacket(kTruncatedEvent);
+  RunUntilIdle();
+
+  // Invalid connection_handle (> 0x0EFF).
+  const StaticByteBuffer kInvalidHandleEvent(
+      static_cast<uint8_t>(pw::bluetooth::emboss::EventCode::FLUSH_OCCURRED),
+      0x02,
+      0x00,
+      0x0F);
+  test_device()->SendCommandChannelPacket(kInvalidHandleEvent);
+  RunUntilIdle();
+
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 0);
+#endif  // NINSPECT
+
+  // Verify the handler remains active and processes subsequent valid events.
+  test_device()->SendCommandChannelPacket(
+      bt::testing::FlushOccurredEventPacket(kConnectionHandle0));
+  RunUntilIdle();
+
+#ifndef NINSPECT
+  ExpectBrEdrInspectCounts(inspector, kNodeName, 0, 1);
+#endif  // NINSPECT
+}
 
 class AclPriorityTest
     : public AclDataChannelTest,

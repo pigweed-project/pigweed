@@ -379,6 +379,18 @@ TEST_F(AdapterTest, InitializeSuccess) {
   EXPECT_FALSE(transport_closed_called());
 }
 
+TEST_F(AdapterTest, SetEventMaskIncludesFlushOccurredEvent) {
+  FakeController::Settings settings;
+  settings.ApplyDualModeDefaults();
+  test_device()->set_settings(settings);
+
+  ASSERT_TRUE(EnsureInitialized());
+  EXPECT_NE(
+      0u,
+      test_device()->settings().event_mask &
+          static_cast<uint64_t>(hci_spec::EventMask::kFlushOccurredEvent));
+}
+
 TEST_F(AdapterTest, InitializeFailureHCICommandError) {
   bool success;
   int init_cb_count = 0;

@@ -15,6 +15,7 @@
 #pragma once
 #include <lib/fit/function.h>
 
+#include <chrono>
 #include <unordered_map>
 
 #include "pw_async/dispatcher.h"
@@ -117,6 +118,22 @@ class AclDataChannel {
 
   // Attach inspect node as a child node of |parent|.
   static constexpr const char* const kInspectNodeName = "acl_data_channel";
+
+  // Duration after which flush event counts are removed from Inspect.
+  static constexpr pw::chrono::SystemClock::duration
+      kInspectRecentFlushEventsExpiryDuration = std::chrono::minutes(10);
+
+  // Minimum time resolution between batched flush event updates in Inspect.
+  // A 10-second bucket over the 10-minute expiry window provides sufficient
+  // granularity for diagnostic reporting while bounding queued expiry entries.
+  static constexpr pw::chrono::SystemClock::duration
+      kInspectRecentFlushEventsMinResolution = std::chrono::seconds(10);
+
+  // Minimum interval between WARN-level HCI_Flush_Occurred logs. Events
+  // arriving within this window are logged at DEBUG to avoid syslog flooding.
+  static constexpr pw::chrono::SystemClock::duration
+      kFlushOccurredWarnLogInterval = std::chrono::seconds(10);
+
   virtual void AttachInspect(inspect::Node& parent,
                              const std::string& name) = 0;
 

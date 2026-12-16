@@ -272,6 +272,15 @@ DynamicByteBuffer EnhancedSetupSynchronousConnectionPacket(
   return DynamicByteBuffer(packet.data());
 }
 
+DynamicByteBuffer FlushOccurredEventPacket(hci_spec::ConnectionHandle conn) {
+  return DynamicByteBuffer(StaticByteBuffer(
+      static_cast<uint8_t>(pw::bluetooth::emboss::EventCode::FLUSH_OCCURRED),
+      0x02,             // parameter_total_size (2 bytes)
+      LowerBits(conn),  // Connection_Handle
+      UpperBits(conn)   // Connection_Handle
+      ));
+}
+
 DynamicByteBuffer InquiryCommandPacket(uint16_t inquiry_length) {
   return DynamicByteBuffer(StaticByteBuffer(
       LowerBits(hci_spec::kInquiry),

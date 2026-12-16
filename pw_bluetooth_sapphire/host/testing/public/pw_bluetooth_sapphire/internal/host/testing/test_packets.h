@@ -102,6 +102,8 @@ DynamicByteBuffer EnhancedSetupSynchronousConnectionPacket(
     bt::StaticPacket<
         pw::bluetooth::emboss::SynchronousConnectionParametersWriter> params);
 
+DynamicByteBuffer FlushOccurredEventPacket(hci_spec::ConnectionHandle conn);
+
 DynamicByteBuffer InquiryCommandPacket(
     uint16_t inquiry_length = gap::kInquiryLengthDefault);
 

@@ -16,15 +16,20 @@
 
 #include <pw_assert/check.h>
 #include <pw_bluetooth/hci_commands.emb.h>
+#include <pw_bluetooth/hci_common.emb.h>
 #include <pw_bluetooth/hci_data.emb.h>
+#include <pw_bluetooth/hci_events.emb.h>
 #include <pw_bytes/endian.h>
 
 #include <iterator>
+#include <optional>
 
 #include "lib/fit/function.h"
 #include "pw_bluetooth/vendor.h"
 #include "pw_bluetooth_sapphire/internal/host/common/inspectable.h"
 #include "pw_bluetooth_sapphire/internal/host/common/log.h"
+#include "pw_bluetooth_sapphire/internal/host/common/rate_limiter.h"
+#include "pw_bluetooth_sapphire/internal/host/common/windowed_inspect_numeric_property.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/util.h"
 #include "pw_bluetooth_sapphire/internal/host/transport/acl_data_packet.h"
 #include "pw_bluetooth_sapphire/internal/host/transport/link_type.h"
@@ -121,6 +126,10 @@ class AclDataChannelImpl final : public AclDataChannel {
   CommandChannel::EventCallbackResult DataBufferOverflowCallback(
       const EventPacket& event);
 
+  // Handler for HCI_Flush_Occurred event.
+  CommandChannel::EventCallbackResult FlushOccurredCallback(
+      const EventPacket& event);
+
   void ResetRoundRobinIterators();
 
   // Links this node to the inspect tree. Initialized as needed by
@@ -148,6 +157,9 @@ class AclDataChannelImpl final : public AclDataChannel {
   // The event handler ID for the Data Buffer Overflow event.
   CommandChannel::EventHandlerId data_buffer_overflow_event_handler_id_ = 0;
 
+  // The event handler ID for the Flush Occurred event.
+  CommandChannel::EventHandlerId flush_occurred_event_handler_id_ = 0;
+
   // The current handler for incoming data.
   ACLPacketHandler rx_callback_;
 
@@ -166,6 +178,9 @@ class AclDataChannelImpl final : public AclDataChannel {
   // one buffer for LE and BR/EDR.
   UintInspectable<size_t> num_pending_bredr_packets_;
   UintInspectable<size_t> num_pending_le_packets_;
+  WindowedInspectUintProperty recent_flush_events_;
+  size_t total_flush_events_ = 0;
+  RateLimiter flush_warn_log_rate_limiter_;
 
   // Stores per-connection information of unacknowledged packets sent to the
   // controller. Entries are updated/removed on the HCI Number Of Completed
@@ -219,6 +234,10 @@ AclDataChannelImpl::AclDataChannelImpl(
       dispatcher_(dispatcher),
       bredr_buffer_info_(bredr_buffer_info),
       le_buffer_info_(le_buffer_info),
+      recent_flush_events_(dispatcher_,
+                           kInspectRecentFlushEventsExpiryDuration,
+                           kInspectRecentFlushEventsMinResolution),
+      flush_warn_log_rate_limiter_(dispatcher_, kFlushOccurredWarnLogInterval),
       wake_lease_provider_(wake_lease_provider) {
   PW_DCHECK(transport_);
   PW_CHECK(hci_);
@@ -239,6 +258,13 @@ AclDataChannelImpl::AclDataChannelImpl(
               this));
   PW_DCHECK(data_buffer_overflow_event_handler_id_);
 
+  flush_occurred_event_handler_id_ =
+      transport_->command_channel()->AddEventHandler(
+          static_cast<hci_spec::EventCode>(
+              pw::bluetooth::emboss::EventCode::FLUSH_OCCURRED),
+          fit::bind_member<&AclDataChannelImpl::FlushOccurredCallback>(this));
+  PW_DCHECK(flush_occurred_event_handler_id_);
+
   bt_log(DEBUG, "hci", "AclDataChannel initialized");
 }
 
@@ -249,6 +275,8 @@ AclDataChannelImpl::~AclDataChannelImpl() {
       num_completed_packets_event_handler_id_);
   transport_->command_channel()->RemoveEventHandler(
       data_buffer_overflow_event_handler_id_);
+  transport_->command_channel()->RemoveEventHandler(
+      flush_occurred_event_handler_id_);
 
   hci_->SetReceiveAclFunction(nullptr);
 }
@@ -396,6 +424,7 @@ void AclDataChannelImpl::AttachInspect(inspect::Node& parent,
 
   bredr_subnode_ = node_.CreateChild("bredr");
   num_pending_bredr_packets_.AttachInspect(bredr_subnode_, "num_sent_packets");
+  recent_flush_events_.AttachInspect(bredr_subnode_, "recent_flush_events");
 
   le_subnode_ = node_.CreateChild("le");
   num_pending_le_packets_.AttachInspect(le_subnode_, "num_sent_packets");
@@ -732,6 +761,49 @@ AclDataChannelImpl::DataBufferOverflowCallback(const EventPacket& event) {
   PW_CRASH("controller data buffer overflow event received (link type: %s)",
            hci_spec::LinkTypeToString(params.ll_type().Read()));
 
+  return CommandChannel::EventCallbackResult::kContinue;
+}
+
+CommandChannel::EventCallbackResult AclDataChannelImpl::FlushOccurredCallback(
+    const EventPacket& event) {
+  auto view =
+      event.unchecked_view<pw::bluetooth::emboss::FlushOccurredEventView>();
+  if (!view.Ok()) {
+    bt_log(
+        ERROR, "hci", "Malformed HCI_Flush_Occurred event received, ignoring");
+    return CommandChannel::EventCallbackResult::kContinue;
+  }
+  PW_CHECK(view.header().event_code().Read() ==
+           pw::bluetooth::emboss::EventCode::FLUSH_OCCURRED);
+
+  const hci_spec::ConnectionHandle handle = view.connection_handle().Read();
+  // Rate-limit WARN logs to at most once per kFlushOccurredWarnLogInterval to
+  // avoid syslog flooding during sustained RF fades while still surfacing
+  // isolated automatic flush drops.
+  total_flush_events_++;
+  if (const std::optional<size_t> suppressed =
+          flush_warn_log_rate_limiter_.TryAcquire();
+      suppressed.has_value()) {
+    bt_log(WARN,
+           "hci",
+           "ACL data flushed due to automatic flush timeout "
+           "(handle: %#.4x, total_flush_events: %zu, suppressed: %zu)",
+           handle,
+           total_flush_events_,
+           *suppressed);
+  } else {
+    bt_log(DEBUG,
+           "hci",
+           "ACL data flushed due to automatic flush timeout "
+           "(handle: %#.4x, total_flush_events: %zu)",
+           handle,
+           total_flush_events_);
+  }
+  recent_flush_events_.Add(1);
+
+  // Per Core Spec v7.0, Vol 4, Part E, Sec 4.1 and Sec 7.7.19, flushed packets
+  // are still accounted for by HCI_Number_Of_Completed_Packets, so do not
+  // decrement pending_links_ or num_pending_bredr_packets_ here.
   return CommandChannel::EventCallbackResult::kContinue;
 }
 

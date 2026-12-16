@@ -49,6 +49,7 @@ cc_library(
         "//pw_async:fake_dispatcher_fixture",
         "//pw_async:heap_dispatcher",
         "//pw_bluetooth",
+        "//pw_bluetooth:emboss_hci_common",
         "//pw_bluetooth_sapphire:config",
         "//pw_bluetooth_sapphire:fake_lease_provider",
         "//pw_bluetooth_sapphire:wake_alarm",

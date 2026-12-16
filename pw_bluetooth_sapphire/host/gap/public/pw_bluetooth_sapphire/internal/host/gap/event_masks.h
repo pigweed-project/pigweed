@@ -38,6 +38,7 @@ constexpr uint64_t BuildEventMask() {
   ENABLE_EVT(kEncryptionChangeEvent);
   ENABLE_EVT(kEncryptionKeyRefreshCompleteEvent);
   ENABLE_EVT(kExtendedInquiryResultEvent);
+  ENABLE_EVT(kFlushOccurredEvent);
   ENABLE_EVT(kHardwareErrorEvent);
   ENABLE_EVT(kInquiryCompleteEvent);
   ENABLE_EVT(kInquiryResultEvent);
