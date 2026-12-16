@@ -40,6 +40,7 @@ pw_source_set("pw_stream") {
     dir_pw_assert,
     dir_pw_bytes,
     dir_pw_polyfill,
+    dir_pw_preprocessor,
     dir_pw_result,
     dir_pw_span,
     dir_pw_status,
@@ -87,6 +88,7 @@ pw_source_set("interval_reader") {
   public_deps = [
     ":pw_stream",
     dir_pw_assert,
+    dir_pw_preprocessor,
     dir_pw_status,
   ]
   public = [ "public/pw_stream/interval_reader.h" ]
@@ -97,6 +99,7 @@ pw_source_set("limited_stream") {
   public_configs = [ ":public_include_path" ]
   public_deps = [
     ":pw_stream",
+    dir_pw_preprocessor,
     dir_pw_status,
   ]
   public = [ "public/pw_stream/limited_stream.h" ]
@@ -105,6 +108,7 @@ pw_source_set("limited_stream") {
 pw_test_group("tests") {
   tests = [
     ":interval_reader_test",
+    ":lifetime_test",
     ":memory_stream_test",
     ":null_stream_test",
     ":seek_test",
@@ -179,4 +183,17 @@ pw_test("interval_reader_test") {
 pw_test("socket_stream_test") {
   sources = [ "socket_stream_test.cc" ]
   deps = [ ":socket_stream" ]
+}
+
+pw_test("lifetime_test") {
+  sources = [ "lifetime_test.cc" ]
+  deps = [
+    ":interval_reader",
+    ":limited_stream",
+    ":pw_stream",
+    dir_pw_bytes,
+    dir_pw_preprocessor,
+    dir_pw_span,
+  ]
+  negative_compilation_tests = true
 }

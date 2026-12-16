@@ -17,6 +17,7 @@
 #include <cstddef>
 
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_result/result.h"
 #include "pw_span/span.h"
 #include "pw_stream/seek.h"
@@ -33,7 +34,7 @@ namespace pw::stream {
 ///
 /// `MemoryWriter` can be accessed like a standard C++ container. The
 /// contents grow as data is written.
-class MemoryWriter : public SeekableWriter {
+class PW_ATTRIBUTE_VIEW MemoryWriter : public SeekableWriter {
  public:
   using difference_type = ptrdiff_t;
   using reference = const std::byte&;
@@ -43,14 +44,16 @@ class MemoryWriter : public SeekableWriter {
   using iterator = const std::byte*;
   using const_iterator = const std::byte*;
 
-  constexpr MemoryWriter(ByteSpan dest) : dest_(dest) {}
+  constexpr MemoryWriter(ByteSpan dest PW_ATTRIBUTE_LIFETIME_BOUND)
+      : dest_(dest) {}
 
   // Construct writer with prepopulated data in the buffer. The number of
   // pre-written bytes is provided as `bytes_written`.
   //
   // Precondition: The number of pre-written bytes must not be greater than the
   // size of the provided buffer.
-  constexpr MemoryWriter(ByteSpan dest, size_t bytes_written)
+  constexpr MemoryWriter(ByteSpan dest PW_ATTRIBUTE_LIFETIME_BOUND,
+                         size_t bytes_written)
       : dest_(dest), position_(bytes_written) {
     PW_ASSERT(position_ <= dest.size_bytes());
   }
@@ -96,7 +99,7 @@ class MemoryWriter : public SeekableWriter {
 };
 
 template <size_t kSizeBytes>
-class MemoryWriterBuffer final : public MemoryWriter {
+class PW_ATTRIBUTE_OWNER MemoryWriterBuffer final : public MemoryWriter {
  public:
   constexpr MemoryWriterBuffer() : MemoryWriter(buffer_) {}
 
@@ -112,15 +115,36 @@ class MemoryWriterBuffer final : public MemoryWriter {
   /// The buffer could be copied, but this is usually undesirable.
   MemoryWriterBuffer& operator=(MemoryWriter&&) = delete;
 
+  // Shadow inherited MemoryWriter accessors to bind returned spans, pointers,
+  // and references to MemoryWriterBuffer's inline storage. Note that calling
+  // inherited accessors through a MemoryWriter& base reference does not bind
+  // to the derived MemoryWriterBuffer.
+  ConstByteSpan WrittenData() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return MemoryWriter::WrittenData();
+  }
+  std::byte* data() PW_ATTRIBUTE_LIFETIME_BOUND { return MemoryWriter::data(); }
+  const std::byte* data() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return MemoryWriter::data();
+  }
+  const std::byte& operator[](size_t index) const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return MemoryWriter::operator[](index);
+  }
+  const std::byte* begin() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return MemoryWriter::begin();
+  }
+  const std::byte* end() const PW_ATTRIBUTE_LIFETIME_BOUND {
+    return MemoryWriter::end();
+  }
+
  private:
   std::array<std::byte, kSizeBytes> buffer_;
 };
 
 /// Implements the `pw::stream::Reader` interface by backing the data source
 /// with an **externally provided** memory buffer.
-class MemoryReader final : public SeekableReader {
+class PW_ATTRIBUTE_VIEW MemoryReader final : public SeekableReader {
  public:
-  constexpr MemoryReader(ConstByteSpan source)
+  constexpr MemoryReader(ConstByteSpan source PW_ATTRIBUTE_LIFETIME_BOUND)
       : source_(source), position_(0) {}
 
   size_t bytes_read() const { return position_; }

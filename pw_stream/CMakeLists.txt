@@ -29,6 +29,7 @@ pw_add_library(pw_stream STATIC
     pw_bytes
     pw_memory._sibling_cast
     pw_polyfill
+    pw_preprocessor
     pw_result
     pw_span
     pw_status
@@ -78,6 +79,7 @@ pw_add_library(pw_stream.interval_reader STATIC
     public
   PUBLIC_DEPS
     pw_assert
+    pw_preprocessor
     pw_status
     pw_stream
   SOURCES
@@ -90,6 +92,7 @@ pw_add_library(pw_stream.limited_stream INTERFACE
   PUBLIC_INCLUDES
     public
   PUBLIC_DEPS
+    pw_preprocessor
     pw_status
     pw_stream
 )
@@ -151,6 +154,22 @@ pw_add_test(pw_stream.interval_reader_test
     interval_reader_test.cc
   PRIVATE_DEPS
     pw_stream.interval_reader
+  GROUPS
+    modules
+    pw_stream
+)
+
+pw_add_test(pw_stream.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_bytes
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_preprocessor
+    pw_span
+    pw_stream
+    pw_stream.interval_reader
+    pw_stream.limited_stream
   GROUPS
     modules
     pw_stream

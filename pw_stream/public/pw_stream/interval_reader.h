@@ -21,6 +21,7 @@
 #include <string_view>
 
 #include "pw_assert/assert.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_status/status.h"
 #include "pw_stream/stream.h"
 
@@ -33,18 +34,20 @@ namespace pw::stream {
 // It seeks the source reader to its current read offset before reading. In
 // this way, multiple IntervalReaders can share the same source reader without
 // interfering with each other.
-class IntervalReader : public SeekableReader {
+class PW_ATTRIBUTE_VIEW IntervalReader : public SeekableReader {
  public:
   // A non-polymorphic, cursorless descriptor of a byte interval within a
   // SeekableReader. Unlike IntervalReader, View does not inherit from Stream
   // (avoiding a vptr and virtual destructor) until Open() constructs an
   // IntervalReader on demand.
-  struct View {
+  struct PW_ATTRIBUTE_VIEW View {
     constexpr View() = default;
 
     constexpr explicit View(Status err) : status(err) { PW_ASSERT(!err.ok()); }
 
-    constexpr View(SeekableReader& reader, size_t low, size_t high)
+    constexpr View(SeekableReader& reader PW_ATTRIBUTE_LIFETIME_BOUND,
+                   size_t low,
+                   size_t high)
         : source_reader(&reader), start(low), end(high), status(OkStatus()) {}
 
     IntervalReader Open() const;
@@ -73,7 +76,8 @@ class IntervalReader : public SeekableReader {
   // source_reader -- The source reader to read from.
   // start -- starting offset to read in `source_reader`
   // end -- ending offset in `source_reader`.
-  constexpr IntervalReader(SeekableReader& source_reader,
+  constexpr IntervalReader(SeekableReader& source_reader
+                           PW_ATTRIBUTE_LIFETIME_BOUND,
                            size_t start,
                            size_t end)
       : view_(source_reader, start, end), current_(start) {}
@@ -81,13 +85,13 @@ class IntervalReader : public SeekableReader {
   constexpr View view() const { return view_; }
 
   // Reset the read offset to the start of the interval
-  IntervalReader& Reset() {
+  IntervalReader& Reset() PW_ATTRIBUTE_LIFETIME_BOUND {
     current_ = view_.start;
     return *this;
   }
 
   // Move the read offset to the end of the interval;
-  IntervalReader& Exhaust() {
+  IntervalReader& Exhaust() PW_ATTRIBUTE_LIFETIME_BOUND {
     current_ = view_.end;
     return *this;
   }

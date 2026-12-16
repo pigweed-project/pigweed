@@ -40,6 +40,7 @@ cc_library(
         "//pw_bytes",
         "//pw_memory:sibling_cast",
         "//pw_polyfill",
+        "//pw_preprocessor",
         "//pw_result",
         "//pw_span",
         "//pw_status",
@@ -97,6 +98,7 @@ cc_library(
     deps = [
         ":pw_stream",
         "//pw_assert:assert",
+        "//pw_preprocessor",
         "//pw_status",
     ],
     implementation_deps = ["//pw_assert:check"],
@@ -108,6 +110,7 @@ cc_library(
     strip_include_prefix = "public",
     deps = [
         ":pw_stream",
+        "//pw_preprocessor",
         "//pw_status",
     ],
 )
@@ -191,6 +194,20 @@ pw_cc_test(
         ":socket_stream",
         "//pw_result",
         "//pw_status",
+    ],
+)
+
+pw_cc_test(
+    name = "lifetime_test",
+    srcs = ["lifetime_test.cc"],
+    has_nc_test = True,
+    deps = [
+        ":interval_reader",
+        ":limited_stream",
+        ":pw_stream",
+        "//pw_bytes",
+        "//pw_preprocessor",
+        "//pw_span",
     ],
 )
 

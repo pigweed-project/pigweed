@@ -13,6 +13,7 @@
 // the License.
 #pragma once
 
+#include "pw_preprocessor/compiler.h"
 #include "pw_status/try.h"
 #include "pw_stream/stream.h"
 
@@ -24,7 +25,7 @@ namespace pw::stream {
 ///
 /// Write attempts which would exceed the current limit will return
 /// `OUT_OF_RANGE`.
-class LimitedStreamWriter : public NonSeekableWriter {
+class PW_ATTRIBUTE_VIEW LimitedStreamWriter : public NonSeekableWriter {
  public:
   /// Constructs a `LimitedStreamWriter` which wraps another stream.
   ///
@@ -32,7 +33,8 @@ class LimitedStreamWriter : public NonSeekableWriter {
   ///
   /// @param[in]  limit   The maximum number of bytes which can be written.
   /// Defaults to `kUnlimited`.
-  LimitedStreamWriter(Writer& writer, size_t limit = kUnlimited)
+  LimitedStreamWriter(Writer& writer PW_ATTRIBUTE_LIFETIME_BOUND,
+                      size_t limit = kUnlimited)
       : writer_(writer), limit_(limit) {}
 
   /// Returns the current limit of this writer.
