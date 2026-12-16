@@ -204,6 +204,14 @@ filegroup(
     ],
 )
 
+cc_library(
+    name = "pico_config_extra_header",
+    hdrs = [
+        "config/pico_config_extra_headers.h",
+    ],
+    strip_include_prefix = "config",
+)
+
 # This is a duplication of the contents of pigweed_module_config.h since we
 # can't do a -include because copts do not propagate to dependencies.
 cc_library(

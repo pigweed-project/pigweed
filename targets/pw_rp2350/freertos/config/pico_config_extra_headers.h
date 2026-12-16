@@ -15,3 +15,8 @@
 
 #define PICO_DEFAULT_UART_TX_PIN 12
 #define PICO_DEFAULT_UART_RX_PIN 13
+
+#ifdef __clang__
+// pw_libcxx provides C++ allocation operators when building with Clang.
+#define PICO_CXX_DISABLE_ALLOCATION_OVERRIDES 1
+#endif

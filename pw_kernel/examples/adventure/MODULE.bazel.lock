@@ -141,11 +141,13 @@
     "https://bcr.bazel.build/modules/package_metadata/0.0.7/source.json": "50639625e937b56115012674c797cca7a05a96b4878c87d803c13dc2b31de8a0",
     "https://bcr.bazel.build/modules/pico-sdk/2.1.0/MODULE.bazel": "93dabc91a5b4736f5a5e299ccdc224cd1fb6b29fa667619cb8e985311bb469d5",
     "https://bcr.bazel.build/modules/pico-sdk/2.2.2-develop.bcr.20260420-79b38e95/MODULE.bazel": "58091ca25720315fe379c8ef60e3cf1f6216ea3e0c8a9abcd0db15145b109283",
-    "https://bcr.bazel.build/modules/pico-sdk/2.2.2-develop.bcr.20260420-79b38e95/source.json": "167d1d3e30c37e1fc76b65cdcbafa683a82fafe1b098b5c02ee0839de5e38c24",
+    "https://bcr.bazel.build/modules/pico-sdk/2.3.0/MODULE.bazel": "37c4334ff2d6ca5bc79bad7014d8de189c7a93c5b3b9adf30e1d3a0621e4efa7",
+    "https://bcr.bazel.build/modules/pico-sdk/2.3.1/MODULE.bazel": "81a6686580951226f6ea0d08bb47c6041f843e51df6f8f2bd14b00a41e943c4c",
+    "https://bcr.bazel.build/modules/pico-sdk/2.3.1/source.json": "fd732d389a62788d0fb23632d3695930c0be803ad6c5add8be46b378d303da6d",
     "https://bcr.bazel.build/modules/picotool/2.1.0/MODULE.bazel": "809dcf7795f3846ce29b4d676dabc664e57e935926ec5c147ffe02602a63a76f",
     "https://bcr.bazel.build/modules/picotool/2.2.0/MODULE.bazel": "885720d6e8e2b5c5f03aabe4a326904e2b44ba466f55ad0a9554b81a2e1d2e75",
-    "https://bcr.bazel.build/modules/picotool/2.2.1-develop.bcr.20260623-7ac0c2a/MODULE.bazel": "749279a9edb7cb9543715d1a8a88b2d28831339ff0d3d94d919f94f6e5d6ef87",
-    "https://bcr.bazel.build/modules/picotool/2.2.1-develop.bcr.20260623-7ac0c2a/source.json": "4c71f60f3c467d6f133332124828044507d6a479de2b86ad1ef4936ccfce1c78",
+    "https://bcr.bazel.build/modules/picotool/2.3.0/MODULE.bazel": "d6feb1c732f509351b38136260e7d588778215bcee6673e2ecbe0747f8078bce",
+    "https://bcr.bazel.build/modules/picotool/2.3.0/source.json": "b2f5febd7c6b237f8629113c55910b08aa818d4a26d75a9231c5cc066a282f6f",
     "https://bcr.bazel.build/modules/platforms/0.0.10/MODULE.bazel": "8cb8efaf200bdeb2150d93e162c40f388529a25852b332cec879373771e48ed5",
     "https://bcr.bazel.build/modules/platforms/0.0.11/MODULE.bazel": "0daefc49732e227caa8bfa834d65dc52e8cc18a2faf80df25e8caea151a9413f",
     "https://bcr.bazel.build/modules/platforms/0.0.4/MODULE.bazel": "9b328e31ee156f53f3c416a64f8491f7eb731742655a47c9eec4703a71644aee",
@@ -566,7 +568,7 @@
     "@@rules_libusb+//:extensions.bzl%libusb": {
       "general": {
         "bzlTransitiveDigest": "R5a3T9G2yoHw4hVO4VzUO16GufelFKQpYpctMqfdk7Q=",
-        "usagesDigest": "0chaxDBvSbBwgR4baXndxu2+n0gbhZAwgisgdhFYMvc=",
+        "usagesDigest": "TUXWPJwAihEYgnyFVNKxUrgj63Dcax2KuFhR39EoK18=",
         "recordedInputs": [
           "REPO_MAPPING:rules_libusb+,bazel_tools bazel_tools"
         ],
