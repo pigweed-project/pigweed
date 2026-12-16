@@ -95,6 +95,7 @@ pw_cc_test(
     has_nc_test = True,
     deps = [
         ":cast",
+        ":config",
         ":pw_span",
         "//pw_preprocessor",
     ],

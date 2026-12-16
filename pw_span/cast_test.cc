@@ -15,6 +15,7 @@
 #include "pw_span/cast.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include "pw_span/span.h"

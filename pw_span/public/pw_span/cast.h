@@ -13,6 +13,8 @@
 // the License.
 #pragma once
 
+#include <cstddef>
+
 #include "pw_bytes/alignment.h"
 #include "pw_preprocessor/compiler.h"
 #include "pw_span/internal/config.h"

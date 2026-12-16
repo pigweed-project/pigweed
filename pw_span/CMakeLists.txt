@@ -82,6 +82,7 @@ pw_add_test(pw_span.lifetime_test
     pw_preprocessor
     pw_span
     pw_span.cast
+    pw_span.private_config
   GROUPS
     modules
     pw_span

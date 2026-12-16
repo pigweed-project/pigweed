@@ -20,6 +20,7 @@
 #include "pw_compilation_testing/negative_compilation.h"
 #include "pw_preprocessor/compiler.h"
 #include "pw_span/cast.h"
+#include "pw_span/internal/config.h"
 #include "pw_span/span.h"
 #include "pw_unit_test/framework.h"
 

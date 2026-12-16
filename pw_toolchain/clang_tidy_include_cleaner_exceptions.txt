@@ -94,7 +94,6 @@ pw_rpc_transport/
 pw_sensor/
 pw_snapshot/
 pw_software_update/
-pw_span/
 pw_spi/
 pw_spi_linux/
 pw_status/
