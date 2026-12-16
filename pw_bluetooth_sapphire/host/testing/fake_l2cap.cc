@@ -217,6 +217,19 @@ void FakeL2cap::DeleteDynamicChannelByLocalId(hci_spec::ConnectionHandle conn,
   removed->set_closed();
 }
 
+void FakeL2cap::DeleteDynamicChannelsForConnection(
+    hci_spec::ConnectionHandle conn) {
+  auto channel_map = dynamic_channels_.find(conn);
+  if (channel_map == dynamic_channels_.end()) {
+    return;
+  }
+  auto conn_channels = std::move(channel_map->second);
+  dynamic_channels_.erase(channel_map);
+  for (auto& [local_cid, channel] : conn_channels) {
+    channel->set_closed();
+  }
+}
+
 void FakeL2cap::HandlePdu(hci_spec::ConnectionHandle conn,
                           const ByteBuffer& pdu) {
   if (pdu.size() < sizeof(l2cap::BasicHeader)) {

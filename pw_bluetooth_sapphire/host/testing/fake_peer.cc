@@ -110,8 +110,10 @@ void FakePeer::AddLink(hci_spec::ConnectionHandle handle) {
 void FakePeer::RemoveLink(hci_spec::ConnectionHandle handle) {
   PW_DCHECK(HasLink(handle));
   logical_links_.erase(handle);
-  if (logical_links_.empty())
+  if (logical_links_.empty()) {
     set_connected(false);
+  }
+  l2cap_.DeleteDynamicChannelsForConnection(handle);
 }
 
 bool FakePeer::HasLink(hci_spec::ConnectionHandle handle) const {
@@ -120,7 +122,12 @@ bool FakePeer::HasLink(hci_spec::ConnectionHandle handle) const {
 
 FakePeer::HandleSet FakePeer::Disconnect() {
   set_connected(false);
-  return std::move(logical_links_);
+  HandleSet links = std::move(logical_links_);
+  logical_links_.clear();
+  for (hci_spec::ConnectionHandle handle : links) {
+    l2cap_.DeleteDynamicChannelsForConnection(handle);
+  }
+  return links;
 }
 
 void FakePeer::OnRxL2CAP(hci_spec::ConnectionHandle conn,

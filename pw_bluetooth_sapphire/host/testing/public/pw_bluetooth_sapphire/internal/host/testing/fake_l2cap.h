@@ -169,6 +169,9 @@ class FakeL2cap final {
   void DeleteDynamicChannelByLocalId(hci_spec::ConnectionHandle conn,
                                      l2cap::ChannelId local_cid);
 
+  // Close, detach, and destroy all dynamic channels associated with |conn|.
+  void DeleteDynamicChannelsForConnection(hci_spec::ConnectionHandle conn);
+
   // Validates |pdu|'s BasicHeader and routes its Service Data Unit payload to
   // the handler registered for |conn| and the header's ChannelId. Drops
   // malformed packets whose size or BasicHeader::length is invalid, and

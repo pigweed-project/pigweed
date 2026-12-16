@@ -432,6 +432,57 @@ TEST_F(FakeL2capTest, DeleteDynamicChannelByLocalId) {
             fake_l2cap().FindAvailableDynamicChannelId(kConnectionHandle));
 }
 
+TEST_F(FakeL2capTest, DeleteDynamicChannelsForConnection) {
+  fake_l2cap().RegisterService(l2cap::kSDP, [](FakeDynamicChannel::WeakPtr) {});
+  ASSERT_TRUE(fake_l2cap().RegisterDynamicChannel(
+      kConnectionHandle, l2cap::kSDP, kLocalCid, kRemoteCid));
+  ASSERT_TRUE(fake_l2cap().RegisterDynamicChannel(
+      kConnectionHandle, l2cap::kSDP, kSecondLocalCid, kSecondRemoteCid));
+  ASSERT_TRUE(fake_l2cap().RegisterDynamicChannel(
+      kSecondConnectionHandle, l2cap::kSDP, kLocalCid, kRemoteCid));
+
+  auto ch1 =
+      fake_l2cap().FindDynamicChannelByLocalId(kConnectionHandle, kLocalCid);
+  auto ch2 = fake_l2cap().FindDynamicChannelByLocalId(kConnectionHandle,
+                                                      kSecondLocalCid);
+  auto other = fake_l2cap().FindDynamicChannelByLocalId(kSecondConnectionHandle,
+                                                        kLocalCid);
+  ASSERT_TRUE(ch1.is_alive());
+  ASSERT_TRUE(ch2.is_alive());
+  ASSERT_TRUE(other.is_alive());
+  ch1->set_opened();
+  ch2->set_opened();
+  other->set_opened();
+
+  size_t deleted_callbacks = 0;
+  ch1->set_channel_deleted_callback([&]() {
+    ++deleted_callbacks;
+    EXPECT_FALSE(ch1->opened());
+    EXPECT_FALSE(fake_l2cap()
+                     .FindDynamicChannelByLocalId(kConnectionHandle, kLocalCid)
+                     .is_alive());
+  });
+  ch2->set_channel_deleted_callback([&]() {
+    ++deleted_callbacks;
+    EXPECT_FALSE(ch2->opened());
+  });
+
+  // Deleting an unknown handle is a safe no-op.
+  fake_l2cap().DeleteDynamicChannelsForConnection(0x00FF);
+  EXPECT_EQ(0u, deleted_callbacks);
+
+  fake_l2cap().DeleteDynamicChannelsForConnection(kConnectionHandle);
+  EXPECT_EQ(2u, deleted_callbacks);
+  EXPECT_FALSE(ch1.is_alive());
+  EXPECT_FALSE(ch2.is_alive());
+  EXPECT_EQ(kLocalCid,
+            fake_l2cap().FindAvailableDynamicChannelId(kConnectionHandle));
+
+  // Channels on unrelated connections remain open.
+  EXPECT_TRUE(other.is_alive());
+  EXPECT_TRUE(other->opened());
+}
+
 TEST_F(FakeL2capTest, DefaultSendPacketOnCustomChannel) {
   hci_spec::ConnectionHandle sent_handle = 0;
   l2cap::ChannelId sent_cid = l2cap::kInvalidChannelId;
