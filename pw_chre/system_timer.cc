@@ -13,27 +13,75 @@
 // the License.
 #include "chre/platform/system_timer.h"
 
+#include <mutex>
+
 #include "chre/platform/log.h"
 #include "chre/util/time.h"
 
 namespace chre {
 
 void SystemTimerBase::OnExpired() {
-  SystemTimer* timer = static_cast<SystemTimer*>(this);
-  timer->mCallback(timer->mData);
+  SystemTimerCallback* callback = nullptr;
+  void* data = nullptr;
+
+  {
+    std::lock_guard lock(lock_);
+    if (destroying_ || !is_active_) {
+      return;
+    }
+    is_active_ = false;
+    callback_running_ = true;
+    SystemTimer* timer = static_cast<SystemTimer*>(this);
+    callback = timer->mCallback;
+    data = timer->mData;
+  }
+
+  if (callback != nullptr) {
+    callback(data);
+  }
+
+  {
+    std::lock_guard lock(lock_);
+    callback_running_ = false;
+    if (destroying_) {
+      callback_done_.release();
+    }
+  }
 }
 
 SystemTimer::SystemTimer() {}
 
 SystemTimer::~SystemTimer() {
-  if (!initialized_) {
-    return;
+  {
+    std::lock_guard lock(lock_);
+    destroying_ = true;
+    is_active_ = false;
+    initialized_ = false;
   }
-  cancel();
-  initialized_ = false;
+
+  if (timer_.has_value()) {
+    timer_->Cancel();
+  }
+
+  while (true) {
+    {
+      std::lock_guard lock(lock_);
+      if (!callback_running_) {
+        break;
+      }
+    }
+    callback_done_.acquire();
+  }
+
+  // Explicitly destroy timer_ while the derived SystemTimer is still alive.
+  // Relies on pw::chrono::SystemTimer::~SystemTimer()'s postcondition that any
+  // backend-dispatched ExpiryCallback completes before timer_.reset() returns
+  // and before SystemTimerBase members are destroyed.
+  timer_.reset();
 }
 
 bool SystemTimer::init() {
+  std::lock_guard lock(lock_);
   initialized_ = true;
   return initialized_;
 }
@@ -41,28 +89,52 @@ bool SystemTimer::init() {
 bool SystemTimer::set(SystemTimerCallback* callback,
                       void* data,
                       Nanoseconds delay) {
-  if (!initialized_) {
-    return false;
+  {
+    std::lock_guard lock(lock_);
+    if (!initialized_ || destroying_) {
+      return false;
+    }
   }
-  mCallback = callback;
-  mData = data;
+
+  timer_->Cancel();
+
+  {
+    std::lock_guard lock(lock_);
+    if (!initialized_ || destroying_) {
+      return false;
+    }
+    mCallback = callback;
+    mData = data;
+    is_active_ = true;
+  }
+
   pw::chrono::SystemClock::duration interval =
       std::chrono::duration_cast<pw::chrono::SystemClock::duration>(
           std::chrono::nanoseconds(delay.toRawNanoseconds()));
   const pw::chrono::SystemClock::time_point now =
       pw::chrono::SystemClock::now();
-  timer_.InvokeAt(now + interval);
+  timer_->InvokeAt(now + interval);
   return true;
 }
 
 bool SystemTimer::cancel() {
-  if (!initialized_) {
-    return false;
+  bool was_active = false;
+  {
+    std::lock_guard lock(lock_);
+    if (!initialized_ || destroying_) {
+      return false;
+    }
+    was_active = is_active_;
+    is_active_ = false;
   }
-  timer_.Cancel();
-  return true;
+
+  timer_->Cancel();
+  return was_active;
 }
 
-bool SystemTimer::isActive() { return is_active_; }
+bool SystemTimer::isActive() {
+  std::lock_guard lock(lock_);
+  return is_active_;
+}
 
 }  // namespace chre

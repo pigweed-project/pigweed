@@ -15,24 +15,35 @@
 #pragma once
 
 #include <cinttypes>
+#include <optional>
 
 #include "pw_chrono/system_timer.h"
+#include "pw_sync/interrupt_spin_lock.h"
+#include "pw_sync/thread_notification.h"
 
 namespace chre {
 
 class SystemTimerBase {
  public:
   SystemTimerBase()
-      : timer_([this](pw::chrono::SystemClock::time_point) {
+      : timer_(std::in_place, [this](pw::chrono::SystemClock::time_point) {
           this->OnExpired();
         }) {}
 
  protected:
   void OnExpired();
 
+  // CHRE serializes init(), set(), cancel(), and ~SystemTimer() externally
+  // (e.g. via TimerPool). lock_ and callback_done_ synchronize the concurrent
+  // timer expiry callback (OnExpired()) with destruction and re-entrant
+  // set()/cancel() calls from within the callback.
+  mutable pw::sync::InterruptSpinLock lock_;
+  pw::sync::ThreadNotification callback_done_;
   bool is_active_ = false;
   bool initialized_ = false;
-  pw::chrono::SystemTimer timer_;
+  bool callback_running_ = false;
+  bool destroying_ = false;
+  std::optional<pw::chrono::SystemTimer> timer_;
 };
 
 }  // namespace chre

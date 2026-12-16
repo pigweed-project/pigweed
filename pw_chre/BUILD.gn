@@ -66,10 +66,26 @@ pw_source_set("chre_backend_headers") {
   public_deps = [
     "$dir_pw_chrono:system_timer",
     "$dir_pw_log",
+    "$dir_pw_sync:interrupt_spin_lock",
     "$dir_pw_sync:mutex",
+    "$dir_pw_sync:thread_notification",
     "$dir_pw_sync:timed_thread_notification",
     "$pw_external_chre:chre_headers",
   ]
+}
+
+pw_source_set("system_timer") {
+  sources = [ "system_timer.cc" ]
+  public_deps = [
+    ":chre_backend_headers",
+    "$dir_pw_chrono:system_clock",
+    "$dir_pw_chrono:system_timer",
+    "$dir_pw_sync:interrupt_spin_lock",
+    "$dir_pw_sync:thread_notification",
+    "$pw_external_chre:chre_headers",
+  ]
+  configs = [ ":disable_warnings" ]
+  remove_configs = [ "$dir_pw_build:internal_strict_warnings" ]
 }
 
 pw_source_set("pw_chre_backend") {
@@ -84,7 +100,6 @@ pw_source_set("pw_chre_backend") {
     "platform_pal.cc",
     "power_control_manager.cc",
     "system_time.cc",
-    "system_timer.cc",
   ]
   deps = [
     ":chre_headers",
@@ -92,9 +107,12 @@ pw_source_set("pw_chre_backend") {
   ]
   public_deps = [
     ":chre_backend_headers",
+    ":system_timer",
     "$dir_pw_chrono:system_timer",
     "$dir_pw_log",
+    "$dir_pw_sync:interrupt_spin_lock",
     "$dir_pw_sync:mutex",
+    "$dir_pw_sync:thread_notification",
     "$dir_pw_sync:timed_thread_notification",
     "$pw_external_chre:chre_headers",
   ]
@@ -180,11 +198,13 @@ group("host_example") {
 }
 
 pw_test("device_link_test") {
-  enable_if =
-      pw_chre_MESSAGE_ROUTER_ENABLED && dir_pw_third_party_chre != "" &&
-      pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
-      pw_chrono_SYSTEM_TIMER_BACKEND != "" && pw_sync_MUTEX_BACKEND != "" &&
-      pw_sync_TIMED_THREAD_NOTIFICATION_BACKEND != ""
+  enable_if = pw_chre_MESSAGE_ROUTER_ENABLED && dir_pw_third_party_chre != "" &&
+              pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+              pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
+              pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
+              pw_sync_MUTEX_BACKEND != "" &&
+              pw_sync_THREAD_NOTIFICATION_BACKEND != "" &&
+              pw_sync_TIMED_THREAD_NOTIFICATION_BACKEND != ""
   sources = [ "device_link_test.cc" ]
   deps = [
     ":chre",
@@ -198,10 +218,28 @@ pw_test("device_link_test") {
   ]
 }
 
+pw_test("system_timer_test") {
+  enable_if =
+      dir_pw_third_party_chre != "" && pw_chrono_SYSTEM_CLOCK_BACKEND != "" &&
+      pw_chrono_SYSTEM_TIMER_BACKEND != "" &&
+      pw_sync_INTERRUPT_SPIN_LOCK_BACKEND != "" &&
+      pw_sync_MUTEX_BACKEND != "" &&
+      pw_sync_THREAD_NOTIFICATION_BACKEND != "" &&
+      pw_sync_TIMED_THREAD_NOTIFICATION_BACKEND != ""
+  sources = [ "system_timer_test.cc" ]
+  deps = [
+    ":system_timer",
+    "$dir_pw_sync:thread_notification",
+  ]
+  configs = [ ":disable_warnings" ]
+  remove_configs = [ "$dir_pw_build:internal_strict_warnings" ]
+}
+
 pw_test_group("tests") {
   enable_if = dir_pw_third_party_chre != ""
   tests = [
     ":device_link_test",
+    ":system_timer_test",
     "$pw_external_chre:unit_tests",
     "$pw_external_chre:integration_tests",
   ]

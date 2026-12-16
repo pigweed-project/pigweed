@@ -66,6 +66,7 @@ filegroup(
         "static_nanoapps.cc",
         "system_time.cc",
         "system_timer.cc",
+        "system_timer_test.cc",
     ],
 )
 
