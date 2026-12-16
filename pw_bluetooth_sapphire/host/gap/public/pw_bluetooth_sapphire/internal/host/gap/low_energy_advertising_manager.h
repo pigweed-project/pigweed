@@ -14,10 +14,18 @@
 
 #pragma once
 #include <lib/fit/function.h>
+#include <pw_async/dispatcher.h>
+#include <pw_chrono/system_clock.h>
+
+#include <string>
+#include <unordered_map>
 
 #include "pw_bluetooth_sapphire/internal/host/common/advertising_data.h"
 #include "pw_bluetooth_sapphire/internal/host/common/identifier.h"
+#include "pw_bluetooth_sapphire/internal/host/common/inspect.h"
+#include "pw_bluetooth_sapphire/internal/host/common/inspectable.h"
 #include "pw_bluetooth_sapphire/internal/host/common/log.h"
+#include "pw_bluetooth_sapphire/internal/host/common/metrics.h"
 #include "pw_bluetooth_sapphire/internal/host/common/weak_self.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/gap.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/constants.h"
@@ -81,8 +89,13 @@ enum class AdvertisingInterval {
 class LowEnergyAdvertisingManager final {
  public:
   LowEnergyAdvertisingManager(hci::LowEnergyAdvertiser* advertiser,
-                              hci::LocalAddressDelegate* local_addr_delegate);
+                              hci::LocalAddressDelegate* local_addr_delegate,
+                              pw::async::Dispatcher& dispatcher);
   ~LowEnergyAdvertisingManager() = default;
+
+  // Attach LowEnergyAdvertisingManager inspect node as a child node of |parent|
+  // with the name |name|.
+  void AttachInspect(inspect::Node& parent, std::string name);
 
   // Returns true if the controller is currently advertising.
   bool advertising() const { return advertiser_->IsAdvertising(); }
@@ -139,6 +152,22 @@ class LowEnergyAdvertisingManager final {
   void set_very_fast_adv_max_tx_power(int8_t power);
 
  private:
+  struct ActiveAdvertisement {
+    AdvertisementId id;
+    pw::chrono::SystemClock::time_point start_time;
+    AdvertisingInterval interval;
+    hci::LowEnergyAdvertiser::AdvertisingOptions options;
+    bool connectable;
+    DeviceAddress::Type address_type;
+    inspect::Node inspect_node;
+
+    void AttachInspect(inspect::Node& parent);
+  };
+
+  // Removes |id| from |active_advertisements_| and updates Inspect state.
+  // Returns true if |id| was present.
+  bool RemoveActiveAdvertisement(AdvertisementId id);
+
   // Used to communicate with the controller. |advertiser_| must outlive this
   // advertising manager.
   hci::LowEnergyAdvertiser* advertiser_;  // weak
@@ -146,6 +175,22 @@ class LowEnergyAdvertisingManager final {
   // Used to obtain the local device address for advertising. Must outlive this
   // advertising manager.
   hci::LocalAddressDelegate* local_addr_delegate_;  // weak
+
+  pw::async::Dispatcher& dispatcher_;
+
+  // Inspect state. |inspect_node_| and |advertisements_node_| must be declared
+  // before |active_advertisements_| so child nodes are destroyed before their
+  // parent nodes.
+  inspect::Node inspect_node_;
+  // Derived from |!active_advertisements_.empty()| (GAP's active
+  // advertisements), whereas |advertising()| queries the HCI advertiser's
+  // |IsAdvertising()|.
+  BoolInspectable<bool> advertising_{false};
+  UintMetricCounter failed_count_;
+  inspect::Node advertisements_node_;
+
+  std::unordered_map<AdvertisementId, ActiveAdvertisement>
+      active_advertisements_;
 
   hci::AdvertisingIntervalRange slow_interval_ = {
       kLEAdvertisingSlowIntervalMin, kLEAdvertisingSlowIntervalMax};

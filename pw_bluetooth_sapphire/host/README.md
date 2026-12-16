@@ -63,6 +63,23 @@ adapter:
             le:
                 num_sent_packets
                 independent_from_bredr
+    low_energy_advertising_manager:
+        advertising
+        failed_count
+        advertisements:
+            advertisement_0x0:
+                id
+                @time
+                interval
+                interval_min_ms
+                interval_max_ms
+                connectable
+                extended_pdu
+                anonymous
+                include_adv_tx_power_level
+                include_scan_rsp_tx_power_level
+                address_type
+                max_tx_power
     low_energy_discovery_manager:
         state
         paused

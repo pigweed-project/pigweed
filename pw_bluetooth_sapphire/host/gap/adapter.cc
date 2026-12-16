@@ -61,6 +61,8 @@ namespace bt::gap {
 namespace android_hci = hci_spec::vendor::android;
 namespace android_emb = pw::bluetooth::vendor::android_hci;
 
+static constexpr const char* kInspectLowEnergyAdvertisingManagerNodeName =
+    "low_energy_advertising_manager";
 static constexpr const char* kInspectLowEnergyDiscoveryManagerNodeName =
     "low_energy_discovery_manager";
 static constexpr const char* kInspectLowEnergyConnectionManagerNodeName =
@@ -1860,7 +1862,9 @@ void AdapterImpl::InitializeStep4() {
   gatt_->AttachInspect(adapter_node_, kGattNodeName);
 
   le_advertising_manager_ = std::make_unique<LowEnergyAdvertisingManager>(
-      hci_le_advertiser_.get(), le_address_manager_.get());
+      hci_le_advertiser_.get(), le_address_manager_.get(), dispatcher_);
+  le_advertising_manager_->AttachInspect(
+      adapter_node_, kInspectLowEnergyAdvertisingManagerNodeName);
   le_advertising_manager_->set_slow_advertising_interval(
       config_.le_slow_adv_interval_min, config_.le_slow_adv_interval_max);
   le_advertising_manager_->set_fast_advertising_interval(

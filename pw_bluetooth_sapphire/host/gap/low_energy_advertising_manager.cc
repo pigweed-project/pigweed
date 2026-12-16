@@ -16,10 +16,63 @@
 
 #include <pw_assert/check.h>
 
+#include <chrono>
+
 #include "pw_bluetooth_sapphire/internal/host/common/log.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/constants.h"
 
 namespace bt::gap {
+namespace {
+
+constexpr const char* kInspectAdvertisingPropertyName = "advertising";
+constexpr const char* kInspectFailedCountPropertyName = "failed_count";
+constexpr const char* kInspectAdvertisementsNodeName = "advertisements";
+constexpr const char* kInspectAdvertisementNodePrefix = "advertisement_";
+constexpr const char* kInspectIdPropertyName = "id";
+constexpr const char* kInspectTimePropertyName = "@time";
+constexpr const char* kInspectIntervalPropertyName = "interval";
+constexpr const char* kInspectIntervalMinMsPropertyName = "interval_min_ms";
+constexpr const char* kInspectIntervalMaxMsPropertyName = "interval_max_ms";
+constexpr const char* kInspectConnectablePropertyName = "connectable";
+constexpr const char* kInspectExtendedPduPropertyName = "extended_pdu";
+constexpr const char* kInspectAnonymousPropertyName = "anonymous";
+constexpr const char* kInspectIncludeAdvTxPowerLevelPropertyName =
+    "include_adv_tx_power_level";
+constexpr const char* kInspectIncludeScanRspTxPowerLevelPropertyName =
+    "include_scan_rsp_tx_power_level";
+constexpr const char* kInspectAddressTypePropertyName = "address_type";
+constexpr const char* kInspectMaxTxPowerPropertyName = "max_tx_power";
+
+// Core Spec v5.4, Vol 4, Part E, Sec 7.8.5 / 7.8.53: Time = N * 0.625 ms.
+constexpr double kAdvertisingIntervalToMs = 0.625;
+
+const char* AdvertisingIntervalToString(AdvertisingInterval interval) {
+  switch (interval) {
+    case AdvertisingInterval::FAST1:
+      return "FAST1";
+    case AdvertisingInterval::FAST2:
+      return "FAST2";
+    case AdvertisingInterval::SLOW:
+      return "SLOW";
+  }
+  return "UNKNOWN";
+}
+
+const char* AddressTypeToString(DeviceAddress::Type type) {
+  switch (type) {
+    case DeviceAddress::Type::kLEPublic:
+      return "public";
+    case DeviceAddress::Type::kLERandom:
+      return "random";
+    case DeviceAddress::Type::kLEAnonymous:
+      return "anonymous";
+    case DeviceAddress::Type::kBREDR:
+      return "bredr";
+  }
+  return "unknown";
+}
+
+}  // namespace
 
 AdvertisementInstance::AdvertisementInstance() : id_(kInvalidAdvertisementId) {}
 
@@ -53,14 +106,75 @@ void AdvertisementInstance::Reset() {
   id_ = kInvalidAdvertisementId;
 }
 
+void LowEnergyAdvertisingManager::ActiveAdvertisement::AttachInspect(
+    inspect::Node& parent) {
+  if (!parent) {
+    inspect_node = inspect::Node();
+    return;
+  }
+  inspect_node =
+      parent.CreateChild(parent.UniqueName(kInspectAdvertisementNodePrefix));
+  inspect_node.RecordString(kInspectIdPropertyName, id.ToString());
+  inspect_node.RecordInt(kInspectTimePropertyName,
+                         std::chrono::duration_cast<std::chrono::nanoseconds>(
+                             start_time.time_since_epoch())
+                             .count());
+  inspect_node.RecordString(kInspectIntervalPropertyName,
+                            AdvertisingIntervalToString(interval));
+  inspect_node.RecordDouble(
+      kInspectIntervalMinMsPropertyName,
+      static_cast<double>(options.interval.min()) * kAdvertisingIntervalToMs);
+  inspect_node.RecordDouble(
+      kInspectIntervalMaxMsPropertyName,
+      static_cast<double>(options.interval.max()) * kAdvertisingIntervalToMs);
+  inspect_node.RecordBool(kInspectConnectablePropertyName, connectable);
+  inspect_node.RecordBool(kInspectExtendedPduPropertyName,
+                          options.extended_pdu);
+  inspect_node.RecordBool(kInspectAnonymousPropertyName, options.anonymous);
+  inspect_node.RecordBool(kInspectIncludeAdvTxPowerLevelPropertyName,
+                          options.include_adv_tx_power_level);
+  inspect_node.RecordBool(kInspectIncludeScanRspTxPowerLevelPropertyName,
+                          options.include_scan_rsp_tx_power_level);
+  inspect_node.RecordString(kInspectAddressTypePropertyName,
+                            AddressTypeToString(address_type));
+  if (options.max_tx_power !=
+      hci_spec::kLEExtendedAdvertisingTxPowerNoPreference) {
+    inspect_node.RecordInt(kInspectMaxTxPowerPropertyName,
+                           options.max_tx_power);
+  }
+}
+
 LowEnergyAdvertisingManager::LowEnergyAdvertisingManager(
     hci::LowEnergyAdvertiser* advertiser,
-    hci::LocalAddressDelegate* local_addr_delegate)
+    hci::LocalAddressDelegate* local_addr_delegate,
+    pw::async::Dispatcher& dispatcher)
     : advertiser_(advertiser),
       local_addr_delegate_(local_addr_delegate),
+      dispatcher_(dispatcher),
       weak_self_(this) {
   PW_DCHECK(advertiser_);
   PW_DCHECK(local_addr_delegate_);
+}
+
+void LowEnergyAdvertisingManager::AttachInspect(inspect::Node& parent,
+                                                std::string name) {
+  inspect_node_ = parent.CreateChild(name);
+  advertising_.AttachInspect(inspect_node_, kInspectAdvertisingPropertyName);
+  failed_count_.AttachInspect(inspect_node_, kInspectFailedCountPropertyName);
+  advertisements_node_ =
+      inspect_node_.CreateChild(kInspectAdvertisementsNodeName);
+  for (auto& [_, active_adv] : active_advertisements_) {
+    active_adv.AttachInspect(advertisements_node_);
+  }
+}
+
+bool LowEnergyAdvertisingManager::RemoveActiveAdvertisement(
+    AdvertisementId id) {
+  if (active_advertisements_.erase(id) == 0u) {
+    return false;
+  }
+  advertising_.Set(!active_advertisements_.empty());
+  return true;
 }
 
 void LowEnergyAdvertisingManager::set_slow_advertising_interval(uint32_t min,
@@ -266,16 +380,19 @@ void LowEnergyAdvertisingManager::StartAdvertising(
   // Can't be anonymous and connectable
   if (anonymous && connect_callback) {
     bt_log(DEBUG, "gap-le", "can't advertise anonymously and connectable!");
+    failed_count_.Add();
     status_callback(AdvertisementInstance(),
                     ToResult(HostError::kInvalidParameters));
     return;
   }
 
+  const bool connectable = static_cast<bool>(connect_callback);
+
   // v5.1, Vol 3, Part C, Appendix A recommends the FAST1 parameters for
   // connectable advertising and FAST2 parameters for non-connectable
   // advertising. Some Bluetooth controllers reject the FAST1 parameters for
   // non-connectable advertising, hence we fall back to FAST2 in that case.
-  if (interval == AdvertisingInterval::FAST1 && !connect_callback) {
+  if (interval == AdvertisingInterval::FAST1 && !connectable) {
     interval = AdvertisingInterval::FAST2;
   }
 
@@ -321,7 +438,9 @@ void LowEnergyAdvertisingManager::StartAdvertising(
       [self,
        advertising_data = std::move(data),
        scan_response = std::move(scan_rsp),
+       interval,
        options,
+       connectable,
        connect_cb = std::move(connect_callback),
        status_cb = std::move(status_callback)](
           fit::result<HostError, const DeviceAddress> result) mutable {
@@ -330,9 +449,12 @@ void LowEnergyAdvertisingManager::StartAdvertising(
         }
 
         if (result.is_error()) {
+          self->failed_count_.Add();
           status_cb(AdvertisementInstance(), fit::error(result.error_value()));
           return;
         }
+
+        const DeviceAddress::Type resolved_address_type = result.value().type();
 
         hci::LowEnergyAdvertiser::ConnectionCallback adv_conn_cb;
         if (connect_cb) {
@@ -344,29 +466,53 @@ void LowEnergyAdvertisingManager::StartAdvertising(
               return;
             }
 
+            self->RemoveActiveAdvertisement(advertisement_id);
             on_connect_cb(advertisement_id, std::move(link));
           };
         }
         auto status_cb_wrapper =
-            [self, result_cb = std::move(status_cb)](
+            [self,
+             interval,
+             options,
+             connectable,
+             resolved_address_type,
+             result_cb = std::move(status_cb)](
                 hci::Result<hci::AdvertisementId> status) mutable {
               if (!self.is_alive()) {
                 return;
               }
 
               if (status.is_error()) {
+                self->failed_count_.Add();
                 result_cb(AdvertisementInstance(), status.take_error());
                 return;
               }
 
+              const AdvertisementId adv_id = status.value();
+              ActiveAdvertisement active_adv{
+                  .id = adv_id,
+                  .start_time = self->dispatcher_.now(),
+                  .interval = interval,
+                  .options = options,
+                  .connectable = connectable,
+                  .address_type = resolved_address_type,
+                  .inspect_node = {},
+              };
+              auto [iter, inserted] = self->active_advertisements_.try_emplace(
+                  adv_id, std::move(active_adv));
+              PW_DCHECK(inserted);
+              iter->second.AttachInspect(self->advertisements_node_);
+              self->advertising_.Set(!self->active_advertisements_.empty());
+
               auto stop_advertising_cb = [self](AdvertisementId stop_id) {
                 if (self.is_alive()) {
+                  self->RemoveActiveAdvertisement(stop_id);
                   self->advertiser_->StopAdvertising(stop_id);
                 }
               };
-              result_cb(AdvertisementInstance(status.value(),
-                                              std::move(stop_advertising_cb)),
-                        fit::ok());
+              result_cb(
+                  AdvertisementInstance(adv_id, std::move(stop_advertising_cb)),
+                  fit::ok());
             };
 
         self->advertiser_->StartAdvertising(result.value(),

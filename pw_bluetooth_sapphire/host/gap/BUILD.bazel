@@ -131,6 +131,7 @@ cc_library(
     deps = [
         ":definitions",
         ":peer",
+        "//pw_async:dispatcher",
         "//pw_async:heap_dispatcher",
         "//pw_bluetooth_sapphire:lease",
         "//pw_bluetooth_sapphire:wake_alarm",
@@ -143,6 +144,7 @@ cc_library(
         "//pw_bluetooth_sapphire/host/sdp",
         "//pw_bluetooth_sapphire/host/sm",
         "//pw_bluetooth_sapphire/host/transport",
+        "//pw_chrono:system_clock",
         "//pw_function",
         "//third_party/fuchsia:fit",
     ],

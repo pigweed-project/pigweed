@@ -117,6 +117,7 @@ pw_source_set("gap") {
   public_deps = [
     ":definitions",
     ":peer",
+    "$dir_pw_async:dispatcher",
     "$dir_pw_async:heap_dispatcher",
     "$dir_pw_bluetooth",
     "$dir_pw_bluetooth_sapphire/host/common",
@@ -128,6 +129,7 @@ pw_source_set("gap") {
     "$dir_pw_bluetooth_sapphire/host/sdp",
     "$dir_pw_bluetooth_sapphire/host/sm",
     "$dir_pw_bluetooth_sapphire/host/sm:definitions",
+    "$dir_pw_chrono:system_clock",
     "$dir_pw_string:utf_codecs",
     "$pw_external_fuchsia:fit",
     dir_pw_function,

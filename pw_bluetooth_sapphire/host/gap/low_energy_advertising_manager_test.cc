@@ -14,8 +14,10 @@
 
 #include "pw_bluetooth_sapphire/internal/host/gap/low_energy_advertising_manager.h"
 
+#include <gmock/gmock.h>
 #include <pw_assert/check.h>
 
+#include <chrono>
 #include <map>
 
 #include "pw_async/dispatcher.h"
@@ -27,6 +29,7 @@
 #include "pw_bluetooth_sapphire/internal/host/hci/fake_low_energy_connection.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/controller_test.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/fake_controller.h"
+#include "pw_bluetooth_sapphire/internal/host/testing/inspect.h"
 #include "pw_bluetooth_sapphire/internal/host/transport/control_packets.h"
 #include "pw_bluetooth_sapphire/internal/host/transport/error.h"
 
@@ -148,16 +151,18 @@ class FakeLowEnergyAdvertiser final : public hci::LowEnergyAdvertiser {
     // ones.
     // TODO(jamuraa): make this send it to the correct callback once we can
     // determine which one that is.
-    const auto& cb = ads_->begin()->second.connect_cb;
+    auto iter = ads_->begin();
+    if (iter == ads_->end()) {
+      return;
+    }
+    AdvertisementId id = iter->first;
+    DeviceAddress address = iter->second.address;
+    auto cb = std::move(iter->second.connect_cb);
+    ads_->erase(iter);
     if (cb) {
-      cb(ads_->begin()->first,
+      cb(id,
          std::make_unique<hci::testing::FakeLowEnergyConnection>(
-             handle,
-             ads_->begin()->second.address,
-             peer_address,
-             role,
-             hci_,
-             dispatcher_));
+             handle, address, peer_address, role, hci_, dispatcher_));
     }
   }
 
@@ -304,7 +309,11 @@ class LowEnergyAdvertisingManagerTest : public TestingBase {
 
   void MakeAdvertisingManager() {
     adv_mgr_ = std::make_unique<LowEnergyAdvertisingManager>(
-        advertiser(), &fake_address_delegate_);
+        advertiser(), &fake_address_delegate_, dispatcher());
+  }
+
+  hci::FakeLocalAddressDelegate* fake_address_delegate() {
+    return &fake_address_delegate_;
   }
 
   LowEnergyAdvertisingManager* adv_mgr() const { return adv_mgr_.get(); }
@@ -1062,6 +1071,598 @@ TEST_F(LowEnergyAdvertisingManagerTest, ForwardsIncludeTxPowerFlags) {
     }
   }
 }
+
+#ifndef NINSPECT
+// Core Spec v5.4, Vol 4, Part E, Sec 7.8.5 / 7.8.53: Time = N * 0.625 ms.
+constexpr double kAdvertisingIntervalToMs = 0.625;
+
+template <typename AdvertisementsChildrenMatcher>
+auto InspectAdvertisingMatcher(
+    bool expected_advertising,
+    AdvertisementsChildrenMatcher advertisements_children_matcher) {
+  return inspect::testing::ChildrenMatch(
+      ::testing::ElementsAre(::testing::AllOf(
+          inspect::testing::NodeMatches(::testing::AllOf(
+              inspect::testing::NameMatches("low_energy_advertising_manager"),
+              inspect::testing::PropertyList(
+                  ::testing::IsSupersetOf({inspect::testing::BoolIs(
+                      "advertising", expected_advertising)})))),
+          inspect::testing::ChildrenMatch(
+              ::testing::ElementsAre(::testing::AllOf(
+                  inspect::testing::NodeMatches(
+                      inspect::testing::NameMatches("advertisements")),
+                  inspect::testing::ChildrenMatch(
+                      std::move(advertisements_children_matcher))))))));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, InspectInitialState) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  auto advertisements_matcher =
+      ::testing::AllOf(inspect::testing::NodeMatches(
+                           inspect::testing::NameMatches("advertisements")),
+                       inspect::testing::ChildrenMatch(::testing::IsEmpty()));
+  auto adv_mgr_matcher = ::testing::AllOf(
+      inspect::testing::NodeMatches(::testing::AllOf(
+          inspect::testing::NameMatches("low_energy_advertising_manager"),
+          inspect::testing::PropertyList(::testing::UnorderedElementsAre(
+              inspect::testing::BoolIs("advertising", false),
+              inspect::testing::UintIs("failed_count", 0u))))),
+      inspect::testing::ChildrenMatch(
+          ::testing::ElementsAre(advertisements_matcher)));
+
+  EXPECT_THAT(
+      hierarchy,
+      inspect::testing::ChildrenMatch(::testing::ElementsAre(adv_mgr_matcher)));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       InspectConnectableFast1ExtendedAdvertisement) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  // Advance dispatcher time so @time is non-zero and deterministic.
+  RunFor(std::chrono::seconds(5));
+  const int64_t kExpectedTimeNs =
+      std::chrono::nanoseconds(std::chrono::seconds(5)).count();
+
+  AdvertisementInstance instance;
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(/*packed_size=*/10),
+      AdvertisingData(),
+      NopConnectCallback,
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/true,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/true,
+      /*include_scan_rsp_tx_power_level=*/false,
+      DeviceAddress::Type::kLEPublic,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+  ASSERT_NE(kInvalidAdvertisementId, instance.id());
+
+  auto adv_matcher = inspect::testing::NodeMatches(::testing::AllOf(
+      ::testing::Property(&inspect::NodeValue::name,
+                          ::testing::StartsWith("advertisement_")),
+      inspect::testing::PropertyList(::testing::UnorderedElementsAre(
+          inspect::testing::StringIs("id", instance.id().ToString()),
+          inspect::testing::IntIs("@time", kExpectedTimeNs),
+          inspect::testing::StringIs("interval", "FAST1"),
+          inspect::testing::DoubleIs(
+              "interval_min_ms",
+              kLEAdvertisingFastIntervalMin1 * kAdvertisingIntervalToMs),
+          inspect::testing::DoubleIs(
+              "interval_max_ms",
+              kLEAdvertisingFastIntervalMax1 * kAdvertisingIntervalToMs),
+          inspect::testing::BoolIs("connectable", true),
+          inspect::testing::BoolIs("extended_pdu", true),
+          inspect::testing::BoolIs("anonymous", false),
+          inspect::testing::BoolIs("include_adv_tx_power_level", true),
+          inspect::testing::BoolIs("include_scan_rsp_tx_power_level", false),
+          inspect::testing::StringIs("address_type", "public")))));
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(
+      hierarchy,
+      inspect::testing::ChildrenMatch(::testing::ElementsAre(::testing::AllOf(
+          inspect::testing::NodeMatches(::testing::AllOf(
+              inspect::testing::NameMatches("low_energy_advertising_manager"),
+              inspect::testing::PropertyList(::testing::UnorderedElementsAre(
+                  inspect::testing::BoolIs("advertising", true),
+                  inspect::testing::UintIs("failed_count", 0u))))),
+          inspect::testing::ChildrenMatch(
+              ::testing::ElementsAre(::testing::AllOf(
+                  inspect::testing::NodeMatches(
+                      inspect::testing::NameMatches("advertisements")),
+                  inspect::testing::ChildrenMatch(
+                      ::testing::ElementsAre(adv_matcher)))))))));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       InspectNonConnectableFast1FallsBackToFast2) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  RunFor(std::chrono::seconds(2));
+  const int64_t kExpectedTimeNs =
+      std::chrono::nanoseconds(std::chrono::seconds(2)).count();
+
+  AdvertisementInstance instance;
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      /*connect_callback=*/nullptr,
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/true,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+  ASSERT_NE(kInvalidAdvertisementId, instance.id());
+
+  auto adv_matcher = inspect::testing::NodeMatches(::testing::AllOf(
+      ::testing::Property(&inspect::NodeValue::name,
+                          ::testing::StartsWith("advertisement_")),
+      inspect::testing::PropertyList(::testing::UnorderedElementsAre(
+          inspect::testing::StringIs("id", instance.id().ToString()),
+          inspect::testing::IntIs("@time", kExpectedTimeNs),
+          inspect::testing::StringIs("interval", "FAST2"),
+          inspect::testing::DoubleIs(
+              "interval_min_ms",
+              kLEAdvertisingFastIntervalMin2 * kAdvertisingIntervalToMs),
+          inspect::testing::DoubleIs(
+              "interval_max_ms",
+              kLEAdvertisingFastIntervalMax2 * kAdvertisingIntervalToMs),
+          inspect::testing::BoolIs("connectable", false),
+          inspect::testing::BoolIs("extended_pdu", false),
+          inspect::testing::BoolIs("anonymous", false),
+          inspect::testing::BoolIs("include_adv_tx_power_level", false),
+          inspect::testing::BoolIs("include_scan_rsp_tx_power_level", true),
+          inspect::testing::StringIs("address_type", "random")))));
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(
+      hierarchy,
+      InspectAdvertisingMatcher(true, ::testing::ElementsAre(adv_matcher)));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       InspectSlowAdvertisementWithMaxTxPower) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  constexpr int8_t kMaxTxPower = -10;
+  adv_mgr()->set_slow_adv_max_tx_power(kMaxTxPower);
+  RunFor(std::chrono::seconds(3));
+  const int64_t kExpectedTimeNs =
+      std::chrono::nanoseconds(std::chrono::seconds(3)).count();
+
+  AdvertisementInstance instance;
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      /*connect_callback=*/nullptr,
+      AdvertisingInterval::SLOW,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+  ASSERT_NE(kInvalidAdvertisementId, instance.id());
+
+  auto adv_matcher = inspect::testing::NodeMatches(::testing::AllOf(
+      ::testing::Property(&inspect::NodeValue::name,
+                          ::testing::StartsWith("advertisement_")),
+      inspect::testing::PropertyList(::testing::UnorderedElementsAre(
+          inspect::testing::StringIs("id", instance.id().ToString()),
+          inspect::testing::IntIs("@time", kExpectedTimeNs),
+          inspect::testing::StringIs("interval", "SLOW"),
+          inspect::testing::DoubleIs(
+              "interval_min_ms",
+              kLEAdvertisingSlowIntervalMin * kAdvertisingIntervalToMs),
+          inspect::testing::DoubleIs(
+              "interval_max_ms",
+              kLEAdvertisingSlowIntervalMax * kAdvertisingIntervalToMs),
+          inspect::testing::BoolIs("connectable", false),
+          inspect::testing::BoolIs("extended_pdu", false),
+          inspect::testing::BoolIs("anonymous", false),
+          inspect::testing::BoolIs("include_adv_tx_power_level", false),
+          inspect::testing::BoolIs("include_scan_rsp_tx_power_level", false),
+          inspect::testing::StringIs("address_type", "random"),
+          inspect::testing::IntIs("max_tx_power", kMaxTxPower)))));
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(
+      hierarchy,
+      InspectAdvertisingMatcher(true, ::testing::ElementsAre(adv_matcher)));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       InspectMultipleConcurrentAdvertisements) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  AdvertisementInstance instance1;
+  AdvertisementInstance instance2;
+
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      NopConnectCallback,
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      DeviceAddress::Type::kLEPublic,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance1 = std::move(i);
+      });
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      /*connect_callback=*/nullptr,
+      AdvertisingInterval::SLOW,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance2 = std::move(i);
+      });
+  RunUntilIdle();
+
+  auto id1_matcher = inspect::testing::NodeMatches(
+      inspect::testing::PropertyList(::testing::IsSupersetOf(
+          {inspect::testing::StringIs("id", instance1.id().ToString())})));
+  auto id2_matcher = inspect::testing::NodeMatches(
+      inspect::testing::PropertyList(::testing::IsSupersetOf(
+          {inspect::testing::StringIs("id", instance2.id().ToString())})));
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(
+      hierarchy,
+      InspectAdvertisingMatcher(
+          true, ::testing::UnorderedElementsAre(id1_matcher, id2_matcher)));
+
+  // Stop the first advertisement; advertising must remain true while the second
+  // is active.
+  instance1 = AdvertisementInstance();
+  hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(
+      hierarchy,
+      InspectAdvertisingMatcher(true, ::testing::ElementsAre(id2_matcher)));
+
+  // Stop the second advertisement; advertising flips to false.
+  instance2 = AdvertisementInstance();
+  hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy,
+              InspectAdvertisingMatcher(false, ::testing::IsEmpty()));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, InspectStopViaInstanceDestruction) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  {
+    AdvertisementInstance instance;
+    adv_mgr()->StartAdvertising(
+        CreateFakeAdvertisingData(),
+        AdvertisingData(),
+        /*connect_callback=*/nullptr,
+        AdvertisingInterval::FAST2,
+        /*extended_pdu=*/false,
+        /*anonymous=*/false,
+        /*include_adv_tx_power_level=*/false,
+        /*include_scan_rsp_tx_power_level=*/false,
+        /*address_type=*/std::nullopt,
+        [&](AdvertisementInstance i, hci::Result<> status) {
+          ASSERT_EQ(fit::ok(), status);
+          instance = std::move(i);
+        });
+    RunUntilIdle();
+
+    auto hierarchy =
+        inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+    EXPECT_THAT(hierarchy,
+                InspectAdvertisingMatcher(true, ::testing::SizeIs(1u)));
+  }
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy,
+              InspectAdvertisingMatcher(false, ::testing::IsEmpty()));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, InspectStopViaIncomingConnection) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  bool connected = false;
+  AdvertisementInstance instance;
+  auto connect_cb = [&](AdvertisementId,
+                        std::unique_ptr<hci::LowEnergyConnection>) {
+    connected = true;
+    // Active advertisement must already be removed before invoking connect_cb.
+    auto hierarchy =
+        inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+    EXPECT_THAT(hierarchy,
+                InspectAdvertisingMatcher(false, ::testing::IsEmpty()));
+  };
+
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      std::move(connect_cb),
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+
+  DeviceAddress peer_address(DeviceAddress::Type::kLEPublic,
+                             {3, 2, 1, 1, 2, 3});
+  advertiser()->OnIncomingConnection(1,
+                                     pwemb::ConnectionRole::PERIPHERAL,
+                                     peer_address,
+                                     hci_spec::LEConnectionParameters());
+  RunUntilIdle();
+  EXPECT_TRUE(connected);
+
+  // Subsequent destruction of |instance| must not crash or corrupt Inspect.
+  instance = AdvertisementInstance();
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy,
+              InspectAdvertisingMatcher(false, ::testing::IsEmpty()));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       InspectSynchronousDestructionInStatusCallback) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  bool callback_called = false;
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      /*connect_callback=*/nullptr,
+      AdvertisingInterval::FAST2,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/false,
+      /*include_scan_rsp_tx_power_level=*/false,
+      /*address_type=*/std::nullopt,
+      [&](AdvertisementInstance /*dropped_instance*/, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        callback_called = true;
+        // Advertisement must already be visible while |dropped_instance| is
+        // alive inside the callback.
+        auto hierarchy =
+            inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+        EXPECT_THAT(hierarchy,
+                    InspectAdvertisingMatcher(true, ::testing::SizeIs(1u)));
+      });
+  RunUntilIdle();
+  EXPECT_TRUE(callback_called);
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy,
+              InspectAdvertisingMatcher(false, ::testing::IsEmpty()));
+}
+
+auto InspectFailureMatcher(uint64_t expected_failed_count) {
+  return inspect::testing::ChildrenMatch(
+      ::testing::ElementsAre(::testing::AllOf(
+          inspect::testing::NodeMatches(
+              inspect::testing::PropertyList(::testing::UnorderedElementsAre(
+                  inspect::testing::BoolIs("advertising", false),
+                  inspect::testing::UintIs("failed_count",
+                                           expected_failed_count)))),
+          inspect::testing::ChildrenMatch(
+              ::testing::ElementsAre(::testing::AllOf(
+                  inspect::testing::NodeMatches(
+                      inspect::testing::NameMatches("advertisements")),
+                  inspect::testing::ChildrenMatch(::testing::IsEmpty())))))));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, InspectFailureInvalidParameters) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              NopConnectCallback,
+                              AdvertisingInterval::FAST1,
+                              /*extended_pdu=*/false,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy, InspectFailureMatcher(1u));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, InspectFailureEnsureLocalAddressError) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  fake_address_delegate()->EnablePrivacy(false);
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              AdvertisingInterval::FAST2,
+                              /*extended_pdu=*/false,
+                              /*anonymous=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              DeviceAddress::Type::kLERandom,
+                              GetErrorCallback());
+  RunUntilIdle();
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy, InspectFailureMatcher(1u));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, InspectFailureAdvertiserError) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  advertiser()->ErrorOnNext(
+      ToResult(pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS));
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              AdvertisingInterval::FAST2,
+                              /*extended_pdu=*/false,
+                              /*anonymous=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy, InspectFailureMatcher(1u));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, InspectFailureCountAccumulates) {
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              NopConnectCallback,
+                              AdvertisingInterval::FAST1,
+                              /*extended_pdu=*/false,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy, InspectFailureMatcher(1u));
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              NopConnectCallback,
+                              AdvertisingInterval::FAST1,
+                              /*extended_pdu=*/false,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+  hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy, InspectFailureMatcher(2u));
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, InspectAttachAfterAdvertisementActive) {
+  AdvertisementInstance instance;
+  adv_mgr()->StartAdvertising(
+      CreateFakeAdvertisingData(),
+      AdvertisingData(),
+      NopConnectCallback,
+      AdvertisingInterval::FAST1,
+      /*extended_pdu=*/false,
+      /*anonymous=*/false,
+      /*include_adv_tx_power_level=*/true,
+      /*include_scan_rsp_tx_power_level=*/false,
+      DeviceAddress::Type::kLEPublic,
+      [&](AdvertisementInstance i, hci::Result<> status) {
+        ASSERT_EQ(fit::ok(), status);
+        instance = std::move(i);
+      });
+  RunUntilIdle();
+  ASSERT_NE(kInvalidAdvertisementId, instance.id());
+
+  inspect::Inspector inspector;
+  adv_mgr()->AttachInspect(inspector.GetRoot(),
+                           "low_energy_advertising_manager");
+
+  auto adv_matcher = inspect::testing::NodeMatches(::testing::AllOf(
+      ::testing::Property(&inspect::NodeValue::name,
+                          ::testing::StartsWith("advertisement_")),
+      inspect::testing::PropertyList(::testing::UnorderedElementsAre(
+          inspect::testing::StringIs("id", instance.id().ToString()),
+          inspect::testing::IntIs("@time", 0),
+          inspect::testing::StringIs("interval", "FAST1"),
+          inspect::testing::DoubleIs(
+              "interval_min_ms",
+              kLEAdvertisingFastIntervalMin1 * kAdvertisingIntervalToMs),
+          inspect::testing::DoubleIs(
+              "interval_max_ms",
+              kLEAdvertisingFastIntervalMax1 * kAdvertisingIntervalToMs),
+          inspect::testing::BoolIs("connectable", true),
+          inspect::testing::BoolIs("extended_pdu", false),
+          inspect::testing::BoolIs("anonymous", false),
+          inspect::testing::BoolIs("include_adv_tx_power_level", true),
+          inspect::testing::BoolIs("include_scan_rsp_tx_power_level", false),
+          inspect::testing::StringIs("address_type", "public")))));
+
+  auto hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(
+      hierarchy,
+      inspect::testing::ChildrenMatch(::testing::ElementsAre(::testing::AllOf(
+          inspect::testing::NodeMatches(::testing::AllOf(
+              inspect::testing::NameMatches("low_energy_advertising_manager"),
+              inspect::testing::PropertyList(::testing::UnorderedElementsAre(
+                  inspect::testing::BoolIs("advertising", true),
+                  inspect::testing::UintIs("failed_count", 0u))))),
+          inspect::testing::ChildrenMatch(
+              ::testing::ElementsAre(::testing::AllOf(
+                  inspect::testing::NodeMatches(
+                      inspect::testing::NameMatches("advertisements")),
+                  inspect::testing::ChildrenMatch(
+                      ::testing::ElementsAre(adv_matcher)))))))));
+
+  // Stopping the advertisement removes the attached node and updates
+  // advertising.
+  instance = AdvertisementInstance();
+  hierarchy = inspect::ReadFromVmo(inspector.DuplicateVmo()).take_value();
+  EXPECT_THAT(hierarchy,
+              InspectAdvertisingMatcher(false, ::testing::IsEmpty()));
+}
+#endif  // NINSPECT
 
 }  // namespace
 }  // namespace gap

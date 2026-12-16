@@ -2048,6 +2048,8 @@ TEST_F(AdapterTest, InspectHierarchy) {
   auto metrics_node_matcher =
       AllOf(NodeMatches(NameMatches(Adapter::kMetricsInspectNodeName)),
             ChildrenMatch(UnorderedElementsAre(bredr_matcher, le_matcher)));
+  auto le_advertising_manager_matcher =
+      NodeMatches(NameMatches("low_energy_advertising_manager"));
   auto le_discovery_manager_matcher =
       NodeMatches(NameMatches("low_energy_discovery_manager"));
   auto bredr_discovery_manager_matcher =
@@ -2091,6 +2093,7 @@ TEST_F(AdapterTest, InspectHierarchy) {
                                .low_energy_state.supported_features())))))),
       ChildrenMatch(UnorderedElementsAre(peer_cache_matcher,
                                          sdp_server_matcher,
+                                         le_advertising_manager_matcher,
                                          le_connection_manager_matcher,
                                          bredr_connection_manager_matcher,
                                          le_discovery_manager_matcher,
