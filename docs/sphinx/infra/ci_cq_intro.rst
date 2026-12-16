@@ -263,8 +263,8 @@ Pigweed's builder visualization simplifies the process of browsing, viewing, and
 triggering builders. The source-of-truth for it is Google-internal, but there's
 a public version without the Google-internal bits.
 
- *  `Builder Viz link for external contributors <https://pigweed.googlesource.com/infra/config/+/main/generated/pigweed/for_review_only/viz/index.md>`_
- *  `Builder Viz link for Googlers <https://pigweed-internal.googlesource.com/infra/config/+/main/generated/pigweed/for_review_only/viz/index.md>`_
+ *  `Builder Viz link for external contributors <https://pigweed.googlesource.com/infra/config/+/main/zgenerated/pigweed/for_review_only/viz/sanitized/index.md>`_
+ *  `Builder Viz link for Googlers <https://pigweed-internal.googlesource.com/infra/config/+/main/zgenerated/pigweed/for_review_only/viz/original/index.md>`_
 
 .. _tryjobs:
 
