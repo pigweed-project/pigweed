@@ -1814,6 +1814,14 @@ func TestBuildbucketRerun(t *testing.T) {
 		}
 	})
 
+	t.Run("RerunBuilds fails closed when build omits project", func(t *testing.T) {
+		prov := &BuildbucketProvider{ProjectConfig: &ProjectConfig{CI: CISettings{BuildbucketProject: "local-proj"}}}
+		b := bbBuild{Builder: bbBuilder{Bucket: "try", Builder: "my-builder"}}
+		if err := prov.RerunBuilds(t.Context(), ch, []bbBuild{b}, true, io.Discard); err == nil || !strings.Contains(err.Error(), "incomplete Buildbucket builder target") {
+			t.Errorf("RerunBuilds() error = %v, want incomplete Buildbucket builder target", err)
+		}
+	})
+
 	t.Run("formatBBCommand quotes empty and non-bareword shell args", func(t *testing.T) {
 		got := formatBBCommand([]string{"add", "-cl", "https://example.com/c/r/+/1/1", "", "a`b", "c*d", "e\nf", "it's"})
 		want := "bb add -cl https://example.com/c/r/+/1/1 '' 'a`b' 'c*d' 'e\nf' 'it'\\''s'"

@@ -15,7 +15,6 @@
 package pw_ghish
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -165,18 +164,14 @@ func (p *BuildbucketProvider) RerunBuilds(ctx context.Context, ch ChangeRef, bui
 	if errOut == nil {
 		errOut = os.Stderr
 	}
-	var bbProject, hint string
-	if p.ProjectConfig != nil {
-		bbProject = p.ProjectConfig.CI.BuildbucketProject
-		if p.ProjectConfig.CI.LocalPresubmitHint != "" {
-			hint = fmt.Sprintf("(Or reproduce locally: %s)", p.ProjectConfig.CI.LocalPresubmitHint)
-		}
+	var hint string
+	if p.ProjectConfig != nil && p.ProjectConfig.CI.LocalPresubmitHint != "" {
+		hint = fmt.Sprintf("(Or reproduce locally: %s)", p.ProjectConfig.CI.LocalPresubmitHint)
 	}
 
 	for _, b := range builds {
 		bName := b.Builder.Builder
-		project := cmp.Or(b.Builder.Project, bbProject)
-		args, err := buildRerunArgs(project, b.Builder.Bucket, ch, bName)
+		args, err := buildRerunArgs(b.Builder.Project, b.Builder.Bucket, ch, bName)
 		if err != nil {
 			return fmt.Errorf("failed to rerun %s: %w", bName, err)
 		}
