@@ -640,6 +640,43 @@ slot_prefix = "acme-wt-"
 	}
 }
 
+func TestManager_ShortlinkPrefixFromGitRemote(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not found in PATH")
+	}
+	mgr, mockGit, mockGerrit, tmpDir := setupTestManager(t, 1)
+	primaryRepo := filepath.Join(tmpDir, "pigweed")
+	_ = os.RemoveAll(filepath.Join(primaryRepo, ".git"))
+	git := pw_ghish.NewGitClientInDir(primaryRepo)
+	for _, args := range [][]string{{"init", "-b", "main"}, {"remote", "add", "goog", "https://acme.googlesource.com/acme-fw"}} {
+		if err := git.Run(t.Context(), nil, nil, args...); err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+	}
+	cfg := "[gerrit]\nremote = \"goog\"\n[gerrit.shortlinks]\n\"acmerev\" = \"acme-review.googlesource.com\"\n"
+	if err := os.WriteFile(filepath.Join(primaryRepo, ".ghish.toml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Init(1, false); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	res, err := mgr.Use("remote-host", "", "", LeaseModeWrite, "agent-1")
+	if err != nil {
+		t.Fatalf("Use: %v", err)
+	}
+	cid := "I8888888888888888888888888888888888888888"
+	mockGit.ChangeIDs[res.SlotPath] = cid
+	mockGerrit.Statuses[cid] = ChangeStatus{ChangeID: cid, Number: 88124, Status: "MERGED"}
+
+	report, err := mgr.List(t.Context())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(report.MountedProjects) != 1 || !strings.Contains(report.MountedProjects[0].Details, "acmerev/88124 (Merged)") {
+		t.Errorf("got %+v, want details containing 'acmerev/88124 (Merged)'", report.MountedProjects)
+	}
+}
+
 func TestManager_UnmanagedWorktreeBranchCollisionAutoSuffixes(t *testing.T) {
 	mgr, mockGit, _, tmpDir := setupTestManager(t, 3)
 

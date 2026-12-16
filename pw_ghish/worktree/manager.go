@@ -162,11 +162,19 @@ func (m *Manager) applyRepoProjectConfig(st *State) {
 	}
 }
 
-func (m *Manager) shortlinkPrefix() string {
-	if m.repoCfg != nil {
-		return m.repoCfg.ShortlinkForHost(m.repoCfg.Gerrit.Host)
+func (m *Manager) shortlinkPrefix(ctx context.Context, primaryRepo string) string {
+	if m.repoCfg == nil {
+		return ""
 	}
-	return ""
+	host := m.repoCfg.Gerrit.Host
+	if host == "" && primaryRepo != "" {
+		host = (&pw_ghish.Config{
+			CWD:           primaryRepo,
+			Git:           pw_ghish.NewGitClientInDir(primaryRepo),
+			ProjectConfig: m.repoCfg,
+		}).GerritHost(ctx)
+	}
+	return m.repoCfg.ShortlinkForHost(host)
 }
 
 func (m *Manager) effectiveIDEDriver() IDEIntegrationDriver {
@@ -1482,6 +1490,11 @@ func (m *Manager) List(ctx context.Context) (*DashboardReport, error) {
 			})
 		}
 
+		var shortlinkPfx string
+		if len(gerritMap) > 0 {
+			shortlinkPfx = m.shortlinkPrefix(ctx, st.PrimaryRepo)
+		}
+
 		// Classify projects
 		for _, name := range projNames {
 			proj := st.Projects[name]
@@ -1494,7 +1507,7 @@ func (m *Manager) List(ctx context.Context) (*DashboardReport, error) {
 			}
 			isDirty := dirtyMap[proj.Name]
 			ahead := aheadMap[proj.Name]
-			badge, details, action := ComputeStatusBadgeWithShortlink(isDirty, ahead, proj.LastKnownChangeID, cs, gerritOffline, m.shortlinkPrefix())
+			badge, details, action := ComputeStatusBadgeWithShortlink(isDirty, ahead, proj.LastKnownChangeID, cs, gerritOffline, shortlinkPfx)
 
 			issueID := proj.IssueID
 			if issueID == 0 {
