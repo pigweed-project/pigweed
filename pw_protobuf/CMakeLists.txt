@@ -197,6 +197,21 @@ pw_add_test(pw_protobuf.message_test
     pw_protobuf
 )
 
+pw_add_test(pw_protobuf.lifetime_test
+  SOURCES
+    lifetime_test.cc
+  PRIVATE_DEPS
+    pw_bytes
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_preprocessor
+    pw_protobuf
+    pw_status
+    pw_stream
+  GROUPS
+    modules
+    pw_protobuf
+)
+
 pw_proto_library(pw_protobuf.common_proto
   SOURCES
     pw_protobuf_protos/common.proto

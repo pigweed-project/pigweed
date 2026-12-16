@@ -19,6 +19,7 @@
 #include <type_traits>
 
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_protobuf/serialized_size.h"
 #include "pw_protobuf/wire_format.h"
 #include "pw_status/status.h"
@@ -40,9 +41,11 @@ class BufferEncoder;
 /// @warning While a nested `BufferEncoderView` is active, any writes to the
 /// parent encoder will corrupt the protobuf stream. Complete writing the nested
 /// message before continuing with the parent encoder.
-class BufferEncoderView {
+class PW_ATTRIBUTE_VIEW BufferEncoderView {
  public:
-  constexpr BufferEncoderView(ByteSpan buffer, size_t& offset, Status& status)
+  constexpr BufferEncoderView(ByteSpan buffer PW_ATTRIBUTE_LIFETIME_BOUND,
+                              size_t& offset PW_ATTRIBUTE_LIFETIME_BOUND,
+                              Status& status PW_ATTRIBUTE_LIFETIME_BOUND)
       : buffer_(buffer), offset_(offset), status_(status) {}
 
   /// Aggregated bounds check.
@@ -765,9 +768,9 @@ class BufferEncoderView {
 /// @warning When a nested submessage encoder (`BufferEncoderView`) is created,
 /// any use of the parent encoder while the child encoder is open will result in
 /// out-of-order writes and corrupted data.
-class BufferEncoder : public BufferEncoderView {
+class PW_ATTRIBUTE_VIEW BufferEncoder : public BufferEncoderView {
  public:
-  constexpr BufferEncoder(ByteSpan buffer)
+  constexpr BufferEncoder(ByteSpan buffer PW_ATTRIBUTE_LIFETIME_BOUND)
       : BufferEncoderView(buffer, offset_impl_, status_impl_),
         offset_impl_(0),
         status_impl_(OkStatus()) {}
@@ -777,7 +780,9 @@ class BufferEncoder : public BufferEncoderView {
   BufferEncoder(const BufferEncoder&) = delete;
   BufferEncoder& operator=(const BufferEncoder&) = delete;
 
-  BufferEncoderView view() { return *this; }
+  /// Returns a `BufferEncoderView` borrowing `*this` (`offset_impl_` and
+  /// `status_impl_`).
+  BufferEncoderView view() PW_ATTRIBUTE_LIFETIME_BOUND { return *this; }
 
  private:
   size_t offset_impl_;

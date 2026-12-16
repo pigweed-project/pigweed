@@ -191,6 +191,19 @@ pw_cc_test(
     deps = [":pw_protobuf"],
 )
 
+pw_cc_test(
+    name = "lifetime_test",
+    srcs = ["lifetime_test.cc"],
+    has_nc_test = True,
+    deps = [
+        ":pw_protobuf",
+        "//pw_bytes",
+        "//pw_preprocessor",
+        "//pw_status",
+        "//pw_stream",
+    ],
+)
+
 pw_proto_filegroup(
     name = "perf_test_proto_and_options",
     testonly = True,

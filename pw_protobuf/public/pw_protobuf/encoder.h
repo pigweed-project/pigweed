@@ -27,6 +27,7 @@
 #include "pw_containers/vector.h"
 #include "pw_function/function_ref.h"
 #include "pw_memory/internal/sibling_cast.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_protobuf/config.h"
 #include "pw_protobuf/internal/codegen.h"
 #include "pw_protobuf/wire_format.h"
@@ -142,7 +143,7 @@ class MemoryEncoder;
 ///
 /// @see If you need to avoid scratch buffers or reduce copying of nested
 /// submessages, consider using `BufferEncoder` rather than `StreamEncoder`.
-class StreamEncoder {
+class PW_ATTRIBUTE_VIEW StreamEncoder {
  public:
   /// Constructs a `StreamEncoder` that serializes proto data to the provided
   /// `writer`.
@@ -169,7 +170,8 @@ class StreamEncoder {
   /// @param[in] writer The destination stream writer for serialized data.
   /// @param[in] scratch_buffer Buffer for staging nested submessages before
   /// their final sizes are known.
-  constexpr StreamEncoder(stream::Writer& writer, ByteSpan scratch_buffer)
+  constexpr StreamEncoder(stream::Writer& writer PW_ATTRIBUTE_LIFETIME_BOUND,
+                          ByteSpan scratch_buffer PW_ATTRIBUTE_LIFETIME_BOUND)
       : status_(OkStatus()),
         write_when_empty_(true),
         parent_(nullptr),
@@ -183,7 +185,8 @@ class StreamEncoder {
   ///
   /// @param[in] counting_stream The counting null stream used to measure
   /// encoded size.
-  StreamEncoder(stream::CountingNullStream& counting_stream)
+  StreamEncoder(stream::CountingNullStream& counting_stream
+                PW_ATTRIBUTE_LIFETIME_BOUND)
       : status_(OkStatus()),
         write_when_empty_(true),
         parent_(nullptr),
@@ -253,7 +256,8 @@ class StreamEncoder {
   /// cannot be used.
   StreamEncoder GetNestedEncoder(uint32_t field_number,
                                  EmptyEncoderBehavior empty_encoder_behavior =
-                                     EmptyEncoderBehavior::kWriteFieldNumber) {
+                                     EmptyEncoderBehavior::kWriteFieldNumber)
+      PW_ATTRIBUTE_LIFETIME_BOUND {
     return GetNestedEncoder(
         field_number, /*write_when_empty=*/
         empty_encoder_behavior == EmptyEncoderBehavior::kWriteFieldNumber);
@@ -779,7 +783,8 @@ class StreamEncoder {
   // Protected method to create a nested encoder, specifying whether the field
   // should be written when no fields were added to the nested encoder. Exposed
   // using an enum in the public API, for better readability.
-  StreamEncoder GetNestedEncoder(uint32_t field_number, bool write_when_empty);
+  StreamEncoder GetNestedEncoder(uint32_t field_number, bool write_when_empty)
+      PW_ATTRIBUTE_LIFETIME_BOUND;
 
  private:
   friend class MemoryEncoder;
@@ -1050,12 +1055,13 @@ class StreamEncoder {
 ///
 /// @see If you need to avoid scratch buffers or reduce copying of nested
 /// submessages, consider using `BufferEncoder` rather than `MemoryEncoder`.
-class MemoryEncoder : public StreamEncoder {
+class PW_ATTRIBUTE_VIEW MemoryEncoder : public StreamEncoder {
  public:
   /// Constructs a `MemoryEncoder` targeting the `dest` buffer.
   ///
   /// @param[in] dest The destination buffer for serialized protobuf data.
-  constexpr MemoryEncoder(ByteSpan dest) : StreamEncoder(dest) {}
+  constexpr MemoryEncoder(ByteSpan dest PW_ATTRIBUTE_LIFETIME_BOUND)
+      : StreamEncoder(dest) {}
 
   /// @pre Encoder has no active child encoder.
   /// @post If this encoder is a nested one, the parent encoder is unlocked and
@@ -1132,7 +1138,8 @@ class MemoryEncoder : public StreamEncoder {
 ///
 /// @returns A reference to the casted `StreamEncoder` type.
 template <typename ToStreamEncoder, typename FromStreamEncoder>
-inline ToStreamEncoder& StreamEncoderCast(FromStreamEncoder& encoder) {
+inline ToStreamEncoder& StreamEncoderCast(FromStreamEncoder& encoder
+                                          PW_ATTRIBUTE_LIFETIME_BOUND) {
   static_assert(std::is_base_of<StreamEncoder, FromStreamEncoder>::value,
                 "Provided argument is not a derived class of "
                 "pw::protobuf::StreamEncoder");

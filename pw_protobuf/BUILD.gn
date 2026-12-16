@@ -107,6 +107,7 @@ pw_test_group("tests") {
     ":encoder_test",
     ":buffer_encoder_test",
     ":find_test",
+    ":lifetime_test",
     ":map_utils_test",
     ":message_test",
     ":serialized_size_test",
@@ -196,6 +197,18 @@ pw_test("map_utils_test") {
 pw_test("message_test") {
   deps = [ ":pw_protobuf" ]
   sources = [ "message_test.cc" ]
+}
+
+pw_test("lifetime_test") {
+  deps = [
+    ":pw_protobuf",
+    dir_pw_bytes,
+    dir_pw_preprocessor,
+    dir_pw_status,
+    dir_pw_stream,
+  ]
+  sources = [ "lifetime_test.cc" ]
+  negative_compilation_tests = true
 }
 
 config("one_byte_varint") {

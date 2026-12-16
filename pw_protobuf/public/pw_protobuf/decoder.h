@@ -16,6 +16,7 @@
 #include <string_view>
 
 #include "pw_bytes/span.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_protobuf/wire_format.h"
 #include "pw_result/result.h"
 #include "pw_span/span.h"
@@ -58,12 +59,12 @@ class RawFinder;
 /// @module{pw_protobuf}
 
 // TODO(frolv): Rename this to MemoryDecoder to match the encoder naming.
-class Decoder {
+class PW_ATTRIBUTE_VIEW Decoder {
  public:
   /// Constructs a `Decoder` operating on an in-memory protobuf buffer.
   ///
   /// @param[in] proto Span containing the raw serialized protobuf message.
-  constexpr Decoder(span<const std::byte> proto)
+  constexpr Decoder(span<const std::byte> proto PW_ATTRIBUTE_LIFETIME_BOUND)
       : proto_(proto), previous_field_consumed_(true) {}
 
   Decoder(const Decoder& other) = delete;

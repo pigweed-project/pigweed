@@ -19,6 +19,7 @@
 
 #include "pw_assert/assert.h"
 #include "pw_containers/vector.h"
+#include "pw_preprocessor/compiler.h"
 #include "pw_protobuf/internal/codegen.h"
 #include "pw_protobuf/wire_format.h"
 #include "pw_span/span.h"
@@ -71,7 +72,7 @@ namespace pw::protobuf {
 ///     }
 ///   }
 /// @endcode
-class StreamDecoder {
+class PW_ATTRIBUTE_VIEW StreamDecoder {
  public:
   /// `stream::Reader` for a `bytes` (or `string`) field in a streamed proto
   /// message.
@@ -83,7 +84,7 @@ class StreamDecoder {
   /// @warning When a `BytesReader` is active, any use of the parent
   /// `StreamDecoder` that created it will trigger a crash. To resume using the
   /// parent decoder, destroy the `BytesReader` first.
-  class BytesReader : public stream::RelativeSeekableReader {
+  class PW_ATTRIBUTE_VIEW BytesReader : public stream::RelativeSeekableReader {
    public:
     ~BytesReader() override { decoder_.CloseBytesReader(*this); }
 
@@ -119,7 +120,7 @@ class StreamDecoder {
   ///
   /// @param[in] reader Source stream reader containing serialized protobuf
   /// data.
-  constexpr StreamDecoder(stream::Reader& reader)
+  constexpr StreamDecoder(stream::Reader& reader PW_ATTRIBUTE_LIFETIME_BOUND)
       : StreamDecoder(reader, std::numeric_limits<size_t>::max()) {}
 
   /// Constructs a `StreamDecoder` with a specified maximum `length`.
@@ -135,7 +136,8 @@ class StreamDecoder {
   /// data.
   /// @param[in] length Maximum number of bytes belonging to this protobuf
   /// message.
-  constexpr StreamDecoder(stream::Reader& reader, size_t length)
+  constexpr StreamDecoder(stream::Reader& reader PW_ATTRIBUTE_LIFETIME_BOUND,
+                          size_t length)
       : reader_(reader),
         stream_bounds_({0, length}),
         position_(0),
@@ -590,7 +592,7 @@ class StreamDecoder {
   /// @returns A `BytesReader` stream reader targeting the current field. The
   /// reader supports seeking if the underlying `StreamDecoder` stream supports
   /// seeking.
-  BytesReader GetBytesReader();
+  BytesReader GetBytesReader() PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Returns a decoder for a nested protobuf message located at the current
   /// position.
@@ -603,7 +605,7 @@ class StreamDecoder {
   /// using the parent decoder, destroy the submessage decoder first.
   ///
   /// @returns A `StreamDecoder` for reading the nested submessage.
-  StreamDecoder GetNestedDecoder();
+  StreamDecoder GetNestedDecoder() PW_ATTRIBUTE_LIFETIME_BOUND;
 
   /// Consumes the current protobuf field, advancing the stream to the key of
   /// the next field (if one exists).
