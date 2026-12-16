@@ -171,8 +171,6 @@ var baselineFlagPolicyCatalog = map[string]flagPolicySpec{
 	"pr push:topic":          {Mode: flagModeExtension, Reason: "Set Gerrit topic on push"},
 	"pr create:hashtag":      {Mode: flagModeExtension, Reason: "Set Gerrit hashtags on push"},
 	"pr push:hashtag":        {Mode: flagModeExtension, Reason: "Set Gerrit hashtags on push"},
-	"pr create:nightly":      {Mode: flagModeExtension, Reason: "Schedule Gerrit Flow auto-submit across the nightly window"},
-	"pr push:nightly":        {Mode: flagModeExtension, Reason: "Schedule Gerrit Flow auto-submit across the nightly window"},
 	"pr create:submit-at":    {Mode: flagModeExtension, Reason: "Schedule Gerrit Flow auto-submit at a specific HH:MM time"},
 	"pr push:submit-at":      {Mode: flagModeExtension, Reason: "Schedule Gerrit Flow auto-submit at a specific HH:MM time"},
 
@@ -219,7 +217,6 @@ var baselineFlagPolicyCatalog = map[string]flagPolicySpec{
 	"pr merge:trigger":     {Mode: flagModeExtension, Reason: "Submit via Gerrit Commit-Queue+2 or Presubmit-Ready"},
 	"pr merge:cq":          {Mode: flagModeExtension, Reason: "Submit via Gerrit Commit-Queue+2"},
 	"pr merge:message":     {Mode: flagModeExtension, Reason: "Gerrit review message when voting auto-submit/CQ"},
-	"pr merge:nightly":     {Mode: flagModeExtension, Reason: "Schedule Gerrit Flow auto-submit across the nightly window"},
 	"pr merge:submit-at":   {Mode: flagModeExtension, Reason: "Schedule Gerrit Flow auto-submit at a specific HH:MM time"},
 	"pr merge:stack":       {Mode: flagModeExtension, Reason: "Schedule Gerrit Flow across all changes in a stack"},
 

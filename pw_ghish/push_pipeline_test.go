@@ -721,8 +721,8 @@ func TestExecutePush_NoNewChanges_NoOptions(t *testing.T) {
 	}
 }
 
-func TestExecutePush_NoNewChanges_Nightly_FallbackREST(t *testing.T) {
-	server, out, err := runNoNewChangesPush(t, PushOptions{Nightly: true, ChangeNumber: 123456}, func(s *MockGerritServer) {
+func TestExecutePush_NoNewChanges_OffPeak_FallbackREST(t *testing.T) {
+	server, out, err := runNoNewChangesPush(t, PushOptions{OffPeak: true, ChangeNumber: 123456}, func(s *MockGerritServer) {
 		s.OnDefaultChange(123456, WithChangeID(noNewChangesChangeID), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
 		s.OnJSON("POST", "/changes/123456/flows", http.StatusCreated, map[string]any{})
 	})
@@ -794,7 +794,7 @@ func TestHasMetadataUpdates(t *testing.T) {
 	}{
 		{"CQ", PushOptions{CQ: 1}},
 		{"AutoSubmit", PushOptions{AutoSubmit: true}},
-		{"Nightly", PushOptions{Nightly: true}},
+		{"OffPeak", PushOptions{OffPeak: true}},
 		{"SubmitAt", PushOptions{SubmitAt: "20:30"}},
 		{"Topic", PushOptions{Topic: "fix"}},
 		{"Hashtags", PushOptions{Hashtags: []string{"tag"}}},
@@ -1037,8 +1037,8 @@ func TestExecutePush_SSOFallbackPreservesNoNewChanges(t *testing.T) {
 // In the no-new-commits path, the other updates are applied and reported
 // before scheduling, and a flow failure is not reported as a failure to apply
 // them.
-func TestExecutePush_NoNewChanges_Nightly_FlowFailure(t *testing.T) {
-	_, out, err := runNoNewChangesPush(t, PushOptions{CQ: 1, Nightly: true, ChangeNumber: 123456}, func(s *MockGerritServer) {
+func TestExecutePush_NoNewChanges_OffPeak_FlowFailure(t *testing.T) {
+	_, out, err := runNoNewChangesPush(t, PushOptions{CQ: 1, OffPeak: true, ChangeNumber: 123456}, func(s *MockGerritServer) {
 		s.OnDefaultChange(123456, WithChangeID(noNewChangesChangeID), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
 		s.OnReview(noNewChangesChangeID)
 		s.OnString("POST", "/changes/123456/flows", http.StatusInternalServerError, "text/plain", "flows disabled")

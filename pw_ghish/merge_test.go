@@ -316,7 +316,13 @@ func TestMergeIntegration_ScheduledFlow(t *testing.T) {
 		wantOut        string
 	}{
 		{
-			name:           "nightly",
+			name:           "off-peak",
+			args:           []string{"pr", "merge", "123456", "--off-peak"},
+			wantCondSubstr: "/c/123456 is is:open, wait until tomorrow at 02:36 in America/Los_Angeles",
+			wantOut:        "✓ Created submit flow for Change 123456 (scheduled for tomorrow at 02:36 in America/Los_Angeles).",
+		},
+		{
+			name:           "nightly alias",
 			args:           []string{"pr", "merge", "123456", "--nightly"},
 			wantCondSubstr: "/c/123456 is is:open, wait until tomorrow at 02:36 in America/Los_Angeles",
 			wantOut:        "✓ Created submit flow for Change 123456 (scheduled for tomorrow at 02:36 in America/Los_Angeles).",
@@ -374,34 +380,39 @@ func TestMergeIntegration_ScheduledFlagConflicts(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "nightly and submit-at",
+			name:    "off-peak and submit-at",
+			args:    []string{"pr", "merge", "12345", "--off-peak", "--submit-at", "20:00"},
+			wantErr: "cannot specify both --off-peak and --submit-at",
+		},
+		{
+			name:    "nightly alias and submit-at",
 			args:    []string{"pr", "merge", "12345", "--nightly", "--submit-at", "20:00"},
-			wantErr: "cannot specify both --nightly and --submit-at",
+			wantErr: "cannot specify both --off-peak and --submit-at",
 		},
 		{
-			name:    "nightly and auto",
-			args:    []string{"pr", "merge", "12345", "--nightly", "--auto"},
-			wantErr: "cannot specify both --auto and --nightly/--submit-at",
+			name:    "off-peak and auto",
+			args:    []string{"pr", "merge", "12345", "--off-peak", "--auto"},
+			wantErr: "cannot specify both --auto and --off-peak/--submit-at",
 		},
 		{
-			name:    "nightly and cq",
-			args:    []string{"pr", "merge", "12345", "--nightly", "--cq"},
-			wantErr: "cannot specify both --cq/--trigger and --nightly/--submit-at",
+			name:    "off-peak and cq",
+			args:    []string{"pr", "merge", "12345", "--off-peak", "--cq"},
+			wantErr: "cannot specify both --cq/--trigger and --off-peak/--submit-at",
 		},
 		{
-			name:    "nightly and trigger",
-			args:    []string{"pr", "merge", "12345", "--nightly", "--trigger"},
-			wantErr: "cannot specify both --cq/--trigger and --nightly/--submit-at",
+			name:    "off-peak and trigger",
+			args:    []string{"pr", "merge", "12345", "--off-peak", "--trigger"},
+			wantErr: "cannot specify both --cq/--trigger and --off-peak/--submit-at",
 		},
 		{
 			name:    "submit-at and auto",
 			args:    []string{"pr", "merge", "12345", "--submit-at", "20:00", "--auto"},
-			wantErr: "cannot specify both --auto and --nightly/--submit-at",
+			wantErr: "cannot specify both --auto and --off-peak/--submit-at",
 		},
 		{
 			name:    "submit-at and cq",
 			args:    []string{"pr", "merge", "12345", "--submit-at", "20:00", "--cq"},
-			wantErr: "cannot specify both --cq/--trigger and --nightly/--submit-at",
+			wantErr: "cannot specify both --cq/--trigger and --off-peak/--submit-at",
 		},
 		{
 			name:    "invalid submit-at",
@@ -414,20 +425,20 @@ func TestMergeIntegration_ScheduledFlagConflicts(t *testing.T) {
 			wantErr: "expected 24-hour format \"HH:MM\"",
 		},
 		{
-			name:    "nightly and message",
-			args:    []string{"pr", "merge", "12345", "--nightly", "--message", "Landing tonight."},
-			wantErr: "cannot specify --message with --nightly/--submit-at",
+			name:    "off-peak and message",
+			args:    []string{"pr", "merge", "12345", "--off-peak", "--message", "Landing tonight."},
+			wantErr: "cannot specify --message with --off-peak/--submit-at",
 		},
 		{
 			name:    "submit-at and message",
 			args:    []string{"pr", "merge", "12345", "--submit-at", "20:00", "--message", "Landing tonight."},
-			wantErr: "cannot specify --message with --nightly/--submit-at",
+			wantErr: "cannot specify --message with --off-peak/--submit-at",
 		},
 		{
 			// An explicitly empty message is still a flag the user passed.
-			name:    "nightly and empty message",
-			args:    []string{"pr", "merge", "12345", "--nightly", "--message", ""},
-			wantErr: "cannot specify --message with --nightly/--submit-at",
+			name:    "off-peak and empty message",
+			args:    []string{"pr", "merge", "12345", "--off-peak", "--message", ""},
+			wantErr: "cannot specify --message with --off-peak/--submit-at",
 		},
 	}
 

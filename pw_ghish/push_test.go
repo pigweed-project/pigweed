@@ -595,27 +595,31 @@ func TestPush_TopicForbiddenBySubmitRequirement(t *testing.T) {
 	}
 }
 
-func TestPush_Nightly_WithDryRunCQ(t *testing.T) {
-	server := NewMockGerritServer(t)
-	server.OnDefaultChange(123456, WithChangeID("I0000000000000000000000000000000000000001"), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
-	server.OnJSON("POST", "/changes/123456/flows", http.StatusCreated, map[string]any{})
+func TestPush_OffPeak_WithDryRunCQ(t *testing.T) {
+	for _, flag := range []string{"--off-peak", "--nightly"} {
+		t.Run(flag, func(t *testing.T) {
+			server := NewMockGerritServer(t)
+			server.OnDefaultChange(123456, WithChangeID("I0000000000000000000000000000000000000001"), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
+			server.OnJSON("POST", "/changes/123456/flows", http.StatusCreated, map[string]any{})
 
-	mockGit := NewMockGit(t).WithBranch("main")
+			mockGit := NewMockGit(t).WithBranch("main")
 
-	output, err := executeCommand(RootCmd, "pr", "push", "--cq", "--nightly")
-	if err != nil {
-		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
-	}
+			output, err := executeCommand(RootCmd, "pr", "push", "--cq", flag)
+			if err != nil {
+				t.Fatalf("Command failed: %v\nOutput: %s", err, output)
+			}
 
-	if !mockGit.HasCall("push origin HEAD:refs/for/main%l=Commit-Queue+1") {
-		t.Errorf("Expected push with Commit-Queue+1 dry run, got calls: %v", mockGit.Calls)
-	}
-	if server.CallCount("POST", "/changes/123456/flows") != 1 {
-		t.Fatalf("Expected POST /changes/123456/flows to be called once, got %d", server.CallCount("POST", "/changes/123456/flows"))
-	}
-	wantOut := "Created submit flow for Change 123456 (scheduled for tomorrow at 02:36 in America/Los_Angeles)."
-	if !strings.Contains(output, wantOut) {
-		t.Errorf("Output got %q, want %q", output, wantOut)
+			if !mockGit.HasCall("push origin HEAD:refs/for/main%l=Commit-Queue+1") {
+				t.Errorf("Expected push with Commit-Queue+1 dry run, got calls: %v", mockGit.Calls)
+			}
+			if server.CallCount("POST", "/changes/123456/flows") != 1 {
+				t.Fatalf("Expected POST /changes/123456/flows to be called once, got %d", server.CallCount("POST", "/changes/123456/flows"))
+			}
+			wantOut := "Created submit flow for Change 123456 (scheduled for tomorrow at 02:36 in America/Los_Angeles)."
+			if !strings.Contains(output, wantOut) {
+				t.Errorf("Output got %q, want %q", output, wantOut)
+			}
+		})
 	}
 }
 
@@ -652,29 +656,34 @@ func TestPush_ScheduledFlagConflicts(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "nightly and submit-at",
+			name:    "off-peak and submit-at",
+			args:    []string{"pr", "push", "--off-peak", "--submit-at", "20:00"},
+			wantErr: "cannot specify both --off-peak and --submit-at",
+		},
+		{
+			name:    "nightly alias and submit-at",
 			args:    []string{"pr", "push", "--nightly", "--submit-at", "20:00"},
-			wantErr: "cannot specify both --nightly and --submit-at",
+			wantErr: "cannot specify both --off-peak and --submit-at",
 		},
 		{
-			name:    "nightly and auto",
-			args:    []string{"pr", "push", "--nightly", "--auto"},
-			wantErr: "cannot specify both --auto and --nightly/--submit-at",
+			name:    "off-peak and auto",
+			args:    []string{"pr", "push", "--off-peak", "--auto"},
+			wantErr: "cannot specify both --auto and --off-peak/--submit-at",
 		},
 		{
-			name:    "nightly and cq=2",
-			args:    []string{"pr", "push", "--nightly", "--cq", "2"},
-			wantErr: "cannot specify both --cq=2 and --nightly/--submit-at",
+			name:    "off-peak and cq=2",
+			args:    []string{"pr", "push", "--off-peak", "--cq", "2"},
+			wantErr: "cannot specify both --cq=2 and --off-peak/--submit-at",
 		},
 		{
-			name:    "nightly and draft",
-			args:    []string{"pr", "push", "--nightly", "--draft"},
-			wantErr: "cannot specify both --draft and --nightly/--submit-at",
+			name:    "off-peak and draft",
+			args:    []string{"pr", "push", "--off-peak", "--draft"},
+			wantErr: "cannot specify both --draft and --off-peak/--submit-at",
 		},
 		{
 			name:    "submit-at and draft",
 			args:    []string{"pr", "push", "--submit-at", "20:00", "--draft"},
-			wantErr: "cannot specify both --draft and --nightly/--submit-at",
+			wantErr: "cannot specify both --draft and --off-peak/--submit-at",
 		},
 		{
 			name:    "invalid submit-at",
@@ -698,38 +707,58 @@ func TestPush_ScheduledFlagConflicts(t *testing.T) {
 
 // A flow failure after a successful push must not read as a failed push: the
 // patchset is on Gerrit, and pushing again would only risk duplicate flows.
-func TestPush_Nightly_FlowFailureIsNotAPushFailure(t *testing.T) {
-	server := NewMockGerritServer(t)
-	server.OnDefaultChange(123456, WithChangeID("I0000000000000000000000000000000000000001"), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
-	server.OnString("POST", "/changes/123456/flows", http.StatusInternalServerError, "text/plain", "flows disabled")
+func TestPush_Scheduled_FlowFailureIsNotAPushFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		flagArgs  []string
+		wantRetry string
+	}{
+		{
+			name:      "off-peak",
+			flagArgs:  []string{"--off-peak"},
+			wantRetry: "pr merge 123456 --off-peak",
+		},
+		{
+			name:      "submit-at",
+			flagArgs:  []string{"--submit-at", "22:15"},
+			wantRetry: "pr merge 123456 --submit-at 22:15",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := NewMockGerritServer(t)
+			server.OnDefaultChange(123456, WithChangeID("I0000000000000000000000000000000000000001"), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit"))
+			server.OnString("POST", "/changes/123456/flows", http.StatusInternalServerError, "text/plain", "flows disabled")
 
-	mockGit := NewMockGit(t).WithBranch("main")
+			mockGit := NewMockGit(t).WithBranch("main")
 
-	_, err := executeCommand(RootCmd, "pr", "push", "--submit-at", "22:15")
-	if err == nil {
-		t.Fatal("expected an error when flow creation fails, got nil")
-	}
-	if !mockGit.HasCall("push origin HEAD:refs/for/main") {
-		t.Fatalf("expected the push to have happened, got calls: %v", mockGit.Calls)
-	}
-	var flowErr *ScheduleFlowError
-	if !errors.As(err, &flowErr) {
-		t.Fatalf("expected a *ScheduleFlowError, got %T: %v", err, err)
-	}
-	for _, want := range []string{"patchset pushed, but scheduling the submit flow failed", "pr merge 123456 --submit-at 22:15"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error missing %q, got: %v", want, err)
-		}
-	}
-	if strings.Contains(err.Error(), "error pushing patchset") {
-		t.Errorf("error must not claim the push failed, got: %v", err)
+			args := append([]string{"pr", "push"}, tc.flagArgs...)
+			_, err := executeCommand(RootCmd, args...)
+			if err == nil {
+				t.Fatal("expected an error when flow creation fails, got nil")
+			}
+			if !mockGit.HasCall("push origin HEAD:refs/for/main") {
+				t.Fatalf("expected the push to have happened, got calls: %v", mockGit.Calls)
+			}
+			var flowErr *ScheduleFlowError
+			if !errors.As(err, &flowErr) {
+				t.Fatalf("expected a *ScheduleFlowError, got %T: %v", err, err)
+			}
+			for _, want := range []string{"patchset pushed, but scheduling the submit flow failed", tc.wantRetry} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error missing %q, got: %v", want, err)
+				}
+			}
+			if strings.Contains(err.Error(), "error pushing patchset") {
+				t.Errorf("error must not claim the push failed, got: %v", err)
+			}
+		})
 	}
 }
 
 // When the change already exists, whether flows are enabled is checked before
 // pushing, so a host without flows never ends up with a pushed patchset and a
 // missing schedule.
-func TestPush_Nightly_FlowsNotEnabledStopsBeforePush(t *testing.T) {
+func TestPush_OffPeak_FlowsNotEnabledStopsBeforePush(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		status int
@@ -745,7 +774,7 @@ func TestPush_Nightly_FlowsNotEnabledStopsBeforePush(t *testing.T) {
 
 			mockGit := NewMockGit(t).WithBranch("main")
 
-			_, err := executeCommand(RootCmd, "pr", "push", "--nightly")
+			_, err := executeCommand(RootCmd, "pr", "push", "--off-peak")
 			var notEnabled *FlowsNotEnabledError
 			if !errors.As(err, &notEnabled) {
 				t.Fatalf("expected a *FlowsNotEnabledError, got %T: %v", err, err)
@@ -806,13 +835,13 @@ func stackScheduleFixture(t *testing.T, failTop bool) (*MockGerritServer, *MockG
 	return server, mockGit
 }
 
-// With --stack --nightly, the bottom change gets its own nightly slot and each
-// change above it 30 minutes later, rather than each taking the slot of its
-// own change number.
-func TestPush_Stack_Nightly_StaggersChanges(t *testing.T) {
+// With --stack --off-peak, the bottom change gets its own off-peak slot and
+// each change above it 30 minutes later, rather than each taking the slot of
+// its own change number.
+func TestPush_Stack_OffPeak_StaggersChanges(t *testing.T) {
 	server, mockGit := stackScheduleFixture(t, false)
 
-	output, err := executeCommand(RootCmd, "pr", "push", "--base", "main", "--stack", "--nightly")
+	output, err := executeCommand(RootCmd, "pr", "push", "--base", "main", "--stack", "--off-peak")
 	if err != nil {
 		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
 	}
@@ -901,7 +930,7 @@ func TestPush_Stack_PartialFailure(t *testing.T) {
 	}{
 		// The bottom change's slot (00:51) is known by then, so the top
 		// change's retry pins its staggered time.
-		{"nightly", []string{"--nightly"}, "pr merge I2222222222222222222222222222222222222222 --submit-at 01:21"},
+		{"off-peak", []string{"--off-peak"}, "pr merge I2222222222222222222222222222222222222222 --submit-at 01:21"},
 		{"submit-at", []string{"--submit-at", "20:00"}, "pr merge I2222222222222222222222222222222222222222 --submit-at 20:30"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

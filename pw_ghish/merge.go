@@ -27,6 +27,7 @@ type mergeOptions struct {
 	autoSubmit bool
 	cq         bool
 	trigger    bool
+	offPeak    bool
 	nightly    bool
 	submitAt   string
 	message    string
@@ -48,7 +49,7 @@ available) and returns an error; use --trigger (or --cq) to submit via Commit-Qu
 When --trigger (or --cq) is passed, this command applies the Commit-Queue+2 (or
 Autosubmit+1 + Presubmit-Ready+1) vote directly.
 
-When --nightly or --submit-at is passed, this command creates a Gerrit Flow that,
+When --off-peak or --submit-at is passed, this command creates a Gerrit Flow that,
 once the scheduled time in PT/MTV (America/Los_Angeles) is reached, starts a
 dry run (Commit-Queue+1, or Presubmit-Ready+1 on hosts that use it) and enables
 auto-submit. Auto-submit then lands the change once it is submittable. A
@@ -74,19 +75,19 @@ Gerrit rejects immediate submission. Use --auto or --trigger (alias --cq) for au
 			if isAuto && isCQ {
 				return fmt.Errorf("cannot specify both --auto and --cq/--trigger")
 			}
-			isScheduled, err := validateScheduleFlags(opts.nightly, &opts.submitAt, cmd.Flags().Changed("submit-at"), isAuto)
+			isScheduled, err := validateScheduleFlags(opts.offPeak || opts.nightly, &opts.submitAt, cmd.Flags().Changed("submit-at"), isAuto)
 			if err != nil {
 				return err
 			}
 			if isScheduled {
 				if isCQ {
-					return fmt.Errorf("cannot specify both --cq/--trigger and --nightly/--submit-at")
+					return fmt.Errorf("cannot specify both --cq/--trigger and --off-peak/--submit-at")
 				}
 				// A flow's vote action carries exactly one label vote and no
 				// message, so --message has nowhere to go. Refuse it rather
 				// than accept a flag that does nothing.
 				if cmd.Flags().Changed("message") {
-					return fmt.Errorf("cannot specify --message with --nightly/--submit-at: scheduled Gerrit Flows vote labels without a message\n\n"+
+					return fmt.Errorf("cannot specify --message with --off-peak/--submit-at: scheduled Gerrit Flows vote labels without a message\n\n"+
 						"To leave a note on the change, post it separately:\n"+
 						"  %s pr comment %s -m <message>", RootCmd.CommandPath(), chCtx.ChangeID)
 				}
@@ -186,15 +187,17 @@ Gerrit rejects immediate submission. Use --auto or --trigger (alias --cq) for au
 	cmd.Flags().MarkHidden("auto-submit")
 	cmd.Flags().BoolVar(&opts.trigger, "trigger", false, "Trigger submission via Commit-Queue+2 or Autosubmit+Presubmit-Ready (alias --cq)")
 	cmd.Flags().BoolVar(&opts.cq, "cq", false, "Trigger submission via Commit-Queue+2 (runs checks and submits when ready; alias for --trigger)")
-	cmd.Flags().BoolVar(&opts.nightly, "nightly", false, "Schedule submission via Gerrit Flows during off-peak hours (21:00-03:00 PT/MTV)")
+	//ghish:flag mode=extension reason="Schedule Gerrit Flow auto-submit across the off-peak window"
+	cmd.Flags().BoolVar(&opts.offPeak, "off-peak", false, "Schedule submission via Gerrit Flows during off-peak hours (21:00-03:00 PT/MTV) (ghish-only)")
+	//ghish:flag mode=extension reason="Hidden alias for --off-peak"
+	cmd.Flags().BoolVar(&opts.nightly, "nightly", false, "Alias for --off-peak")
+	_ = cmd.Flags().MarkHidden("nightly")
 	cmd.Flags().StringVar(&opts.submitAt, "submit-at", "", "Schedule submission via Gerrit Flows at a specific 24-hour time in PT/MTV (e.g. \"21:45\")")
 	cmd.Flags().StringVar(&opts.message, "message", "", "Optional message when auto-submitting or voting CQ")
 
 	return cmd
 }
 
-var mergeCmd = newMergeCmd()
-
 func init() {
-	PrCmd.AddCommand(mergeCmd)
+	PrCmd.AddCommand(newMergeCmd())
 }

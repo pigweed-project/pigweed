@@ -57,7 +57,7 @@ func runPush(cmd *cobra.Command, args []string) error {
 	// Flows the patchset would be uploaded and only then would scheduling
 	// fail. When the change already exists, ask first. (For --stack, the
 	// other changes are checked as they are scheduled.)
-	if (flags.PushOptions.Nightly || flags.PushOptions.SubmitAt != "") && state.ExistingChange != nil {
+	if (flags.PushOptions.OffPeak || flags.PushOptions.SubmitAt != "") && state.ExistingChange != nil {
 		client, err := NewGerritClient(ctx, cmd)
 		if err != nil {
 			return err
@@ -191,7 +191,7 @@ Supports rich push options:
   - Commit message & bug trailers: --title, --body, --body-file, --bug, --fixed
   - Reviewers and CCs: --reviewer, --cc
   - Auto-submit: --auto (alias --auto-submit)
-  - Scheduled submission (Gerrit Flows): --nightly, --submit-at <HH:MM>
+  - Scheduled submission (Gerrit Flows): --off-peak, --submit-at <HH:MM>
   - Presubmit / Commit queue: --trigger (alias --cq; default dry run, or specify vote: 1 = dry run, 2 = submit)
   - Publish draft comments: --publish
   - Mark ready for review: --ready

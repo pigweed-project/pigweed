@@ -628,33 +628,37 @@ forbid_topics = true
 	}
 }
 
-func TestCreate_Nightly(t *testing.T) {
-	changeID := "I0000000000000000000000000000000000000001"
-	server := NewMockGerritServer(t)
-	// QueryChanges before push sees no existing change.
-	server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
-	// GetChange after push resolves the newly created change number.
-	server.OnJSON("GET", "/changes/"+changeID, http.StatusOK, DefaultMockChange(123456, WithChangeID(changeID), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit")))
-	server.OnFlows(123456)
-	server.OnFlowsEnabled(123456, http.StatusOK, true)
-	server.OnJSON("POST", "/changes/123456/flows", http.StatusCreated, map[string]any{})
+func TestCreate_OffPeak(t *testing.T) {
+	for _, flag := range []string{"--off-peak", "--nightly"} {
+		t.Run(flag, func(t *testing.T) {
+			changeID := "I0000000000000000000000000000000000000001"
+			server := NewMockGerritServer(t)
+			// QueryChanges before push sees no existing change.
+			server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
+			// GetChange after push resolves the newly created change number.
+			server.OnJSON("GET", "/changes/"+changeID, http.StatusOK, DefaultMockChange(123456, WithChangeID(changeID), WithLabels("Code-Review", "Commit-Queue", "Pigweed-Auto-Submit")))
+			server.OnFlows(123456)
+			server.OnFlowsEnabled(123456, http.StatusOK, true)
+			server.OnJSON("POST", "/changes/123456/flows", http.StatusCreated, map[string]any{})
 
-	mockGit := NewMockGit(t).WithBranch("main")
+			mockGit := NewMockGit(t).WithBranch("main")
 
-	output, err := executeCommand(RootCmd, "pr", "create", "--cq", "--nightly")
-	if err != nil {
-		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
-	}
+			output, err := executeCommand(RootCmd, "pr", "create", "--cq", flag)
+			if err != nil {
+				t.Fatalf("Command failed: %v\nOutput: %s", err, output)
+			}
 
-	if !mockGit.HasCall("push origin HEAD:refs/for/main%l=Commit-Queue+1") {
-		t.Errorf("Expected git push with Commit-Queue+1 dry run, got calls: %v", mockGit.Calls)
-	}
-	if server.CallCount("POST", "/changes/123456/flows") != 1 {
-		t.Fatalf("Expected POST /changes/123456/flows to be called once, got %d", server.CallCount("POST", "/changes/123456/flows"))
-	}
-	wantOut := "Created submit flow for Change 123456 (scheduled for tomorrow at 02:36 in America/Los_Angeles)."
-	if !strings.Contains(output, wantOut) {
-		t.Errorf("Output got %q, want %q", output, wantOut)
+			if !mockGit.HasCall("push origin HEAD:refs/for/main%l=Commit-Queue+1") {
+				t.Errorf("Expected git push with Commit-Queue+1 dry run, got calls: %v", mockGit.Calls)
+			}
+			if server.CallCount("POST", "/changes/123456/flows") != 1 {
+				t.Fatalf("Expected POST /changes/123456/flows to be called once, got %d", server.CallCount("POST", "/changes/123456/flows"))
+			}
+			wantOut := "Created submit flow for Change 123456 (scheduled for tomorrow at 02:36 in America/Los_Angeles)."
+			if !strings.Contains(output, wantOut) {
+				t.Errorf("Output got %q, want %q", output, wantOut)
+			}
+		})
 	}
 }
 
@@ -667,29 +671,34 @@ func TestCreate_ScheduledFlagConflicts(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "nightly and submit-at",
+			name:    "off-peak and submit-at",
+			args:    []string{"pr", "create", "--off-peak", "--submit-at", "20:00"},
+			wantErr: "cannot specify both --off-peak and --submit-at",
+		},
+		{
+			name:    "nightly alias and submit-at",
 			args:    []string{"pr", "create", "--nightly", "--submit-at", "20:00"},
-			wantErr: "cannot specify both --nightly and --submit-at",
+			wantErr: "cannot specify both --off-peak and --submit-at",
 		},
 		{
-			name:    "nightly and auto",
-			args:    []string{"pr", "create", "--nightly", "--auto"},
-			wantErr: "cannot specify both --auto and --nightly/--submit-at",
+			name:    "off-peak and auto",
+			args:    []string{"pr", "create", "--off-peak", "--auto"},
+			wantErr: "cannot specify both --auto and --off-peak/--submit-at",
 		},
 		{
-			name:    "nightly and cq=2",
-			args:    []string{"pr", "create", "--nightly", "--cq", "2"},
-			wantErr: "cannot specify both --cq=2 and --nightly/--submit-at",
+			name:    "off-peak and cq=2",
+			args:    []string{"pr", "create", "--off-peak", "--cq", "2"},
+			wantErr: "cannot specify both --cq=2 and --off-peak/--submit-at",
 		},
 		{
-			name:    "nightly and draft",
-			args:    []string{"pr", "create", "--nightly", "--draft"},
-			wantErr: "cannot specify both --draft and --nightly/--submit-at",
+			name:    "off-peak and draft",
+			args:    []string{"pr", "create", "--off-peak", "--draft"},
+			wantErr: "cannot specify both --draft and --off-peak/--submit-at",
 		},
 		{
 			name:    "submit-at and draft",
 			args:    []string{"pr", "create", "--submit-at", "20:00", "--draft"},
-			wantErr: "cannot specify both --draft and --nightly/--submit-at",
+			wantErr: "cannot specify both --draft and --off-peak/--submit-at",
 		},
 		{
 			name:    "invalid submit-at",
@@ -712,7 +721,7 @@ func TestCreate_ScheduledFlagConflicts(t *testing.T) {
 }
 
 // A flow failure after the change is created must not read as a failed create.
-func TestCreate_Nightly_FlowFailureIsNotACreateFailure(t *testing.T) {
+func TestCreate_OffPeak_FlowFailureIsNotACreateFailure(t *testing.T) {
 	changeID := "I0000000000000000000000000000000000000001"
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
@@ -721,7 +730,7 @@ func TestCreate_Nightly_FlowFailureIsNotACreateFailure(t *testing.T) {
 	mockGit := NewMockGit(t).WithBranch("main")
 	sleeps := recordScheduleSleeps(t)
 
-	_, err := executeCommand(RootCmd, "pr", "create", "--nightly")
+	_, err := executeCommand(RootCmd, "pr", "create", "--off-peak")
 	if err == nil {
 		t.Fatal("expected an error when the change has no auto-submit label, got nil")
 	}
@@ -745,7 +754,7 @@ func TestCreate_Nightly_FlowFailureIsNotACreateFailure(t *testing.T) {
 // A new change has no change number to ask about before it is pushed, so on a
 // host without Gerrit Flows the create succeeds and the schedule fails with
 // an actionable error, before the change is otherwise modified.
-func TestCreate_Nightly_FlowsNotEnabled(t *testing.T) {
+func TestCreate_OffPeak_FlowsNotEnabled(t *testing.T) {
 	changeID := "I0000000000000000000000000000000000000001"
 	server := NewMockGerritServer(t)
 	server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
@@ -755,7 +764,7 @@ func TestCreate_Nightly_FlowsNotEnabled(t *testing.T) {
 
 	mockGit := NewMockGit(t).WithBranch("main")
 
-	_, err := executeCommand(RootCmd, "pr", "create", "--nightly")
+	_, err := executeCommand(RootCmd, "pr", "create", "--off-peak")
 	if !mockGit.HasCall("push") {
 		t.Fatalf("expected the push to have happened, got calls: %v", mockGit.Calls)
 	}
@@ -790,10 +799,10 @@ func recordScheduleSleeps(t *testing.T) *[]time.Duration {
 	return &sleeps
 }
 
-// nightlyReplicationFixture serves a just-created change whose
+// offPeakReplicationFixture serves a just-created change whose
 // is-flows-enabled answers 404, as a Gerrit mirror the change has not
 // replicated to yet does, for the first notFound requests.
-func nightlyReplicationFixture(t *testing.T, notFound int) *MockGerritServer {
+func offPeakReplicationFixture(t *testing.T, notFound int) *MockGerritServer {
 	t.Helper()
 	changeID := "I0000000000000000000000000000000000000001"
 	server := NewMockGerritServer(t)
@@ -816,11 +825,11 @@ func nightlyReplicationFixture(t *testing.T, notFound int) *MockGerritServer {
 
 // A change that has not replicated yet is retried with backoff until the
 // schedule succeeds.
-func TestCreate_Nightly_RetriesWhileReplicating(t *testing.T) {
-	server := nightlyReplicationFixture(t, 2)
+func TestCreate_OffPeak_RetriesWhileReplicating(t *testing.T) {
+	server := offPeakReplicationFixture(t, 2)
 	sleeps := recordScheduleSleeps(t)
 
-	output, err := executeCommand(RootCmd, "pr", "create", "--nightly")
+	output, err := executeCommand(RootCmd, "pr", "create", "--off-peak")
 	if err != nil {
 		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
 	}
@@ -839,11 +848,11 @@ func TestCreate_Nightly_RetriesWhileReplicating(t *testing.T) {
 
 // Retries stop after 1s, 2s, 4s, and 8s, and the last error is reported as a
 // schedule failure, not a create failure.
-func TestCreate_Nightly_RetriesGiveUp(t *testing.T) {
-	server := nightlyReplicationFixture(t, 100)
+func TestCreate_OffPeak_RetriesGiveUp(t *testing.T) {
+	server := offPeakReplicationFixture(t, 100)
 	sleeps := recordScheduleSleeps(t)
 
-	_, err := executeCommand(RootCmd, "pr", "create", "--nightly")
+	_, err := executeCommand(RootCmd, "pr", "create", "--off-peak")
 	var flowErr *ScheduleFlowError
 	if !errors.As(err, &flowErr) {
 		t.Fatalf("expected a *ScheduleFlowError, got %T: %v", err, err)
@@ -1200,7 +1209,7 @@ func TestCreate_TargetCommitArg(t *testing.T) {
 		}
 	})
 
-	t.Run("schedules --nightly submit flow on target commit instead of HEAD", func(t *testing.T) {
+	t.Run("schedules --off-peak submit flow on target commit instead of HEAD", func(t *testing.T) {
 		server := NewMockGerritServer(t)
 		server.OnJSON("GET", "/changes/", http.StatusOK, []map[string]any{})
 		server.OnJSON("GET", "/changes/"+baseID, http.StatusOK,
@@ -1221,9 +1230,9 @@ func TestCreate_TargetCommitArg(t *testing.T) {
 			OnCommand("log -1 --format=%B "+baseSHA, "pw_bluetooth_sapphire: Base commit\n\nChange-Id: "+baseID+"\n").
 			OnCommand("rev-list --count origin/main.."+baseSHA, "1\n")
 
-		out, err := executeCommand(RootCmd, "pr", "create", "1170aeea2", "--base", "main", "--nightly")
+		out, err := executeCommand(RootCmd, "pr", "create", "1170aeea2", "--base", "main", "--off-peak")
 		if err != nil {
-			t.Fatalf("gh pr create 1170aeea2 --nightly failed: %v\nOutput: %s", err, out)
+			t.Fatalf("gh pr create 1170aeea2 --off-peak failed: %v\nOutput: %s", err, out)
 		}
 		if server.CallCount("POST", "/changes/111111/flows") != 1 {
 			t.Errorf("expected POST /changes/111111/flows once on base commit, got %d", server.CallCount("POST", "/changes/111111/flows"))

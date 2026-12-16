@@ -57,14 +57,14 @@ type PushOptions struct {
 	Topic                 string
 	Hashtags              []string
 	ExtraOptions          []string
-	Nightly               bool
+	OffPeak               bool
 	SubmitAt              string
 	ChangeNumber          int
 	// SourceRef is the local Git commit/ref pushed to refs/for/<branch>.
 	// Defaults to "HEAD" when empty.
 	SourceRef string
 	// StackChangeIDs lists the Change-Ids of the commits pushed with
-	// --stack, bottom first. When it has more than one entry, --nightly and
+	// --stack, bottom first. When it has more than one entry, --off-peak and
 	// --submit-at schedule every change in it rather than only HEAD. It
 	// does not affect the push ref.
 	StackChangeIDs []string
@@ -148,7 +148,11 @@ func AddCommonPushFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("auto", false, "Automatically submit change when checks and reviews pass")
 	cmd.Flags().Bool("auto-submit", false, "Alias for --auto")
 	_ = cmd.Flags().MarkHidden("auto-submit")
-	cmd.Flags().Bool("nightly", false, "Schedule submission via Gerrit Flows during off-peak hours (21:00-03:00 PT/MTV)")
+	//ghish:flag mode=extension reason="Schedule Gerrit Flow auto-submit across the off-peak window"
+	cmd.Flags().Bool("off-peak", false, "Schedule submission via Gerrit Flows during off-peak hours (21:00-03:00 PT/MTV) (ghish-only)")
+	//ghish:flag mode=extension reason="Hidden alias for --off-peak"
+	cmd.Flags().Bool("nightly", false, "Alias for --off-peak")
+	_ = cmd.Flags().MarkHidden("nightly")
 	cmd.Flags().String("submit-at", "", "Schedule submission via Gerrit Flows at a specific 24-hour time in PT/MTV (e.g. \"21:45\")")
 	cmd.Flags().Int("trigger", 0, "Trigger presubmit / Commit-Queue vote (1 = dry run, 2 = submit; alias --cq)")
 	cmd.Flags().Lookup("trigger").NoOptDefVal = "1"
@@ -178,6 +182,7 @@ func ParseCommonPushFlags(cmd *cobra.Command) CommonPushFlags {
 	ready, _ := cmd.Flags().GetBool("ready")
 	auto, _ := cmd.Flags().GetBool("auto")
 	autoSubmit, _ := cmd.Flags().GetBool("auto-submit")
+	offPeak, _ := cmd.Flags().GetBool("off-peak")
 	nightly, _ := cmd.Flags().GetBool("nightly")
 	submitAt, _ := cmd.Flags().GetString("submit-at")
 	cq, _ := cmd.Flags().GetInt("cq")
@@ -202,7 +207,7 @@ func ParseCommonPushFlags(cmd *cobra.Command) CommonPushFlags {
 			Draft:        draft,
 			Ready:        ready,
 			AutoSubmit:   auto || autoSubmit,
-			Nightly:      nightly,
+			OffPeak:      offPeak || nightly,
 			SubmitAt:     submitAt,
 			CQ:           cq,
 			Publish:      publish,
@@ -213,16 +218,16 @@ func ParseCommonPushFlags(cmd *cobra.Command) CommonPushFlags {
 	}
 }
 
-// validateScheduleFlags holds the --nightly / --submit-at checks shared by
+// validateScheduleFlags holds the --off-peak / --submit-at checks shared by
 // `pr create`, `pr push` and `pr merge`: the two are mutually exclusive,
 // --submit-at must be "HH:MM" (normalized in place), and neither combines with
 // --auto. submitAtSet reports whether --submit-at was passed, even if empty.
 // It returns whether a schedule was requested; callers add their own checks
 // for flags only they have.
-func validateScheduleFlags(nightly bool, submitAt *string, submitAtSet bool, auto bool) (bool, error) {
+func validateScheduleFlags(offPeak bool, submitAt *string, submitAtSet bool, auto bool) (bool, error) {
 	submitAtSet = submitAtSet || *submitAt != ""
-	if nightly && submitAtSet {
-		return false, fmt.Errorf("cannot specify both --nightly and --submit-at")
+	if offPeak && submitAtSet {
+		return false, fmt.Errorf("cannot specify both --off-peak and --submit-at")
 	}
 	if submitAtSet {
 		trimmed, err := ValidateScheduleTime(*submitAt)
@@ -231,33 +236,33 @@ func validateScheduleFlags(nightly bool, submitAt *string, submitAtSet bool, aut
 		}
 		*submitAt = trimmed
 	}
-	scheduled := nightly || submitAtSet
+	scheduled := offPeak || submitAtSet
 	if scheduled && auto {
-		return false, fmt.Errorf("cannot specify both --auto and --nightly/--submit-at")
+		return false, fmt.Errorf("cannot specify both --auto and --off-peak/--submit-at")
 	}
 	return scheduled, nil
 }
 
-// ValidatePushScheduleFlags validates --nightly and --submit-at flags and their
-// mutual exclusivity with --auto, --cq=2 and --draft.
+// ValidatePushScheduleFlags validates --off-peak and --submit-at flags and
+// their mutual exclusivity with --auto, --cq=2 and --draft.
 func ValidatePushScheduleFlags(cmd *cobra.Command, opts *PushOptions) error {
 	if opts == nil {
 		return nil
 	}
 	submitAtSet := cmd != nil && cmd.Flags().Lookup("submit-at") != nil && cmd.Flags().Changed("submit-at")
-	scheduled, err := validateScheduleFlags(opts.Nightly, &opts.SubmitAt, submitAtSet, opts.AutoSubmit)
+	scheduled, err := validateScheduleFlags(opts.OffPeak, &opts.SubmitAt, submitAtSet, opts.AutoSubmit)
 	if err != nil || !scheduled {
 		return err
 	}
 	if opts.CQ >= 2 {
-		return fmt.Errorf("cannot specify both --cq=2 and --nightly/--submit-at (use --cq=1 for a dry run)")
+		return fmt.Errorf("cannot specify both --cq=2 and --off-peak/--submit-at (use --cq=1 for a dry run)")
 	}
 	// A draft is marked not ready for review, so scheduling it to submit
 	// contradicts the flag the user just passed.
 	if opts.Draft {
-		return fmt.Errorf("cannot specify both --draft and --nightly/--submit-at: a work-in-progress change is not ready to submit\n\n"+
+		return fmt.Errorf("cannot specify both --draft and --off-peak/--submit-at: a work-in-progress change is not ready to submit\n\n"+
 			"Drop --draft, or schedule the submit once the change is ready:\n"+
-			"  %s pr merge --nightly", RootCmd.CommandPath())
+			"  %s pr merge --off-peak", RootCmd.CommandPath())
 	}
 	return nil
 }
@@ -595,11 +600,11 @@ func checkPushSubmodulePolicyRef(ctx context.Context, cmd *cobra.Command, cfg *C
 }
 
 // stackChangeIDsToSchedule returns the Change-Ids of the commits a --stack
-// push sends to branch, bottom first, when --nightly or --submit-at asks for
+// push sends to branch, bottom first, when --off-peak or --submit-at asks for
 // them to be scheduled. It returns nil otherwise. It must run before the push:
 // it reads the commits between origin/<branch> and HEAD.
 func stackChangeIDsToSchedule(ctx context.Context, cfg *Config, branch string, flags CommonPushFlags) ([]string, error) {
-	if !flags.Stack || (!flags.PushOptions.Nightly && flags.PushOptions.SubmitAt == "") {
+	if !flags.Stack || (!flags.PushOptions.OffPeak && flags.PushOptions.SubmitAt == "") {
 		return nil, nil
 	}
 	commits, err := cfg.GitClient().StackCommits(ctx, branch)
@@ -677,7 +682,7 @@ func executePush(ctx context.Context, cmd *cobra.Command, cfg *Config, branch st
 }
 
 func hasMetadataUpdates(opts PushOptions) bool {
-	return opts.CQ > 0 || opts.AutoSubmit || opts.Nightly || opts.SubmitAt != "" ||
+	return opts.CQ > 0 || opts.AutoSubmit || opts.OffPeak || opts.SubmitAt != "" ||
 		opts.Topic != "" || len(opts.Hashtags) > 0 ||
 		opts.Draft || opts.Ready || opts.Publish ||
 		len(opts.Reviewers) > 0 || len(opts.CC) > 0

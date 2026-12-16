@@ -43,7 +43,7 @@ Supports rich push options:
   - Commit message & bug trailers: --title, --body, --body-file, --bug, --fixed
   - Reviewers and CCs: --reviewer, --cc
   - Auto-submit: --auto (alias --auto-submit)
-  - Scheduled submission (Gerrit Flows): --nightly, --submit-at <HH:MM>
+  - Scheduled submission (Gerrit Flows): --off-peak, --submit-at <HH:MM>
   - Presubmit / Commit queue: --trigger (alias --cq; default dry run, or specify vote: 1 = dry run, 2 = submit)
   - Publish draft comments: --publish
   - Raw push options: -o / --push-option

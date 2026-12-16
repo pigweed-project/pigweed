@@ -168,13 +168,13 @@ func ComputeScheduleTime(changeNum int, customTime string) (string, error) {
 	return fmt.Sprintf("%02d:%02d", targetHour, targetMin), nil
 }
 
-// nightlyScheduleTime returns the "HH:MM" --nightly time for changeNum in tz:
+// offPeakScheduleTime returns the "HH:MM" --off-peak time for changeNum in tz:
 // its slot in the 21:00 to 03:00 window (see ComputeScheduleTime), unless now
 // is already inside the window and tonight's slot has passed. Then it returns
 // the next minute rather than waiting for the next night: the change is
 // already off-peak. A slot still ahead in the window is kept, so changes stay
 // spread out by change number.
-func nightlyScheduleTime(changeNum int, tz string) (string, error) {
+func offPeakScheduleTime(changeNum int, tz string) (string, error) {
 	slot, err := ComputeScheduleTime(changeNum, "")
 	if err != nil {
 		return "", err
@@ -183,7 +183,7 @@ func nightlyScheduleTime(changeNum int, tz string) (string, error) {
 	if err != nil {
 		// OK: without time zone data, "now" in tz is unknown, so keep the
 		// slot as before.
-		slog.Debug("nightly schedule: cannot load time zone", "tz", tz, "err", err)
+		slog.Debug("off-peak schedule: cannot load time zone", "tz", tz, "err", err)
 		return slot, nil
 	}
 	now := scheduleNowFn().In(loc)
@@ -289,7 +289,7 @@ func resolveFlowVotes(change *ChangeInfo) (flowVotes, error) {
 // so a scheduled flow cannot arrange for the change to be submitted.
 func noFlowAutoSubmitError(change *ChangeInfo) error {
 	root := RootCmd.CommandPath()
-	return fmt.Errorf("--nightly/--submit-at: change %d has no auto-submit label, so a scheduled flow cannot arrange for it to be submitted.\n\n"+
+	return fmt.Errorf("--off-peak/--submit-at: change %d has no auto-submit label, so a scheduled flow cannot arrange for it to be submitted.\n\n"+
 		"Labels here: %s\n\n"+
 		"To submit via the Commit Queue now instead:\n"+
 		"  %s pr merge %d --cq",
@@ -301,7 +301,7 @@ func noFlowAutoSubmitError(change *ChangeInfo) error {
 // start presubmit verification.
 func noFlowDryRunError(change *ChangeInfo) error {
 	root := RootCmd.CommandPath()
-	return fmt.Errorf("--nightly/--submit-at: change %d has no Commit-Queue or Presubmit-Ready label that accepts +1, so a scheduled flow cannot start its presubmits.\n\n"+
+	return fmt.Errorf("--off-peak/--submit-at: change %d has no Commit-Queue or Presubmit-Ready label that accepts +1, so a scheduled flow cannot start its presubmits.\n\n"+
 		"Labels here: %s\n\n"+
 		"To have it submitted once it is ready instead:\n"+
 		"  %s pr merge %d --auto",
@@ -377,7 +377,7 @@ func (c *ChangeContext) createScheduledSubmitFlow(changeNum int, customTime stri
 	if customTime != "" {
 		targetTime, err = ValidateScheduleTime(customTime)
 	} else {
-		targetTime, err = nightlyScheduleTime(changeNum, tz)
+		targetTime, err = offPeakScheduleTime(changeNum, tz)
 	}
 	if err != nil {
 		return ScheduledSubmitFlow{}, err
@@ -489,7 +489,7 @@ func isScheduledSubmitFlow(flow FlowInfo, votes flowVotes) bool {
 // deleteScheduledSubmitFlows deletes the unfinished scheduled submit flows on
 // changeNum and returns how many it deleted.
 //
-// Without this, every `pr push --nightly` while iterating on a change, and
+// Without this, every `pr push --off-peak` while iterating on a change, and
 // every retry after a partial failure, would add two more flows that all fire.
 // It runs before any new flow is created, so a failure here can leave fewer
 // flows than before but never more.
@@ -513,7 +513,7 @@ func (c *ChangeContext) deleteScheduledSubmitFlows(changeNum int, votes flowVote
 }
 
 // FlowsNotEnabledError reports that Gerrit Flows are not available for a
-// change, so --nightly / --submit-at cannot schedule its submission.
+// change, so --off-peak / --submit-at cannot schedule its submission.
 type FlowsNotEnabledError struct {
 	Host      string
 	ChangeNum int
@@ -526,7 +526,7 @@ type FlowsNotEnabledError struct {
 
 func (e *FlowsNotEnabledError) Error() string {
 	root := RootCmd.CommandPath()
-	return fmt.Sprintf("--nightly/--submit-at: Gerrit Flows are not enabled on %s (%s), so a submit cannot be scheduled for change %d.\n\n"+
+	return fmt.Sprintf("--off-peak/--submit-at: Gerrit Flows are not enabled on %s (%s), so a submit cannot be scheduled for change %d.\n\n"+
 		"To have it submitted once it is ready instead:\n"+
 		"  %s pr merge %d --auto\n"+
 		"Or to submit via the Commit Queue now:\n"+
@@ -613,18 +613,18 @@ func scheduleRetryCommand(opts PushOptions, changeID string) string {
 	if opts.SubmitAt != "" {
 		return cmd + " --submit-at " + opts.SubmitAt
 	}
-	return cmd + " --nightly"
+	return cmd + " --off-peak"
 }
 
 // scheduleSubmitFlowForPush creates the scheduled submit flows requested by
-// --nightly or --submit-at once the push or metadata update has succeeded.
+// --off-peak or --submit-at once the push or metadata update has succeeded.
 // done describes that success, for the error message if scheduling fails.
 // chCtx may be nil, in which case the change is resolved from opts.SourceRef
 // (or HEAD when empty). If
 // opts.StackChangeIDs is set, every change in the stack is scheduled instead
 // (see scheduleSubmitFlowForStack).
 func scheduleSubmitFlowForPush(cmd *cobra.Command, chCtx *ChangeContext, opts PushOptions, done string) error {
-	if !opts.Nightly && opts.SubmitAt == "" {
+	if !opts.OffPeak && opts.SubmitAt == "" {
 		return nil
 	}
 	if len(opts.StackChangeIDs) > 1 {
@@ -706,7 +706,7 @@ func isTransientScheduleError(err error) bool {
 		apiErr.StatusCode >= http.StatusInternalServerError
 }
 
-// stackScheduleSpacing is how far apart --nightly and --submit-at schedule
+// stackScheduleSpacing is how far apart --off-peak and --submit-at schedule
 // consecutive changes in a stack.
 const stackScheduleSpacing = 30 * time.Minute
 
@@ -715,21 +715,21 @@ const stackScheduleSpacing = 30 * time.Minute
 //
 // Each change needs its own flow, because the votes a flow casts apply only to
 // the change it is on. The bottom change gets the requested --submit-at time,
-// or with --nightly its own nightly slot, and each change above it
-// stackScheduleSpacing later. With --nightly, the slots are not taken from
+// or with --off-peak its own off-peak slot, and each change above it
+// stackScheduleSpacing later. With --off-peak, the slots are not taken from
 // each change's own number: consecutive change numbers would land a minute
-// apart, in no particular order. Times past the end of the nightly window are
+// apart, in no particular order. Times past the end of the off-peak window are
 // kept rather than squeezed into it.
 func scheduleSubmitFlowForStack(cmd *cobra.Command, opts PushOptions, done string) error {
 	ids := opts.StackChangeIDs
-	// With --nightly, slots stays empty ("--nightly" in retry commands) until
+	// With --off-peak, slots stays empty ("--off-peak" in retry commands) until
 	// the bottom change's slot is known.
 	slots := make([]scheduleSlot, len(ids))
 	if opts.SubmitAt != "" {
 		var err error
 		if slots, err = stackScheduleSlots(nil, opts.SubmitAt, len(ids), DefaultScheduleTimezone); err != nil {
 			// Keep --submit-at in the retry commands rather than falling
-			// back to --nightly, even though the time needs fixing.
+			// back to --off-peak, even though the time needs fixing.
 			fallback := make([]scheduleSlot, len(ids))
 			for i := range fallback {
 				fallback[i].Time = opts.SubmitAt
@@ -744,11 +744,11 @@ func scheduleSubmitFlowForStack(cmd *cobra.Command, opts PushOptions, done strin
 			var scheduled ScheduledSubmitFlow
 			scheduled, err = retryScheduleFlow(cmd, chCtx, func() (ScheduledSubmitFlow, error) {
 				if i == 0 && opts.SubmitAt == "" {
-					nightly, err := stackScheduleSlots(chCtx, "", len(ids), DefaultScheduleTimezone)
+					offPeak, err := stackScheduleSlots(chCtx, "", len(ids), DefaultScheduleTimezone)
 					if err != nil {
 						return ScheduledSubmitFlow{}, err
 					}
-					slots = nightly
+					slots = offPeak
 				}
 				return chCtx.createScheduledSubmitFlow(0, slots[i].Time, slots[i].Day, DefaultScheduleTimezone)
 			})
@@ -764,7 +764,7 @@ func scheduleSubmitFlowForStack(cmd *cobra.Command, opts PushOptions, done strin
 
 // scheduleSlot is when one change in a stack is scheduled.
 type scheduleSlot struct {
-	// Time is "HH:MM", or "" for the change's own --nightly slot.
+	// Time is "HH:MM", or "" for the change's own --off-peak slot.
 	Time string
 	// Day is "today", "tomorrow", or a weekday name, or "" to let
 	// ScheduleDay pick the next occurrence of Time.
@@ -773,7 +773,7 @@ type scheduleSlot struct {
 
 // stackScheduleSlots returns when each of n stacked changes is scheduled,
 // bottom first: at submitAt for the bottom change, or if submitAt is empty, at
-// the nightly slot of bottom (the bottom change), then each
+// the off-peak slot of bottom (the bottom change), then each
 // stackScheduleSpacing later.
 //
 // The bottom change gets the next occurrence of its time in tz, and every
@@ -798,7 +798,7 @@ func stackScheduleSlots(bottom *ChangeContext, submitAt string, n int, tz string
 		if err != nil {
 			return nil, err
 		}
-		if base, err = nightlyScheduleTime(change.Number, tz); err != nil {
+		if base, err = offPeakScheduleTime(change.Number, tz); err != nil {
 			return nil, err
 		}
 	}
@@ -863,11 +863,11 @@ func addScheduleMinutes(hhmm string, d time.Duration) (string, error) {
 
 // stackRetryCommands returns one `pr merge` invocation per change in ids,
 // joined for display in ScheduleFlowError. slots[i].Time is the --submit-at
-// time for ids[i], or "" for --nightly.
+// time for ids[i], or "" for --off-peak.
 func stackRetryCommands(ids []string, slots []scheduleSlot) string {
 	cmds := make([]string, len(ids))
 	for i, id := range ids {
-		sched := " --nightly"
+		sched := " --off-peak"
 		if slots[i].Time != "" {
 			sched = " --submit-at " + slots[i].Time
 		}

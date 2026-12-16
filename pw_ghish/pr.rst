@@ -75,9 +75,9 @@ Supported flags
 * ``-c, --cc <email>``: CC users on the change.
 * ``--auto`` (alias ``--auto-submit``): Vote the host's auto-submit label upon
   upload.
-* ``--nightly`` / ``--submit-at <HH:MM>``: Schedule submission via a Gerrit
+* ``--off-peak`` / ``--submit-at <HH:MM>``: Schedule submission via a Gerrit
   Flow for off-peak hours (``21:00``–``03:00`` PT/MTV) or a specific 24-hour
-  time in PT/MTV. ``--nightly`` picks a slot from the change number; run
+  time in PT/MTV. ``--off-peak`` picks a slot from the change number; run
   inside the off-peak window after that slot has passed, it schedules the
   next minute instead of waiting for the next night. At the scheduled time it
   starts a dry run (``Commit-Queue+1``, or ``Presubmit-Ready+1`` on hosts that
@@ -85,7 +85,7 @@ Supported flags
   submittable. A work-in-progress change is marked ready for review. Running
   it again replaces the change's pending schedule rather than adding to it.
   With ``--stack``, every change in the stack is scheduled: the bottom change
-  gets its off-peak slot (``--nightly``) or the requested time
+  gets its off-peak slot (``--off-peak``) or the requested time
   (``--submit-at``), and each change above it 30 minutes later, even if that
   runs past the off-peak window.
 * ``--trigger [1|2]`` (alias ``--cq [1|2]``): Trigger a presubmit /
@@ -153,7 +153,7 @@ Available as ``./gh pr push``, top-level ``./gh push``, or ``./gh pr upload``:
 
    # Push a stack and schedule the bottom change in its off-peak slot and each
    # change above it 30 minutes later:
-   $ ./gh pr push --stack --nightly
+   $ ./gh pr push --stack --off-peak
 
    # Push a stack and schedule it from 21:00, one change every 30 minutes
    # (bottom change first):
@@ -178,9 +178,9 @@ Supported flags
 * ``--ready``: Mark the change as ready for review (removes WIP status).
 * ``-d, --draft``: Mark the change as a work-in-progress (WIP) draft.
 * ``--auto`` (alias ``--auto-submit``): Vote the host's auto-submit label.
-* ``--nightly`` / ``--submit-at <HH:MM>``: Schedule submission via a Gerrit
+* ``--off-peak`` / ``--submit-at <HH:MM>``: Schedule submission via a Gerrit
   Flow for off-peak hours (``21:00``–``03:00`` PT/MTV) or a specific 24-hour
-  time in PT/MTV. ``--nightly`` picks a slot from the change number; run
+  time in PT/MTV. ``--off-peak`` picks a slot from the change number; run
   inside the off-peak window after that slot has passed, it schedules the
   next minute instead of waiting for the next night. At the scheduled time it
   starts a dry run (``Commit-Queue+1``, or ``Presubmit-Ready+1`` on hosts that
@@ -188,7 +188,7 @@ Supported flags
   submittable. A work-in-progress change is marked ready for review. Running
   it again replaces the change's pending schedule rather than adding to it.
   With ``--stack``, every change in the stack is scheduled: the bottom change
-  gets its off-peak slot (``--nightly``) or the requested time
+  gets its off-peak slot (``--off-peak``) or the requested time
   (``--submit-at``), and each change above it 30 minutes later, even if that
   runs past the off-peak window.
 * ``--trigger [1|2]`` (alias ``--cq [1|2]``): Trigger a presubmit /
@@ -571,7 +571,7 @@ Submits a change to the target branch:
    $ ./gh pr merge 413992 --cq
 
    # Schedule off-peak submission (21:00-03:00 PT/MTV) via Gerrit Flows:
-   $ ./gh pr merge 413992 --nightly
+   $ ./gh pr merge 413992 --off-peak
 
    # Schedule submission at a specific 24-hour time in PT/MTV via Gerrit Flows:
    $ ./gh pr merge 413992 --submit-at 20:30
@@ -583,7 +583,7 @@ If you run ``./gh pr merge`` without flags while submit requirements are still
 pending, Gerrit returns HTTP 409 Conflict and ``pw_ghish`` prints the command to
 enable ``--auto`` or ``--cq``.
 
-``--nightly`` and ``--submit-at`` require Gerrit Flows (Gerrit 3.13 or later
+``--off-peak`` and ``--submit-at`` require Gerrit Flows (Gerrit 3.13 or later
 with a flow service installed). ``pw_ghish`` asks Gerrit whether flows are
 enabled for the change before modifying it, and fails with a suggested
 ``--auto`` or ``--cq`` command if they are not. ``pr push`` asks before pushing.
@@ -641,8 +641,8 @@ code** (via ``pr review`` or ``pr merge``):
      - ``./gh pr merge --auto``
    * - **Schedule off-peak submit**
      - Gerrit Flow (``Commit-Queue+1`` + auto-submit at ``21:00``–``03:00`` PT)
-     - ``./gh pr push --nightly``
-     - ``./gh pr merge --nightly``
+     - ``./gh pr push --off-peak``
+     - ``./gh pr merge --off-peak``
    * - **Submit via Commit Queue**
      - ``Commit-Queue+2`` (requires ``Code-Review+2``)
      - ``./gh pr push --cq=2``
@@ -708,7 +708,7 @@ Comparison with GitHub CLI (gh pr)
      - Pushes ``HEAD`` (or ``<commit>``) to ``refs/for/<base>`` as a **new** CL.
      - Stops if ``Change-Id`` already exists on Gerrit (use ``pr push``).
        Adds ``--bug``, ``--fixed``, ``--stack``, ``--cq``, ``--auto``,
-       ``--nightly``, ``--submit-at``, ``--owner`` / ``--add-owner``,
+       ``--off-peak``, ``--submit-at``, ``--owner`` / ``--add-owner``,
        ``--add-reviewer``, and ``-o, --push-option``; ``-r`` accepts
        ``@owners``.
    * - ``pr push``
@@ -716,7 +716,7 @@ Comparison with GitHub CLI (gh pr)
      - **Gerrit adaptation** (replaces ``git push``). Queries target branch on
        Gerrit and supports ``-t, --title``, ``-b, --body``,
        ``-F, --body-file``, ``--bug``, ``--fixed``, ``--stack``, ``--cq``,
-       ``--auto``, ``--nightly``, ``--submit-at``, ``--publish``, ``--ready``,
+       ``--auto``, ``--off-peak``, ``--submit-at``, ``--publish``, ``--ready``,
        ``--owner`` / ``--add-owner``, ``--add-reviewer``, and
        ``-o, --push-option``; ``-r`` accepts ``@owners``.
    * - ``pr view [<id>]``
@@ -756,7 +756,7 @@ Comparison with GitHub CLI (gh pr)
    * - ``pr merge``
      - Submits the CL directly, via ``--cq`` (``Commit-Queue+2``), via
        ``--auto`` (``Auto-Submit+1``), or on a Gerrit Flow schedule via
-       ``--nightly`` / ``--submit-at``.
+       ``--off-peak`` / ``--submit-at``.
      - Does not support ``--squash``, ``--rebase``, or ``--delete-branch``
        (merge strategy is configured on the Gerrit repository).
 

@@ -184,7 +184,7 @@ func TestAddScheduleMinutes(t *testing.T) {
 	}
 }
 
-func TestNightlyScheduleTime(t *testing.T) {
+func TestOffPeakScheduleTime(t *testing.T) {
 	pdt := time.FixedZone("PDT", -7*60*60)
 	// The daylight saving case needs the real zone rather than a fixed offset.
 	la, err := time.LoadLocation(DefaultScheduleTimezone)
@@ -218,12 +218,12 @@ func TestNightlyScheduleTime(t *testing.T) {
 			t.Cleanup(func() { scheduleNowFn = origNow })
 			scheduleNowFn = func() time.Time { return tc.now }
 
-			got, err := nightlyScheduleTime(tc.changeNum, DefaultScheduleTimezone)
+			got, err := offPeakScheduleTime(tc.changeNum, DefaultScheduleTimezone)
 			if err != nil {
-				t.Fatalf("nightlyScheduleTime(%d) failed: %v", tc.changeNum, err)
+				t.Fatalf("offPeakScheduleTime(%d) failed: %v", tc.changeNum, err)
 			}
 			if got != tc.want {
-				t.Errorf("nightlyScheduleTime(%d) at %v = %q, want %q", tc.changeNum, tc.now, got, tc.want)
+				t.Errorf("offPeakScheduleTime(%d) at %v = %q, want %q", tc.changeNum, tc.now, got, tc.want)
 			}
 		})
 	}
@@ -252,9 +252,9 @@ func TestStackScheduleSlots(t *testing.T) {
 			want: []scheduleSlot{{"21:00", "today"}, {"21:30", "today"}, {"22:00", "today"}},
 		},
 		{
-			// A late bottom slot runs past the end of the nightly window
+			// A late bottom slot runs past the end of the off-peak window
 			// rather than being squeezed into it.
-			name: "past the nightly window", now: time.Date(2026, 9, 30, 12, 0, 0, 0, pdt), submitAt: "02:50", n: 3,
+			name: "past the off-peak window", now: time.Date(2026, 9, 30, 12, 0, 0, 0, pdt), submitAt: "02:50", n: 3,
 			want: []scheduleSlot{{"02:50", "tomorrow"}, {"03:20", "tomorrow"}, {"03:50", "tomorrow"}},
 		},
 		{
@@ -297,7 +297,7 @@ func TestStackScheduleSlots_InvalidTime(t *testing.T) {
 }
 
 // An invalid --submit-at time still gives --submit-at retry commands, not
-// --nightly ones.
+// --off-peak ones.
 func TestScheduleSubmitFlowForStack_InvalidSubmitAtRetry(t *testing.T) {
 	opts := PushOptions{SubmitAt: "24:00", StackChangeIDs: []string{"I1", "I2"}}
 	err := scheduleSubmitFlowForStack(nil, opts, "stack pushed")
@@ -305,7 +305,7 @@ func TestScheduleSubmitFlowForStack_InvalidSubmitAtRetry(t *testing.T) {
 	if !errors.As(err, &flowErr) {
 		t.Fatalf("expected a ScheduleFlowError, got %T: %v", err, err)
 	}
-	if strings.Contains(flowErr.Retry, "--nightly") || !strings.Contains(flowErr.Retry, "pr merge I2 --submit-at 24:00") {
+	if strings.Contains(flowErr.Retry, "--off-peak") || strings.Contains(flowErr.Retry, "--nightly") || !strings.Contains(flowErr.Retry, "pr merge I2 --submit-at 24:00") {
 		t.Errorf("Retry = %q, want --submit-at 24:00 retries", flowErr.Retry)
 	}
 }
@@ -649,7 +649,7 @@ func scheduledFlowFixture(uuid, cqVote, autoSubmitVote, state string, params fun
 func listParams(v string) json.RawMessage { return json.RawMessage(fmt.Sprintf("[%q]", v)) }
 func mapParams(v string) json.RawMessage  { return json.RawMessage(fmt.Sprintf(`{"vote":%q}`, v)) }
 
-// Re-running --nightly/--submit-at replaces the pending schedule rather than
+// Re-running --off-peak/--submit-at replaces the pending schedule rather than
 // adding another flow that would also fire. Finished flows, flows that do
 // something else, and flows voting a different label are left alone.
 func TestCreateScheduledSubmitFlow_ReplacesPendingFlows(t *testing.T) {
@@ -998,6 +998,32 @@ func TestFlowActionInfoParameterValues(t *testing.T) {
 				if got := a.parameterValues(); !slices.Equal(got, tc.want) {
 					t.Fatalf("parameterValues() = %q, want %q", got, tc.want)
 				}
+			}
+		})
+	}
+}
+
+func TestOffPeakFlagHelpHidesNightlyAlias(t *testing.T) {
+	for _, cmdArgs := range [][]string{
+		{"pr", "create", "--help"},
+		{"pr", "push", "--help"},
+		{"push", "--help"},
+		{"pr", "merge", "--help"},
+	} {
+		t.Run(strings.Join(cmdArgs, " "), func(t *testing.T) {
+			out, err := executeCommand(RootCmd, cmdArgs...)
+			if err != nil {
+				t.Fatalf("command %v failed: %v\nOutput: %s", cmdArgs, err, out)
+			}
+			_, flagsSection, ok := strings.Cut(out, "\nFlags:\n")
+			if !ok {
+				t.Fatalf("%v output missing Flags section:\n%s", cmdArgs, out)
+			}
+			if !strings.Contains(flagsSection, "--off-peak") {
+				t.Errorf("%v Flags section missing --off-peak:\n%s", cmdArgs, flagsSection)
+			}
+			if strings.Contains(out, "--nightly") {
+				t.Errorf("%v output must not include hidden alias --nightly:\n%s", cmdArgs, out)
 			}
 		})
 	}
