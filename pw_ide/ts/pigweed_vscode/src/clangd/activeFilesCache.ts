@@ -19,7 +19,7 @@ import * as path from 'path';
 import { Uri } from 'vscode';
 
 import { createHash } from 'crypto';
-import * as yaml from 'js-yaml';
+import { stringify as stringifyYaml } from 'yaml';
 
 import { availableTargets, Target } from './paths';
 
@@ -195,7 +195,7 @@ export class ClangdActiveFilesCache extends Disposable {
     const escapedPaths = activeFilesForTarget.map((p) =>
       p.replace(/\\/g, '/').replace(/\+/g, '\\+'),
     );
-    let data = yaml.dump(clangdSettingsDisableFiles(escapedPaths));
+    let data = stringifyYaml(clangdSettingsDisableFiles(escapedPaths));
 
     // If there are other clangd settings for the project, append this fragment
     // to the end of those settings.

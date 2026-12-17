@@ -307,18 +307,16 @@
     "@vscode/codicons": "^0.0.36",
     "glob": "^10.4.5",
     "hjson": "^3.2.2",
-    "js-yaml": "^4.1.0",
     "lit": "^3.2.1",
     "node_modules-path": "^2.0.8",
     "timeago.js": "^4.0.2",
     "yaml": "^2.7.0",
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/glob": "^8.1.0",
     "@types/hjson": "^2.4.6",
     "@types/jest": "29.5.12",
-    "@types/js-yaml": "^4.0.9",
     "@types/mocha": "^10.0.1",
     "@types/node": "^20.14.10",
     "@types/sinon": "^21.0.1",
@@ -331,7 +329,6 @@
     "eslint": "^8.56.0",
     "jsonc-parser": "^3.3.1",
     "mocha": "^12.0.3",
-    "node-polyfill-webpack-plugin": "^4.0.0",
     "prettier": "^3.3.2",
     "rimraf": "^6.0.1",
     "sinon": "^22.0.0",

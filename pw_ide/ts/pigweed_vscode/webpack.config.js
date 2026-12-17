@@ -17,7 +17,6 @@
 'use strict';
 
 const path = require('path');
-const NodePolyfillPlugin = require('node-polyfill-webpack-plugin');
 
 /**@type {import('webpack').Configuration}*/
 const configForVsCodeExt = {
@@ -31,7 +30,6 @@ const configForVsCodeExt = {
     // clean: true,
   },
   devtool: 'source-map',
-  plugins: [new NodePolyfillPlugin()],
   externals: {
     vscode: 'commonjs vscode',
   },
