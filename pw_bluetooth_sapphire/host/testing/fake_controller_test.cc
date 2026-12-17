@@ -15,15 +15,23 @@
 #include "pw_bluetooth_sapphire/internal/host/testing/fake_controller.h"
 
 #include <pw_async/fake_dispatcher_fixture.h>
+#include <pw_async/task.h>
 #include <pw_bluetooth/hci_android.emb.h>
+#include <pw_bluetooth/hci_commands.emb.h>
 #include <pw_bluetooth/hci_events.emb.h>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
 
+#include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
+#include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/vendor_protocol.h"
+#include "pw_bluetooth_sapphire/internal/host/testing/fake_peer.h"
 #include "pw_unit_test/framework.h"
 
 namespace bt::testing {
@@ -251,6 +259,261 @@ TEST_F(FakeControllerTest, TestApcfAvailableFiltersUnderflow) {
     RunUntilIdle();
     EXPECT_EQ(event_cb_count, ++expected_event_cb_count);
   }
+}
+
+namespace {
+
+const DeviceAddress kLeAddr1(DeviceAddress::Type::kLEPublic,
+                             {0x01, 0x02, 0x03, 0x04, 0x05, 0x06});
+
+void SendCmd(FakeController& controller, const ByteBuffer& packet) {
+  controller.SendCommand(packet.subspan());
+}
+
+class EventRecorder {
+ public:
+  explicit EventRecorder(FakeController& controller) {
+    controller.SetEventFunction([this](pw::span<const std::byte> bytes) {
+      events_.emplace_back(BufferView(bytes));
+    });
+  }
+
+  void Clear() { events_.clear(); }
+  const std::vector<DynamicByteBuffer>& events() const { return events_; }
+
+  const DynamicByteBuffer* LastCommandCompleteEvent(
+      pwemb::OpCode opcode) const {
+    for (auto it = events_.rbegin(); it != events_.rend(); ++it) {
+      auto header = pwemb::MakeEventHeaderView(it->data(), it->size());
+      if (header.event_code_uint().Read() !=
+          hci_spec::kCommandCompleteEventCode) {
+        continue;
+      }
+      if (pwemb::MakeCommandCompleteEventView(it->data(), it->size())
+              .command_opcode()
+              .Read() == opcode) {
+        return &(*it);
+      }
+    }
+    return nullptr;
+  }
+
+  template <typename ViewT>
+  std::optional<ViewT> LastCommandCompleteView(pwemb::OpCode opcode) const {
+    const DynamicByteBuffer* evt = LastCommandCompleteEvent(opcode);
+    if (!evt) {
+      return std::nullopt;
+    }
+    return ViewT(evt->data(), evt->size());
+  }
+
+  std::optional<pwemb::StatusCode> LastCommandCompleteStatus(
+      pwemb::OpCode opcode) const {
+    auto view =
+        LastCommandCompleteView<pwemb::SimpleCommandCompleteEventView>(opcode);
+    return view ? std::make_optional(view->status().Read()) : std::nullopt;
+  }
+
+  std::optional<pwemb::StatusCode> LastCommandStatus(
+      pwemb::OpCode opcode) const {
+    for (auto it = events_.rbegin(); it != events_.rend(); ++it) {
+      auto header = pwemb::MakeEventHeaderView(it->data(), it->size());
+      if (header.event_code_uint().Read() !=
+          hci_spec::kCommandStatusEventCode) {
+        continue;
+      }
+      auto cs = pwemb::MakeCommandStatusEventView(it->data(), it->size());
+      if (cs.command_opcode_enum().Read() == opcode) {
+        return cs.status().Read();
+      }
+    }
+    return std::nullopt;
+  }
+
+  size_t CountEventCode(hci_spec::EventCode event_code) const {
+    size_t count = 0;
+    for (const auto& evt : events_) {
+      if (pwemb::MakeEventHeaderView(evt.data(), evt.size())
+              .event_code_uint()
+              .Read() == event_code) {
+        ++count;
+      }
+    }
+    return count;
+  }
+
+  bool HasEventCode(hci_spec::EventCode event_code) const {
+    return CountEventCode(event_code) > 0;
+  }
+
+ private:
+  std::vector<DynamicByteBuffer> events_;
+};
+
+hci::CommandPacket MakeLeScanEnableCommand(
+    pwemb::GenericEnableParam enable,
+    pwemb::GenericEnableParam filter_duplicates) {
+  auto cmd = hci::CommandPacket::New<pwemb::LESetScanEnableCommandWriter>(
+      pwemb::OpCode::LE_SET_SCAN_ENABLE);
+  cmd.view_t().le_scan_enable().Write(enable);
+  cmd.view_t().filter_duplicates().Write(filter_duplicates);
+  return cmd;
+}
+
+hci::CommandPacket MakeLeExtendedScanEnableCommand(
+    pwemb::GenericEnableParam enable,
+    pwemb::LEExtendedDuplicateFilteringOption filter_duplicates) {
+  auto cmd =
+      hci::CommandPacket::New<pwemb::LESetExtendedScanEnableCommandWriter>(
+          pwemb::OpCode::LE_SET_EXTENDED_SCAN_ENABLE);
+  cmd.view_t().scanning_enabled().Write(enable);
+  cmd.view_t().filter_duplicates().Write(filter_duplicates);
+  return cmd;
+}
+
+hci::CommandPacket MakeInquiryCommand(uint8_t inquiry_length,
+                                      uint8_t num_responses = 0) {
+  auto cmd = hci::CommandPacket::New<pwemb::InquiryCommandWriter>(
+      pwemb::OpCode::INQUIRY);
+  cmd.view_t().lap().Write(pwemb::InquiryAccessCode::GIAC);
+  cmd.view_t().inquiry_length().Write(inquiry_length);
+  cmd.view_t().num_responses().Write(num_responses);
+  return cmd;
+}
+
+}  // namespace
+
+TEST_F(FakeControllerTest,
+       DisablingLegacyScanCancelsPendingAdvertisingReportsTask) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+  controller.AddPeer(std::make_unique<FakePeer>(kLeAddr1, dispatcher()));
+
+  SendCmd(controller,
+          MakeLeScanEnableCommand(pwemb::GenericEnableParam::ENABLE,
+                                  pwemb::GenericEnableParam::DISABLE)
+              .data());
+  SendCmd(controller,
+          MakeLeScanEnableCommand(pwemb::GenericEnableParam::DISABLE,
+                                  pwemb::GenericEnableParam::DISABLE)
+              .data());
+  SendCmd(controller,
+          MakeLeScanEnableCommand(pwemb::GenericEnableParam::ENABLE,
+                                  pwemb::GenericEnableParam::ENABLE)
+              .data());
+  RunUntilIdle();
+
+  // Only the two scan-enable rounds emit reports; the stale recurring task
+  // from the first enable was cancelled.
+  EXPECT_EQ(recorder.CountEventCode(hci_spec::kLEMetaEventCode), 2u);
+}
+
+TEST_F(FakeControllerTest,
+       DisablingExtendedScanCancelsPendingAdvertisingReportsTask) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+  controller.AddPeer(std::make_unique<FakePeer>(kLeAddr1, dispatcher()));
+
+  SendCmd(controller,
+          MakeLeExtendedScanEnableCommand(
+              pwemb::GenericEnableParam::ENABLE,
+              pwemb::LEExtendedDuplicateFilteringOption::DISABLED)
+              .data());
+  SendCmd(controller,
+          MakeLeExtendedScanEnableCommand(
+              pwemb::GenericEnableParam::DISABLE,
+              pwemb::LEExtendedDuplicateFilteringOption::DISABLED)
+              .data());
+  SendCmd(controller,
+          MakeLeExtendedScanEnableCommand(
+              pwemb::GenericEnableParam::ENABLE,
+              pwemb::LEExtendedDuplicateFilteringOption::ENABLED)
+              .data());
+  RunUntilIdle();
+
+  EXPECT_EQ(recorder.CountEventCode(hci_spec::kLEMetaEventCode), 2u);
+}
+
+TEST_F(FakeControllerTest,
+       EnablingDuplicateFilteringCancelsPendingAdvertisingReportsTask) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+  controller.AddPeer(std::make_unique<FakePeer>(kLeAddr1, dispatcher()));
+
+  SendCmd(controller,
+          MakeLeScanEnableCommand(pwemb::GenericEnableParam::ENABLE,
+                                  pwemb::GenericEnableParam::DISABLE)
+              .data());
+  SendCmd(controller,
+          MakeLeScanEnableCommand(pwemb::GenericEnableParam::ENABLE,
+                                  pwemb::GenericEnableParam::ENABLE)
+              .data());
+  RunUntilIdle();
+
+  // Toggling filter_duplicates false -> true while scanning remains enabled
+  // cancels the previously queued recurring task instead of emitting a third
+  // report.
+  EXPECT_EQ(recorder.CountEventCode(hci_spec::kLEMetaEventCode), 2u);
+}
+
+TEST_F(FakeControllerTest, OverlappingInquiryCancelsPriorInquiryCompleteTask) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+
+  // Start a 1.28 s inquiry, then start a 5.12 s inquiry before the first
+  // expires.
+  SendCmd(controller, MakeInquiryCommand(/*inquiry_length=*/1).data());
+  RunFor(std::chrono::milliseconds(640));
+  SendCmd(controller, MakeInquiryCommand(/*inquiry_length=*/4).data());
+
+  // Advance past the first inquiry's 1.28 s deadline; the cancelled task must
+  // not emit an InquiryComplete event.
+  RunFor(std::chrono::milliseconds(1280));
+  EXPECT_EQ(recorder.CountEventCode(hci_spec::kInquiryCompleteEventCode), 0u);
+
+  // Advance to the second inquiry's 5.12 s deadline.
+  RunFor(std::chrono::milliseconds(3840));
+  EXPECT_EQ(recorder.CountEventCode(hci_spec::kInquiryCompleteEventCode), 1u);
+}
+
+TEST_F(FakeControllerTest, DestroyingControllerCancelsPendingSmartTasks) {
+  auto controller = std::make_unique<FakeController>(dispatcher());
+  EventRecorder recorder(*controller);
+  controller->AddPeer(std::make_unique<FakePeer>(kLeAddr1, dispatcher()));
+
+  // Start inquiry and run until idle so OnInquiry() executes and schedules
+  // inquiry_complete_task_ for 1.28 s from now.
+  SendCmd(*controller, MakeInquiryCommand(/*inquiry_length=*/1).data());
+  RunUntilIdle();
+  ASSERT_EQ(recorder.LastCommandStatus(pwemb::OpCode::INQUIRY),
+            pwemb::StatusCode::SUCCESS);
+  ASSERT_EQ(recorder.CountEventCode(hci_spec::kInquiryCompleteEventCode), 0u);
+
+  // Start LE scanning without duplicate filtering so OnLESetScanEnable()
+  // executes SendAdvertisingReports() and posts send_advertising_reports_task_,
+  // then destroy the controller in a FIFO task posted right after the command
+  // (before the re-posted send_advertising_reports_task_ executes).
+  SendCmd(*controller,
+          MakeLeScanEnableCommand(pwemb::GenericEnableParam::ENABLE,
+                                  pwemb::GenericEnableParam::DISABLE)
+              .data());
+  bool destroyed = false;
+  pw::async::Task destroy_task(
+      [&](pw::async::Context /*ctx*/, pw::Status status) {
+        ASSERT_TRUE(status.ok());
+        ASSERT_TRUE(controller->le_scan_state().enabled);
+        ASSERT_FALSE(controller->le_scan_state().filter_duplicates);
+        recorder.Clear();
+        controller.reset();
+        destroyed = true;
+      });
+  dispatcher().Post(destroy_task);
+
+  RunUntilIdle();
+  ASSERT_TRUE(destroyed);
+  RunFor(std::chrono::milliseconds(1280));
+
+  EXPECT_TRUE(recorder.events().empty());
 }
 
 }  // namespace bt::testing

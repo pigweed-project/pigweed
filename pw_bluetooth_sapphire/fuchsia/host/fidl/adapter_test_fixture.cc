@@ -64,6 +64,7 @@ void AdapterTestFixture::TearDown() {
   RunLoopUntilIdle();
 
   gatt_ = nullptr;
+  DeleteTransport();
 }
 
 }  // namespace bthost::testing

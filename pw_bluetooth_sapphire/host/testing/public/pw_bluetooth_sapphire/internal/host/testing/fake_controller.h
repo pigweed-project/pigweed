@@ -224,6 +224,17 @@ class FakeController final : public ControllerTestDoubleBase,
     std::unordered_map<uint8_t, PacketFilter*> filters_manufacturer_data;
     std::unordered_map<uint8_t, PacketFilter*> filters_service_data;
     std::unordered_map<uint8_t, PacketFilter*> filters_advertising_data;
+
+    void ClearFilters() {
+      filters_broadcast_address.clear();
+      filters_service_uuid.clear();
+      filters_solicitation_uuid.clear();
+      filters_local_name.clear();
+      filters_manufacturer_data.clear();
+      filters_service_data.clear();
+      filters_advertising_data.clear();
+      filters.clear();
+    }
   };
 
   // Current device basic advertising state
@@ -1412,6 +1423,8 @@ class FakeController final : public ControllerTestDoubleBase,
   std::optional<OffloadedA2dpChannel> offloaded_a2dp_channel_state_;
 
   LEScanState le_scan_state_;
+  SmartTask send_advertising_reports_task_{
+      pw_dispatcher(), [this]() { SendAdvertisingReports(); }};
   PacketFilterState packet_filter_state_;
   LEAdvertisingState legacy_advertising_state_;
   std::unordered_map<hci_spec::AdvertisingHandle, LEAdvertisingState>
@@ -1453,14 +1466,16 @@ class FakeController final : public ControllerTestDoubleBase,
 
   // The Inquiry Mode that the controller is in.  Determines what types of
   // events are faked when a hci_spec::kInquiry is started.
-  pw::bluetooth::emboss::InquiryMode inquiry_mode_;
+  pw::bluetooth::emboss::InquiryMode inquiry_mode_ =
+      pw::bluetooth::emboss::InquiryMode::STANDARD;
 
   // The maximum number of advertising sets supported by the controller
   uint8_t num_supported_advertising_sets_ = 1;
 
   // The number of results left in Inquiry Mode operation.
   // If negative, no limit has been set.
-  int16_t inquiry_num_responses_left_;
+  int16_t inquiry_num_responses_left_ = 0;
+  SmartTask inquiry_complete_task_{pw_dispatcher()};
 
   // Used to setup default Command Status event responses.
   std::unordered_map<hci_spec::OpCode, pw::bluetooth::emboss::StatusCode>

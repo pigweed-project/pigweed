@@ -704,6 +704,7 @@ void FakeController::SendInquiryResponses() {
 }
 
 void FakeController::SendAdvertisingReports() {
+  send_advertising_reports_task_.Cancel();
   if (!le_scan_state_.enabled || peers_.empty()) {
     return;
   }
@@ -718,12 +719,7 @@ void FakeController::SendAdvertisingReports() {
   // We'll send new reports for the same peers if duplicate filtering is
   // disabled.
   if (!le_scan_state_.filter_duplicates) {
-    (void)heap_dispatcher().Post(
-        [this](pw::async::Context /*ctx*/, pw::Status status) {
-          if (status.ok()) {
-            SendAdvertisingReports();
-          }
-        });
+    send_advertising_reports_task_.Post();
   }
 }
 
@@ -2008,16 +2004,14 @@ void FakeController::OnInquiry(const pwemb::InquiryCommandView& params) {
   bt_log(INFO, "fake-hci", "sending inquiry responses..");
   SendInquiryResponses();
 
-  (void)heap_dispatcher().PostAfter(
-      [this](pw::async::Context /*ctx*/, pw::Status status) {
-        if (!status.ok()) {
-          return;
-        }
-        auto output = hci::EventPacket::New<pwemb::InquiryCompleteEventWriter>(
-            hci_spec::kInquiryCompleteEventCode);
-        output.view_t().status().Write(pwemb::StatusCode::SUCCESS);
-        SendCommandChannelPacket(output.data());
-      },
+  inquiry_complete_task_.Cancel();
+  inquiry_complete_task_.set_function([this]() {
+    auto output = hci::EventPacket::New<pwemb::InquiryCompleteEventWriter>(
+        hci_spec::kInquiryCompleteEventCode);
+    output.view_t().status().Write(pwemb::StatusCode::SUCCESS);
+    SendCommandChannelPacket(output.data());
+  });
+  inquiry_complete_task_.PostAfter(
       std::chrono::milliseconds(params.inquiry_length().Read()) * 1280);
 }
 
@@ -2054,6 +2048,8 @@ void FakeController::OnLESetScanEnable(
 
   if (le_scan_state_.enabled) {
     SendAdvertisingReports();
+  } else {
+    send_advertising_reports_task_.Cancel();
   }
 }
 
@@ -2096,6 +2092,8 @@ void FakeController::OnLESetExtendedScanEnable(
   if (le_scan_state_.enabled) {
     SendAdvertisingReports();
     MaybeSendPeriodicAdvertisingSyncEstablishedEvent();
+  } else {
+    send_advertising_reports_task_.Cancel();
   }
 }
 
@@ -4921,14 +4919,7 @@ void FakeController::OnAndroidLEApcfSetFilteringParametersCommandDelete(
 
 void FakeController::OnAndroidLEApcfSetFilteringParametersCommandClear(
     const android_emb::LEApcfSetFilteringParametersCommandView& params) {
-  packet_filter_state_.filters_broadcast_address.clear();
-  packet_filter_state_.filters_service_uuid.clear();
-  packet_filter_state_.filters_solicitation_uuid.clear();
-  packet_filter_state_.filters_local_name.clear();
-  packet_filter_state_.filters_manufacturer_data.clear();
-  packet_filter_state_.filters_service_data.clear();
-  packet_filter_state_.filters_advertising_data.clear();
-  packet_filter_state_.filters.clear();
+  packet_filter_state_.ClearFilters();
 
   auto packet =
       hci::EventPacket::New<android_emb::LEApcfCommandCompleteEventWriter>(
