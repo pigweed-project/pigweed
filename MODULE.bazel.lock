@@ -1128,7 +1128,7 @@
     },
     "@@fuchsia_infra+//:extensions.bzl%fuchsia_clang_ext": {
       "general": {
-        "bzlTransitiveDigest": "pzvzDJRUpdopjbavA8Vbyo+rB/rEf416eP5y67f7WAU=",
+        "bzlTransitiveDigest": "/sadnijf49sVgDvm26YmhOHMWVWKiuFc4EokBAOLOJk=",
         "usagesDigest": "HFXTzwASCWJa1wEbEssws+IFF0r4mFDB/o3ad2nSET4=",
         "recordedInputs": [
           "REPO_MAPPING:bazel_tools,rules_cc rules_cc+",
@@ -1157,7 +1157,7 @@
     "@@fuchsia_infra+//cipd:defs.bzl%cipd_ext": {
       "general": {
         "bzlTransitiveDigest": "4NqNlf73h9qQfqS0Tw5Z9d48jEqbpP0ahfcHdZMrbOg=",
-        "usagesDigest": "ckVewqJ+QV2LJuD5KR6YVuTf4DP6o+d0KMP9LYgatYU=",
+        "usagesDigest": "VQrPFFWhMHqOkH0q962wwSrY9NLgSP6PIcW7KQqXdps=",
         "recordedInputs": [
           "REPO_MAPPING:,cipd_client +cipd+cipd_client",
           "REPO_MAPPING:fuchsia_infra+,bazel_tools bazel_tools",
@@ -1168,7 +1168,7 @@
             "repoRuleId": "@@fuchsia_infra+//cipd/private:cipd_repository.bzl%cipd_repository",
             "attributes": {
               "package": "fuchsia/development/rules_fuchsia",
-              "tag": "version:34.20261202.0.1",
+              "tag": "version:34.20261214.5.1",
               "exports_files": false,
               "cipd_bin": "@@+cipd+cipd_client//:cipd"
             }
@@ -1177,7 +1177,7 @@
             "repoRuleId": "@@fuchsia_infra+//cipd/private:cipd_repository.bzl%cipd_repository",
             "attributes": {
               "package": "fuchsia/sdk/core/fuchsia-bazel-rules/linux-amd64",
-              "tag": "version:34.20261202.0.1",
+              "tag": "version:34.20261214.5.1",
               "exports_files": false,
               "cipd_bin": "@@+cipd+cipd_client//:cipd"
             }
