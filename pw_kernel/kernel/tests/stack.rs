@@ -21,7 +21,7 @@ mod tests {
 
     #[test]
     fn stack_initialize_fills_stack_with_pattern() -> unittest::Result<()> {
-        const STACK_SIZE: usize = 1024;
+        const STACK_SIZE: usize = 256;
         let storage = StackStorage::<STACK_SIZE> {
             stack: [MaybeUninit::uninit(); STACK_SIZE],
         };
