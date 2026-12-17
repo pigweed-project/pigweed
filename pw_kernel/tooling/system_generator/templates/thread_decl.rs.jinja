@@ -15,7 +15,7 @@ the License.
 #}
 
 {
-    let (mut thread, _stack) = unsafe {
+    let mut thread = unsafe {
         kernel::declare_non_priv_thread!(
             "{{thread.name}}",
             {% if thread.priority %}

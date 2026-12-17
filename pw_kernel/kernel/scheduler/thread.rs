@@ -74,53 +74,95 @@ impl<const N: usize> StackStorageExt for StackStorage<N> {
     };
 }
 
-#[derive(Clone, Copy)]
+/// Exclusive owner of a memory region backing a thread stack.
+///
+/// # Invariants
+/// - Either empty (`start == end`, e.g., [`Stack::new`]), or `[start, end)` is
+///   a live, exclusively owned memory region with valid mutable provenance that
+///   is not accessed through any other Rust reference or unrelated pointer
+///   while this `Stack` exists.
+/// - Once handed off to an executing thread (via `unsafe` architecture state
+///   initialization and context switch), the backing memory is owned by that
+///   thread's hardware stack pointer and must not be read or mutated through
+///   this `Stack` (e.g., [`Stack::initialize`] or [`Stack::end_mut`]) until the
+///   thread has finished switching off every CPU (for example, before it is
+///   started in [`State::New`], or after it is joined in [`State::Joined`]
+///   once any deferred context switch such as Cortex-M `PendSV` has completed).
 pub struct Stack {
     // Starting (lowest) address of the stack.  Inclusive.
-    start: *const MaybeUninit<u8>,
+    start: *mut MaybeUninit<u8>,
 
     // Ending (highest) address of the stack.  Exclusive.
-    end: *const MaybeUninit<u8>,
+    end: *mut MaybeUninit<u8>,
 }
 
 #[allow(dead_code)]
 impl Stack {
+    /// Creates a [`Stack`] from a raw pointer and byte length.
+    ///
+    /// # Safety
+    /// - `start` and `start.add(len)` must remain within a single allocated
+    ///   object (`len <= isize::MAX`), and if `len > 0`,
+    ///   `[start, start.add(len))` must be valid for reads and writes with
+    ///   valid mutable provenance.
+    /// - The backing memory must remain live and must not be accessed through
+    ///   any other reference or unrelated pointer at any point from calling
+    ///   `from_raw_parts` until the returned `Stack` is dropped (and, if used
+    ///   for a thread, until that thread is no longer executing on it).
     #[must_use]
-    pub const fn from_slice(slice: &[MaybeUninit<u8>]) -> Self {
-        let start: *const MaybeUninit<u8> = slice.as_ptr();
-        // Safety: offset based on known size of slice.
-        let end = unsafe { start.add(slice.len()) };
+    pub const unsafe fn from_raw_parts(start: *mut MaybeUninit<u8>, len: usize) -> Self {
+        // SAFETY: Caller guarantees `start..start.add(len)` stays within a
+        // single allocated object (`len <= isize::MAX`).
+        let end = unsafe { start.add(len) };
         Self { start, end }
+    }
+
+    /// Creates a [`Stack`] taking exclusive ownership of a `'static` mutable
+    /// byte slice.
+    #[must_use]
+    pub const fn from_slice(slice: &'static mut [MaybeUninit<u8>]) -> Self {
+        let len = slice.len();
+        let start = slice.as_mut_ptr();
+        // SAFETY: `slice` is a live, uniquely owned `'static` mutable slice
+        // (`len <= isize::MAX`), and consuming it prevents safe code from
+        // accessing the backing memory through any other reference.
+        unsafe { Self::from_raw_parts(start, len) }
     }
 
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            start: core::ptr::null(),
-            end: core::ptr::null(),
+            start: core::ptr::null_mut(),
+            end: core::ptr::null_mut(),
         }
     }
 
     #[must_use]
     pub fn start(&self) -> *const MaybeUninit<u8> {
-        self.start
+        self.start.cast_const()
     }
 
     #[must_use]
     pub fn end(&self) -> *const MaybeUninit<u8> {
-        self.end
+        self.end.cast_const()
     }
 
+    /// Returns a mutable pointer to the exclusive end of the stack.
+    ///
     /// # Safety
-    /// Caller must ensure exclusive mutable access to underlying data
+    /// - No thread may currently be executing on this `Stack`.
+    /// - Any accesses through the returned pointer must stay within
+    ///   `[self.start(), self.end())` and must not overlap with or outlive
+    ///   subsequent uses of `self` (such as [`Stack::initialize`] or resuming
+    ///   a thread on this stack).
     #[must_use]
-    pub unsafe fn end_mut(&self) -> *mut MaybeUninit<u8> {
-        self.end as *mut MaybeUninit<u8>
+    pub unsafe fn end_mut(&mut self) -> *mut MaybeUninit<u8> {
+        self.end
     }
 
     #[must_use]
     pub fn contains(&self, ptr: *const MaybeUninit<u8>) -> bool {
-        ptr >= self.start && ptr < self.end
+        ptr >= self.start.cast_const() && ptr < self.end.cast_const()
     }
 
     #[must_use]
@@ -149,17 +191,23 @@ impl Stack {
     /// Initializes the stack to a known pattern to avoid leaking data between
     /// thread invocations as well as to provide a signature for calculating
     /// high water stack usage.
-    pub fn initialize(&self) {
-        let mut ptr = self.start as *mut u32;
-        let end = self.end as *mut u32;
+    ///
+    /// # Safety
+    /// No thread may currently be executing on this `Stack` on any CPU.
+    pub unsafe fn initialize(&mut self) {
+        let mut ptr = self.start.cast::<u32>();
+        let end = self.end.cast::<u32>();
 
         pw_assert::assert!(ptr.is_aligned(), "Stack start is not aligned");
         pw_assert::assert!(end.is_aligned(), "Stack end is not aligned");
 
         while ptr < end {
-            // SAFETY: `ptr` is always aligned to 4 bytes and is contained within
-            // the specified stack memory region.  Additionally, only writes
-            // are performed for the MaybeUninit constraint is not violated.
+            // SAFETY: By `Stack`'s invariant and `&mut self`,
+            // `[self.start, self.end)` is a live, exclusively owned region with
+            // valid mutable provenance; the caller guarantees no thread is
+            // currently executing on this stack. Both endpoints are asserted
+            // 4-byte aligned, so `ptr` remains aligned and in bounds for each
+            // `u32` write.
             unsafe {
                 ptr.write_volatile(magic_values::UNUSED_STACK_PATTERN);
                 ptr = ptr.add(1);
@@ -237,8 +285,12 @@ pub trait ThreadState: 'static + Sized {
     /// is set to the top of the kernel stack.
     ///
     /// # Safety
-    /// Caller guarantees that the `memory_config` pointer remains valid for the
-    /// lifetime of the thread.
+    /// Caller guarantees that:
+    /// - `memory_config` remains valid for the lifetime of the thread.
+    /// - No thread is currently executing on `kernel_stack`.
+    /// - `kernel_stack` has enough capacity for the architecture's initial
+    ///   thread frame(s) (TODO: <https://pwbug.dev/597508331> - enforce an
+    ///   arch-specific minimum stack size at `Stack` construction time).
     ///
     /// # Implementation Note
     /// The implementation is responsible for ensuring that `initial_function`
@@ -247,7 +299,7 @@ pub trait ThreadState: 'static + Sized {
     /// `thread_local_state()`.
     unsafe fn initialize_kernel_state(
         &mut self,
-        kernel_stack: Stack,
+        kernel_stack: &mut Stack,
         memory_config: *const Self::MemoryConfig,
         initial_function: extern "C" fn(usize, usize, usize),
         args: (usize, usize, usize),
@@ -259,8 +311,12 @@ pub trait ThreadState: 'static + Sized {
     /// passed in the first two argument slots
     ///
     /// # Safety
-    /// Caller guarantees that the `memory_config` pointer remains valid for the
-    /// lifetime of the thread.
+    /// Caller guarantees that:
+    /// - `memory_config` remains valid for the lifetime of the thread.
+    /// - No thread is currently executing on `kernel_stack`.
+    /// - `kernel_stack` has enough capacity for the architecture's initial
+    ///   kernel frame (TODO: <https://pwbug.dev/597508331> - enforce an
+    ///   arch-specific minimum stack size at `Stack` construction time).
     ///
     /// # Implementation Note
     /// The implementation is responsible for ensuring that `initial_function`
@@ -271,7 +327,7 @@ pub trait ThreadState: 'static + Sized {
     #[cfg(feature = "user_space")]
     unsafe fn initialize_user_state(
         &mut self,
-        kernel_stack: Stack,
+        kernel_stack: &mut Stack,
         memory_config: *const Self::MemoryConfig,
         initial_sp: usize,
         initial_pc: usize,
@@ -465,6 +521,10 @@ pub struct Thread<K: Kernel> {
     process: Option<ProcessHandle<K>>,
 
     pub(super) state: State,
+    // Backing stack memory; must only be read or mutated through `Stack`
+    // (e.g., `initialize` / `end_mut`) when `state` is `State::New` or
+    // `State::Joined` and no deferred switch-out (e.g., Cortex-M `PendSV`) is
+    // still using it as a hardware SP.
     pub(super) stack: Stack,
 
     // Architecturally specific thread state, saved on context switch
@@ -911,7 +971,7 @@ macro_rules! init_thread {
             let stack = $crate::static_stack!($name, $stack_size);
             // SAFETY: The caller promises that this function will be
             // executed at most once.
-            let stack = Stack::from_slice(&stack.stack);
+            let stack = Stack::from_slice(&mut stack.stack);
 
             let thread = unsafe { static_mut_ref!(Thread<arch::Arch> = Thread::new($name, $priority, stack)) };
             let mut thread = ForeignBox::from(thread);
@@ -945,7 +1005,7 @@ macro_rules! declare_non_priv_thread {
         use $crate::scheduler::{Stack, StackStorage, StackStorageExt, Thread};
 
         /// SAFETY: This must be executed at most once at run time.
-        unsafe fn __init_non_priv_thread() -> (ForeignBox<Thread<arch::Arch>>, Stack) {
+        unsafe fn __init_non_priv_thread() -> ForeignBox<Thread<arch::Arch>> {
             use pw_log::info;
             info!(
                 "Allocating non-privileged thread '{}'",
@@ -964,12 +1024,10 @@ macro_rules! declare_non_priv_thread {
             let stack = $crate::static_stack!($name, $kernel_stack_size);
             // SAFETY: The caller promises that this function will be
             // executed at most once.
-            let stack = Stack::from_slice(&stack.stack);
+            let stack = Stack::from_slice(&mut stack.stack);
 
             let thread = __STATIC.init(Thread::new($name, $priority, stack));
-            let mut thread = ForeignBox::from(thread);
-
-            (thread, stack)
+            ForeignBox::from(thread)
         }
 
         __init_non_priv_thread()
@@ -986,7 +1044,7 @@ pub fn init_thread_in<K: Kernel, T: ThreadArg, const STACK_SIZE: usize>(
     entry: fn(K, T),
     arg: T,
 ) -> ForeignBox<Thread<K>> {
-    let stack_obj = Stack::from_slice(&stack.stack);
+    let stack_obj = Stack::from_slice(&mut stack.stack);
     *thread = Thread::new(name, priority, stack_obj);
     let mut thread = ForeignBox::from(thread);
     thread.initialize_kernel_thread(kernel, entry, arg);

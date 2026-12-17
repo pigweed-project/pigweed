@@ -41,6 +41,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "//pw_kernel/kernel",
+        "//pw_kernel/lib/foreign_box",
         "//pw_kernel/lib/magic_values",
     ] + KERNEL_TEST_DEPS + selects.with_or({
         SUPPORTED_CORTEX_M_CPUS: ["//pw_kernel/arch/arm_cortex_m:arch_arm_cortex_m"],

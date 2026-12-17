@@ -455,11 +455,24 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
         let process_handle = self.get_kernel_process_handle(kernel);
         let args = (entry_point as usize, kernel.into_usize(), arg.into_usize());
 
-        thread.stack.initialize();
+        // SAFETY: `thread.state == State::New`, so this thread has never been
+        // started and no thread is executing on `thread.stack`.
+        unsafe {
+            thread.stack.initialize();
+        }
 
+        // SAFETY:
+        // - `self` holds the scheduler lock and `thread` is `&mut Thread<K>`,
+        //   granting exclusive access to `thread.arch_thread_state`.
+        // - `process_handle` keeps the kernel `Process` (and its
+        //   `memory_config`) alive for the lifetime of the thread.
+        // - `thread.state == State::New`, so no thread is executing on
+        //   `thread.stack`.
+        // - `thread.stack` is assumed large enough for the initial frames
+        //   (TODO: https://pwbug.dev/597508331).
         unsafe {
             (*thread.arch_thread_state.get()).initialize_kernel_state(
-                thread.stack,
+                &mut thread.stack,
                 &raw const process_handle.process.as_ref().memory_config,
                 Thread::<K>::trampoline::<A>,
                 args,
@@ -485,14 +498,26 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
         let process_handle = self.get_kernel_process_handle(kernel);
         let args = (entry_point as usize, kernel.into_usize(), arg.into_usize());
 
-        thread.stack.initialize();
+        // SAFETY: `thread.state == State::Joined`; when called from thread
+        // context after any deferred switch-out (such as Cortex-M `PendSV`) has
+        // completed, no thread is executing on `thread.stack`.
+        unsafe {
+            thread.stack.initialize();
+        }
 
-        // SAFETY: The scheduler guarantees that a process' `memory_config`
-        // remains valid while it has any child threads ensuring that the
-        // `memory_config` is valid for the lifetime of the thread.
+        // SAFETY:
+        // - `self` holds the scheduler lock and `thread` is `&mut Thread<K>`,
+        //   granting exclusive access to `thread.arch_thread_state`.
+        // - `process_handle` keeps the kernel `Process` (and its
+        //   `memory_config`) alive while it has any child threads.
+        // - `thread.state == State::Joined`; in thread context after any
+        //   deferred switch-out completes, no thread is executing on
+        //   `thread.stack`.
+        // - `thread.stack` is assumed large enough for the initial frames
+        //   (TODO: https://pwbug.dev/597508331).
         unsafe {
             (*thread.arch_thread_state.get()).initialize_kernel_state(
-                thread.stack,
+                &mut thread.stack,
                 &raw const process_handle.process.as_ref().memory_config,
                 Thread::<K>::trampoline::<A>,
                 args,
@@ -524,17 +549,28 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
     ) -> Result<()> {
         pw_assert::assert!(matches!(thread.state, State::New | State::Joined));
 
-        thread.stack.initialize();
+        // SAFETY: `thread.state` is `State::New` or `State::Joined`; when
+        // called from thread context after any deferred switch-out (such as
+        // Cortex-M `PendSV`) has completed, no thread is executing on
+        // `thread.stack`.
+        unsafe {
+            thread.stack.initialize();
+        }
 
-        // SAFETY: The scheduler guarantees that a process' `memory_config`
-        // remains valid while it has any child threads.  This is because
-        // each `Thread` holds a `ProcessHandle` to its parent process, ensuring
-        // the `Process` and its `memory_config` are valid for the lifetime
-        // of the thread.
+        // SAFETY:
+        // - `self` holds the scheduler lock and `thread` is `&mut Thread<K>`,
+        //   granting exclusive access to `thread.arch_thread_state`.
+        // - `process_handle` keeps the parent `Process` and its `memory_config`
+        //   alive for the lifetime of the thread.
+        // - `thread.state` is `State::New` or `State::Joined`; in thread
+        //   context after any deferred switch-out completes, no thread is
+        //   executing on `thread.stack`.
+        // - `thread.stack` is assumed large enough for the initial kernel frame
+        //   (TODO: https://pwbug.dev/597508331).
         #[cfg(feature = "user_space")]
         unsafe {
             (*thread.arch_thread_state.get()).initialize_user_state(
-                thread.stack,
+                &mut thread.stack,
                 &raw const process_handle.process.as_ref().memory_config,
                 initial_sp,
                 initial_pc,

@@ -324,13 +324,17 @@ impl kernel::scheduler::ThreadState for ArchThreadState {
 
     unsafe fn initialize_kernel_state(
         &mut self,
-        kernel_stack: Stack,
+        kernel_stack: &mut Stack,
         memory_config: *const MemoryConfig,
         initial_function: extern "C" fn(usize, usize, usize),
         args: (usize, usize, usize),
     ) {
         self.memory_config = memory_config;
 
+        // SAFETY: Caller of `initialize_kernel_state` guarantees no thread is
+        // executing on `kernel_stack` and that `kernel_stack` has enough
+        // capacity for the initial frames (TODO: https://pwbug.dev/597508331);
+        // the pointers are not used after `self.initialize` finishes.
         let user_frame: *mut ExceptionFrame =
             Stack::aligned_stack_allocation_mut(unsafe { kernel_stack.end_mut() }, STACK_ALIGNMENT);
 
@@ -366,7 +370,7 @@ impl kernel::scheduler::ThreadState for ArchThreadState {
     #[cfg(feature = "user_space")]
     unsafe fn initialize_user_state(
         &mut self,
-        kernel_stack: Stack,
+        kernel_stack: &mut Stack,
         memory_config: *const MemoryConfig,
         initial_sp: usize,
         initial_pc: usize,
@@ -387,6 +391,10 @@ impl kernel::scheduler::ThreadState for ArchThreadState {
             return Err(Error::PermissionDenied);
         }
 
+        // SAFETY: Caller of `initialize_user_state` guarantees no thread is
+        // executing on `kernel_stack` and that `kernel_stack` has enough
+        // capacity for `kernel_frame` (TODO: https://pwbug.dev/597508331);
+        // the pointer is not used after `self.initialize` finishes.
         let kernel_frame: *mut KernelExceptionFrame =
             Stack::aligned_stack_allocation_mut(unsafe { kernel_stack.end_mut() }, STACK_ALIGNMENT);
 

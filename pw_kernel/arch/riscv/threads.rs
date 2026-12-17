@@ -93,10 +93,14 @@ extern "C" fn prepare_userspace_thread(memory_config: *const MemoryConfig) {
 }
 
 impl ArchThreadState {
+    /// # Safety
+    /// Caller guarantees no thread is currently executing on `kernel_stack`
+    /// and that `kernel_stack` has enough capacity for `ContextSwitchFrame`
+    /// (TODO: <https://pwbug.dev/597508331>).
     #[inline(never)]
-    fn initialize(
+    unsafe fn initialize(
         &mut self,
-        kernel_stack: Stack,
+        kernel_stack: &mut Stack,
         trampoline: extern "C" fn(),
         initial_mstatus: MStatusVal,
         initial_sp: usize,
@@ -107,6 +111,10 @@ impl ArchThreadState {
         // trampoline adopts the lock via `adopt_locked` and drops the guard.
         self.local = ThreadLocalState::new_preempt_disabled();
 
+        // SAFETY: Caller of `initialize` guarantees no thread is executing on
+        // `kernel_stack` and that `kernel_stack` has enough capacity for
+        // `frame` (TODO: https://pwbug.dev/597508331); `frame` is not used
+        // after this call.
         let frame: *mut ContextSwitchFrame =
             Stack::aligned_stack_allocation_mut(unsafe { kernel_stack.end_mut() }, 8);
 
@@ -250,7 +258,7 @@ impl kernel::scheduler::ThreadState for ArchThreadState {
     #[allow(unused_variables)]
     unsafe fn initialize_kernel_state(
         &mut self,
-        kernel_stack: Stack,
+        kernel_stack: &mut Stack,
         memory_config: *const MemoryConfig,
         initial_function: extern "C" fn(usize, usize, usize),
         args: (usize, usize, usize),
@@ -259,19 +267,24 @@ impl kernel::scheduler::ThreadState for ArchThreadState {
         {
             self.memory_config = memory_config;
         }
-        self.initialize(
-            kernel_stack,
-            asm_trampoline,
-            MStatusVal::default(),
-            0x0,
-            (initial_function as usize, args.0, args.1, args.2),
-        );
+        // SAFETY: Caller of `initialize_kernel_state` guarantees no thread is
+        // executing on `kernel_stack` and that `kernel_stack` has enough
+        // capacity for `ContextSwitchFrame`.
+        unsafe {
+            self.initialize(
+                kernel_stack,
+                asm_trampoline,
+                MStatusVal::default(),
+                0x0,
+                (initial_function as usize, args.0, args.1, args.2),
+            );
+        }
     }
 
     #[cfg(feature = "user_space")]
     unsafe fn initialize_user_state(
         &mut self,
-        kernel_stack: Stack,
+        kernel_stack: &mut Stack,
         memory_config: *const MemoryConfig,
         initial_sp: usize,
         initial_pc: usize,
@@ -282,13 +295,18 @@ impl kernel::scheduler::ThreadState for ArchThreadState {
             .with_mpie(true)
             .with_spie(true)
             .with_mpp(PrivilegeLevel::User);
-        self.initialize(
-            kernel_stack,
-            asm_user_trampoline,
-            mstatus,
-            initial_sp,
-            (initial_pc, args.0, args.1, args.2),
-        );
+        // SAFETY: Caller of `initialize_user_state` guarantees no thread is
+        // executing on `kernel_stack` and that `kernel_stack` has enough
+        // capacity for `ContextSwitchFrame`.
+        unsafe {
+            self.initialize(
+                kernel_stack,
+                asm_user_trampoline,
+                mstatus,
+                initial_sp,
+                (initial_pc, args.0, args.1, args.2),
+            );
+        }
 
         Ok(())
     }
