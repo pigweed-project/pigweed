@@ -157,6 +157,11 @@ git_repository(
     name = "mcuxpresso",
     commit = "0cc0caa0c44fc9ceae1ad4c0a9e3b79e8b38d751",
     dev_dependency = True,
+    patch_strip = 1,
+    patches = [
+        # TODO: https://pwbug.dev/572017117 - Upstream cc_library load() to antmicro/mcuxpresso-sdk.
+        "//pw_build/bazel_patches:0007-mcuxpresso-Load-cc_library-from-rules_cc.patch",
+    ],
     # temporary point to antmicro github fork until SDK generated files
     # will be pushed to: https://pigweed.googlesource.com/pigweed/mcuxpresso-sdk
     remote = "https://github.com/antmicro/mcuxpresso-sdk.git",
