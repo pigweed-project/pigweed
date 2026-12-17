@@ -38,7 +38,7 @@ use crate::scheduler::process::{Process, ProcessHandle, ProcessListAdapter, Proc
 use crate::scheduler::thread::{
     State, Thread, ThreadArg, ThreadHandle, ThreadListAdapter, ThreadOwner, ThreadState,
 };
-use crate::scheduler::wait_queue::WaitType;
+use crate::scheduler::wait_queue::{WaitType, WakeList};
 use crate::sync::event::EventSignaler;
 use crate::sync::spinlock::SpinLockGuard;
 use crate::trace::trace_context_switch;
@@ -421,27 +421,40 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
         }
     }
 
-    fn thread_initialize(
-        &self,
-        _kernel: K,
+    fn thread_initialize_active(
+        &mut self,
         thread: &mut Thread<K>,
         mut process_handle: ProcessHandle<K>,
-    ) -> Result<()> {
+    ) {
         thread.state = State::Initial;
 
         // SAFETY: *process is only accessed with the scheduler lock held.
         unsafe {
             let process = process_handle.process.as_mut();
-            // Assert that the parent process is active.
-            if process.state != ProcessState::Active {
-                return Err(Error::FailedPrecondition);
-            }
+            pw_assert::assert!(process.state == ProcessState::Active);
             // Add thread to processes thread list.
             process.add_to_thread_list(thread);
         }
 
         thread.set_process(process_handle);
-        Ok(())
+    }
+
+    #[cfg(feature = "user_space")]
+    fn thread_initialize(
+        mut self,
+        kernel: K,
+        thread: &mut Thread<K>,
+        process_handle: ProcessHandle<K>,
+    ) -> (Self, Result<()>) {
+        // SAFETY: *process is only accessed with the scheduler lock held.
+        let is_active = unsafe { process_handle.process.as_ref().state == ProcessState::Active };
+        if !is_active {
+            self = process_handle.drop_locked(kernel, self);
+            return (self, Err(Error::FailedPrecondition));
+        }
+
+        self.thread_initialize_active(thread, process_handle);
+        (self, Ok(()))
     }
 
     pub fn thread_initialize_kernel<A: ThreadArg>(
@@ -481,10 +494,7 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
 
         // The kernel process is bootstrapped as active, and any attempt to
         // terminate it will panic. Therefore, this initialization must always succeed.
-        pw_assert::assert!(
-            self.thread_initialize(kernel, thread, process_handle)
-                .is_ok()
-        );
+        self.thread_initialize_active(thread, process_handle);
     }
 
     pub fn thread_reinitialize_kernel<A: ThreadArg>(
@@ -526,10 +536,7 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
 
         // The kernel process is bootstrapped as active, and any attempt to
         // terminate it will panic. Therefore, this initialization must always succeed.
-        pw_assert::assert!(
-            self.thread_initialize(kernel, thread, process_handle)
-                .is_ok()
-        );
+        self.thread_initialize_active(thread, process_handle);
     }
 
     #[cfg(feature = "user_space")]
@@ -539,14 +546,14 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
     /// called once per thread prior to starting it
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn thread_initialize_non_priv(
-        &mut self,
+        self,
         kernel: K,
         thread: &mut Thread<K>,
         process_handle: ProcessHandle<K>,
         initial_pc: usize,
         initial_sp: usize,
         args: (usize, usize, usize),
-    ) -> Result<()> {
+    ) -> (Self, Result<()>) {
         pw_assert::assert!(matches!(thread.state, State::New | State::Joined));
 
         // SAFETY: `thread.state` is `State::New` or `State::Joined`; when
@@ -568,14 +575,18 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
         // - `thread.stack` is assumed large enough for the initial kernel frame
         //   (TODO: https://pwbug.dev/597508331).
         #[cfg(feature = "user_space")]
-        unsafe {
+        let init_res = unsafe {
             (*thread.arch_thread_state.get()).initialize_user_state(
                 &mut thread.stack,
                 &raw const process_handle.process.as_ref().memory_config,
                 initial_sp,
                 initial_pc,
                 args,
-            )?;
+            )
+        };
+        if let Err(err) = init_res {
+            let sched = process_handle.drop_locked(kernel, self);
+            return (sched, Err(err));
         }
 
         self.thread_initialize(kernel, thread, process_handle)
@@ -651,7 +662,11 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
     }
 
     pub(crate) fn thread_signal_join(mut self, kernel: K, thread: &mut ThreadHandle<K>) -> Self {
-        if let Some(signaler) = unsafe { thread.thread.as_mut() }.join_event.take() {
+        // SAFETY: `thread.thread` is protected by the scheduler lock and the
+        // mutable reference does not outlive taking `join_event`; `thread.thread`
+        // is not accessed after `signal_and_wake_locked` may reschedule.
+        let signaler = unsafe { thread.thread.as_mut().join_event.take() };
+        if let Some(signaler) = signaler {
             self = signaler.signal_and_wake_locked(kernel, self);
         }
 
@@ -681,13 +696,13 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
             // Reset thread state.
             thread.terminating = false;
 
+            let thread_ptr = thread_handle.thread;
+            self = thread_handle.drop_locked(kernel, self);
+
             // SAFETY: Thread is guaranteed to be in the termination queue by
             // the fact that it is in the terminated state.
             #[allow(unused_mut)]
-            let mut thread = unsafe {
-                self.termination_queue
-                    .remove_element_unchecked(thread_handle.thread)
-            };
+            let mut thread = unsafe { self.termination_queue.remove_element_unchecked(thread_ptr) };
 
             // Clear JOINABLE signal.
             #[cfg(feature = "user_space")]
@@ -818,6 +833,17 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
 }
 
 impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
+    /// Request termination of the current thread's process and all its threads.
+    ///
+    /// This is an ASYNCHRONOUS operation. The process and its threads are marked
+    /// as terminating, but they may not exit immediately.
+    pub fn process_terminate_current(&mut self, status: ExitStatus) {
+        let ptr = self.current_thread().process_ref().process;
+        // SAFETY: `self.current_thread()` holds a live `ProcessHandle` to `ptr`
+        // while the scheduler lock is held.
+        unsafe { self.process_terminate_ptr(ptr, status) };
+    }
+
     /// Request termination of the referenced process and all its threads.
     ///
     /// This is an ASYNCHRONOUS operation. The process and its threads are marked
@@ -828,12 +854,19 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
         process_handle: &ProcessHandle<K>,
         status: ExitStatus,
     ) {
-        let mut ptr = process_handle.process;
+        // SAFETY: `process_handle` guarantees that the pointed-to process is alive.
+        unsafe { self.process_terminate_ptr(process_handle.process, status) };
+    }
+
+    /// # Safety
+    /// Caller must ensure `ptr` points to a live `Process<K>` for the duration
+    /// of this call.
+    unsafe fn process_terminate_ptr(&mut self, mut ptr: NonNull<Process<K>>, status: ExitStatus) {
         pw_assert::assert!(
             ptr.as_ptr() != self.kernel_process.get(),
             "Tried to terminate the kernel process"
         );
-        // SAFETY: `process_handle` guarantees that the pointed-to process is alive.
+        // SAFETY: Caller guarantees that `ptr` points to a live `Process<K>`.
         // Holding the scheduler lock (via `&mut self`) guarantees exclusive mutable
         // access. The returned reference `proc` is local to this function
         // and does not outlive the lock.
@@ -863,19 +896,42 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
 
     #[must_use]
     pub fn process_signal_join(mut self, kernel: K, process: &mut ProcessHandle<K>) -> Self {
-        // SAFETY: inner process is protected by the scheduler lock and the
-        // mutable reference does not live beyond the unsafe taking the signaler
-        let signaler = unsafe { process.process.as_mut().join_event.take() };
+        // SAFETY: `process.process` is protected by the scheduler lock and no
+        // reference outlives this block. Extract `join_event` and clone
+        // `object` before any wakeups or reschedules so `process.process` is
+        // never accessed after `self` could be released to `process_try_join`.
+        let signaler = unsafe {
+            let proc = process.process.as_mut();
+            if proc.state != ProcessState::Terminated {
+                return self;
+            }
+            proc.join_event.take()
+        };
+        #[cfg(feature = "user_space")]
+        // SAFETY: `self` has not been released or rescheduled since the check
+        // above, so `process.process` is still live and protected by `self`.
+        let object = unsafe { process.process.as_ref().object.clone() };
+
+        // Dequeue `join_event` waiters without rescheduling yet so `self` stays
+        // continuously held while raising `Signals::JOINABLE`, preventing
+        // `process_try_join` from reclaiming the process and clearing
+        // `JOINABLE` before it is raised here.
+        let mut wake_list = WakeList::new();
         if let Some(signaler) = signaler {
-            self = signaler.signal_and_wake_locked(kernel, self);
+            self = signaler.signal_and_dequeue_locked(self, &mut wake_list);
         }
 
-        // Raise JOINABLE signal.
+        // Raise JOINABLE signal while `self` is still continuously held.
+        // `object` drops at the end of this `if let` before
+        // `wake_and_reschedule`, while `process.process.object` still holds its
+        // reference so `ForeignRc` refcount stays >= 2 and cannot drop
+        // `ProcessObject` under `self`.
         #[cfg(feature = "user_space")]
-        if let Some(object) = unsafe { process.process.as_ref().object.as_ref() } {
+        if let Some(object) = object {
             self = object.signal_locked(kernel, self, SignalUpdate::raise(Signals::JOINABLE));
         }
-        self
+
+        wake_list.wake_and_reschedule(kernel, self)
     }
 
     pub fn process_try_join(
@@ -891,14 +947,15 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
         if process.state == ProcessState::Terminated
             && process.ref_count.load(Ordering::SeqCst) == 1
         {
+            let process_ptr = process_handle.process;
+            self = process_handle.drop_locked(kernel, self);
+
             // SAFETY: The process is guaranteed to be in the process list
             // because it was passed in by ProcessHandle and the scheduler is
             // the only creator of those.
             #[allow(unused_mut)]
-            let mut process_box = unsafe {
-                self.process_list
-                    .remove_element_unchecked(process_handle.process)
-            };
+            let mut process_box =
+                unsafe { self.process_list.remove_element_unchecked(process_ptr) };
             process_box.state = ProcessState::Inactive;
 
             // Clear JOINABLE signal.
@@ -1160,9 +1217,10 @@ pub fn handle_terminal_exception<K: Kernel>(
         pw_assert::panic!("Terminal exception in kernel mode");
     }
 
-    let mut sched = kernel.get_scheduler().lock(kernel);
-    let process_handle = sched.current_thread().process();
-    sched.process_terminate(kernel, &process_handle, ExitStatus::UnhandledException(0));
+    kernel
+        .get_scheduler()
+        .lock(kernel)
+        .process_terminate_current(ExitStatus::UnhandledException(0));
 
     guard
 }

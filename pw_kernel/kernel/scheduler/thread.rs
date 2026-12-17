@@ -13,7 +13,7 @@
 // the License.
 
 use core::cell::UnsafeCell;
-use core::mem::MaybeUninit;
+use core::mem::{ManuallyDrop, MaybeUninit};
 use core::ptr::NonNull;
 use core::sync::atomic::Ordering;
 
@@ -349,6 +349,10 @@ pub enum ThreadOwner<K: Kernel> {
 ///
 /// A `ThreadHandle` can has a limited set of APIs that are safe to call without
 /// holding the scheduler lock.
+///
+/// Dropping a `ThreadHandle` acquires the scheduler spinlock; do not drop a
+/// handle while holding the scheduler lock (release the lock first, or inside
+/// `scheduler` use `drop_locked`).
 pub struct ThreadHandle<K: Kernel> {
     pub(crate) thread: NonNull<Thread<K>>,
     kernel: K,
@@ -462,6 +466,48 @@ impl<K: Kernel> ThreadHandle<K> {
         kernel.get_scheduler().lock(kernel).thread_get_state(self)
     }
 
+    /// Drop the `ThreadHandle` while the scheduler lock is held.
+    ///
+    /// This is an internal version for use by the scheduler while it is holding
+    /// the scheduler lock.
+    pub(super) fn drop_locked<'a>(
+        self,
+        kernel: K,
+        sched: SpinLockGuard<'a, K, SchedulerState<K>>,
+    ) -> SpinLockGuard<'a, K, SchedulerState<K>> {
+        // Wrap in `ManuallyDrop` before decrementing so `Drop::drop` cannot
+        // run if unwinding ever occurs in host tests.
+        let mut this = ManuallyDrop::new(self);
+        this.drop_ref_locked(kernel, sched)
+    }
+
+    fn drop_ref_locked<'a>(
+        &mut self,
+        kernel: K,
+        mut sched: SpinLockGuard<'a, K, SchedulerState<K>>,
+    ) -> SpinLockGuard<'a, K, SchedulerState<K>> {
+        // SAFETY: `self` owns a live reference to `self.thread` until
+        // `ref_count` is decremented. Holding `sched` continuously without
+        // rescheduling prevents `thread_try_join` from reclaiming `self.thread`
+        // until `thread_signal_join` takes `join_event` and triggers a
+        // reschedule; `self.thread` is not accessed after `thread_signal_join`
+        // returns.
+        let prev_value = unsafe {
+            self.thread
+                .as_ref()
+                .ref_count
+                .fetch_sub(1, Ordering::Release)
+        };
+
+        // If this ref was one of two outstanding references to the thread,
+        // the other reference may be attempting to join.  Let the scheduler
+        // notify the join request if it is outstanding.
+        if prev_value == 2 {
+            sched = sched.thread_signal_join(kernel, self);
+        }
+        sched
+    }
+
     /// Returns true if the thread is in the terminating state.
     ///
     /// Note: This is a parallel state to the state returned by [`ThreadHandle::is_terminating()`].
@@ -491,23 +537,16 @@ impl<K: Kernel> Clone for ThreadHandle<K> {
 
 impl<K: Kernel> Drop for ThreadHandle<K> {
     fn drop(&mut self) {
-        unsafe {
-            let prev_value = self
-                .thread
-                .as_ref()
-                .ref_count
-                .fetch_sub(1, Ordering::Release);
-
-            // If this ref was one of two outstanding references to the thread,
-            // the other reference may be attempting to join.  Let the scheduler
-            // notify the join request if it is outstanding.
-            if prev_value == 2 {
-                self.kernel
-                    .get_scheduler()
-                    .lock(self.kernel)
-                    .thread_signal_join(self.kernel, self);
-            }
-        };
+        // Acquire the scheduler lock before decrementing `ref_count` so
+        // `thread_try_join` cannot observe `ref_count == 1` and reclaim
+        // `self.thread` before `thread_signal_join` completes.
+        //
+        // TODO: https://pwbug.dev/597096903 - Optimize spinlock lock/drop
+        // overhead. If acquiring the scheduler lock on handle drop still
+        // becomes a bottleneck, consider a lock-free CAS fast path while
+        // `ref_count > 2`.
+        let sched = self.kernel.get_scheduler().lock(self.kernel);
+        let _ = self.drop_ref_locked(self.kernel, sched);
     }
 }
 
@@ -698,12 +737,13 @@ impl<K: Kernel> Thread<K> {
         initial_sp: usize,
         args: (usize, usize, usize),
     ) -> Result<()> {
-        unsafe {
+        let (_, res) = unsafe {
             kernel
                 .get_scheduler()
                 .lock(kernel)
                 .thread_initialize_non_priv(kernel, self, process, initial_pc, initial_sp, args)
-        }
+        };
+        res
     }
 
     #[allow(dead_code)]
@@ -716,14 +756,18 @@ impl<K: Kernel> Thread<K> {
         );
     }
 
-    /// Returns a reference to the thread's parent process.
-    pub fn process(&self) -> ProcessHandle<K> {
-        // SAFETY: The returned process references is bound to an immutable
-        // borrow of the thread the `process` pointer can not change.
+    /// Returns a borrowed reference to the thread's parent [`ProcessHandle`].
+    #[must_use]
+    pub fn process_ref(&self) -> &ProcessHandle<K> {
         let Some(process_handle) = self.process.as_ref() else {
             pw_assert::panic!("Thread does not have a process");
         };
-        process_handle.clone()
+        process_handle
+    }
+
+    /// Returns a reference to the thread's parent process.
+    pub fn process(&self) -> ProcessHandle<K> {
+        self.process_ref().clone()
     }
 
     /// Return a reference counted `ThreadHandle` for this thread.

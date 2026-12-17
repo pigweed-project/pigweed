@@ -515,21 +515,11 @@ fn handle_process_exit<'a, K: Kernel>(kernel: K, mut args: K::SyscallArgs<'a>) -
     );
 
     let mut sched = kernel.get_scheduler().lock(kernel);
-    let current_process = sched.current_process_handle().clone();
-    sched.process_terminate(
-        kernel,
-        &current_process,
-        syscall_defs::ExitStatus::Success(exit_code),
-    );
+    sched.process_terminate_current(syscall_defs::ExitStatus::Success(exit_code));
 
     crate::trace_span_end_if!(kernel, SYSCALL_TRACE);
 
-    // Drop the reference to the current process before calling exit_thread.
-    // Since exit_thread does not return, the reference would otherwise be leaked,
-    // preventing the process from being successfully joined (which requires ref_count == 1).
-    drop(current_process);
-
-    // Release the scheduler lock to allow preemption.
+    // Release the scheduler lock before exiting the current thread.
     drop(sched);
 
     // Now exit the current thread as well.

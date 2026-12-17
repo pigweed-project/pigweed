@@ -13,5 +13,7 @@
 // the License.
 #![no_std]
 
+#[cfg(feature = "user_space")]
+mod scheduler;
 mod stack;
 mod sync;

@@ -24,8 +24,16 @@ rust_library(
         "stack.rs",
         "sync.rs",
         "sync/spinlock.rs",
-    ],
-    crate_features = selects.with_or({
+    ] + select({
+        "//pw_kernel/userspace:userspace_build_enabled": [
+            "scheduler.rs",
+        ],
+        "//conditions:default": [],
+    }),
+    crate_features = select({
+        "//pw_kernel/userspace:userspace_build_enabled": ["user_space"],
+        "//conditions:default": [],
+    }) + selects.with_or({
         SUPPORTED_CORTEX_M_CPUS: ["arch_arm_cortex_m"],
         "@platforms//cpu:riscv32": ["arch_riscv"],
         "//conditions:default": [],
@@ -43,7 +51,13 @@ rust_library(
         "//pw_kernel/kernel",
         "//pw_kernel/lib/foreign_box",
         "//pw_kernel/lib/magic_values",
-    ] + KERNEL_TEST_DEPS + selects.with_or({
+    ] + KERNEL_TEST_DEPS + select({
+        "//pw_kernel/userspace:userspace_build_enabled": [
+            "//pw_kernel/lib/memory_config",
+            "//pw_status/rust:pw_status",
+        ],
+        "//conditions:default": [],
+    }) + selects.with_or({
         SUPPORTED_CORTEX_M_CPUS: ["//pw_kernel/arch/arm_cortex_m:arch_arm_cortex_m"],
         "@platforms//cpu:riscv32": ["//pw_kernel/arch/riscv:arch_riscv"],
         "//conditions:default": [],

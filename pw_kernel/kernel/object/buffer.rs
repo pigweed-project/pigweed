@@ -147,16 +147,16 @@ impl SyscallBuffer {
         address: usize,
         length: isize,
     ) -> Result<Self> {
-        let sched = kernel.get_scheduler().lock(kernel);
-        let process_handle = sched.current_thread().process();
         let buffer = Buffer::new(address, length)?;
+        let sched = kernel.get_scheduler().lock(kernel);
+        let process_handle = sched.current_thread().process_ref();
 
         // SAFETY: Since there is no dynamic memory and processes can not be
         // terminated and restarted, the access check can happen at buffer creates
         // and still uphold the invariant that the processes access rights are respected.
         //
         // TODO: https://pwbug.dev/442660183 - Handle access checks with process termination.
-        let size = buffer.check_access_locked(&sched, access_type, &process_handle)?;
+        let size = buffer.check_access_locked(&sched, access_type, process_handle)?;
         Ok(Self {
             buffer,
             size,

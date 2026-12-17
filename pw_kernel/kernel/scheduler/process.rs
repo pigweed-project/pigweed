@@ -211,6 +211,11 @@ impl<K: Kernel> Process<K> {
     }
 }
 
+/// A reference-counted handle to a [`Process`].
+///
+/// Dropping a `ProcessHandle` acquires the scheduler spinlock; do not drop a
+/// handle while holding the scheduler lock (release the lock first, or inside
+/// `scheduler` use `drop_locked`).
 pub struct ProcessHandle<K: Kernel> {
     pub(crate) process: NonNull<Process<K>>,
     kernel: K,
@@ -331,28 +336,41 @@ impl<K: Kernel> ProcessHandle<K> {
     ///
     /// This is an internal version for use by the scheduler while it is holding
     /// the scheduler lock.
-    pub(super) fn drop_locked(
-        mut self,
+    pub(super) fn drop_locked<'a>(
+        self,
         kernel: K,
-        mut sched: SpinLockGuard<'_, K, SchedulerState<K>>,
-    ) -> SpinLockGuard<'_, K, SchedulerState<K>> {
-        unsafe {
-            let prev_value = self
-                .process
+        sched: SpinLockGuard<'a, K, SchedulerState<K>>,
+    ) -> SpinLockGuard<'a, K, SchedulerState<K>> {
+        // Wrap in `ManuallyDrop` before decrementing so `Drop::drop` cannot
+        // run if unwinding ever occurs in host tests.
+        let mut this = ManuallyDrop::new(self);
+        this.drop_ref_locked(kernel, sched)
+    }
+
+    fn drop_ref_locked<'a>(
+        &mut self,
+        kernel: K,
+        mut sched: SpinLockGuard<'a, K, SchedulerState<K>>,
+    ) -> SpinLockGuard<'a, K, SchedulerState<K>> {
+        // SAFETY: `self` owns a live reference to `self.process` until
+        // `ref_count` is decremented. Holding `sched` continuously without
+        // rescheduling prevents `process_try_join` from reclaiming
+        // `self.process` until `process_signal_join` finishes reading it and
+        // triggers a reschedule; `self.process` is not accessed after
+        // `process_signal_join` returns.
+        let prev_value = unsafe {
+            self.process
                 .as_ref()
                 .ref_count
-                .fetch_sub(1, Ordering::Release);
+                .fetch_sub(1, Ordering::Release)
+        };
 
-            // If this ref was one of two outstanding references to the process,
-            // the other reference may be attempting to join.  Let the scheduler
-            // notify the join request if it is outstanding.
-            if prev_value == 2 {
-                sched = sched.process_signal_join(kernel, &mut self);
-            }
+        // If this ref was one of two outstanding references to the process,
+        // the other reference may be attempting to join.  Let the scheduler
+        // notify the join request if it is outstanding.
+        if prev_value == 2 {
+            sched = sched.process_signal_join(kernel, self);
         }
-
-        // Ensure that the trait version of drop is not run.
-        let _ = ManuallyDrop::new(self);
         sched
     }
 
@@ -393,24 +411,16 @@ impl<K: Kernel> Clone for ProcessHandle<K> {
 
 impl<K: Kernel> Drop for ProcessHandle<K> {
     fn drop(&mut self) {
-        unsafe {
-            let prev_value = self
-                .process
-                .as_ref()
-                .ref_count
-                .fetch_sub(1, Ordering::Release);
-
-            // If this ref was one of two outstanding references to the process,
-            // the other reference may be attempting to join.  Let the scheduler
-            // notify the join request if it is outstanding.
-            if prev_value == 2 {
-                let _ = self
-                    .kernel
-                    .get_scheduler()
-                    .lock(self.kernel)
-                    .process_signal_join(self.kernel, self);
-            }
-        }
+        // Acquire the scheduler lock before decrementing `ref_count` so
+        // `process_try_join` cannot observe `ref_count == 1` and reclaim
+        // `self.process` before `process_signal_join` completes.
+        //
+        // TODO: https://pwbug.dev/597096903 - Optimize spinlock lock/drop
+        // overhead. If acquiring the scheduler lock on handle drop still
+        // becomes a bottleneck, consider a lock-free CAS fast path while
+        // `ref_count > 2`.
+        let sched = self.kernel.get_scheduler().lock(self.kernel);
+        let _ = self.drop_ref_locked(self.kernel, sched);
     }
 }
 
