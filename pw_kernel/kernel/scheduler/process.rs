@@ -293,7 +293,11 @@ impl<K: Kernel> ProcessHandle<K> {
         kernel: K,
         deadline: Instant<K::Clock>,
     ) -> crate::scheduler::ProcessJoinResult<K> {
-        let join_event = Event::new(kernel, EventConfig::ManualReset);
+        // Use `AutoReset` so if `join_event` is signaled before all other
+        // handles have been dropped (`ref_count > 1`), the next loop iteration
+        // re-blocks on the newly registered signaler instead of immediately
+        // waking and failing with `Error::AlreadyExists`.
+        let join_event = Event::new(kernel, EventConfig::AutoReset);
         loop {
             let (_, res) = kernel.get_scheduler().lock(kernel).process_try_join(
                 kernel,

@@ -403,7 +403,11 @@ impl<K: Kernel> ThreadHandle<K> {
     /// - `Err(Error::DeadlineExceeded: The thread did not enter a joinable state
     ///   before `deadline` was passed.
     pub fn join_until(mut self, kernel: K, deadline: Instant<K::Clock>) -> JoinResult<K> {
-        let join_event = Event::new(kernel, EventConfig::ManualReset);
+        // Use `AutoReset` so if `join_event` is signaled before all other
+        // handles have been dropped (`ref_count > 1`), the next loop iteration
+        // re-blocks on the newly registered signaler instead of immediately
+        // waking and failing with `Error::AlreadyExists`.
+        let join_event = Event::new(kernel, EventConfig::AutoReset);
         loop {
             let (_, res) = kernel.get_scheduler().lock(kernel).thread_try_join(
                 kernel,

@@ -663,9 +663,15 @@ impl<K: Kernel> SpinLockGuard<'_, K, SchedulerState<K>> {
 
     pub(crate) fn thread_signal_join(mut self, kernel: K, thread: &mut ThreadHandle<K>) -> Self {
         // SAFETY: `thread.thread` is protected by the scheduler lock and the
-        // mutable reference does not outlive taking `join_event`; `thread.thread`
-        // is not accessed after `signal_and_wake_locked` may reschedule.
-        let signaler = unsafe { thread.thread.as_mut().join_event.take() };
+        // mutable reference does not outlive this block; `thread.thread` is not
+        // accessed after `signal_and_wake_locked` may reschedule.
+        let signaler = unsafe {
+            let thread = thread.thread.as_mut();
+            if thread.state != State::Terminated {
+                return self;
+            }
+            thread.join_event.take()
+        };
         if let Some(signaler) = signaler {
             self = signaler.signal_and_wake_locked(kernel, self);
         }
