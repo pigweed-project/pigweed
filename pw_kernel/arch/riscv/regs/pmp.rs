@@ -23,6 +23,7 @@ use pw_status::{Error, Result};
 use regs::*;
 
 #[repr(u8)]
+#[derive(Clone, Copy)]
 pub enum PmpCfgAddressMode {
     /// Null region (disabled)
     Off = 0,
@@ -305,16 +306,42 @@ impl<const NUM_ENTRIES: usize> PmpConfig<NUM_ENTRIES> {
 
 #[cfg(test)]
 mod tests {
+    use kernel_config::{KernelConfig, RiscVKernelConfigInterface as _};
+    use memory_config::MemoryRegionType::{ReadOnlyData, ReadWriteData, ReadWriteExecutable};
     use memory_config::{MemoryRegion, MemoryRegionType};
     use pw_status::Error;
     use unittest::test;
 
+    use super::PmpCfgAddressMode::{Na4, Napot, Off, Tor};
     use super::{PmpCfgAddressMode, PmpCfgVal, PmpConfig};
+
+    const NUM_ENTRIES: usize = KernelConfig::PMP_ENTRIES;
+
+    /// The first PMP entry that `PmpConfig::new` fills.
+    const FIRST_ENTRY: usize = KernelConfig::PMP_USERSPACE_ENTRIES.start;
+
+    /// Checks that `pmp` has `entries` (region type, address mode and address)
+    /// in the PMP entries from `FIRST_ENTRY` on, and that all other entries are
+    /// zero.
+    fn assert_pmp_eq(
+        pmp: &PmpConfig<NUM_ENTRIES>,
+        entries: &[(MemoryRegionType, PmpCfgAddressMode, usize)],
+    ) -> unittest::Result<()> {
+        let mut expected_cfg = [PmpCfgVal::default(); NUM_ENTRIES];
+        let mut expected_addr = [0; NUM_ENTRIES];
+        for (i, &(ty, mode, addr)) in entries.iter().enumerate() {
+            expected_cfg[FIRST_ENTRY + i] = PmpCfgVal::from_region_type(ty, mode);
+            expected_addr[FIRST_ENTRY + i] = addr;
+        }
+        unittest::assert_eq!(pmp.cfg, expected_cfg);
+        unittest::assert_eq!(pmp.addr, expected_addr);
+        Ok(())
+    }
 
     #[test]
     /// Tests that bad sizes are rejected.
     fn pmp_region_bad_size() -> unittest::Result<()> {
-        let pmp = PmpConfig::<16>::new(&[MemoryRegion::new(
+        let pmp = PmpConfig::<NUM_ENTRIES>::new(&[MemoryRegion::new(
             MemoryRegionType::ReadWriteExecutable,
             0x0000_0000,
             0xffff_ffff,
@@ -322,7 +349,7 @@ mod tests {
 
         unittest::assert_matches!(pmp, Err(Error::InvalidArgument));
 
-        let pmp = PmpConfig::<16>::new(&[MemoryRegion::new(
+        let pmp = PmpConfig::<NUM_ENTRIES>::new(&[MemoryRegion::new(
             MemoryRegionType::ReadWriteExecutable,
             0x0000_0000,
             0x0000_0002,
@@ -334,84 +361,63 @@ mod tests {
     #[test]
     /// Tests adding a single NA4 region to the PMP.
     fn pmp_region_na4() -> unittest::Result<()> {
-        let pmp = unittest::unwrap!(PmpConfig::<16>::new(&[MemoryRegion::new(
+        let pmp = unittest::unwrap!(PmpConfig::<NUM_ENTRIES>::new(&[MemoryRegion::new(
             MemoryRegionType::ReadWriteData,
             0x0000_1000,
             0x0000_1004,
         )]));
-        unittest::assert_eq!(
-            pmp.cfg[0],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadWriteData, PmpCfgAddressMode::Na4)
-        );
-        unittest::assert_eq!(pmp.addr[0], 0x400);
-        unittest::assert_eq!(pmp.cfg[1..], [PmpCfgVal::default(); 15]);
-        unittest::assert_eq!(pmp.addr[1..], [0usize; 15]);
-        Ok(())
+        assert_pmp_eq(&pmp, &[(ReadWriteData, Na4, 0x400)])
     }
 
     #[test]
     /// Tests adding a single Napot region to the PMP.
     fn pmp_region_napot() -> unittest::Result<()> {
-        let pmp = unittest::unwrap!(PmpConfig::<16>::new(&[MemoryRegion::new(
+        let pmp = unittest::unwrap!(PmpConfig::<NUM_ENTRIES>::new(&[MemoryRegion::new(
             MemoryRegionType::ReadWriteData,
             0x0001_0000,
             0x0002_0000,
         )]));
-        unittest::assert_eq!(
-            pmp.cfg[0],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadWriteData, PmpCfgAddressMode::Napot)
-        );
-        unittest::assert_eq!(pmp.addr[0], 0x5fff);
-        unittest::assert_eq!(pmp.cfg[1..], [PmpCfgVal::default(); 15]);
-        unittest::assert_eq!(pmp.addr[1..], [0usize; 15]);
-        Ok(())
+        assert_pmp_eq(&pmp, &[(ReadWriteData, Napot, 0x5fff)])
     }
 
     #[test]
     /// Tests adding a single TOR region to the PMP.
     fn pmp_region_tor() -> unittest::Result<()> {
-        let pmp = unittest::unwrap!(PmpConfig::<16>::new(&[MemoryRegion::new(
+        let pmp = unittest::unwrap!(PmpConfig::<NUM_ENTRIES>::new(&[MemoryRegion::new(
             MemoryRegionType::ReadWriteData,
             0x0001_0000,
             0x0001_3330,
         )]));
-        unittest::assert_eq!(
-            pmp.cfg[0],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadWriteData, PmpCfgAddressMode::Off)
-        );
-        unittest::assert_eq!(pmp.addr[0], 0x4000);
-        unittest::assert_eq!(
-            pmp.cfg[1],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadWriteData, PmpCfgAddressMode::Tor)
-        );
-        unittest::assert_eq!(pmp.addr[1], 0x4ccc);
-        unittest::assert_eq!(pmp.cfg[2..], [PmpCfgVal::default(); 14]);
-        unittest::assert_eq!(pmp.addr[2..], [0usize; 14]);
-        Ok(())
+        assert_pmp_eq(
+            &pmp,
+            &[(ReadWriteData, Off, 0x4000), (ReadWriteData, Tor, 0x4ccc)],
+        )
     }
 
     #[test]
-    /// Tests adding a single TOR region starting at address zero.
+    /// Tests adding a single TOR region starting at address zero. Only PMP
+    /// entry 0 takes zero as its start address, so in any other entry the
+    /// region needs an Off entry for its start.
     fn pmp_region_tor_zero() -> unittest::Result<()> {
-        let pmp = unittest::unwrap!(PmpConfig::<16>::new(&[MemoryRegion::new(
+        let pmp = unittest::unwrap!(PmpConfig::<NUM_ENTRIES>::new(&[MemoryRegion::new(
             MemoryRegionType::ReadWriteData,
             0x0000_0000,
             0x0001_3330,
         )]));
-        unittest::assert_eq!(
-            pmp.cfg[0],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadWriteData, PmpCfgAddressMode::Tor)
-        );
-        unittest::assert_eq!(pmp.addr[0], 0x4ccc);
-        unittest::assert_eq!(pmp.cfg[1..], [PmpCfgVal::default(); 15]);
-        unittest::assert_eq!(pmp.addr[1..], [0usize; 15]);
-        Ok(())
+        if FIRST_ENTRY == 0 {
+            assert_pmp_eq(&pmp, &[(ReadWriteData, Tor, 0x4ccc)])
+        } else {
+            assert_pmp_eq(
+                &pmp,
+                &[(ReadWriteData, Off, 0), (ReadWriteData, Tor, 0x4ccc)],
+            )
+        }
     }
 
     #[test]
     /// Tests adding a contiguous set of ToR entries to the PMP.
     fn pmp_region_tor_stack() -> unittest::Result<()> {
-        let pmp = unittest::unwrap!(PmpConfig::<16>::new(&[
+        let pmp = unittest::unwrap!(PmpConfig::<NUM_ENTRIES>::new(&[
             MemoryRegion::new(MemoryRegionType::ReadOnlyData, 0x0001_0000, 0x0001_3330,),
             MemoryRegion::new(MemoryRegionType::ReadWriteData, 0x0001_3330, 0x0001_ccc0,),
             MemoryRegion::new(
@@ -420,38 +426,21 @@ mod tests {
                 0x0002_0000,
             )
         ]));
-        unittest::assert_eq!(
-            pmp.cfg[0],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadOnlyData, PmpCfgAddressMode::Off)
-        );
-        unittest::assert_eq!(pmp.addr[0], 0x4000);
-        unittest::assert_eq!(
-            pmp.cfg[1],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadOnlyData, PmpCfgAddressMode::Tor)
-        );
-        unittest::assert_eq!(pmp.addr[1], 0x4ccc);
-        unittest::assert_eq!(
-            pmp.cfg[2],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadWriteData, PmpCfgAddressMode::Tor)
-        );
-        unittest::assert_eq!(pmp.addr[2], 0x7330);
-        unittest::assert_eq!(
-            pmp.cfg[3],
-            PmpCfgVal::from_region_type(
-                MemoryRegionType::ReadWriteExecutable,
-                PmpCfgAddressMode::Tor
-            )
-        );
-        unittest::assert_eq!(pmp.addr[3], 0x8000);
-        unittest::assert_eq!(pmp.cfg[4..], [PmpCfgVal::default(); 12]);
-        unittest::assert_eq!(pmp.addr[4..], [0usize; 12]);
-        Ok(())
+        assert_pmp_eq(
+            &pmp,
+            &[
+                (ReadOnlyData, Off, 0x4000),
+                (ReadOnlyData, Tor, 0x4ccc),
+                (ReadWriteData, Tor, 0x7330),
+                (ReadWriteExecutable, Tor, 0x8000),
+            ],
+        )
     }
 
     #[test]
     /// Tests adding a napot regions followed by a ToR region to the PMP.
     fn pmp_region_napot_then_tor() -> unittest::Result<()> {
-        let pmp = unittest::unwrap!(PmpConfig::<16>::new(&[
+        let pmp = unittest::unwrap!(PmpConfig::<NUM_ENTRIES>::new(&[
             MemoryRegion::new(MemoryRegionType::ReadOnlyData, 0x0001_0000, 0x0002_0000,),
             MemoryRegion::new(MemoryRegionType::ReadWriteData, 0x0002_0000, 0x0003_0000,),
             MemoryRegion::new(
@@ -460,34 +449,14 @@ mod tests {
                 0x0003_3300,
             )
         ]));
-        unittest::assert_eq!(
-            pmp.cfg[0],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadOnlyData, PmpCfgAddressMode::Napot)
-        );
-        unittest::assert_eq!(pmp.addr[0], 0x5fff);
-        unittest::assert_eq!(
-            pmp.cfg[1],
-            PmpCfgVal::from_region_type(MemoryRegionType::ReadWriteData, PmpCfgAddressMode::Napot)
-        );
-        unittest::assert_eq!(pmp.addr[1], 0x9fff);
-        unittest::assert_eq!(
-            pmp.cfg[2],
-            PmpCfgVal::from_region_type(
-                MemoryRegionType::ReadWriteExecutable,
-                PmpCfgAddressMode::Off
-            )
-        );
-        unittest::assert_eq!(pmp.addr[2], 0xc000);
-        unittest::assert_eq!(
-            pmp.cfg[3],
-            PmpCfgVal::from_region_type(
-                MemoryRegionType::ReadWriteExecutable,
-                PmpCfgAddressMode::Tor
-            )
-        );
-        unittest::assert_eq!(pmp.addr[3], 0xccc0);
-        unittest::assert_eq!(pmp.cfg[4..], [PmpCfgVal::default(); 12]);
-        unittest::assert_eq!(pmp.addr[4..], [0usize; 12]);
-        Ok(())
+        assert_pmp_eq(
+            &pmp,
+            &[
+                (ReadOnlyData, Napot, 0x5fff),
+                (ReadWriteData, Napot, 0x9fff),
+                (ReadWriteExecutable, Off, 0xc000),
+                (ReadWriteExecutable, Tor, 0xccc0),
+            ],
+        )
     }
 }
