@@ -17,6 +17,7 @@ load("@pw_docs_rules//sphinxdocs:sphinx_docs_library.bzl", "sphinx_docs_library"
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//pw_build:compatibility.bzl", "host_backend_alias", "incompatible_with_mcu")
 load("//pw_build:pw_facade.bzl", "pw_facade")
+load("//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -51,6 +52,15 @@ cc_library(
     deps = [
         ":context.facade",
         "//pw_function",
+    ],
+)
+
+pw_cc_test(
+    name = "fake_context_test",
+    srcs = ["fake_context_test.cc"],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":fake_context",
     ],
 )
 

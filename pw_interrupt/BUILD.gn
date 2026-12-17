@@ -30,10 +30,22 @@ pw_facade("context") {
 }
 
 pw_source_set("fake_context") {
-  sources = [ "fake_context.cc" ]
+  public_configs = [ ":public_include_path" ]
   public = [ "public/pw_interrupt/fake_context.h" ]
-  deps = [ ":context.facade" ]
+  public_deps = [
+    ":context.facade",
+    dir_pw_function,
+  ]
+  sources = [ "fake_context.cc" ]
+}
+
+pw_test("fake_context_test") {
+  enable_if = pw_interrupt_CONTEXT_BACKEND == "" ||
+              pw_interrupt_CONTEXT_BACKEND == "$dir_pw_interrupt:fake_context"
+  deps = [ ":fake_context" ]
+  sources = [ "fake_context_test.cc" ]
 }
 
 pw_test_group("tests") {
+  tests = [ ":fake_context_test" ]
 }

@@ -25,10 +25,26 @@ pw_add_facade(pw_interrupt.context INTERFACE
 )
 
 pw_add_library(pw_interrupt.fake_context STATIC
-  PUBLIC_DEPS
-    pw_interrupt.context.facade
   HEADERS
     public/pw_interrupt/fake_context.h
+  PUBLIC_INCLUDES
+    public
+  PUBLIC_DEPS
+    pw_function
+    pw_interrupt.context.facade
   SOURCES
     fake_context.cc
 )
+
+if(("${pw_interrupt.context_BACKEND}" STREQUAL "") OR
+   ("${pw_interrupt.context_BACKEND}" STREQUAL "pw_interrupt.fake_context"))
+  pw_add_test(pw_interrupt.fake_context_test
+    SOURCES
+      fake_context_test.cc
+    PRIVATE_DEPS
+      pw_interrupt.fake_context
+    GROUPS
+      modules
+      pw_interrupt
+  )
+endif()
