@@ -4,10 +4,27 @@
     "pw_env_setup/py/pw_env_setup/cipd_setup/upstream.json",
     "pw_env_setup/py/pw_env_setup/cipd_setup/compatibility.json"
   ],
+  "project_actions": [
+    {
+      "import_path": "pw_env_setup/py/pw_env_setup",
+      "module_name": "pigweed_upstream_bazel_pip_cache_action"
+    }
+  ],
   "virtualenv": {
     "gn_root": ".",
     "gn_targets": [
       ":python.install"
-    ]
+    ],
+    "requirements": [
+      "pw_env_setup/py/pw_env_setup/virtualenv_setup/pigweed_upstream_requirements.txt"
+    ],
+    "constraints": [
+      "pw_env_setup/py/pw_env_setup/virtualenv_setup/constraint.list"
+    ],
+    "pip_install_find_links": [
+      "${PW_MSRV_PYTHON_CIPD_INSTALL_DIR}/pip_cache",
+      "${PW_PIP_CACHE_DIR}"
+    ],
+    "pip_install_offline": true
   }
 }
