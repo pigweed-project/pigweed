@@ -89,16 +89,15 @@ void HandleTimerCallback(TimerHandle_t timer_handle) {
     // conditional above.
     const SystemClock::duration period =
         std::min(pw::chrono::freertos::kMaxTimeout, time_until_deadline);
-    PW_CHECK_UINT_EQ(
+    const BaseType_t change_period_result =
         xTimerChangePeriod(reinterpret_cast<TimerHandle_t>(&native_type->tcb),
                            static_cast<TickType_t>(period.count()),
-                           0),
-        pdPASS,
-        "Timer command queue overflowed");
+                           0);
     PW_CHECK_UINT_EQ(
-        xTimerStart(reinterpret_cast<TimerHandle_t>(&native_type->tcb), 0),
-        pdPASS,
-        "Timer command queue overflowed");
+        change_period_result, pdPASS, "Timer command queue overflowed");
+    const BaseType_t start_result =
+        xTimerStart(reinterpret_cast<TimerHandle_t>(&native_type->tcb), 0);
+    PW_CHECK_UINT_EQ(start_result, pdPASS, "Timer command queue overflowed");
     return;
   } while (false);
 
@@ -150,10 +149,9 @@ SystemTimer::~SystemTimer() {
   // does not synchronously delete and disable the timer here! This means that
   // if the timer is about to expire and the timer service thread is a lower
   // priority that it may use the native_type_ after it is free'd.
-  PW_CHECK_UINT_EQ(
-      pdPASS,
-      xTimerDelete(reinterpret_cast<TimerHandle_t>(&native_type_.tcb), 0),
-      "Timer command queue overflowed");
+  const BaseType_t delete_result =
+      xTimerDelete(reinterpret_cast<TimerHandle_t>(&native_type_.tcb), 0);
+  PW_CHECK_UINT_EQ(pdPASS, delete_result, "Timer command queue overflowed");
 
   // In case the timer is still active as warned above, busy yield loop until it
   // has been removed. The active flag is cleared in the StaticTimer_t when the
@@ -188,20 +186,19 @@ void SystemTimer::InvokeAt(SystemClock::time_point timestamp) {
   const SystemClock::duration period = std::clamp(
       kMinTimerPeriod, time_until_deadline, pw::chrono::freertos::kMaxTimeout);
 
-  PW_CHECK_UINT_EQ(
+  const BaseType_t change_period_result =
       xTimerChangePeriod(reinterpret_cast<TimerHandle_t>(&native_type_.tcb),
                          static_cast<TickType_t>(period.count()),
-                         0),
-      pdPASS,
-      "Timer command queue overflowed");
+                         0);
+  PW_CHECK_UINT_EQ(
+      change_period_result, pdPASS, "Timer command queue overflowed");
 
   // Don't enqueue the start multiple times, schedule it once and let the
   // callback cancel.
   if (native_type_.state == State::kCancelled) {
-    PW_CHECK_UINT_EQ(
-        xTimerStart(reinterpret_cast<TimerHandle_t>(&native_type_.tcb), 0),
-        pdPASS,
-        "Timer command queue overflowed");
+    const BaseType_t start_result =
+        xTimerStart(reinterpret_cast<TimerHandle_t>(&native_type_.tcb), 0);
+    PW_CHECK_UINT_EQ(start_result, pdPASS, "Timer command queue overflowed");
     native_type_.state = State::kScheduled;
   }
 }
@@ -221,10 +218,9 @@ void SystemTimer::Cancel() {
   // processed before the entire command queue is emptied.
   native_type_.state = State::kCancelled;
 
-  PW_CHECK_UINT_EQ(
-      xTimerStop(reinterpret_cast<TimerHandle_t>(&native_type_.tcb), 0),
-      pdPASS,
-      "Timer command queue overflowed");
+  const BaseType_t stop_result =
+      xTimerStop(reinterpret_cast<TimerHandle_t>(&native_type_.tcb), 0);
+  PW_CHECK_UINT_EQ(stop_result, pdPASS, "Timer command queue overflowed");
 }
 
 }  // namespace pw::chrono
