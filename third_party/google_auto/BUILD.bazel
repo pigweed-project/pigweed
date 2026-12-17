@@ -33,5 +33,6 @@ java_library(
     exports = [
         "@pigweed_maven_deps//:com_google_auto_value_auto_value",
         "@pigweed_maven_deps//:com_google_auto_value_auto_value_annotations",
+        "@pigweed_maven_deps//:org_jspecify_jspecify",
     ],
 )

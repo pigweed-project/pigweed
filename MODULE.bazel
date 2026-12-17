@@ -430,20 +430,24 @@ maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
 maven.install(
     name = "pigweed_maven_deps",
     artifacts = [
-        "com.google.auto.value:auto-value-annotations:1.8.2",
-        "com.google.auto.value:auto-value:1.8.2",
+        "com.google.auto.value:auto-value-annotations:1.11.1",
+        "com.google.auto.value:auto-value:1.11.1",
         "com.google.code.findbugs:jsr305:3.0.2",
-        "com.google.flogger:flogger-system-backend:0.7.1",
-        "com.google.flogger:flogger:0.7.1",
-        "com.google.guava:failureaccess:1.0.2",
-        "com.google.guava:guava:31.0.1-jre",
-        "com.google.truth:truth:1.1.3",
-        "org.mockito:mockito-core:4.1.0",
+        "com.google.errorprone:error_prone_annotations:2.52.0",
+        "com.google.flogger:flogger-system-backend:0.9",
+        "com.google.flogger:flogger:0.9",
+        "com.google.guava:failureaccess:1.0.3",
+        "com.google.guava:guava:33.8.0-jre",
+        "com.google.truth:truth:1.4.5",
+        "org.jspecify:jspecify:1.0.1",
+        "org.mockito:mockito-core:5.25.0",
     ],
+    lock_file = "//bazel:maven_install.json",
     repositories = [
         "https://repo1.maven.org/maven2",
         "https://maven.google.com/",
     ],
+    strict_visibility = True,
 )
 use_repo(maven, "pigweed_maven_deps")
 
