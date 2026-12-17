@@ -14,6 +14,7 @@
 
 load("@io_bazel_rules_go//go:def.bzl", "go_binary")
 load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
+load("//pw_build:pw_py_importable_runfile.bzl", "pw_py_importable_runfile")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -39,4 +40,20 @@ go_binary(
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
     ],
+)
+
+pw_py_importable_runfile(
+    name = "server_runfile",
+    src = ":server",
+    executable = True,
+    import_location = "pw_target_runner.server_runfile",
+    target_compatible_with = incompatible_with_mcu(),
+)
+
+pw_py_importable_runfile(
+    name = "client_runfile",
+    src = ":client",
+    executable = True,
+    import_location = "pw_target_runner.client_runfile",
+    target_compatible_with = incompatible_with_mcu(),
 )

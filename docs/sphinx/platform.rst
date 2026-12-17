@@ -564,7 +564,7 @@ Learn more: :doc:`test/index`
    ":ref:`module-pw_fuzzer`", ":bdg-secondary:`unstable`", "Better C++ code through easier fuzzing", "C++"
    ":ref:`module-pw_hil`", ":bdg-warning:`experimental`", "", ""
    ":ref:`module-pw_perf_test`", ":bdg-secondary:`unstable`", "Micro-benchmarks that are easy to write and run", "C++"
-   ":ref:`module-pw_target_runner`", ":bdg-primary:`stable`", "gRPC server for running executables in parallel", "Go"
+   ":ref:`module-pw_target_runner`", ":bdg-primary:`stable`", "gRPC server for running executables in parallel", "Go, Python"
 
 -------------
 Build systems

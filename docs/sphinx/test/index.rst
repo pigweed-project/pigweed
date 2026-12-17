@@ -28,7 +28,7 @@ The following table lists all modules related to Testing.
    ":ref:`module-pw_fuzzer`", ":bdg-secondary:`unstable`", "Better C++ code through easier fuzzing", "C++"
    ":ref:`module-pw_hil`", ":bdg-warning:`experimental`", "", ""
    ":ref:`module-pw_perf_test`", ":bdg-secondary:`unstable`", "Micro-benchmarks that are easy to write and run", "C++"
-   ":ref:`module-pw_target_runner`", ":bdg-primary:`stable`", "gRPC server for running executables in parallel", "Go"
+   ":ref:`module-pw_target_runner`", ":bdg-primary:`stable`", "gRPC server for running executables in parallel", "Go, Python"
 
 .. Do not edit this toctree. To add non-module docs to this category,
 .. create a separate toctree outside the categories-start /

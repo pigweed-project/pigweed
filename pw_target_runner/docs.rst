@@ -149,6 +149,7 @@ To use the target runner library in your own code, refer to one of its
 programming language APIs below.
 
 .. toctree::
-  :maxdepth: 1
+   :maxdepth: 1
 
-  go/docs
+   go/docs
+   python

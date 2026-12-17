@@ -80,6 +80,7 @@ pw_python_group("core_pigweed_python_packages") {
     "$dir_pw_stm32cube_build/py",
     "$dir_pw_symbolizer/py",
     "$dir_pw_system/py",
+    "$dir_pw_target_runner/py",
     "$dir_pw_thread/py",
     "$dir_pw_thread_freertos/py",
     "$dir_pw_tls_client/py",

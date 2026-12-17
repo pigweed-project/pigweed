@@ -48,6 +48,7 @@ sphinx_docs_library(
     srcs = [
         "docs.rst",
         "module.toml",
+        "python.rst",
         "//pw_target_runner/go:docs",
     ],
     prefix = "pw_target_runner/",

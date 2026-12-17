@@ -14,7 +14,7 @@
 
 status = "stable"
 tagline = "gRPC server for running executables in parallel"
-languages = ["Go"]
+languages = ["Go", "Python"]
 
 [category]
 id = "test"

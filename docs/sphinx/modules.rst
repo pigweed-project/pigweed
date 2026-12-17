@@ -190,7 +190,7 @@ Module index
    ":ref:`module-pw_sys_io_stm32cube`", ":bdg-primary:`stable`", "", ""
    ":ref:`module-pw_sys_io_zephyr`", ":bdg-primary:`stable`", "", ""
    ":ref:`module-pw_system`", ":bdg-secondary:`unstable`", "", ""
-   ":ref:`module-pw_target_runner`", ":bdg-primary:`stable`", "gRPC server for running executables in parallel", "Go"
+   ":ref:`module-pw_target_runner`", ":bdg-primary:`stable`", "gRPC server for running executables in parallel", "Go, Python"
    ":ref:`module-pw_thread`", ":bdg-primary:`stable`", "Thread creation and execution", "C, C++, Rust"
    ":ref:`module-pw_thread_embos`", ":bdg-primary:`stable`", "", ""
    ":ref:`module-pw_thread_freertos`", ":bdg-primary:`stable`", "", ""
