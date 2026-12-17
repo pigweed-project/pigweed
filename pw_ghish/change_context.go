@@ -633,7 +633,7 @@ func (c *ChangeContext) SetWorkInProgress(message string) error {
 // AddCC adds a user to the change's CC list via Gerrit REST API.
 func (c *ChangeContext) AddCC(cc string) error {
 	if err := c.Client.AddReviewer(c.Context, c.ChangeID, cc, "CC"); err != nil {
-		return c.FormatError(err, "adding CC on")
+		return c.FormatError(err, fmt.Sprintf("adding CC %s to", cc))
 	}
 	return nil
 }

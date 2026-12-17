@@ -26,10 +26,10 @@ import (
 
 func TestEdit_HelpHidesCommitMessageFlags(t *testing.T) {
 	cmd := newEditCmd()
-	for _, name := range []string{"title", "body", "body-file", "bug", "fixed"} {
+	for _, name := range []string{"title", "body", "body-file", "bug", "fixed", "cc"} {
 		f := cmd.Flags().Lookup(name)
 		if f == nil {
-			t.Fatalf("expected hidden unsupported-guard flag --%s to be registered on edit command", name)
+			t.Fatalf("expected hidden flag --%s to be registered on edit command", name)
 		}
 		if !f.Hidden {
 			t.Errorf("expected flag --%s on edit command to be hidden", name)
@@ -40,7 +40,7 @@ func TestEdit_HelpHidesCommitMessageFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pr edit --help failed: %v", err)
 	}
-	for _, hidden := range []string{"--title", "--body", "--body-file", "--bug", "--fixed"} {
+	for _, hidden := range []string{"--title", "--body", "--body-file", "--bug", "--fixed", "--cc"} {
 		if strings.Contains(helpOut, hidden) {
 			t.Errorf("expected pr edit --help to hide %s, got:\n%s", hidden, helpOut)
 		}
@@ -49,6 +49,8 @@ func TestEdit_HelpHidesCommitMessageFlags(t *testing.T) {
 		"--add-reviewer",
 		"--add-owner",
 		"--remove-reviewer",
+		"--add-cc",
+		"--remove-cc",
 		"--add-assignee",
 		"--remove-assignee",
 		"--add-attention",
@@ -78,12 +80,12 @@ func TestEdit_ErrorWhenNoFlagsProvided(t *testing.T) {
 	if !strings.Contains(err.Error(), "Commit-Queue=1") {
 		t.Errorf("Expected error message to include examples, got: %v", err)
 	}
-	for _, flag := range []string{"--add-attention", "--remove-attention"} {
+	for _, flag := range []string{"--add-cc", "--remove-cc", "--add-attention", "--remove-attention"} {
 		if !strings.Contains(err.Error(), flag) {
 			t.Errorf("Expected error message to list %s, got: %v", flag, err)
 		}
 	}
-	for _, hidden := range []string{"--title", "--body", "--body-file", "--bug", "--fixed"} {
+	for _, hidden := range []string{"--title", "--body", "--body-file", "--bug", "--fixed", "--cc"} {
 		if strings.Contains(err.Error(), hidden) {
 			t.Errorf("Expected bare pr edit error to omit %s, got:\n%v", hidden, err)
 		}
@@ -586,4 +588,179 @@ func TestNewEditCmd_IsolatesOptionsAcrossInstances(t *testing.T) {
 	if n := server.CallCount("POST", "/changes/12345/revisions/current/review"); n != 1 {
 		t.Errorf("expected review endpoint called once on second command, got %d", n)
 	}
+}
+
+func TestEditAddCC(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		wantCCs []string
+	}{
+		{
+			name:    "repeated add-cc",
+			args:    []string{"--add-cc", "alice@google.com", "--add-cc", "bob@google.com"},
+			wantCCs: []string{"alice@google.com", "bob@google.com"},
+		},
+		{
+			name:    "comma separated add-cc",
+			args:    []string{"--add-cc", "alice@google.com, bob@google.com"},
+			wantCCs: []string{"alice@google.com", "bob@google.com"},
+		},
+		{
+			name:    "hidden cc alias",
+			args:    []string{"--cc", "alice@google.com", "--cc", "bob@google.com"},
+			wantCCs: []string{"alice@google.com", "bob@google.com"},
+		},
+		{
+			name:    "combined add-cc and cc deduplicates",
+			args:    []string{"--add-cc", "alice@google.com, bob@google.com", "--cc", "Bob@google.com, carol@google.com"},
+			wantCCs: []string{"alice@google.com", "bob@google.com", "carol@google.com"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := NewMockGerritServer(t)
+			server.OnJSON("POST", "/changes/12345/reviewers", http.StatusOK, map[string]any{})
+
+			output, err := executeCommand(RootCmd, append([]string{"pr", "edit", "12345"}, tc.args...)...)
+			if err != nil {
+				t.Fatalf("Command failed: %v\nOutput: %s", err, output)
+			}
+
+			var gotCCs []string
+			for _, req := range server.Requests() {
+				if req.Method != "POST" || req.Path != "/changes/12345/reviewers" {
+					continue
+				}
+				payload := DecodeRequest[reviewerInput](t, &req)
+				if payload.State != "CC" {
+					t.Errorf("AddReviewer state = %q, want %q", payload.State, "CC")
+				}
+				gotCCs = append(gotCCs, payload.Reviewer)
+			}
+			if diff := cmp.Diff(tc.wantCCs, gotCCs); diff != "" {
+				t.Errorf("CC reviewers mismatch (-want +got):\n%s", diff)
+			}
+			assertMutationReceipt(t, output)
+			wantSummary := "CC added successfully: " + strings.Join(tc.wantCCs, ", ")
+			if !strings.Contains(output, wantSummary) {
+				t.Errorf("expected output to contain %q, got:\n%s", wantSummary, output)
+			}
+		})
+	}
+}
+
+func TestEditRemoveCC(t *testing.T) {
+	server := NewMockGerritServer(t)
+	server.OnJSON("DELETE", "/changes/12345/reviewers/*", http.StatusOK, map[string]any{})
+
+	output, err := executeCommand(
+		RootCmd,
+		"pr", "edit", "12345",
+		"--remove-cc", "alice@google.com, bob@google.com",
+		"--remove-cc", "Bob@google.com",
+		"--remove-cc", "carol@google.com",
+	)
+	if err != nil {
+		t.Fatalf("Command failed: %v\nOutput: %s", err, output)
+	}
+
+	var gotPaths []string
+	for _, req := range server.Requests() {
+		if req.Method == "DELETE" {
+			gotPaths = append(gotPaths, req.Path)
+		}
+	}
+	wantPaths := []string{
+		"/changes/12345/reviewers/alice@google.com",
+		"/changes/12345/reviewers/bob@google.com",
+		"/changes/12345/reviewers/carol@google.com",
+	}
+	if diff := cmp.Diff(wantPaths, gotPaths); diff != "" {
+		t.Errorf("DELETE paths mismatch (-want +got):\n%s", diff)
+	}
+	assertMutationReceipt(t, output)
+	wantSummary := "CC removed successfully: alice@google.com, bob@google.com, carol@google.com"
+	if !strings.Contains(output, wantSummary) {
+		t.Errorf("expected output to contain %q, got:\n%s", wantSummary, output)
+	}
+}
+
+func TestEditCC_RejectsEmptyAccount(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "whitespace add-cc",
+			args: []string{"--add-cc", " "},
+			want: "--add-cc",
+		},
+		{
+			name: "trailing comma add-cc",
+			args: []string{"--add-cc", "alice@google.com,"},
+			want: "--add-cc",
+		},
+		{
+			name: "empty cc alias",
+			args: []string{"--cc", ""},
+			want: "--cc",
+		},
+		{
+			name: "whitespace remove-cc with valid reviewer",
+			args: []string{"--add-reviewer", "rev@google.com", "--remove-cc", " "},
+			want: "--remove-cc",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := NewMockGerritServer(t)
+			server.OnJSON("POST", "/changes/12345/reviewers", http.StatusOK, map[string]any{})
+
+			_, err := executeCommand(RootCmd, append([]string{"pr", "edit", "12345"}, tc.args...)...)
+			if err == nil {
+				t.Fatalf("expected error for %v, got nil", tc.args)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected error naming %q, got: %v", tc.want, err)
+			}
+			if got := len(server.Requests()); got != 0 {
+				t.Errorf("expected zero Gerrit HTTP requests on invalid CC %v, got %d (%+v)", tc.args, got, server.Requests())
+			}
+		})
+	}
+}
+
+func TestEditCC_ErrorsNameAccount(t *testing.T) {
+	t.Run("add-cc error names account", func(t *testing.T) {
+		server := NewMockGerritServer(t)
+		server.OnString("POST", "/changes/12345/reviewers", http.StatusBadRequest, "text/plain", "Account 'nobody@google.com' not found")
+
+		_, err := executeCommand(RootCmd, "pr", "edit", "12345", "--add-cc", "nobody@google.com")
+		if err == nil {
+			t.Fatal("expected error when Gerrit rejects AddCC")
+		}
+		if !strings.Contains(err.Error(), "nobody@google.com") {
+			t.Errorf("expected error to name nobody@google.com, got: %v", err)
+		}
+	})
+
+	t.Run("remove-cc error names account and uses FormatError", func(t *testing.T) {
+		server := NewMockGerritServer(t)
+		server.OnString("DELETE", "/changes/12345/reviewers/*", http.StatusNotFound, "text/plain", "not found")
+
+		_, err := executeCommand(RootCmd, "pr", "edit", "12345", "--remove-cc", "nobody@google.com")
+		if err == nil {
+			t.Fatal("expected error when Gerrit rejects DeleteReviewer for CC")
+		}
+		if !strings.Contains(err.Error(), "nobody@google.com") {
+			t.Errorf("expected error to name nobody@google.com, got: %v", err)
+		}
+		if !strings.Contains(err.Error(), "HTTP 404") {
+			t.Errorf("expected formatted 404 error from FormatError, got: %v", err)
+		}
+	})
 }

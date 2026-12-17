@@ -83,9 +83,9 @@ Commands:
   - Trigger presubmit / CQ dry run: `./gh pr edit --trigger` (alias `--cq`; or
     `--trigger 2` / `--cq 2` to submit, `--trigger 0` / `--cq 0` to remove
     vote; also supports `--add-label <Name>=<Score>`).
-  - Update reviewers/assignees: `./gh pr edit --add-reviewer user@google.com`
-    (pass `--add-owner` or `--add-reviewer @owners` to automatically assign
-    module code owners; also supports `--remove-reviewer`, `--add-assignee`,
+  - Update reviewers/CCs/assignees: `./gh pr edit --add-reviewer user@google.com`
+    (pass `--add-owner` or `--add-reviewer @owners` for code owners; also
+    supports `--remove-reviewer`, `--add-cc`, `--remove-cc`, `--add-assignee`,
     `--remove-assignee`).
   - Update the attention set: `./gh pr edit --remove-attention me`
     (`--add-attention <email|me>`, `--remove-attention <email|me>`). Unlike

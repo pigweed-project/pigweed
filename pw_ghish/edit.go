@@ -17,6 +17,7 @@ package pw_ghish
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,6 +32,9 @@ type editOptions struct {
 	addOwner       bool
 	owner          bool
 	removeReviewer []string
+	addCC          []string
+	cc             []string
+	removeCC       []string
 	addAssignee    []string
 	removeAssignee []string
 	addAttention   []string
@@ -75,6 +79,22 @@ func (opts *editOptions) runE() func(*cobra.Command, []string) error {
 		if err != nil {
 			return err
 		}
+		parsedAddCC, err := parseAccountListFlag("--add-cc", opts.addCC)
+		if err != nil {
+			return err
+		}
+		parsedCCAlias, err := parseAccountListFlag("--cc", opts.cc)
+		if err != nil {
+			return err
+		}
+		addCCs := parsedAddCC
+		for _, cc := range parsedCCAlias {
+			addCCs = appendUniqueAccount(addCCs, cc)
+		}
+		removeCCs, err := parseAccountListFlag("--remove-cc", opts.removeCC)
+		if err != nil {
+			return err
+		}
 		labelVotes, err := parseLabelVotes(opts.addLabels)
 		if err != nil {
 			return err
@@ -103,6 +123,30 @@ func (opts *editOptions) runE() func(*cobra.Command, []string) error {
 			}
 			PrintReceipt(cmd.OutOrStdout(), Receipt{
 				Summary: "Reviewer removed successfully.",
+				Next:    fmt.Sprintf("gh pr view %s", changeID),
+			})
+		}
+
+		for _, cc := range addCCs {
+			if err := chCtx.AddCC(cc); err != nil {
+				return err
+			}
+		}
+		if len(addCCs) > 0 {
+			PrintReceipt(cmd.OutOrStdout(), Receipt{
+				Summary: fmt.Sprintf("CC added successfully: %s", strings.Join(addCCs, ", ")),
+				Next:    fmt.Sprintf("gh pr view %s", changeID),
+			})
+		}
+
+		for _, cc := range removeCCs {
+			if err := client.DeleteReviewer(ctx, changeID, cc); err != nil {
+				return chCtx.FormatError(err, fmt.Sprintf("removing CC %s from", cc))
+			}
+		}
+		if len(removeCCs) > 0 {
+			PrintReceipt(cmd.OutOrStdout(), Receipt{
+				Summary: fmt.Sprintf("CC removed successfully: %s", strings.Join(removeCCs, ", ")),
 				Next:    fmt.Sprintf("gh pr view %s", changeID),
 			})
 		}
@@ -271,6 +315,35 @@ func parseLabelVotes(rawLabels []string) (map[string]int, error) {
 // adding a user.
 const attentionSetReason = "Updated via ghish"
 
+// appendUniqueAccount appends account to dst unless an equivalent account
+// (case-insensitive) is already present.
+func appendUniqueAccount(dst []string, account string) []string {
+	if slices.ContainsFunc(dst, func(s string) bool { return strings.EqualFold(s, account) }) {
+		return dst
+	}
+	return append(dst, account)
+}
+
+// parseAccountListFlag splits repeated and comma-separated account values,
+// rejects empty elements, and deduplicates while preserving order.
+func parseAccountListFlag(flag string, raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	parsed := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		for _, part := range strings.Split(entry, ",") {
+			account := strings.TrimSpace(part)
+			if account == "" {
+				return nil, fmt.Errorf("%s requires an email address or account ID\n\n"+
+					"Example:\n  gh pr edit 123 %s user@google.com", flag, flag)
+			}
+			parsed = appendUniqueAccount(parsed, account)
+		}
+	}
+	return parsed, nil
+}
+
 // normalizeAttentionAccounts validates the accounts given to flag and maps
 // GitHub-style "me" / "@me" to Gerrit's "self".
 func normalizeAttentionAccounts(flag string, accounts []string) ([]string, error) {
@@ -382,7 +455,7 @@ func newEditCmd() *cobra.Command {
 	editCmd := &cobra.Command{
 		Use:         "edit [<id>]",
 		Annotations: map[string]string{KindAnnotation: KindMutation},
-		Short:       "Edit change metadata (reviewers, attention set, labels, topic, hashtags)",
+		Short:       "Edit change metadata (reviewers, CCs, attention set, labels, topic, hashtags)",
 		Args:        cobra.MaximumNArgs(1),
 		RunE:        opts.runE(),
 	}
@@ -395,6 +468,13 @@ func newEditCmd() *cobra.Command {
 	editCmd.Flags().BoolVar(&opts.owner, "owner", false, "Alias for --add-owner (ghish-only)")
 	_ = editCmd.Flags().MarkHidden("owner")
 	editCmd.Flags().StringArrayVar(&opts.removeReviewer, "remove-reviewer", nil, "Remove reviewer by email or ID")
+	//ghish:flag mode=extension reason="Add CC recipients to a Gerrit change"
+	editCmd.Flags().StringArrayVar(&opts.addCC, "add-cc", nil, "Add CC by email or ID (ghish-only)")
+	//ghish:flag mode=extension reason="Hidden alias for --add-cc"
+	editCmd.Flags().StringArrayVar(&opts.cc, "cc", nil, "Alias for --add-cc (ghish-only)")
+	_ = editCmd.Flags().MarkHidden("cc")
+	//ghish:flag mode=extension reason="Remove CC recipients from a Gerrit change"
+	editCmd.Flags().StringArrayVar(&opts.removeCC, "remove-cc", nil, "Remove CC by email or ID (ghish-only)")
 	editCmd.Flags().StringArrayVar(&opts.addAssignee, "add-assignee", nil, "Add assignee by email or ID")
 	editCmd.Flags().StringArrayVar(&opts.removeAssignee, "remove-assignee", nil, "Remove assignee by email or ID")
 	editCmd.Flags().StringArrayVar(&opts.addAttention, "add-attention", nil,

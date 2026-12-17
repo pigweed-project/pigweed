@@ -225,7 +225,7 @@ stack for missing, multiple, or duplicate ``Change-Id`` trailers, unsquashed
 -------------------------
 Editing metadata: pr edit
 -------------------------
-Updates reviewers, assignees, topic, hashtags, and votes of an existing change
+Updates reviewers, CCs, assignees, topic, hashtags, and votes of an existing change
 through the Gerrit REST API without pushing a new patchset:
 
 .. code-block:: console
@@ -246,6 +246,8 @@ Supported flags
   code owners for the modified files).
 * ``--add-owner``: Automatically resolve and add code owners for the modified
   files (shorthand for ``--add-reviewer @owners``).
+* ``--add-cc <email>`` / ``--remove-cc <email>``: Add or remove CC
+  recipients on the change.
 * ``--add-assignee <email>`` / ``--remove-assignee <email>``: Add or remove
   assignees. ``--remove-assignee`` removes the user as a reviewer.
 * ``--add-attention <email|me>`` / ``--remove-attention <email|me>``: Add a
@@ -726,13 +728,13 @@ Comparison with GitHub CLI (gh pr)
        ``NEW`` / ``MERGED`` / ``ABANDONED`` instead of GitHub's
        ``OPEN`` / ``CLOSED`` / ``MERGED``.
    * - ``pr edit [<id>]``
-     - Updates reviewers, assignees, topic, hashtags, and votes via REST.
+     - Updates reviewers, CCs, assignees, topic, hashtags, and votes via REST.
      - Adds ``--cq``, ``--topic``, ``--remove-topic``, ``--add-hashtag``,
-       ``--remove-hashtag``, ``-r, --reviewer``, and ``--owner`` /
-       ``--add-owner``; ``--add-reviewer`` accepts ``@owners``.
-       Commit-message flags (``--title``, ``--body``, ``--body-file``,
-       ``--bug``, ``--fixed``) are hidden guards that direct callers to
-       ``gh pr push``.
+       ``--remove-hashtag``, ``-r, --reviewer``, ``--add-cc``, ``--remove-cc``,
+       and ``--owner`` / ``--add-owner``; ``--add-reviewer`` accepts
+       ``@owners``. Commit-message flags (``--title``, ``--body``,
+       ``--body-file``, ``--bug``, ``--fixed``) are hidden guards that direct
+       callers to ``gh pr push``.
    * - ``pr list -a / --assignee``
      - Filters changes by Gerrit ``reviewer:``.
      - Gerrit 3.8+ removed assignees; ``-a`` queries reviewers instead.
