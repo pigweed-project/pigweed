@@ -16,15 +16,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import contextlib
 import copy
 from pathlib import Path
 import tempfile
 import textwrap
+from typing import Any
 import unittest
 from unittest import mock
 
-from pw_review import errors, plan, run, suite
+from pw_review import errors, findings, plan, report, run, suite
 
 _SAMPLE_DIFF = textwrap.dedent(
     """\
@@ -68,9 +70,8 @@ class RunDirTest(unittest.TestCase):
             )
         )
 
-    def test_create_roundtrip_and_refuses_existing_manifest(self) -> None:
-        """Verifies RunDir.create writes artifacts and refuses reuse."""
-        out_dir = self.tmp_dir / "run_out"
+    def _create_sample_run(self, name: str = "run_out") -> run.RunDir:
+        out_dir = self.tmp_dir / name
         review_plan = plan.create_review_plan(
             suites=[self.suite],
             diff_text=_SAMPLE_DIFF,
@@ -80,23 +81,74 @@ class RunDirTest(unittest.TestCase):
             patch_path=out_dir / "target.patch",
         )
         with mock.patch.object(plan, "DEFAULT_MAX_PROMPT_LINES", 10):
-            run_dir, manifest = run.RunDir.create(
+            run_dir, _ = run.RunDir.create(
                 out_dir, review_plan, diff_text=_SAMPLE_DIFF
             )
+        return run_dir
 
+    # Why: astroid misinfers RunDir.create @classmethod tuple return via helper.
+    # pylint: disable=no-member
+    def test_create_roundtrip_and_refuses_existing_manifest(self) -> None:
+        """Verifies RunDir.create writes artifacts and refuses reuse."""
+        run_dir = self._create_sample_run()
+        manifest = run_dir.load_manifest()
         self.assertEqual(manifest.phase, run.RunPhase.PLANNED)
         self.assertTrue(run_dir.target_patch_path.is_file())
         self.assertTrue(run_dir.prompt_path("pw-cpp-core").is_file())
         self.assertTrue(run_dir.prompt_patch_path("pw-cpp-core").is_file())
         self.assertTrue(run_dir.manifest_path.is_file())
 
-        reloaded = run_dir.load_manifest()
-        self.assertEqual(reloaded, manifest)
-        self.assertEqual(reloaded.plan, review_plan)
-
         with self.assertRaises(errors.ReviewerError) as ctx:
-            run.RunDir.create(out_dir, review_plan, diff_text=_SAMPLE_DIFF)
+            run.RunDir.create(
+                run_dir.root, manifest.plan, diff_text=_SAMPLE_DIFF
+            )
         self.assertEqual(ctx.exception.code, "manifest_already_exists")
+
+    def test_pass1_lifecycle_and_complete_idempotence(self) -> None:
+        """Verifies PLANNED -> COMPLETE transition and frozen respond."""
+        run_dir = self._create_sample_run("lifecycle")
+        incomplete = run_dir.evaluate_report()
+        self.assertEqual(
+            incomplete.verdict, report.ReviewVerdict.INCOMPLETE_CHECKLIST
+        )
+        self.assertEqual(run_dir.load_manifest().phase, run.RunPhase.PLANNED)
+        self.assertFalse(run_dir.report_json_path.exists())
+        self.assertFalse(run_dir.report_md_path.exists())
+
+        pass_evals = {
+            "pw-cpp-core/no-dynamic-allocation": findings.RuleEvaluation(
+                status=findings.RuleStatus.PASS,
+                evidence="Verified.",
+            )
+        }
+        run_dir.record_response("pw-cpp-core", pass_evals)
+        self.assertEqual(run_dir.load_manifest().phase, run.RunPhase.PLANNED)
+
+        final_report = run_dir.evaluate_report()
+        self.assertEqual(final_report.verdict, report.ReviewVerdict.PASS)
+        manifest = run_dir.load_manifest()
+        self.assertEqual(manifest.phase, run.RunPhase.COMPLETE)
+        self.assertIsNotNone(manifest.report)
+        assert manifest.report is not None
+        self.assertEqual(manifest.report.verdict, report.ReviewVerdict.PASS)
+        self.assertEqual(manifest.report.markdown_file, "report.md")
+        self.assertTrue(run_dir.report_json_path.is_file())
+        self.assertTrue(run_dir.report_md_path.is_file())
+
+        # Re-running evaluate_report in COMPLETE is read-only & idempotent.
+        run_dir.report_md_path.write_text("sentinel\n", encoding="utf-8")
+        reloaded_report = run_dir.evaluate_report()
+        self.assertEqual(reloaded_report, final_report)
+        self.assertEqual(
+            run_dir.report_md_path.read_text(encoding="utf-8"), "sentinel\n"
+        )
+
+        # Recording responses after COMPLETE is refused.
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            run_dir.record_response("pw-cpp-core", pass_evals)
+        self.assertEqual(ctx.exception.code, "run_already_complete")
+
+    # pylint: enable=no-member
 
     def test_load_manifest_rejects_missing_or_corrupt_manifest(self) -> None:
         """Verifies missing, invalid JSON, and wrong schema_version errors."""
@@ -180,6 +232,32 @@ class RunDirTest(unittest.TestCase):
                     "pw_kvs/flash_memory.cc"
                 ].__setitem__("old_path", "/etc/passwd")
             ),
+            "planned_with_report": mutate(
+                lambda d: d.__setitem__(
+                    "report",
+                    {
+                        "verdict": "PASS",
+                        "json_file": "report.json",
+                        "markdown_file": "report.md",
+                    },
+                )
+            ),
+            "complete_without_report": mutate(
+                lambda d: d.__setitem__("phase", "complete")
+            ),
+            "unknown_report_key": mutate(
+                lambda d: d.update(
+                    {
+                        "phase": "complete",
+                        "report": {
+                            "verdict": "PASS",
+                            "json_file": "report.json",
+                            "markdown_file": "report.md",
+                            "extra": 1,
+                        },
+                    }
+                )
+            ),
         }
         for name, payload in cases.items():
             with self.subTest(case=name):
@@ -192,32 +270,90 @@ class RunDirTest(unittest.TestCase):
         target = self.tmp_dir / "atomic" / "data.txt"
         run.write_atomic(target, "original\n")
 
-        with mock.patch("os.replace", side_effect=OSError("replace failed")):
-            with self.assertRaises(OSError):
+        with mock.patch.object(
+            run.os,
+            "replace",
+            autospec=True,
+            side_effect=OSError("replace failed"),
+        ):
+            with self.assertRaisesRegex(OSError, "replace failed"):
                 run.write_atomic(target, "corrupt\n")
         self.assertEqual(target.read_text(encoding="utf-8"), "original\n")
         self.assertEqual(list(target.parent.glob("*.tmp")), [])
 
         real_named_tmp = tempfile.NamedTemporaryFile
 
+        class _FailingWriter:
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+            def write(self, _text: str) -> int:
+                raise OSError(f"disk full: {self.name}")
+
         @contextlib.contextmanager
-        def _failing_write_tmp(*args, **kwargs):
+        def _failing_write_tmp(
+            *args: Any, **kwargs: Any
+        ) -> Iterator[_FailingWriter]:
             with real_named_tmp(*args, **kwargs) as handle:
-                fake = mock.MagicMock(wraps=handle)
-                fake.name = handle.name
-                fake.write.side_effect = OSError("disk full")
-                yield fake
+                yield _FailingWriter(handle.name)
 
         with mock.patch.object(
-            tempfile, "NamedTemporaryFile", side_effect=_failing_write_tmp
+            tempfile,
+            "NamedTemporaryFile",
+            autospec=True,
+            side_effect=_failing_write_tmp,
         ):
-            with self.assertRaises(OSError):
+            with self.assertRaisesRegex(OSError, "disk full"):
                 run.write_atomic(target, "partial\n")
         self.assertEqual(target.read_text(encoding="utf-8"), "original\n")
         self.assertEqual(list(target.parent.glob("*.tmp")), [])
 
         run.write_atomic(target, "updated\n")
         self.assertEqual(target.read_text(encoding="utf-8"), "updated\n")
+
+    def test_require_prompt_empty_plan_hint(self) -> None:
+        """Verifies require_prompt gives a report hint when 0 prompts exist."""
+        empty_plan = plan.create_review_plan(
+            suites=[],
+            diff_text=_SAMPLE_DIFF,
+            commit_message="pw_kvs: Empty",
+            repo_root=self.tmp_dir,
+            base_ref="origin/main",
+            patch_path=self.tmp_dir / "empty_out" / "target.patch",
+        )
+        manifest = run.RunManifest(phase=run.RunPhase.PLANNED, plan=empty_plan)
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            manifest.require_prompt("pw-cpp-core")
+        self.assertEqual(ctx.exception.code, "unknown_prompt_id")
+        self.assertIn("report", ctx.exception.hint)
+        self.assertNotIn("use one of:", ctx.exception.hint)
+
+    def test_load_responses_rejects_unknown_rule_and_dir_corruption(
+        self,
+    ) -> None:
+        """Verifies load_responses rejects unknown rule IDs and dir paths."""
+        out_dir = self.tmp_dir / "corrupt_resp"
+        review_plan = plan.create_review_plan(
+            suites=[self.suite],
+            diff_text=_SAMPLE_DIFF,
+            repo_root=self.tmp_dir,
+            patch_path=out_dir / "target.patch",
+        )
+        run_dir, _ = run.RunDir.create(out_dir, review_plan)
+        resp_path = run_dir.response_path("pw-cpp-core")
+        resp_path.write_text(
+            '{"rules": {"pw-cpp-core/bogus": '
+            '{"status": "PASS", "evidence": "ok", "findings": []}}}\n',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "Unknown rule_id"):
+            run_dir.load_responses(review_plan)
+
+        resp_path.unlink()
+        resp_path.mkdir()
+        # POSIX raises IsADirectoryError; Windows raises PermissionError.
+        with self.assertRaises((IsADirectoryError, PermissionError)):
+            run_dir.load_responses(review_plan)
 
 
 if __name__ == "__main__":

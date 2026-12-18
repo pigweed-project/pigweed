@@ -35,7 +35,7 @@ pw_py_library(
     name = "validation",
     srcs = ["pw_review/validation.py"],
     deps = [
-        ":_pkg",
+        ":errors",
         "@pigweed_python_packages//jsonschema",
         "@pigweed_python_packages//pyyaml",
     ],
@@ -67,11 +67,35 @@ pw_py_library(
 )
 
 pw_py_library(
+    name = "findings",
+    srcs = ["pw_review/findings.py"],
+    deps = [
+        ":diff",
+        ":errors",
+        ":suite",
+        ":validation",
+        "@pigweed_python_packages//jsonschema",
+    ],
+)
+
+pw_py_library(
+    name = "report",
+    srcs = ["pw_review/report.py"],
+    deps = [
+        ":findings",
+        ":plan",
+        ":suite",
+    ],
+)
+
+pw_py_library(
     name = "run",
     srcs = ["pw_review/run.py"],
     deps = [
         ":errors",
+        ":findings",
         ":plan",
+        ":report",
     ],
 )
 
@@ -80,7 +104,9 @@ pw_py_library(
     deps = [
         ":diff",
         ":errors",
+        ":findings",
         ":plan",
+        ":report",
         ":run",
         ":suite",
         ":validation",
@@ -101,15 +127,40 @@ pw_py_test(
 )
 
 pw_py_test(
+    name = "findings_test",
+    srcs = ["findings_test.py"],
+    deps = [
+        ":diff",
+        ":errors",
+        ":findings",
+        ":suite",
+        ":validation",
+    ],
+)
+
+pw_py_test(
     name = "plan_test",
     srcs = ["plan_test.py"],
     deps = [":plan"],
 )
 
 pw_py_test(
+    name = "report_test",
+    srcs = ["report_test.py"],
+    deps = [":pw_review"],
+)
+
+pw_py_test(
     name = "run_test",
     srcs = ["run_test.py"],
-    deps = [":run"],
+    deps = [
+        ":errors",
+        ":findings",
+        ":plan",
+        ":report",
+        ":run",
+        ":suite",
+    ],
 )
 
 pw_py_test(

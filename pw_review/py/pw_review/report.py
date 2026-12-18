@@ -1,0 +1,260 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+"""Pure review report assembly and `report.md` Markdown rendering."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import Enum
+
+from pw_review import plan
+from pw_review.findings import (
+    ChecklistItem,
+    ChecklistState,
+    Disposition,
+    Finding,
+    RuleEvaluation,
+    apply_nit_budget,
+    audit_checklist,
+    triage_findings,
+)
+from pw_review.suite import Category
+
+_CATEGORY_PRIORITY: dict[Category, int] = {
+    Category.BUG: 0,
+    Category.SEC: 1,
+    Category.BUILD: 2,
+    Category.API: 3,
+    Category.SIZE: 4,
+    Category.TEST: 5,
+    Category.DOCS: 6,
+    Category.STYLE: 7,
+}
+
+
+class ReviewVerdict(str, Enum):
+    """Overall code review verdict."""
+
+    PASS = "PASS"
+    NEEDS_FIXES = "NEEDS_FIXES"
+    INCOMPLETE_CHECKLIST = "INCOMPLETE_CHECKLIST"
+
+
+@dataclass(frozen=True)
+class ReviewReport:
+    """Final review result written to `report.json` and `report.md`."""
+
+    verdict: ReviewVerdict
+    checklist_items: tuple[ChecklistItem, ...] = ()
+    findings: tuple[Finding, ...] = ()
+
+
+@dataclass(frozen=True)
+class PartitionedFindings:
+    """Findings grouped by report disposition bucket."""
+
+    fix_now: tuple[Finding, ...]
+    human_decision: tuple[Finding, ...]
+    nits: tuple[Finding, ...]
+    suppressed: tuple[Finding, ...]
+
+
+def _fix_now_sort_key(finding: Finding) -> tuple[int, int, str]:
+    return (
+        _CATEGORY_PRIORITY[finding.category],
+        -finding.severity.rank,
+        finding.id,
+    )
+
+
+def partition_findings(items: Sequence[Finding]) -> PartitionedFindings:
+    """Groups `items` by disposition, sorting `fix_now` by category priority."""
+    fix_now: list[Finding] = []
+    human_decision: list[Finding] = []
+    nits: list[Finding] = []
+    suppressed: list[Finding] = []
+    for finding in items:
+        if finding.disposition == Disposition.FIX_NOW:
+            fix_now.append(finding)
+        elif finding.disposition == Disposition.NIT:
+            nits.append(finding)
+        else:
+            suppressed.append(finding)
+    fix_now.sort(key=_fix_now_sort_key)
+    return PartitionedFindings(
+        fix_now=tuple(fix_now),
+        human_decision=tuple(human_decision),
+        nits=tuple(nits),
+        suppressed=tuple(suppressed),
+    )
+
+
+def _compute_verdict(
+    checklist_items: Sequence[ChecklistItem],
+    findings: Sequence[Finding],
+) -> ReviewVerdict:
+    if any(item.state != ChecklistState.COMPLETE for item in checklist_items):
+        return ReviewVerdict.INCOMPLETE_CHECKLIST
+    if any(f.disposition == Disposition.FIX_NOW for f in findings):
+        return ReviewVerdict.NEEDS_FIXES
+    return ReviewVerdict.PASS
+
+
+def _format_finding_block(finding: Finding) -> list[str]:
+    header = (
+        f"### [{finding.id}] `{finding.file}:{finding.line}` — "
+        f"`{finding.rule_id}` (`{finding.severity.value}`, "
+        f"`{finding.category.value}`)"
+    )
+    lines = [header, ""]
+    if finding.doc:
+        lines.append(f"- **Doc:** {finding.doc}")
+    if finding.quote:
+        lines.append(f"- **Quote:** > {finding.quote}")
+    lines.append(f"- **Issue:** {finding.issue}")
+    if finding.suggestion:
+        fence = plan.markdown_fence(finding.suggestion)
+        lines.extend(
+            [
+                "- **Suggestion:**",
+                f"  {fence}",
+                *(f"  {line}" for line in finding.suggestion.splitlines()),
+                f"  {fence}",
+            ]
+        )
+    lines.append("")
+    return lines
+
+
+def render_report_markdown(
+    review_report: ReviewReport, *, show_all: bool = False
+) -> str:
+    """Renders `report.md` grouped by `FIX_NOW`, `NIT`, and filtered."""
+    buckets = partition_findings(review_report.findings)
+    complete_count = sum(
+        1
+        for item in review_report.checklist_items
+        if item.state == ChecklistState.COMPLETE
+    )
+
+    lines: list[str] = [
+        "# Code Review Report",
+        "",
+        f"- **Verdict:** `{review_report.verdict.value}`",
+        f"- **Actionable Findings (`FIX_NOW`):** {len(buckets.fix_now)}",
+        f"- **Nits (`NIT`):** {len(buckets.nits)}",
+        f"- **Suppressed / Filtered:** {len(buckets.suppressed)}",
+        f"- **Checklist Audit:** {complete_count}/"
+        f"{len(review_report.checklist_items)} complete",
+        "",
+    ]
+    for heading, group in (
+        ("## Actionable Findings (`FIX_NOW`)", buckets.fix_now),
+        ("## Nits (`NIT`)", buckets.nits),
+    ):
+        lines.extend([heading, ""])
+        if group:
+            for finding in group:
+                lines.extend(_format_finding_block(finding))
+        else:
+            lines.extend(["_None._", ""])
+
+    if show_all and buckets.suppressed:
+        lines.extend(
+            [
+                "## Suppressed & Filtered Findings",
+                "",
+                "| ID | File:Line | Rule ID | Disposition | Reason |",
+                "| :--- | :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for finding in buckets.suppressed:
+            lines.append(
+                f"| `{plan.escape_markdown_table_cell(finding.id)}` | "
+                f"`{plan.escape_markdown_table_cell(finding.file)}:"
+                f"{finding.line}` | "
+                f"`{plan.escape_markdown_table_cell(finding.rule_id)}` | "
+                f"`{finding.disposition.value}` | "
+                f"{plan.escape_markdown_table_cell(finding.reason)} |"
+            )
+        lines.append("")
+
+    audit_items = (
+        list(review_report.checklist_items)
+        if show_all
+        else [
+            item
+            for item in review_report.checklist_items
+            if item.state != ChecklistState.COMPLETE
+        ]
+    )
+    if audit_items:
+        lines.extend(
+            [
+                "## Checklist Audit",
+                "",
+                "| Prompt ID | Rule ID | State | Status | Evidence |",
+                "| :--- | :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for item in audit_items:
+            status_str = item.status.value if item.status is not None else "-"
+            lines.append(
+                f"| `{plan.escape_markdown_table_cell(item.prompt_id)}` | "
+                f"`{plan.escape_markdown_table_cell(item.rule_id)}` | "
+                f"`{item.state.value}` | `{status_str}` | "
+                f"{plan.escape_markdown_table_cell(item.evidence)} |"
+            )
+        lines.append("")
+
+    if not show_all and (complete_count or buckets.suppressed):
+        hidden_parts: list[str] = []
+        if complete_count:
+            hidden_parts.append(f"{complete_count} complete checklist item(s)")
+        if buckets.suppressed:
+            hidden_parts.append(
+                f"{len(buckets.suppressed)} suppressed finding(s)"
+            )
+        lines.extend(
+            [
+                f"_... {', '.join(hidden_parts)} hidden; "
+                "re-run with --all to inspect._",
+                "",
+            ]
+        )
+
+    return "\n".join(lines)
+
+
+def create_review_report(
+    review_plan: plan.ReviewPlan,
+    responses_by_prompt: Mapping[str, Mapping[str, RuleEvaluation]],
+) -> ReviewReport:
+    """Builds a `ReviewReport` from `review_plan` and suite responses."""
+    rules_by_prompt = {
+        prompt.prompt_id: [
+            review_plan.rules_by_id[rid] for rid in prompt.rule_ids
+        ]
+        for prompt in review_plan.prompts
+    }
+    checklist_items = audit_checklist(rules_by_prompt, responses_by_prompt)
+    triaged = triage_findings(review_plan.rules_by_id, responses_by_prompt)
+    budgeted = apply_nit_budget(triaged)
+    verdict = _compute_verdict(checklist_items, budgeted)
+    return ReviewReport(
+        verdict=verdict,
+        checklist_items=tuple(checklist_items),
+        findings=tuple(budgeted),
+    )
