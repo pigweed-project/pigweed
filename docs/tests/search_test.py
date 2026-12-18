@@ -13,14 +13,28 @@
 # the License.
 """Search UI tests for pigweed.dev."""
 
+import os
+from pathlib import Path
 import unittest
+from urllib.parse import urljoin, urlparse
 
 from helpers import (
     DocsServer,
     get_chromium_executable,
     get_docs_dir,
 )
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Page, sync_playwright
+
+
+def _get_pigweed_modules() -> list[str]:
+    """Returns module names listed in the repository's PIGWEED_MODULES file."""
+    # Resolve through Bazel runfiles symlinks back to docs/tests/search_test.py.
+    modules_file = (
+        Path(os.path.realpath(__file__)).parents[2] / "PIGWEED_MODULES"
+    )
+    if not modules_file.is_file():
+        raise FileNotFoundError(f"PIGWEED_MODULES not found at {modules_file}")
+    return modules_file.read_text(encoding="utf-8").split()
 
 
 class SearchTest(unittest.TestCase):
@@ -456,6 +470,236 @@ class SearchTest(unittest.TestCase):
                 )
 
             browser.close()
+
+    def _get_top_search_results(
+        self, page: Page, query: str, count: int
+    ) -> list[str]:
+        """Returns relative paths for up to `count` top Pagefind results."""
+        page.goto(
+            self.server.url_for("index.html"),
+            wait_until="networkidle",
+        )
+
+        # Open Pagefind search modal
+        search_btn = page.locator(
+            "#pw-search-desktop button, .pf-trigger-btn, #pw-search-desktop"
+        ).first
+        search_btn.wait_for(state="attached", timeout=2000)
+        search_btn.click(force=True)
+
+        # Locate search input inside the modal and submit query
+        modal = page.locator("pagefind-modal")
+        search_input = modal.locator("input").first
+        search_input.wait_for(state="visible", timeout=2000)
+        search_input.fill(query)
+
+        # Pagefind inserts all result <li> placeholders synchronously in rank
+        # order, then hydrates each one asynchronously via
+        # IntersectionObserver. Scroll and wait per slot so loading order or
+        # viewport height cannot skew the top results.
+        result_items = modal.locator("li.pf-result")
+        result_items.first.wait_for(state="attached", timeout=5000)
+
+        paths: list[str] = []
+        for index in range(min(count, result_items.count())):
+            # Scroll via evaluate so replacing a skeleton <li> during hydration
+            # cannot detach the handle mid-call.
+            modal.evaluate(
+                "(el, idx) => el.querySelectorAll('li.pf-result')[idx]"
+                "?.scrollIntoView({block: 'center'})",
+                index,
+            )
+            link = result_items.nth(index).locator("a.pf-result-link")
+            link.first.wait_for(state="visible", timeout=2000)
+            href = link.first.get_attribute("href")
+            self.assertIsNotNone(
+                href,
+                f"Expected href on search result {index + 1} for {query!r}",
+            )
+            assert href is not None
+            paths.append(urlparse(urljoin(page.url, href)).path.lstrip("/"))
+        return paths
+
+    # Some queries fail until we tune the ranking.
+    @unittest.expectedFailure
+    def test_search_ranking(self):
+        """Verifies curated queries return their expected page in the top 5.
+
+        Module homepage queries (every module in PIGWEED_MODULES, searched by
+        both its full name and its `pw_`-stripped short name) are already
+        covered comprehensively by `test_module_homepage_ranking`.
+
+        Add a case here for non-homepage queries worth guarding against ranking
+        regressions, such as:
+        - Topic or guide pages (e.g. `Channels`, `detokenization`, `bazelisk`).
+        - Category landing pages (e.g. `bazel`).
+        - Specific C++ or Rust API reference pages (e.g. `pw::Status`,
+          `pw_format` -> Rust crate page).
+        - Queries whose expected page differs from the literal module homepage
+          (e.g. `rpc` -> `pw_rpc2/docs.html`).
+        """
+        top_n = 5
+        cases = [
+            ("Channels", "pw_async2/channels.html"),
+            ("rpc", "pw_rpc2/docs.html"),
+            ("detokenization", "pw_tokenizer/detokenization.html"),
+            ("bazelisk", "build/bazel/install.html"),
+            ("bazel", "build/bazel/index.html"),
+            ("pw_format", "rustdoc/pw_format/index.html"),
+            ("pw::Status", "api/cc/classpw_1_1_status.html"),
+        ]
+        chromium_bin = get_chromium_executable()
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                executable_path=chromium_bin,
+                headless=True,
+            )
+            try:
+                context = browser.new_context(
+                    viewport={"width": 1280, "height": 800}
+                )
+                page = context.new_page()
+                for query, expected_page in cases:
+                    with self.subTest(query=query, expected_page=expected_page):
+                        top_results = self._get_top_search_results(
+                            page, query, count=top_n
+                        )
+                        self.assertIn(
+                            expected_page,
+                            top_results,
+                            f"Expected {expected_page!r} in top {top_n} search "
+                            f"results for {query!r}, got: {top_results}",
+                        )
+            finally:
+                browser.close()
+
+    def _query_top_search_results(
+        self, page: Page, queries: list[str], count: int
+    ) -> list[list[str]]:
+        """Runs queries against the configured Pagefind instance in one load.
+
+        Reuses the single live PagefindComponents instance configured by
+        header.js instead of reloading the page and opening the modal per query,
+        which would be prohibitively slow across all modules.
+        """
+        # Wait for the `load` event so that header.js has finished configuring
+        # the Pagefind instance before we search.
+        page.goto(
+            self.server.url_for("index.html"),
+            wait_until="load",
+        )
+        page.wait_for_function(
+            """() => {
+              const mgr = window.PagefindComponents?.getInstanceManager?.();
+              if (!mgr?.hasInstance?.('default')) return false;
+              const inst = mgr.getInstance('default');
+              return Boolean(inst?.options?.bundlePath);
+            }""",
+            timeout=5000,
+        )
+        raw_results = page.evaluate(
+            """async ([queries, count]) => {
+              const inst = window.PagefindComponents
+                  .getInstanceManager()
+                  .getInstance('default');
+              await inst.triggerLoad();
+              let pending = null;
+              inst.on('results', (res) => {
+                if (pending && inst.searchTerm === pending.query) {
+                  const {resolve} = pending;
+                  pending = null;
+                  resolve(res);
+                }
+              });
+              const out = [];
+              for (const query of queries) {
+                const res = await new Promise((resolve, reject) => {
+                  const timer = setTimeout(() => {
+                    pending = null;
+                    reject(new Error(`Timed out searching: ${query}`));
+                  }, 5000);
+                  pending = {
+                    query,
+                    resolve: (value) => {
+                      clearTimeout(timer);
+                      resolve(value);
+                    },
+                  };
+                  inst.triggerSearch(query);
+                });
+                const urls = [];
+                for (const item of (res.results || []).slice(0, count)) {
+                  const data = await item.data();
+                  urls.push(data.url);
+                }
+                out.push(urls);
+              }
+              return out;
+            }""",
+            [queries, count],
+        )
+        return [
+            [urlparse(urljoin(page.url, u)).path.lstrip("/") for u in urls]
+            for urls in raw_results
+        ]
+
+    # Some queries fail until we tune the ranking.
+    @unittest.expectedFailure
+    def test_module_homepage_ranking(self):
+        """Verifies every module's homepage ranks in the top 5 search results.
+
+        Checks every module listed in PIGWEED_MODULES using:
+        - Its full module name (e.g. `pw_async2` -> `pw_async2/docs.html`,
+          `docker` -> `docker/docs.html`).
+        - For `pw_*` modules, its short name with the leading `pw_` prefix
+          stripped (e.g. `async2` -> `pw_async2/docs.html`,
+          `log_tokenized` -> `pw_log_tokenized/docs.html`).
+        """
+        top_n = 5
+        modules = _get_pigweed_modules()
+        self.assertTrue(modules, "Expected PIGWEED_MODULES to be non-empty")
+
+        cases: list[tuple[str, str]] = []
+        for module in modules:
+            homepage = f"{module}/docs.html"
+            cases.append((module, homepage))
+            if module.startswith("pw_"):
+                cases.append((module.removeprefix("pw_"), homepage))
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                executable_path=get_chromium_executable(),
+                headless=True,
+            )
+            try:
+                context = browser.new_context(
+                    viewport={"width": 1280, "height": 800}
+                )
+                context.route(
+                    "**/googletagmanager.com/**", lambda route: route.abort()
+                )
+                context.route(
+                    "**/google-analytics.com/**", lambda route: route.abort()
+                )
+                page = context.new_page()
+                results = self._query_top_search_results(
+                    page, [query for query, _ in cases], count=top_n
+                )
+            finally:
+                browser.close()
+
+        failures = [
+            f"  {query!r}: expected {homepage!r}, got {top}"
+            for (query, homepage), top in zip(cases, results, strict=True)
+            if homepage not in top
+        ]
+        if failures:
+            self.fail(
+                f"{len(failures)} of {len(cases)} module queries did not rank "
+                f"the module homepage in the top {top_n}:\n"
+                + "\n".join(failures)
+            )
 
 
 if __name__ == "__main__":
