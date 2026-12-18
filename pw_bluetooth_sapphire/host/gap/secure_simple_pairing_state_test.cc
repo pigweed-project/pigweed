@@ -6547,6 +6547,137 @@ TEST_F(
   EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
 }
 
+TEST_F(PairingStateTest,
+       DuplicatePinOrKeyMissingDuringSimplePairingRetryIsIgnored) {
+  NoOpPairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  auto existing_link_key =
+      sm::LTK(sm::SecurityProperties(kTestUnauthenticatedLinkKeyType192,
+                                     sm::kMaxEncryptionKeySize),
+              kTestLinkKey);
+  EXPECT_TRUE(peer()->MutBrEdr().SetBondData(existing_link_key));
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(kNoSecurityRequirements,
+                                initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(1u, auth_request_count());
+
+  auto reply_key = pairing_state.OnLinkKeyRequest();
+  ASSERT_TRUE(reply_key.has_value());
+
+  // First PIN_OR_KEY_MISSING triggers re-initiation without a link key.
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(2u, auth_request_count());
+  EXPECT_EQ(0, status_handler.call_count());
+
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  static_cast<void>(pairing_state.OnIoCapabilityRequest());
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+
+  // A duplicate/late PIN_OR_KEY_MISSING arriving while Simple Pairing is
+  // already in progress (kWaitUserConfirmationRequest) should be ignored.
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(2u, auth_request_count());
+  EXPECT_EQ(0, status_handler.call_count());
+
+  pairing_state.OnUserConfirmationRequest(kTestPasskey,
+                                          NoOpUserConfirmationCallback);
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
+      kTestLinkKeyValue, kTestAuthenticatedLinkKeyType192));
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  ASSERT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  ASSERT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(fit::ok(), *initiator_handler.status());
+
+  // Subsequent link key requests should recall the stored bond key now that
+  // peer_missing_key_ has been reset.
+  EXPECT_TRUE(pairing_state.OnLinkKeyRequest().has_value());
+}
+
+// Field order from b/568997774: the Controller delivered a second
+// PIN_OR_KEY_MISSING right after we re-initiated authentication, before the
+// retry's Link Key Request. That duplicate must not restart authentication a
+// third time or fail the retry.
+TEST_F(PairingStateTest,
+       DuplicatePinOrKeyMissingBeforeRetryLinkKeyRequestIsIgnored) {
+  NoOpPairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  EXPECT_TRUE(peer()->MutBrEdr().SetBondData(
+      sm::LTK(sm::SecurityProperties(kTestUnauthenticatedLinkKeyType192,
+                                     sm::kMaxEncryptionKeySize),
+              kTestLinkKey)));
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(kNoSecurityRequirements,
+                                initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(1u, auth_request_count());
+  ASSERT_TRUE(pairing_state.OnLinkKeyRequest().has_value());
+
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(2u, auth_request_count());
+
+  // Duplicate while waiting for the retry's Link Key Request.
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(2u, auth_request_count());
+  EXPECT_EQ(0, status_handler.call_count());
+
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  static_cast<void>(pairing_state.OnIoCapabilityRequest());
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  pairing_state.OnUserConfirmationRequest(kTestPasskey,
+                                          NoOpUserConfirmationCallback);
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
+      kTestLinkKeyValue, kTestAuthenticatedLinkKeyType192));
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  ASSERT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  ASSERT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(fit::ok(), *initiator_handler.status());
+  EXPECT_TRUE(pairing_state.OnLinkKeyRequest().has_value());
+}
+
 TEST_F(PairingStateTest, PinOrKeyMissingOnRetryAuthCompleteFailsSimplePairing) {
   NoOpPairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
   TestStatusHandler status_handler;

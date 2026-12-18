@@ -1009,6 +1009,23 @@ void SecureSimplePairingState::OnAuthenticationComplete(
   const bool pin_or_key_missing =
       status_code == pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING;
   if (is_pairing() && peer_bonded && pin_or_key_missing) {
+    const bool can_ignore_duplicate_missing_key =
+        initiator() && (state_ == State::kInitiatorWaitLinkKeyRequest ||
+                        state_ == State::kInitiatorWaitIoCapResponse ||
+                        state_ == State::kWaitUserConfirmationRequest ||
+                        state_ == State::kWaitUserPasskeyRequest ||
+                        state_ == State::kWaitUserPasskeyNotification ||
+                        state_ == State::kWaitPairingComplete);
+    if (peer_missing_key_ && can_ignore_duplicate_missing_key) {
+      bt_log(INFO,
+             "gap-bredr",
+             "Ignoring PIN_OR_KEY_MISSING on %#.4x (id %s) in state \"%s\" as "
+             "pairing is already in progress.",
+             handle(),
+             bt_str(peer_id()),
+             ToString(state_));
+      return;
+    }
     // Only retry pairing once if authentication fails with a previously bonded
     // link key (no new link key generated in this pairing attempt), rather than
     // retrying after a newly generated key or an in-progress exchange fails.

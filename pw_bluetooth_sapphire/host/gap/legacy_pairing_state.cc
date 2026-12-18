@@ -610,6 +610,21 @@ void LegacyPairingState::OnAuthenticationComplete(
   const bool pin_or_key_missing =
       status_code == pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING;
   if (is_pairing() && peer_bonded && pin_or_key_missing) {
+    // Legacy Pairing has no separate Simple_Pairing_Complete event, so
+    // Authentication_Complete(PIN_OR_KEY_MISSING) is the sole failure signal
+    // during PIN exchange (kWaitPinCodeRequest, kWaitUserPinCode,
+    // kWaitLinkKey). Only ignore duplicates before the retry's Link_Key_Request
+    // arrives.
+    if (state_ == State::kInitiatorWaitLinkKeyRequest && peer_missing_key_) {
+      bt_log(INFO,
+             "gap-bredr",
+             "Ignoring PIN_OR_KEY_MISSING on link %#.4x for peer id %s in "
+             "state \"%s\" as pairing is already in progress",
+             handle(),
+             bt_str(peer_id_),
+             ToString(state_));
+      return;
+    }
     // Only retry pairing once if authentication fails with a previously bonded
     // link key (no new link key generated in this pairing attempt), rather than
     // retrying after a newly generated key or an in-progress exchange fails.
