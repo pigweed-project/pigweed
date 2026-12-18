@@ -42,6 +42,12 @@ pw_py_library(
 )
 
 pw_py_library(
+    name = "diff",
+    srcs = ["pw_review/diff.py"],
+    deps = [":_pkg"],
+)
+
+pw_py_library(
     name = "suite",
     srcs = ["pw_review/suite.py"],
     deps = [
@@ -52,9 +58,30 @@ pw_py_library(
 )
 
 pw_py_library(
-    name = "pw_review",
+    name = "plan",
+    srcs = ["pw_review/plan.py"],
+    deps = [
+        ":diff",
+        ":suite",
+    ],
+)
+
+pw_py_library(
+    name = "run",
+    srcs = ["pw_review/run.py"],
     deps = [
         ":errors",
+        ":plan",
+    ],
+)
+
+pw_py_library(
+    name = "pw_review",
+    deps = [
+        ":diff",
+        ":errors",
+        ":plan",
+        ":run",
         ":suite",
         ":validation",
     ],
@@ -65,6 +92,24 @@ pw_py_test(
     srcs = ["catalog_test.py"],
     data = ["//pw_review:suites"],
     deps = [":suite"],
+)
+
+pw_py_test(
+    name = "diff_test",
+    srcs = ["diff_test.py"],
+    deps = [":diff"],
+)
+
+pw_py_test(
+    name = "plan_test",
+    srcs = ["plan_test.py"],
+    deps = [":plan"],
+)
+
+pw_py_test(
+    name = "run_test",
+    srcs = ["run_test.py"],
+    deps = [":run"],
 )
 
 pw_py_test(

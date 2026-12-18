@@ -62,6 +62,7 @@ class Category(str, Enum):
 
 # Matches kebab-case identifiers such as "pw-cpp-core" or "no-silent-failures".
 _SLUG_RE = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
+SLUG_RE = re.compile(_SLUG_RE)
 # Repository-relative directory holding global catalog review suites.
 GLOBAL_SUITES_REL_DIR = Path("pw_review/suites")
 # Suite IDs reserved for internal run-directory artifacts (`verifier.*`).

@@ -23,11 +23,19 @@ pw_python_package("py") {
   ]
   sources = [
     "pw_review/__init__.py",
+    "pw_review/diff.py",
     "pw_review/errors.py",
+    "pw_review/plan.py",
+    "pw_review/run.py",
     "pw_review/suite.py",
     "pw_review/validation.py",
   ]
-  tests = [ "suite_test.py" ]
+  tests = [
+    "diff_test.py",
+    "plan_test.py",
+    "run_test.py",
+    "suite_test.py",
+  ]
   pylintrc = "$dir_pigweed/.pylintrc"
   mypy_ini = "$dir_pigweed/.mypy.ini"
   pyrefly_toml = "$dir_pigweed/.pyrefly.toml"
