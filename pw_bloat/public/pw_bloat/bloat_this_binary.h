@@ -48,13 +48,13 @@ void BloatThisBinary();
 ///
 /// If a method returns void and is called for its side effects, use
 /// `PW_BLOAT_EXPR` instead.
-#define PW_BLOAT_COND(cond, mask)     \
-  do {                                \
-    if ((mask & 1) != 0 && (cond)) {  \
-      mask = (mask >> 1) | 0x8000000; \
-    } else {                          \
-      mask >>= 1;                     \
-    }                                 \
+#define PW_BLOAT_COND(cond, mask)       \
+  do {                                  \
+    if ((mask & 1) != 0 && (cond)) {    \
+      mask = (mask >> 1) | 0x80000000u; \
+    } else {                            \
+      mask >>= 1;                       \
+    }                                   \
   } while (0)
 
 /// Possibly evaluates an expression as part of a size report.
@@ -75,14 +75,14 @@ void BloatThisBinary();
 ///
 /// If a method is const or has no effect beyond its return value, use
 /// `PW_BLOAT_COND` instead.
-#define PW_BLOAT_EXPR(expr, mask)     \
-  do {                                \
-    if ((mask & 1) != 0) {            \
-      (expr);                         \
-      mask = (mask >> 1) | 0x8000000; \
-    } else {                          \
-      mask >>= 1;                     \
-    }                                 \
+#define PW_BLOAT_EXPR(expr, mask)       \
+  do {                                  \
+    if ((mask & 1) != 0) {              \
+      (expr);                           \
+      mask = (mask >> 1) | 0x80000000u; \
+    } else {                            \
+      mask >>= 1;                       \
+    }                                   \
   } while (0)
 
 }  // namespace pw::bloat
