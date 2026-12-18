@@ -178,7 +178,7 @@ TEST_F(PeriodicAdvertisingSyncManagerTest, SyncEstablishedAndTerminated) {
   SyncDelegate delegate;
   SyncOptions options{.filter_duplicates = true};
   DeviceAddress address(DeviceAddress::Type::kLEPublic, {1});
-  const std::unordered_set<UUID> kUuids = {UUID(static_cast<uint16_t>(0x180d))};
+  const std::vector<UUID> kUuids = {UUID(static_cast<uint16_t>(0x180d))};
 
   auto fake_peer = std::make_unique<testing::FakePeer>(address, dispatcher());
   const StaticByteBuffer kAdvData(
@@ -211,7 +211,7 @@ TEST_F(PeriodicAdvertisingSyncManagerTest, SyncEstablishedAndTerminated) {
 
   ASSERT_EQ(delegate.advertising_reports().size(), 1u);
   EXPECT_EQ(delegate.advertising_reports()[0].first, sync_result->id());
-  std::unordered_set<UUID> service_uuids =
+  std::vector<UUID> service_uuids =
       delegate.advertising_reports()[0].second.data.service_uuids();
 
   EXPECT_EQ(service_uuids, kUuids);
@@ -317,7 +317,7 @@ TEST_F(PeriodicAdvertisingSyncManagerTest,
   SyncOptions options1{.filter_duplicates = true};
   SyncOptions options2{.filter_duplicates = false};
   DeviceAddress address(DeviceAddress::Type::kLEPublic, {1});
-  const std::unordered_set<UUID> kUuids = {UUID(static_cast<uint16_t>(0x180d))};
+  const std::vector<UUID> kUuids = {UUID(static_cast<uint16_t>(0x180d))};
 
   auto fake_peer = std::make_unique<testing::FakePeer>(address, dispatcher());
   const StaticByteBuffer kAdvData(
@@ -357,7 +357,7 @@ TEST_F(PeriodicAdvertisingSyncManagerTest,
 
   ASSERT_EQ(delegate.advertising_reports().size(), 1u);
   EXPECT_EQ(delegate.advertising_reports()[0].first, sync_result_1->id());
-  std::unordered_set<UUID> service_uuids =
+  std::vector<UUID> service_uuids =
       delegate.advertising_reports()[0].second.data.service_uuids();
 
   EXPECT_EQ(service_uuids, kUuids);
@@ -385,10 +385,8 @@ TEST_F(PeriodicAdvertisingSyncManagerTest,
   SyncDelegate delegate2;
   SyncOptions options{.filter_duplicates = true};
   DeviceAddress address(DeviceAddress::Type::kLEPublic, {1});
-  const std::unordered_set<UUID> kUuids1 = {
-      UUID(static_cast<uint16_t>(0x180d))};
-  const std::unordered_set<UUID> kUuids2 = {
-      UUID(static_cast<uint16_t>(0x190d))};
+  const std::vector<UUID> kUuids1 = {UUID(static_cast<uint16_t>(0x180d))};
+  const std::vector<UUID> kUuids2 = {UUID(static_cast<uint16_t>(0x190d))};
 
   auto fake_peer = std::make_unique<testing::FakePeer>(address, dispatcher());
   const StaticByteBuffer kAdvData1(
@@ -445,7 +443,7 @@ TEST_F(PeriodicAdvertisingSyncManagerTest,
 
   ASSERT_EQ(delegate1.advertising_reports().size(), 1u);
   EXPECT_EQ(delegate1.advertising_reports()[0].first, sync_result_1->id());
-  std::unordered_set<UUID> service_uuids1 =
+  std::vector<UUID> service_uuids1 =
       delegate1.advertising_reports()[0].second.data.service_uuids();
   EXPECT_EQ(service_uuids1, kUuids1);
   EXPECT_EQ(delegate1.advertising_reports()[0].second.event_counter, 0u);
@@ -454,7 +452,7 @@ TEST_F(PeriodicAdvertisingSyncManagerTest,
 
   ASSERT_EQ(delegate2.advertising_reports().size(), 1u);
   EXPECT_EQ(delegate2.advertising_reports()[0].first, sync_result_2->id());
-  std::unordered_set<UUID> service_uuids2 =
+  std::vector<UUID> service_uuids2 =
       delegate2.advertising_reports()[0].second.data.service_uuids();
   EXPECT_EQ(service_uuids2, kUuids2);
   EXPECT_EQ(delegate2.advertising_reports()[0].second.event_counter, 0u);

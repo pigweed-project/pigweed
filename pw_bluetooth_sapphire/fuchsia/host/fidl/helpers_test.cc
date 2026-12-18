@@ -817,8 +817,8 @@ TEST(HelpersTest, AdvertisingDataFromFidlUuids) {
   auto output = std::move(*maybe_data);
 
   EXPECT_EQ(2u, output.service_uuids().size());
-  EXPECT_EQ(1u, output.service_uuids().count(bt::UUID(kUuid1.value)));
-  EXPECT_EQ(1u, output.service_uuids().count(bt::UUID(kUuid2.value)));
+  EXPECT_TRUE(output.HasServiceUuid(bt::UUID(kUuid1.value)));
+  EXPECT_TRUE(output.HasServiceUuid(bt::UUID(kUuid2.value)));
 }
 
 TEST(HelpersTest, AdvertisingDataFromFidlServiceData) {
@@ -945,11 +945,9 @@ TEST(HelpersTest, AdvertisingDataFromFidlWithFieldsTooLong) {
     input.set_service_uuids(fbt_uuids);
     auto ad = AdvertisingDataFromFidl(input);
     EXPECT_TRUE(ad.has_value());
-    std::unordered_set<bt::UUID> converted_uuids = ad->service_uuids();
     for (auto& fbt_uuid : fbt_uuids) {
       SCOPED_TRACE(UuidToString(fbt_uuid));
-      EXPECT_TRUE(converted_uuids.find(bt::UUID(fbt_uuid.value)) !=
-                  converted_uuids.end());
+      EXPECT_TRUE(ad->HasServiceUuid(bt::UUID(fbt_uuid.value)));
     }
     fbt::Uuid excessive_uuid = kBaseUuid;
     excessive_uuid.value[0] += bt::kMax128BitUuids + 1;
@@ -957,9 +955,7 @@ TEST(HelpersTest, AdvertisingDataFromFidlWithFieldsTooLong) {
     input.set_service_uuids(fbt_uuids);
     ad = AdvertisingDataFromFidl(input);
     EXPECT_TRUE(ad.has_value());
-    converted_uuids = ad->service_uuids();
-    EXPECT_TRUE(converted_uuids.find(bt::UUID(excessive_uuid.value)) ==
-                converted_uuids.end());
+    EXPECT_FALSE(ad->HasServiceUuid(bt::UUID(excessive_uuid.value)));
   }
 }
 

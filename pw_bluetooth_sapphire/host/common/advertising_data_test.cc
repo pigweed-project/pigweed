@@ -19,6 +19,7 @@
 #include <limits>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/log.h"
@@ -607,10 +608,9 @@ TEST(AdvertisingDataTest, Move) {
         std::unordered_set<std::string>({"http://fuchsia.cl", "https://ru.st"}),
         dest.uris());
     EXPECT_TRUE(ContainersEqual(rand_data, dest.manufacturer_data(0x0123)));
-    EXPECT_EQ(std::unordered_set<UUID>({gatt, eddy}), dest.service_uuids());
+    EXPECT_EQ(std::vector<UUID>({gatt, eddy}), dest.service_uuids());
     EXPECT_TRUE(ContainersEqual(rand_data, dest.service_data(heart_rate_uuid)));
-    EXPECT_EQ(std::unordered_set<UUID>({heart_rate_uuid}),
-              dest.solicitation_uuids());
+    EXPECT_EQ(std::vector<UUID>({heart_rate_uuid}), dest.solicitation_uuids());
     EXPECT_EQ(flags, dest.flags().value());
   };
 
@@ -987,12 +987,10 @@ TEST(AdvertisingDataTest, SetFieldsWithTooLongParameters) {
         std::variant<uint16_t, uint32_t, UInt128>{starting_16bit_uuid},
         kMax16BitUuids);
     EXPECT_FALSE(data.AddServiceUuid(should_fail));
-    EXPECT_TRUE(data.service_uuids().find(should_fail) ==
-                data.service_uuids().end());
+    EXPECT_FALSE(data.HasServiceUuid(should_fail));
 
     EXPECT_FALSE(data.AddSolicitationUuid(should_fail));
-    EXPECT_TRUE(data.solicitation_uuids().find(should_fail) ==
-                data.solicitation_uuids().end());
+    EXPECT_FALSE(data.HasSolicitationUuid(should_fail));
 
     // This value must not fit in a 16 bit number in order to count as a "32
     // bit" UUID
@@ -1002,12 +1000,10 @@ TEST(AdvertisingDataTest, SetFieldsWithTooLongParameters) {
         std::variant<uint16_t, uint32_t, UInt128>{starting_32bit_uuid},
         kMax32BitUuids);
     EXPECT_FALSE(data.AddServiceUuid(should_fail));
-    EXPECT_TRUE(data.service_uuids().find(should_fail) ==
-                data.service_uuids().end());
+    EXPECT_FALSE(data.HasServiceUuid(should_fail));
 
     EXPECT_FALSE(data.AddSolicitationUuid(should_fail));
-    EXPECT_TRUE(data.solicitation_uuids().find(should_fail) ==
-                data.solicitation_uuids().end());
+    EXPECT_FALSE(data.HasSolicitationUuid(should_fail));
 
     UInt128 starting_128bit_uuid = {0xAB,
                                     0xAB,
@@ -1030,12 +1026,10 @@ TEST(AdvertisingDataTest, SetFieldsWithTooLongParameters) {
         std::variant<uint16_t, uint32_t, UInt128>{starting_128bit_uuid},
         kMax128BitUuids);
     EXPECT_FALSE(data.AddServiceUuid(should_fail));
-    EXPECT_TRUE(data.service_uuids().find(should_fail) ==
-                data.service_uuids().end());
+    EXPECT_FALSE(data.HasServiceUuid(should_fail));
 
     EXPECT_FALSE(data.AddSolicitationUuid(should_fail));
-    EXPECT_TRUE(data.solicitation_uuids().find(should_fail) ==
-                data.solicitation_uuids().end());
+    EXPECT_FALSE(data.HasSolicitationUuid(should_fail));
   }
   // Ensures names exceeding kMaxNameLength are rejected.
   {
@@ -1080,12 +1074,10 @@ TEST(AdvertisingDataTest, AddDuplicateServiceUuidsWhenFullSucceeds) {
       kMax16BitUuids);
   // Verify that adding another distinct UUID fails - i.e. we are at the limit.
   EXPECT_FALSE(data.AddServiceUuid(should_fail));
-  EXPECT_TRUE(data.service_uuids().find(should_fail) ==
-              data.service_uuids().end());
+  EXPECT_FALSE(data.HasServiceUuid(should_fail));
 
   EXPECT_FALSE(data.AddSolicitationUuid(should_fail));
-  EXPECT_TRUE(data.solicitation_uuids().find(should_fail) ==
-              data.solicitation_uuids().end());
+  EXPECT_FALSE(data.HasSolicitationUuid(should_fail));
 
   // Verify that we are notified of success when adding an existing UUID
   EXPECT_TRUE(data.AddServiceUuid(UUID(starting_16bit_uuid)));
@@ -1461,6 +1453,69 @@ TEST(AdvertisingDataTest, AddUuidAtCapAcceptsDuplicatesAndRejectsOverflow) {
   EXPECT_FALSE(data.AddSolicitationUuid(overflow_16));
   EXPECT_FALSE(data.AddSolicitationUuid(overflow_32));
   EXPECT_FALSE(data.AddSolicitationUuid(overflow_128));
+}
+
+TEST(AdvertisingDataTest, HasServiceAndSolicitationUuidAcrossWidths) {
+  AdvertisingData data;
+  const UUID kSvc16(uint16_t{0x180D});
+  const UUID kSvc32(uint32_t{0x00010002u});
+  const UUID kSvc128(
+      UInt128{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16});
+  const UUID kSol16(uint16_t{0x180F});
+  const UUID kSol32(uint32_t{0x00010003u});
+  const UUID kSol128(
+      UInt128{16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1});
+
+  EXPECT_FALSE(data.HasServiceUuid(kSvc16));
+  EXPECT_FALSE(data.HasSolicitationUuid(kSol16));
+
+  EXPECT_TRUE(data.AddServiceUuid(kSvc128));
+  EXPECT_TRUE(data.AddServiceUuid(kSvc32));
+  EXPECT_TRUE(data.AddServiceUuid(kSvc16));
+  EXPECT_TRUE(data.AddSolicitationUuid(kSol128));
+  EXPECT_TRUE(data.AddSolicitationUuid(kSol32));
+  EXPECT_TRUE(data.AddSolicitationUuid(kSol16));
+
+  EXPECT_TRUE(data.HasServiceUuid(kSvc16));
+  EXPECT_TRUE(data.HasServiceUuid(kSvc32));
+  EXPECT_TRUE(data.HasServiceUuid(kSvc128));
+  EXPECT_FALSE(data.HasServiceUuid(kSol16));
+  EXPECT_FALSE(data.HasServiceUuid(kSol32));
+  EXPECT_FALSE(data.HasServiceUuid(kSol128));
+
+  EXPECT_TRUE(data.HasSolicitationUuid(kSol16));
+  EXPECT_TRUE(data.HasSolicitationUuid(kSol32));
+  EXPECT_TRUE(data.HasSolicitationUuid(kSol128));
+  EXPECT_FALSE(data.HasSolicitationUuid(kSvc16));
+  EXPECT_FALSE(data.HasSolicitationUuid(kSvc32));
+  EXPECT_FALSE(data.HasSolicitationUuid(kSvc128));
+
+  // Verify lookups match a 16-bit UUID passed in full 128-bit base form.
+  EXPECT_TRUE(data.HasServiceUuid(UUID(kSvc16.value())));
+  EXPECT_TRUE(data.HasSolicitationUuid(UUID(kSol16.value())));
+}
+
+TEST(AdvertisingDataTest, UuidAccessorsReturnDistinctSortedVectors) {
+  AdvertisingData data;
+  const UUID k16Low(uint16_t{0x1801});
+  const UUID k16High(uint16_t{0xFEAA});
+  const UUID k32Low(uint32_t{0x00010001u});
+  const UUID k32High(uint32_t{0x00020001u});
+  const UUID k128Low(
+      UInt128{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 1});
+  const UUID k128High(
+      UInt128{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2});
+
+  for (const UUID& uuid :
+       {k128High, k16High, k32High, k16Low, k128Low, k32Low, k16Low}) {
+    EXPECT_TRUE(data.AddServiceUuid(uuid));
+    EXPECT_TRUE(data.AddSolicitationUuid(uuid));
+  }
+
+  const std::vector<UUID> kExpected = {
+      k16Low, k16High, k32Low, k32High, k128Low, k128High};
+  EXPECT_EQ(kExpected, data.service_uuids());
+  EXPECT_EQ(kExpected, data.solicitation_uuids());
 }
 
 }  // namespace

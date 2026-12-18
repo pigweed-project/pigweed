@@ -210,8 +210,13 @@ class AdvertisingData {
   // false if the UUID set was full and `uuid` could not be added.
   [[nodiscard]] bool AddServiceUuid(const UUID& uuid);
 
-  // Get the service UUIDs represented in this advertisement.
-  std::unordered_set<UUID> service_uuids() const;
+  // Get the distinct service UUIDs represented in this advertisement, ordered
+  // by compact width (16-, 32-, then 128-bit) and ascending value within each
+  // width.
+  std::vector<UUID> service_uuids() const;
+
+  // Returns true if |uuid| is in the set of advertised service UUIDs.
+  bool HasServiceUuid(const UUID& uuid) const;
 
   // Set service data for the service specified by |uuid|. Returns true if the
   // data was set, false otherwise. Failure occurs if |uuid| + |data| exceed
@@ -234,8 +239,13 @@ class AdvertisingData {
   // false if the UUID set was full and `uuid` could not be added.
   [[nodiscard]] bool AddSolicitationUuid(const UUID& uuid);
 
-  // Get a set of the solicitation UUIDs included in this advertisement.
-  std::unordered_set<UUID> solicitation_uuids() const;
+  // Get the distinct solicitation UUIDs included in this advertisement, ordered
+  // by compact width (16-, 32-, then 128-bit) and ascending value within each
+  // width.
+  std::vector<UUID> solicitation_uuids() const;
+
+  // Returns true if |uuid| is in the set of solicitation UUIDs.
+  bool HasSolicitationUuid(const UUID& uuid) const;
 
   // Set Manufacturer specific data for the company identified by |company_id|.
   // Returns false & does not set the data if |data|.size() exceeds
@@ -348,12 +358,13 @@ class AdvertisingData {
     // UUID was added or already present, or false if that width's bound
     // (kMax16BitUuids / kMax32BitUuids / kMax128BitUuids) was reached.
     bool AddUuid(const UUID& uuid);
+    bool Contains(const UUID& uuid) const;
 
     bool empty() const {
       return uuids_16_.empty() && uuids_32_.empty() && uuids_128_.empty();
     }
 
-    std::unordered_set<UUID> ToUnorderedSet() const;
+    std::vector<UUID> ToVector() const;
     size_t CalculateBlockSize() const;
     size_t WriteBlock(MutableBufferView out, UuidDataTypes types) const;
     void AppendStrings(std::vector<std::string>* out) const;

@@ -127,9 +127,8 @@ bool DiscoveryFilter::Matches(
 
   if (!service_uuids_.empty()) {
     bool service_found = false;
-    const auto& ad_service_uuids = ad.service_uuids();
-    for (auto uuid : service_uuids_) {
-      if (ad_service_uuids.count(uuid) != 0) {
+    for (const auto& uuid : service_uuids_) {
+      if (ad.HasServiceUuid(uuid)) {
         service_found = true;
         break;
       }
@@ -155,9 +154,8 @@ bool DiscoveryFilter::Matches(
 
   if (!solicitation_uuids_.empty()) {
     bool solicitation_uuid_found = false;
-    const auto& ad_solicitation_uuids = ad.solicitation_uuids();
-    for (auto uuid : solicitation_uuids_) {
-      if (ad_solicitation_uuids.count(uuid) != 0) {
+    for (const auto& uuid : solicitation_uuids_) {
+      if (ad.HasSolicitationUuid(uuid)) {
         solicitation_uuid_found = true;
         break;
       }

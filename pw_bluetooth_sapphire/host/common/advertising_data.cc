@@ -587,8 +587,12 @@ void AdvertisingData::Copy(AdvertisingData* out) const {
   return service_uuids_.AddUuid(uuid);
 }
 
-std::unordered_set<UUID> AdvertisingData::service_uuids() const {
-  return service_uuids_.ToUnorderedSet();
+std::vector<UUID> AdvertisingData::service_uuids() const {
+  return service_uuids_.ToVector();
+}
+
+bool AdvertisingData::HasServiceUuid(const UUID& uuid) const {
+  return service_uuids_.Contains(uuid);
 }
 
 [[nodiscard]] bool AdvertisingData::SetServiceData(const UUID& uuid,
@@ -640,8 +644,12 @@ BufferView AdvertisingData::service_data(const UUID& uuid) const {
   return solicitation_uuids_.AddUuid(uuid);
 }
 
-std::unordered_set<UUID> AdvertisingData::solicitation_uuids() const {
-  return solicitation_uuids_.ToUnorderedSet();
+std::vector<UUID> AdvertisingData::solicitation_uuids() const {
+  return solicitation_uuids_.ToVector();
+}
+
+bool AdvertisingData::HasSolicitationUuid(const UUID& uuid) const {
+  return solicitation_uuids_.Contains(uuid);
 }
 
 [[nodiscard]] bool AdvertisingData::SetManufacturerData(
@@ -999,18 +1007,33 @@ bool AdvertisingData::BoundedUuidSet::AddUuid(const UUID& uuid) {
   PW_CRASH("unknown UUIDElemSize %u", static_cast<unsigned int>(size));
 }
 
-std::unordered_set<UUID> AdvertisingData::BoundedUuidSet::ToUnorderedSet()
-    const {
-  std::unordered_set<UUID> out;
+bool AdvertisingData::BoundedUuidSet::Contains(const UUID& uuid) const {
+  const UUIDElemSize size = uuid.CompactSize();
+  switch (size) {
+    case UUIDElemSize::k16Bit:
+      return std::binary_search(
+          uuids_16_.begin(), uuids_16_.end(), uuid.As16Bit().value());
+    case UUIDElemSize::k32Bit:
+      return std::binary_search(
+          uuids_32_.begin(), uuids_32_.end(), uuid.As32Bit().value());
+    case UUIDElemSize::k128Bit:
+      return std::binary_search(
+          uuids_128_.begin(), uuids_128_.end(), uuid.value());
+  }
+  PW_CRASH("unknown UUIDElemSize %u", static_cast<unsigned int>(size));
+}
+
+std::vector<UUID> AdvertisingData::BoundedUuidSet::ToVector() const {
+  std::vector<UUID> out;
   out.reserve(uuids_16_.size() + uuids_32_.size() + uuids_128_.size());
   for (uint16_t uuid16 : uuids_16_) {
-    out.emplace(uuid16);
+    out.emplace_back(uuid16);
   }
   for (uint32_t uuid32 : uuids_32_) {
-    out.emplace(uuid32);
+    out.emplace_back(uuid32);
   }
   for (const UInt128& uuid128 : uuids_128_) {
-    out.emplace(uuid128);
+    out.emplace_back(uuid128);
   }
   return out;
 }

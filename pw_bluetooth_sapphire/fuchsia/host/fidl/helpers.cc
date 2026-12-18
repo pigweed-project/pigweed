@@ -27,6 +27,7 @@
 #include <optional>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "fuchsia/bluetooth/bredr/cpp/fidl.h"
 #include "fuchsia/bluetooth/cpp/fidl.h"
@@ -1720,7 +1721,7 @@ fble::AdvertisingData AdvertisingDataToFidl(const bt::AdvertisingData& input) {
   if (input.tx_power()) {
     output.set_tx_power_level(*input.tx_power());
   }
-  std::unordered_set<bt::UUID> service_uuids = input.service_uuids();
+  std::vector<bt::UUID> service_uuids = input.service_uuids();
   if (!service_uuids.empty()) {
     std::vector<fbt::Uuid> uuids;
     uuids.reserve(service_uuids.size());
@@ -1779,9 +1780,11 @@ fble::AdvertisingDataDeprecated AdvertisingDataToFidlDeprecated(
     output.tx_power_level = std::make_unique<fbt::Int8>();
     output.tx_power_level->value = *input.tx_power();
   }
-  if (!input.service_uuids().empty()) {
+  std::vector<bt::UUID> service_uuids = input.service_uuids();
+  if (!service_uuids.empty()) {
     output.service_uuids.emplace();
-    for (const auto& uuid : input.service_uuids()) {
+    output.service_uuids->reserve(service_uuids.size());
+    for (const auto& uuid : service_uuids) {
       output.service_uuids->push_back(uuid.ToString());
     }
   }
@@ -1867,7 +1870,7 @@ fuchsia::bluetooth::le::ScanData AdvertisingDataToFidlScanData(
     }
   }
 
-  std::unordered_set<bt::UUID> service_uuids = input.service_uuids();
+  std::vector<bt::UUID> service_uuids = input.service_uuids();
   if (!service_uuids.empty()) {
     std::vector<::fuchsia_bluetooth::Uuid> uuids;
     uuids.reserve(service_uuids.size());

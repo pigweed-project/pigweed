@@ -200,8 +200,7 @@ TEST_F(PeripheralTest, StartAdvertisingWithServiceUuids) {
   const uint16_t uuid_0 = 42, uuid_1 = 43;
   std::array<pw::bluetooth::Uuid, 2> service_uuids = {
       pw::bluetooth::Uuid(uuid_0), pw::bluetooth::Uuid(uuid_1)};
-  std::unordered_set<bt::UUID> expected_uuids{bt::UUID(uuid_0),
-                                              bt::UUID(uuid_1)};
+  std::vector<bt::UUID> expected_uuids{bt::UUID(uuid_0), bt::UUID(uuid_1)};
   Peripheral2::AdvertisingParameters parameters;
   parameters.data.service_uuids = service_uuids;
 
