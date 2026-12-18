@@ -1359,5 +1359,121 @@ TEST(RawWriterTest, DestroyingServerWriterThenDroppingReservationFlushesEnd) {
   connection_task->Deregister();
 }
 
+// Verifies that cancelling a call while ReserveWriteFuture is parked on
+// backpressure aborts the reservation when re-polled while socket backpressure
+// is still active.
+TEST(RawWriterTest, CancellingCallDuringActiveBackpressureFailsReserveWrite) {
+  allocator::test::AllocatorForTest<4096> allocator;
+  async2::DispatcherForTest dispatcher;
+
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+
+  auto call = internal::ClientCall::Create(*connection_task, 110u);
+  ASSERT_NE(call, nullptr);
+  auto writer = internal::CallAccess::Create<RawWriter>(std::move(call));
+
+  raw_conn->SetBlockReserveWrite(true);
+  ReserveWriteFuture parked_fut = writer.ReserveWrite(8);
+  EXPECT_TRUE(dispatcher.RunInTaskUntilStalled(parked_fut).IsPending());
+
+  writer.Cancel();
+  auto parked_poll = dispatcher.RunInTaskUntilStalled(parked_fut);
+  ASSERT_TRUE(parked_poll.IsReady());
+  EXPECT_EQ(parked_poll->status(), RpcStatus::Cancelled());
+  EXPECT_EQ(raw_conn->commit_count(), 0u);
+
+  connection_task->Deregister();
+}
+
+// Verifies that cancelling a call while ReserveWriteFuture is parked on
+// backpressure aborts the reservation once transport buffer space unblocks.
+TEST(RawWriterTest, CancellingCallBeforeBackpressureUnblocksFailsReserveWrite) {
+  allocator::test::AllocatorForTest<4096> allocator;
+  async2::DispatcherForTest dispatcher;
+
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+
+  auto call = internal::ClientCall::Create(*connection_task, 111u);
+  ASSERT_NE(call, nullptr);
+  auto writer = internal::CallAccess::Create<RawWriter>(std::move(call));
+
+  raw_conn->SetBlockReserveWrite(true);
+  async2::FutureTask unblocked_task(writer.ReserveWrite(8));
+  dispatcher.Post(unblocked_task);
+  dispatcher.RunUntilStalled();
+  ASSERT_FALSE(unblocked_task.has_value());
+
+  writer.Cancel();
+  raw_conn->SetBlockReserveWrite(false);
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(unblocked_task.has_value());
+  EXPECT_EQ(unblocked_task.value().status(), RpcStatus::Cancelled());
+  EXPECT_EQ(raw_conn->commit_count(), 0u);
+
+  unblocked_task.Deregister();
+  connection_task->Deregister();
+}
+
+class CloseCallOnReserveSocket final : public test::MockConnection {
+ public:
+  explicit CloseCallOnReserveSocket(pw::Allocator& allocator)
+      : test::MockConnection(allocator) {}
+
+  void set_call_to_close(internal::Call* call) { call_to_close_ = call; }
+
+  std::optional<transport::WriteReservation> DoTryReserveWrite(
+      size_t size) override PW_EXCLUSIVE_LOCKS_REQUIRED(*this) {
+    auto res = test::MockConnection::DoTryReserveWrite(size);
+    if (res.has_value() && call_to_close_ != nullptr) {
+      internal::Call* call = std::exchange(call_to_close_, nullptr);
+      call->CloseWrite();
+    }
+    return res;
+  }
+
+ private:
+  internal::Call* call_to_close_ = nullptr;
+};
+
+// Verifies that when the call's write side closes during the exact poll in
+// which the transport grants a WriteReservation, ReserveWriteFuture cancels the
+// transport reservation and abandons the pending write cleanly.
+TEST(RawWriterTest, SimultaneousTransportReadyAndCallCloseCancelsReservation) {
+  allocator::test::AllocatorForTest<8192> allocator;
+  async2::DispatcherForTest dispatcher;
+
+  auto* raw_conn = allocator.New<CloseCallOnReserveSocket>(allocator);
+  transport::ReliableSocket conn = raw_conn->WrapSocket();
+  auto connection_task = dispatcher.Post<internal::ClientConnectionTask>(
+      allocator, internal::EstablishedConnection{std::move(conn)}, allocator);
+  auto call = internal::ClientCall::Create(*connection_task, 220u);
+  ASSERT_NE(call, nullptr);
+  call->MarkStarted();
+
+  RawWriter writer = internal::CallAccess::Create<RawWriter>(call);
+  raw_conn->SetBlockReserveWrite(true);
+
+  async2::FutureTask task(writer.ReserveWrite(8));
+  dispatcher.Post(task);
+  dispatcher.RunUntilStalled();
+  ASSERT_FALSE(task.has_value());
+
+  raw_conn->set_call_to_close(call.get());
+  raw_conn->SetBlockReserveWrite(false);
+  dispatcher.RunUntilStalled();
+
+  ASSERT_TRUE(task.has_value());
+  EXPECT_EQ(task.value().status(), RpcStatus::WriteClosed());
+  EXPECT_FALSE(call->has_pending_writes());
+  EXPECT_EQ(raw_conn->commit_count(), 0u);
+
+  task.Deregister();
+  connection_task->Deregister();
+}
+
 }  // namespace
 }  // namespace pw::rpc2

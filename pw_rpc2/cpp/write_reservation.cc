@@ -37,6 +37,15 @@ RpcStatus SocketClosedStatus(const internal::Call* call) {
                          : RpcStatus::Disconnected();
 }
 
+std::optional<RpcStatus> ClosedCallWriteStatus(const internal::Call* call) {
+  if (call == nullptr || (!call->is_write_closed() && !call->is_completed())) {
+    return std::nullopt;
+  }
+  return call->is_completed() && !call->completion_status().ok()
+             ? call->completion_status()
+             : RpcStatus::WriteClosed();
+}
+
 }  // namespace
 
 namespace internal {
@@ -89,14 +98,12 @@ RpcResult<IntrusivePtr<Call>> WriteReservationBase::CommitAndTakeCall(
   // The call ended while this reservation was held: its terminal packet was
   // sent first, or it was cancelled, completed by the peer, or retired. The
   // peer has forgotten the call, so this packet would only arrive as a stray.
-  if (call_ != nullptr && call_->is_write_closed()) {
+  if (const std::optional<RpcStatus> closed =
+          ClosedCallWriteStatus(call_.get());
+      closed.has_value()) {
     reservation_.Cancel();
-    const RpcStatus status =
-        call_->is_completed() && !call_->completion_status().ok()
-            ? call_->completion_status()
-            : RpcStatus::WriteClosed();
     ReleaseCall(/*committed=*/false);
-    return status;
+    return *closed;
   }
 
   const std::optional<size_t> packet_size =
@@ -160,6 +167,15 @@ async2::Poll<RpcResult<WriteReservation>> ReserveWriteFuture::Pend(
     return async2::Ready(RpcResult<WriteReservation>(status_));
   }
 
+  if (const std::optional<RpcStatus> closed =
+          ClosedCallWriteStatus(call_.get());
+      closed.has_value()) {
+    reserve_fut_ = transport::ReserveWriteFuture();
+    AbandonPendingWrite();
+    mark_complete();
+    return async2::Ready(RpcResult<WriteReservation>(*closed));
+  }
+
   PW_AWAIT(auto write_res, reserve_fut_, cx);
   mark_complete();
 
@@ -169,6 +185,14 @@ async2::Poll<RpcResult<WriteReservation>> ReserveWriteFuture::Pend(
     const RpcStatus status = SocketClosedStatus(call_.get());
     AbandonPendingWrite();
     return async2::Ready(RpcResult<WriteReservation>(status));
+  }
+
+  if (const std::optional<RpcStatus> closed =
+          ClosedCallWriteStatus(call_.get());
+      closed.has_value()) {
+    write_res->Cancel();
+    AbandonPendingWrite();
+    return async2::Ready(RpcResult<WriteReservation>(*closed));
   }
 
   return async2::Ready(RpcResult<WriteReservation>(

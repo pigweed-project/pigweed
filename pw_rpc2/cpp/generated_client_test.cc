@@ -749,5 +749,55 @@ TEST(GeneratedPwpbClientTest, SizingFailureReportsDataErrorInsteadOfTooLarge) {
   EXPECT_EQ(cancelled_status, RpcStatus::Cancelled());
 }
 
+class BackpressureUnaryTestClient final
+    : public internal::GeneratedServiceClient {
+ public:
+  explicit BackpressureUnaryTestClient(const Client& client)
+      : internal::GeneratedServiceClient(client, /*service_id=*/100u) {}
+
+  UnaryFuture<CustomSizedTestMessage, EchoResponse> StartUnaryCall(
+      CustomSizedTestMessage&& request) const {
+    return CallUnary<CustomSizedTestMessage, EchoResponse>(/*method_id=*/1u,
+                                                           std::move(request));
+  }
+};
+
+// Verifies that cancelling a UnaryFuture while its request reservation is
+// waiting on transport backpressure resolves to RpcStatus::Cancelled without
+// invoking the request serializer once buffer space becomes available.
+TEST(GeneratedPwpbClientTest,
+     CancellingUnaryFutureDuringBackpressureSkipsSerialization) {
+  allocator::test::AllocatorForTest<16384> allocator;
+  async2::DispatcherForTest dispatcher;
+
+  auto peer = test::MakeMockPeer(dispatcher, allocator);
+  BackpressureUnaryTestClient client(peer.client());
+
+  peer.connection().SetBlockReserveWrite(true);
+
+  bool sized = false;
+  bool serialized = false;
+  auto unary_fut = client.StartUnaryCall(CustomSizedTestMessage{
+      .serialize_status = Status::DataLoss(),
+      .size_called = &sized,
+      .serialize_called = &serialized,
+  });
+  EXPECT_TRUE(sized);
+
+  async2::FutureTask<decltype(unary_fut)&> unary_task(unary_fut);
+  dispatcher.Post(unary_task);
+  dispatcher.RunUntilStalled();
+  ASSERT_FALSE(unary_task.has_value());
+
+  unary_fut.Cancel();
+  peer.connection().SetBlockReserveWrite(false);
+  dispatcher.RunUntilStalled();
+
+  ASSERT_TRUE(unary_task.has_value());
+  EXPECT_FALSE(serialized);
+  EXPECT_EQ(unary_task.value().status(), RpcStatus::Cancelled());
+  EXPECT_EQ(peer.unclaimed_packet_count(), 0u);
+}
+
 }  // namespace
 }  // namespace pw::rpc2

@@ -22,6 +22,7 @@
 #include "pw_allocator/testing.h"
 #include "pw_async2/dispatcher_for_test.h"
 #include "pw_async2/future_task.h"
+#include "pw_rpc2/internal/call_handle.h"
 #include "pw_rpc2/internal/client_connection_task.h"
 #include "pw_rpc2/internal/server_connection_task.h"
 #include "pw_rpc2/internal/server_task.h"
@@ -536,6 +537,45 @@ TEST(CallTest, ServerCloseWriteIgnoresLatePeerStreamEndAfterDroppedMessages) {
   EXPECT_EQ(second_read.value().status(), RpcStatus::Closed());
 
   connection_task->Deregister();
+}
+
+class EmptyTestCallHandle final : public CallHandle {
+ public:
+  EmptyTestCallHandle() = default;
+  Reservation TryReserve() { return ReserveOutbound(sizeof(PacketHeader), 0u); }
+};
+
+// Verifies server Cancel() no-op after CloseWrite(), detached Call
+// max_write_size_bytes() and ConnectionClosedStatus(), and empty CallHandle
+// ReserveOutbound().
+TEST(CallTest, CancelWhenWriteClosedDetachedStatusAndEmptyHandle) {
+  allocator::test::AllocatorForTest<16384> allocator;
+  async2::DispatcherForTest dispatcher;
+  ServerTask server(allocator, dispatcher);
+
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+  auto connection_task = dispatcher.Post<ServerConnectionTask>(
+      allocator, EstablishedConnection{conn}, allocator, server);
+  ASSERT_NE(connection_task, nullptr);
+
+  auto server_call = test::StartServerCall(*connection_task, 501u);
+  server_call->CloseWrite();
+  ASSERT_TRUE(server_call->is_write_closed());
+  const size_t before_cancel = raw_conn->written_packet_count();
+  server_call->Cancel();
+  EXPECT_EQ(raw_conn->written_packet_count(), before_cancel);
+
+  auto server_call2 = test::StartServerCall(*connection_task, 502u);
+  server_call2->Complete(RpcStatus::Unimplemented());
+  connection_task->CloseConnection(RpcStatus::Disconnected());
+  dispatcher.RunUntilStalled();
+  EXPECT_EQ(server_call2->max_write_size_bytes(sizeof(PacketHeader)), 0u);
+  EXPECT_EQ(server_call2->ConnectionClosedStatus(), RpcStatus::Unimplemented());
+  connection_task->Deregister();
+
+  EmptyTestCallHandle empty_handle;
+  EXPECT_EQ(empty_handle.TryReserve().future.status(),
+            RpcStatus::WriteClosed());
 }
 
 }  // namespace
