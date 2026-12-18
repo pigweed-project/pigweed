@@ -20,8 +20,10 @@
 #include <pw_preprocessor/compiler.h>
 #include <pw_string/utf_codecs.h>
 
+#include <algorithm>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/log.h"
@@ -32,23 +34,8 @@ namespace bt {
 
 namespace {
 
-DataType ServiceUuidTypeForUuidSize(UUIDElemSize size, bool complete) {
-  switch (size) {
-    case UUIDElemSize::k16Bit:
-      return complete ? DataType::kComplete16BitServiceUuids
-                      : DataType::kIncomplete16BitServiceUuids;
-    case UUIDElemSize::k32Bit:
-      return complete ? DataType::kComplete32BitServiceUuids
-                      : DataType::kIncomplete32BitServiceUuids;
-    case UUIDElemSize::k128Bit:
-      return complete ? DataType::kComplete128BitServiceUuids
-                      : DataType::kIncomplete128BitServiceUuids;
-    default:
-      PW_CRASH(
-          "called ServiceUuidTypeForUuidSize with unknown UUIDElemSize %du",
-          size);
-  }
-}
+// Each AD structure starts with a 1-octet length and a 1-octet DataType.
+constexpr size_t kTLVHeaderSize = 2;
 
 DataType ServiceDataTypeForUuidSize(UUIDElemSize size) {
   switch (size) {
@@ -61,22 +48,6 @@ DataType ServiceDataTypeForUuidSize(UUIDElemSize size) {
     default:
       PW_CRASH(
           "called ServiceDataTypeForUuidSize with unknown UUIDElemSize %du",
-          size);
-  };
-}
-
-DataType SolicitationUuidTypeForUuidSize(UUIDElemSize size) {
-  switch (size) {
-    case UUIDElemSize::k16Bit:
-      return DataType::kSolicitationUuid16Bit;
-    case UUIDElemSize::k32Bit:
-      return DataType::kSolicitationUuid32Bit;
-    case UUIDElemSize::k128Bit:
-      return DataType::kSolicitationUuid128Bit;
-    default:
-      PW_CRASH(
-          "called SolicitationUuidTypeForUuidSize with unknown UUIDElemSize "
-          "%du",
           size);
   };
 }
@@ -175,6 +146,57 @@ inline size_t BufferWrite(MutableByteBuffer* buffer, size_t pos, const T& var) {
   return sizeof(T);
 }
 
+template <typename T>
+bool InsertSortedBounded(std::vector<T>& vec,
+                         size_t bound,
+                         const T& value,
+                         const UUID& uuid) {
+  PW_CHECK(vec.size() <= bound);
+  auto it = std::lower_bound(vec.begin(), vec.end(), value);
+  if (it != vec.end() && *it == value) {
+    bt_log(DEBUG,
+           "gap-le",
+           "Skipping addition of duplicate UUID %s to AD",
+           bt_str(uuid));
+    return true;
+  }
+  if (vec.size() >= bound) {
+    bt_log(DEBUG,
+           "gap-le",
+           "Failed to add UUID %s to AD - no space left",
+           bt_str(uuid));
+    return false;
+  }
+  vec.insert(it, value);
+  return true;
+}
+
+template <typename T>
+size_t WriteUuidGroup(MutableBufferView out,
+                      DataType type,
+                      const std::vector<T>& uuids) {
+  if (uuids.empty()) {
+    return 0;
+  }
+  const size_t field_len = 1 + sizeof(T) * uuids.size();  // 1 for type
+  PW_CHECK(field_len <= std::numeric_limits<uint8_t>::max());
+
+  size_t written = 0;
+  out[written++] = static_cast<uint8_t>(field_len);
+  out[written++] = static_cast<uint8_t>(type);
+  for (const T& raw_uuid : uuids) {
+    if constexpr (std::is_integral_v<T>) {
+      out.WriteObj(pw::bytes::ConvertOrderTo(cpp20::endian::little, raw_uuid),
+                   written);
+    } else {
+      static_assert(std::is_same_v<T, UInt128>);
+      out.WriteObj(raw_uuid, written);
+    }
+    written += sizeof(T);
+  }
+  return written;
+}
+
 }  // namespace
 
 AdvertisingData::AdvertisingData(AdvertisingData&& other) noexcept {
@@ -186,9 +208,8 @@ AdvertisingData& AdvertisingData::operator=(AdvertisingData&& other) noexcept {
   local_name_ = std::exchange(other.local_name_, {});
   tx_power_ = std::exchange(other.tx_power_, {});
   appearance_ = std::exchange(other.appearance_, {});
-  service_uuids_ = std::exchange(other.service_uuids_, kEmptyServiceUuidMap);
-  solicitation_uuids_ =
-      std::exchange(other.solicitation_uuids_, kEmptyServiceUuidMap);
+  service_uuids_ = std::exchange(other.service_uuids_, {});
+  solicitation_uuids_ = std::exchange(other.solicitation_uuids_, {});
   manufacturer_data_ = std::exchange(other.manufacturer_data_, {});
   service_data_ = std::exchange(other.service_data_, {});
   uris_ = std::exchange(other.uris_, {});
@@ -225,6 +246,8 @@ std::string AdvertisingData::ParseErrorToString(ParseError e) {
       return "broadcast name is too short";
     case ParseError::kBroadcastNameTooLong:
       return "broadcast name is too long";
+    case ParseError::kTooManyEntries:
+      return "advertising data exceeds maximum entry count";
   }
 }
 
@@ -287,23 +310,11 @@ std::string AdvertisingData::ToString() const {
     result += AdvFlagsToString(flags_);
   }
 
-  bool has_service_uuids = false;
-  for (const auto& [_, bounded_uuids] : service_uuids_) {
-    if (!bounded_uuids.set().empty()) {
-      has_service_uuids = true;
-      break;
-    }
-  }
-
-  if (has_service_uuids) {
+  if (!service_uuids_.empty()) {
     result += "Service UUIDs: { ";
 
     std::vector<std::string> uuids;
-    for (const auto& [_, bounded_uuids] : service_uuids_) {
-      for (const auto& uuid : bounded_uuids.set()) {
-        uuids.emplace_back(bt_str(uuid));
-      }
-    }
+    service_uuids_.AppendStrings(&uuids);
 
     std::sort(uuids.begin(), uuids.end());
     for (const std::string& uuid : uuids) {
@@ -325,23 +336,11 @@ std::string AdvertisingData::ToString() const {
     result += "}, ";
   }
 
-  bool has_solicitation_uuids = false;
-  for (const auto& [_, bounded_uuids] : solicitation_uuids_) {
-    if (!bounded_uuids.set().empty()) {
-      has_solicitation_uuids = true;
-      break;
-    }
-  }
-
-  if (has_solicitation_uuids) {
+  if (!solicitation_uuids_.empty()) {
     result += "Solicitation UUIDs: { ";
 
     std::vector<std::string> uuids;
-    for (const auto& [_, bounded_uuids] : solicitation_uuids_) {
-      for (const auto& uuid : bounded_uuids.set()) {
-        uuids.emplace_back(bt_str(uuid));
-      }
-    }
+    solicitation_uuids_.AppendStrings(&uuids);
 
     std::sort(uuids.begin(), uuids.end());
     for (const std::string& uuid : uuids) {
@@ -466,7 +465,9 @@ AdvertisingData::ParseResult AdvertisingData::FromBytes(
         const BufferView manuf_data(field.data() + kManufacturerIdSize,
                                     field.size() - kManufacturerIdSize);
 
-        PW_CHECK(out_ad.SetManufacturerData(id, manuf_data));
+        if (!out_ad.SetManufacturerData(id, manuf_data)) {
+          return fit::error(ParseError::kTooManyEntries);
+        }
         break;
       }
       case DataType::kServiceData16Bit:
@@ -483,7 +484,9 @@ AdvertisingData::ParseResult AdvertisingData::FromBytes(
         }
         const BufferView service_data(field.data() + uuid_size,
                                       field.size() - uuid_size);
-        PW_CHECK(out_ad.SetServiceData(uuid, service_data));
+        if (!out_ad.SetServiceData(uuid, service_data)) {
+          return fit::error(ParseError::kTooManyEntries);
+        }
         break;
       }
       case DataType::kAppearance: {
@@ -499,9 +502,9 @@ AdvertisingData::ParseResult AdvertisingData::FromBytes(
         break;
       }
       case DataType::kURI: {
-        // Assertion is safe as AddUri only fails when field size > uint8_t,
-        // which is impossible.
-        PW_CHECK(out_ad.AddUri(DecodeUri(field.ToString())));
+        if (!out_ad.AddUri(DecodeUri(field.ToString()))) {
+          return fit::error(ParseError::kTooManyEntries);
+        }
         break;
       }
       case DataType::kFlags: {
@@ -581,18 +584,11 @@ void AdvertisingData::Copy(AdvertisingData* out) const {
 }
 
 [[nodiscard]] bool AdvertisingData::AddServiceUuid(const UUID& uuid) {
-  auto iter = service_uuids_.find(uuid.CompactSize());
-  PW_CHECK(iter != service_uuids_.end());
-  BoundedUuids& uuids = iter->second;
-  return uuids.AddUuid(uuid);
+  return service_uuids_.AddUuid(uuid);
 }
 
 std::unordered_set<UUID> AdvertisingData::service_uuids() const {
-  std::unordered_set<UUID> out;
-  for (auto& [_elemsize, uuids] : service_uuids_) {
-    out.insert(uuids.set().begin(), uuids.set().end());
-  }
-  return out;
+  return service_uuids_.ToUnorderedSet();
 }
 
 [[nodiscard]] bool AdvertisingData::SetServiceData(const UUID& uuid,
@@ -608,7 +604,20 @@ std::unordered_set<UUID> AdvertisingData::service_uuids() const {
            kMaxEncodedServiceDataLength);
     return false;
   }
-  service_data_[uuid] = DynamicByteBuffer(data);
+  auto iter = service_data_.find(uuid);
+  if (iter != service_data_.end()) {
+    iter->second = DynamicByteBuffer(data);
+    return true;
+  }
+  if (service_data_.size() >= kMaxServiceDataEntries) {
+    bt_log(DEBUG,
+           "gap-le",
+           "SetServiceData for UUID %s failed: max entries (%zu) reached",
+           bt_str(uuid),
+           kMaxServiceDataEntries);
+    return false;
+  }
+  service_data_.emplace(uuid, DynamicByteBuffer(data));
   return true;
 }
 
@@ -628,18 +637,11 @@ BufferView AdvertisingData::service_data(const UUID& uuid) const {
 }
 
 [[nodiscard]] bool AdvertisingData::AddSolicitationUuid(const UUID& uuid) {
-  auto iter = solicitation_uuids_.find(uuid.CompactSize());
-  PW_CHECK(iter != solicitation_uuids_.end());
-  BoundedUuids& uuids = iter->second;
-  return uuids.AddUuid(uuid);
+  return solicitation_uuids_.AddUuid(uuid);
 }
 
 std::unordered_set<UUID> AdvertisingData::solicitation_uuids() const {
-  std::unordered_set<UUID> out;
-  for (auto& [_elemsize, uuids] : solicitation_uuids_) {
-    out.insert(uuids.set().begin(), uuids.set().end());
-  }
-  return out;
+  return solicitation_uuids_.ToUnorderedSet();
 }
 
 [[nodiscard]] bool AdvertisingData::SetManufacturerData(
@@ -656,7 +658,21 @@ std::unordered_set<UUID> AdvertisingData::solicitation_uuids() const {
            kMaxManufacturerDataLength);
     return false;
   }
-  manufacturer_data_[company_id] = DynamicByteBuffer(data);
+  auto iter = manufacturer_data_.find(company_id);
+  if (iter != manufacturer_data_.end()) {
+    iter->second = DynamicByteBuffer(data);
+    return true;
+  }
+  if (manufacturer_data_.size() >= kMaxManufacturerDataEntries) {
+    bt_log(DEBUG,
+           "gap-le",
+           "SetManufacturerData for company id %#.4x failed: max entries (%zu) "
+           "reached",
+           company_id,
+           kMaxManufacturerDataEntries);
+    return false;
+  }
+  manufacturer_data_.emplace(company_id, DynamicByteBuffer(data));
   return true;
 }
 
@@ -725,6 +741,17 @@ const std::optional<std::string>& AdvertisingData::broadcast_name() const {
     bt_log(WARN, "gap-le", "skipping insertion of empty uri to AD");
     return true;
   }
+  if (uris_.find(uri) != uris_.end()) {
+    return true;
+  }
+  if (uris_.size() >= kMaxUris) {
+    bt_log(DEBUG,
+           "gap-le",
+           "not inserting uri %s: max URIs (%zu) reached",
+           uri.c_str(),
+           kMaxUris);
+    return false;
+  }
   uris_.insert(uri);
   return true;
 }
@@ -776,21 +803,8 @@ size_t AdvertisingData::CalculateBlockSize(bool include_flags) const {
     len += 2 + EncodeUri(uri).size();
   }
 
-  for (const auto& [uuid_size, bounded_uuids] : service_uuids_) {
-    if (bounded_uuids.set().empty()) {
-      continue;
-    }
-    len += 2;  // 1 byte for # of UUIDs and 1 for UUID type
-    len += uuid_size * bounded_uuids.set().size();
-  }
-
-  for (const auto& [uuid_size, bounded_uuids] : solicitation_uuids_) {
-    if (bounded_uuids.set().empty()) {
-      continue;
-    }
-    len += 2;  // 1 byte for # of UUIDs and 1 for UUID type
-    len += uuid_size * bounded_uuids.set().size();
-  }
+  len += service_uuids_.CalculateBlockSize();
+  len += solicitation_uuids_.CalculateBlockSize();
 
   if (resolvable_set_identifier_.has_value()) {
     len += kTLVResolvableSetIdentifierSize;
@@ -882,49 +896,14 @@ bool AdvertisingData::WriteBlock(MutableByteBuffer* buffer,
     pos += s.size();
   }
 
-  for (const auto& [uuid_width, bounded_uuids] : service_uuids_) {
-    if (bounded_uuids.set().empty()) {
-      continue;
-    }
-
-    // 1 for type
-    PW_CHECK(1 + uuid_width * bounded_uuids.set().size() <=
-             std::numeric_limits<uint8_t>::max());
-    (*buffer)[pos++] =
-        1 + uuid_width * static_cast<uint8_t>(bounded_uuids.set().size());
-    (*buffer)[pos++] = static_cast<uint8_t>(
-        ServiceUuidTypeForUuidSize(uuid_width, /*complete=*/false));
-    for (const auto& uuid : bounded_uuids.set()) {
-      PW_CHECK(uuid.CompactSize() == uuid_width,
-               "UUID: %s - Expected Width: %d",
-               bt_str(uuid),
-               uuid_width);
-      auto target = buffer->mutable_view(pos);
-      pos += uuid.ToBytes(&target);
-    }
-  }
-
-  for (const auto& [uuid_width, bounded_uuids] : solicitation_uuids_) {
-    if (bounded_uuids.set().empty()) {
-      continue;
-    }
-
-    // 1 for type
-    PW_CHECK(1 + uuid_width * bounded_uuids.set().size() <=
-             std::numeric_limits<uint8_t>::max());
-    (*buffer)[pos++] =
-        1 + uuid_width * static_cast<uint8_t>(bounded_uuids.set().size());
-    (*buffer)[pos++] =
-        static_cast<uint8_t>(SolicitationUuidTypeForUuidSize(uuid_width));
-    for (const auto& uuid : bounded_uuids.set()) {
-      PW_CHECK(uuid.CompactSize() == uuid_width,
-               "UUID: %s - Expected Width: %d",
-               bt_str(uuid),
-               uuid_width);
-      auto target = buffer->mutable_view(pos);
-      pos += uuid.ToBytes(&target);
-    }
-  }
+  pos += service_uuids_.WriteBlock(buffer->mutable_view(pos),
+                                   {DataType::kIncomplete16BitServiceUuids,
+                                    DataType::kIncomplete32BitServiceUuids,
+                                    DataType::kIncomplete128BitServiceUuids});
+  pos += solicitation_uuids_.WriteBlock(buffer->mutable_view(pos),
+                                        {DataType::kSolicitationUuid16Bit,
+                                         DataType::kSolicitationUuid32Bit,
+                                         DataType::kSolicitationUuid128Bit});
 
   if (resolvable_set_identifier_) {
     (*buffer)[pos++] =
@@ -1004,28 +983,77 @@ bool AdvertisingData::operator!=(const AdvertisingData& other) const {
   return !(*this == other);
 }
 
-bool AdvertisingData::BoundedUuids::AddUuid(UUID uuid) {
-  PW_CHECK(set_.size() <= bound_);
-  if (set_.size() < bound_) {
-    if (!set_.insert(uuid).second) {
-      bt_log(DEBUG,
-             "gap-le",
-             "Skipping addition of duplicate UUID %s to AD",
-             bt_str(uuid));
-    }
-    return true;
+bool AdvertisingData::BoundedUuidSet::AddUuid(const UUID& uuid) {
+  const UUIDElemSize size = uuid.CompactSize();
+  switch (size) {
+    case UUIDElemSize::k16Bit:
+      return InsertSortedBounded(
+          uuids_16_, kMax16BitUuids, uuid.As16Bit().value(), uuid);
+    case UUIDElemSize::k32Bit:
+      return InsertSortedBounded(
+          uuids_32_, kMax32BitUuids, uuid.As32Bit().value(), uuid);
+    case UUIDElemSize::k128Bit:
+      return InsertSortedBounded(
+          uuids_128_, kMax128BitUuids, uuid.value(), uuid);
   }
-  if (set_.find(uuid) != set_.end()) {
-    bt_log(DEBUG,
-           "gap-le",
-           "Skipping addition of duplicate UUID %s to AD",
-           bt_str(uuid));
-    return true;
-  }
-  bt_log(WARN,
-         "gap-le",
-         "Failed to add UUID %s to AD - no space left",
-         bt_str(uuid));
-  return false;
+  PW_CRASH("unknown UUIDElemSize %u", static_cast<unsigned int>(size));
 }
+
+std::unordered_set<UUID> AdvertisingData::BoundedUuidSet::ToUnorderedSet()
+    const {
+  std::unordered_set<UUID> out;
+  out.reserve(uuids_16_.size() + uuids_32_.size() + uuids_128_.size());
+  for (uint16_t uuid16 : uuids_16_) {
+    out.emplace(uuid16);
+  }
+  for (uint32_t uuid32 : uuids_32_) {
+    out.emplace(uuid32);
+  }
+  for (const UInt128& uuid128 : uuids_128_) {
+    out.emplace(uuid128);
+  }
+  return out;
+}
+
+size_t AdvertisingData::BoundedUuidSet::CalculateBlockSize() const {
+  size_t len = 0;
+  if (!uuids_16_.empty()) {
+    len += kTLVHeaderSize + UUIDElemSize::k16Bit * uuids_16_.size();
+  }
+  if (!uuids_32_.empty()) {
+    len += kTLVHeaderSize + UUIDElemSize::k32Bit * uuids_32_.size();
+  }
+  if (!uuids_128_.empty()) {
+    len += kTLVHeaderSize + UUIDElemSize::k128Bit * uuids_128_.size();
+  }
+  return len;
+}
+
+size_t AdvertisingData::BoundedUuidSet::WriteBlock(MutableBufferView out,
+                                                   UuidDataTypes types) const {
+  size_t written = 0;
+  written +=
+      WriteUuidGroup(out.mutable_view(written), types.uuid_16, uuids_16_);
+  written +=
+      WriteUuidGroup(out.mutable_view(written), types.uuid_32, uuids_32_);
+  written +=
+      WriteUuidGroup(out.mutable_view(written), types.uuid_128, uuids_128_);
+  return written;
+}
+
+void AdvertisingData::BoundedUuidSet::AppendStrings(
+    std::vector<std::string>* out) const {
+  out->reserve(out->size() + uuids_16_.size() + uuids_32_.size() +
+               uuids_128_.size());
+  for (uint16_t uuid16 : uuids_16_) {
+    out->emplace_back(bt_str(UUID(uuid16)));
+  }
+  for (uint32_t uuid32 : uuids_32_) {
+    out->emplace_back(bt_str(UUID(uuid32)));
+  }
+  for (const UInt128& uuid128 : uuids_128_) {
+    out->emplace_back(bt_str(UUID(uuid128)));
+  }
+}
+
 }  // namespace bt

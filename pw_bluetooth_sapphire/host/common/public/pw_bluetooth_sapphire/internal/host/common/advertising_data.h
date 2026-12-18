@@ -16,14 +16,17 @@
 #include <lib/fit/function.h>
 #include <lib/fit/result.h>
 
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/supplement_data.h"
+#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/uuid.h"
 
 namespace bt {
@@ -102,6 +105,12 @@ inline constexpr uint8_t kMaxEncodedServiceDataLength = kMaxUint8 - 1;
 // exceed uint8_t limits
 inline constexpr uint8_t kMaxEncodedUriLength = kMaxUint8 - 1;
 
+// Maximum number of distinct entries per variable-count collection in an
+// AdvertisingData instance to bound heap allocations from untrusted payloads.
+inline constexpr size_t kMaxManufacturerDataEntries = 16;
+inline constexpr size_t kMaxServiceDataEntries = 16;
+inline constexpr size_t kMaxUris = 16;
+
 // "A packet or data block shall not contain more than one instance for each
 // Service UUID data size." (Core Specification Supplement v9 Part A 1.1.1). For
 // each UUID size, 1 (type byte) + # of UUIDs * UUID size = length of that
@@ -158,6 +167,8 @@ class AdvertisingData {
     kBroadcastNameTooShort,
     // Broadcast name is too long
     kBroadcastNameTooLong,
+    // Number of manufacturer data, service data, or URI entries exceeds bound
+    kTooManyEntries,
   };
 
   // Both complete and shortened forms of the local name can be advertised.
@@ -204,7 +215,8 @@ class AdvertisingData {
 
   // Set service data for the service specified by |uuid|. Returns true if the
   // data was set, false otherwise. Failure occurs if |uuid| + |data| exceed
-  // kMaxEncodedServiceDataLength when encoded.
+  // kMaxEncodedServiceDataLength when encoded, or if adding a new UUID would
+  // exceed kMaxServiceDataEntries.
   [[nodiscard]] bool SetServiceData(const UUID& uuid, const ByteBuffer& data);
 
   // Get a set of which UUIDs have service data in this advertisement.
@@ -227,7 +239,8 @@ class AdvertisingData {
 
   // Set Manufacturer specific data for the company identified by |company_id|.
   // Returns false & does not set the data if |data|.size() exceeds
-  // kMaxManufacturerDataLength, otherwise returns true.
+  // kMaxManufacturerDataLength or adding a new |company_id| would exceed
+  // kMaxManufacturerDataEntries, otherwise returns true.
   [[nodiscard]] bool SetManufacturerData(uint16_t company_id,
                                          const BufferView& data);
 
@@ -275,8 +288,9 @@ class AdvertisingData {
   const std::optional<std::string>& broadcast_name() const;
 
   // Adds a URI to the set of URIs advertised.
-  // Does nothing if |uri| is empty or, when encoded, exceeds
-  // kMaxEncodedUriLength.
+  // Does nothing if |uri| is empty. Returns false if |uri| exceeds
+  // kMaxEncodedUriLength when encoded or if adding a new distinct URI would
+  // exceed kMaxUris.
   [[nodiscard]] bool AddUri(const std::string& uri);
 
   // Get the URIs in this advertisement
@@ -318,37 +332,46 @@ class AdvertisingData {
   bool operator!=(const AdvertisingData& other) const;
 
  private:
-  // This class enforces that a set of UUIDs does not grow beyond its provided
-  // upper bound.
-  class BoundedUuids {
+  // Compact, bounded set of UUIDs partitioned by wire width so default
+  // construction and moves perform zero heap allocations and worst-case
+  // storage stays close to wire size rather than allocating a hash-set node
+  // per UUID.
+  class BoundedUuidSet {
    public:
-    // `bound` is the maximum number of UUIDs allowed in this set.
-    explicit BoundedUuids(uint8_t bound) : bound_(bound) {}
+    struct UuidDataTypes {
+      DataType uuid_16;
+      DataType uuid_32;
+      DataType uuid_128;
+    };
 
-    // Adds a UUID to the set. Returns false if the UUID couldn't be added to
-    // the set due to the size bound, true otherwise.
-    bool AddUuid(UUID uuid);
+    // Adds a UUID to the width-appropriate sorted vector. Returns true if the
+    // UUID was added or already present, or false if that width's bound
+    // (kMax16BitUuids / kMax32BitUuids / kMax128BitUuids) was reached.
+    bool AddUuid(const UUID& uuid);
 
-    const std::unordered_set<UUID>& set() const { return set_; }
-    bool operator==(const BoundedUuids& other) const {
-      return bound_ == other.bound_ && set_ == other.set_;
+    bool empty() const {
+      return uuids_16_.empty() && uuids_32_.empty() && uuids_128_.empty();
     }
-    bool operator!=(const BoundedUuids& other) const {
+
+    std::unordered_set<UUID> ToUnorderedSet() const;
+    size_t CalculateBlockSize() const;
+    size_t WriteBlock(MutableBufferView out, UuidDataTypes types) const;
+    void AppendStrings(std::vector<std::string>* out) const;
+
+    bool operator==(const BoundedUuidSet& other) const {
+      return uuids_16_ == other.uuids_16_ && uuids_32_ == other.uuids_32_ &&
+             uuids_128_ == other.uuids_128_;
+    }
+    bool operator!=(const BoundedUuidSet& other) const {
       return !(*this == other);
     }
 
    private:
-    std::unordered_set<UUID> set_ = std::unordered_set<UUID>{};
-    uint8_t bound_;
+    // Kept sorted for O(log n) deduplication and order-independent equality.
+    std::vector<uint16_t> uuids_16_;
+    std::vector<uint32_t> uuids_32_;
+    std::vector<UInt128> uuids_128_;
   };
-
-  // AD stores a map from service UUID size -> BoundedUuids. As the number of
-  // allowed UUID sizes is static, we define this default variable to represent
-  // the "empty" state of the UUID set.
-  const std::unordered_map<UUIDElemSize, BoundedUuids> kEmptyServiceUuidMap = {
-      {UUIDElemSize::k16Bit, BoundedUuids(kMax16BitUuids)},
-      {UUIDElemSize::k32Bit, BoundedUuids(kMax32BitUuids)},
-      {UUIDElemSize::k128Bit, BoundedUuids(kMax128BitUuids)}};
 
   // TODO(armansito): Consider storing the payload in its serialized form and
   // have these point into the structure (see fxbug.dev/42172180).
@@ -356,14 +379,9 @@ class AdvertisingData {
   std::optional<int8_t> tx_power_;
   std::optional<uint16_t> appearance_;
 
-  // Each service UUID size is associated with a BoundedUuids. The BoundedUuids
-  // invariant that |bound| >= |set|.size() field is maintained by the AD class,
-  // not the BoundedUuids struct.
-  std::unordered_map<UUIDElemSize, BoundedUuids> service_uuids_ =
-      kEmptyServiceUuidMap;
+  BoundedUuidSet service_uuids_;
 
-  std::unordered_map<UUIDElemSize, BoundedUuids> solicitation_uuids_ =
-      kEmptyServiceUuidMap;
+  BoundedUuidSet solicitation_uuids_;
 
   // The length of each manufacturer data buffer is always <=
   // kMaxManufacturerDataLength.

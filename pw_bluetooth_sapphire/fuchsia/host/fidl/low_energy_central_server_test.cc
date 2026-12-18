@@ -937,10 +937,11 @@ TEST_F(LowEnergyCentralServerTest, ScanResultWatcherMeasureTape) {
       bt::DeviceAddress(bt::DeviceAddress::Type::kLEPublic, {0, 0, 0, 0, 0, 0}),
       /*connectable=*/true);
   bt::AdvertisingData adv_data;
-  for (int i = 0; i < 100; i++) {
+  const std::string kLongUriPadding(160, 'a');
+  for (size_t i = 0; i < bt::kMaxUris; i++) {
     SCOPED_TRACE(i);
-    ASSERT_TRUE(adv_data.AddUri(
-        bt_lib_cpp_string::StringPrintf("uri:a-really-long-uri-%d", i)));
+    ASSERT_TRUE(adv_data.AddUri(bt_lib_cpp_string::StringPrintf(
+        "https://%s-%zu.example.com", kLongUriPadding.c_str(), i)));
   }
   adv_data.CalculateBlockSize();
   bt::DynamicByteBuffer adv_buffer(adv_data.CalculateBlockSize());

@@ -1169,5 +1169,299 @@ TEST(AdvertisingDataTest, BroadcastNameRoundTrip) {
   EXPECT_EQ(name, *parsed.broadcast_name());
 }
 
+TEST(AdvertisingDataTest, ManufacturerDataEntryCountBounded) {
+  AdvertisingData data;
+  const StaticByteBuffer kPayload(0xAA);
+  for (size_t i = 0; i < kMaxManufacturerDataEntries; ++i) {
+    EXPECT_TRUE(
+        data.SetManufacturerData(static_cast<uint16_t>(i), kPayload.view()));
+  }
+  EXPECT_EQ(kMaxManufacturerDataEntries, data.manufacturer_data_ids().size());
+
+  // Adding a new company ID beyond the cap fails.
+  EXPECT_FALSE(data.SetManufacturerData(
+      static_cast<uint16_t>(kMaxManufacturerDataEntries), kPayload.view()));
+  EXPECT_EQ(kMaxManufacturerDataEntries, data.manufacturer_data_ids().size());
+
+  // Updating an existing company ID at the cap still succeeds.
+  const StaticByteBuffer kUpdatedPayload(0xBB, 0xCC);
+  EXPECT_TRUE(data.SetManufacturerData(0x0000, kUpdatedPayload.view()));
+  EXPECT_TRUE(ContainersEqual(kUpdatedPayload, data.manufacturer_data(0x0000)));
+}
+
+TEST(AdvertisingDataTest, FromBytesRejectsTooManyManufacturerDataEntries) {
+  // Craft an extended advertising payload packed with 412 4-byte manufacturer
+  // data TLVs (1,648 bytes) with distinct company IDs and verify FromBytes
+  // rejects it cleanly with ParseError::kTooManyEntries instead of exhausting
+  // heap or crashing.
+  constexpr size_t kNumTlvs = 412;
+  DynamicByteBuffer raw_ad(kNumTlvs * 4);
+  for (size_t i = 0; i < kNumTlvs; ++i) {
+    raw_ad[i * 4 + 0] = 0x03;  // length: type (1) + company_id (2)
+    raw_ad[i * 4 + 1] =
+        static_cast<uint8_t>(DataType::kManufacturerSpecificData);
+    raw_ad[i * 4 + 2] = static_cast<uint8_t>(i & 0xFF);
+    raw_ad[i * 4 + 3] = static_cast<uint8_t>((i >> 8) & 0xFF);
+  }
+  AdvertisingData::ParseResult result = AdvertisingData::FromBytes(raw_ad);
+  ASSERT_TRUE(result.is_error());
+  EXPECT_EQ(AdvertisingData::ParseError::kTooManyEntries, result.error_value());
+  EXPECT_FALSE(
+      AdvertisingData::ParseErrorToString(result.error_value()).empty());
+}
+
+TEST(AdvertisingDataTest, FromBytesAllowsUpdatingManufacturerDataAtCap) {
+  constexpr size_t kInitialTlvSize = 5;
+  constexpr size_t kUpdateTlvSize = 6;
+  DynamicByteBuffer raw_ad(kMaxManufacturerDataEntries * kInitialTlvSize +
+                           kUpdateTlvSize);
+  for (size_t i = 0; i < kMaxManufacturerDataEntries; ++i) {
+    raw_ad[i * kInitialTlvSize + 0] =
+        0x04;  // length: type (1) + company_id (2) + data (1)
+    raw_ad[i * kInitialTlvSize + 1] =
+        static_cast<uint8_t>(DataType::kManufacturerSpecificData);
+    raw_ad[i * kInitialTlvSize + 2] = static_cast<uint8_t>(i & 0xFF);
+    raw_ad[i * kInitialTlvSize + 3] = static_cast<uint8_t>((i >> 8) & 0xFF);
+    raw_ad[i * kInitialTlvSize + 4] = 0xAA;
+  }
+  const size_t offset = kMaxManufacturerDataEntries * kInitialTlvSize;
+  raw_ad[offset + 0] = 0x05;  // length: type (1) + company_id (2) + data (2)
+  raw_ad[offset + 1] =
+      static_cast<uint8_t>(DataType::kManufacturerSpecificData);
+  raw_ad[offset + 2] = 0x00;
+  raw_ad[offset + 3] = 0x00;
+  raw_ad[offset + 4] = 0xBB;
+  raw_ad[offset + 5] = 0xCC;
+
+  AdvertisingData::ParseResult result = AdvertisingData::FromBytes(raw_ad);
+  ASSERT_TRUE(result.is_ok());
+  EXPECT_EQ(kMaxManufacturerDataEntries,
+            result->manufacturer_data_ids().size());
+  EXPECT_TRUE(ContainersEqual(StaticByteBuffer(0xBB, 0xCC),
+                              result->manufacturer_data(0x0000)));
+}
+
+TEST(AdvertisingDataTest, ServiceDataEntryCountBounded) {
+  AdvertisingData data;
+  const StaticByteBuffer kPayload(0x42);
+  for (size_t i = 0; i < kMaxServiceDataEntries; ++i) {
+    EXPECT_TRUE(
+        data.SetServiceData(UUID(static_cast<uint16_t>(i + 1)), kPayload));
+  }
+  EXPECT_EQ(kMaxServiceDataEntries, data.service_data_uuids().size());
+
+  // Adding a new service UUID beyond the cap fails.
+  EXPECT_FALSE(data.SetServiceData(
+      UUID(static_cast<uint16_t>(kMaxServiceDataEntries + 1)), kPayload));
+  EXPECT_EQ(kMaxServiceDataEntries, data.service_data_uuids().size());
+
+  // Updating an existing service UUID at the cap succeeds.
+  const StaticByteBuffer kUpdatedPayload(0x99);
+  EXPECT_TRUE(data.SetServiceData(UUID(uint16_t{1}), kUpdatedPayload));
+  EXPECT_TRUE(
+      ContainersEqual(kUpdatedPayload, data.service_data(UUID(uint16_t{1}))));
+}
+
+TEST(AdvertisingDataTest, FromBytesRejectsTooManyServiceDataEntries) {
+  constexpr size_t kOverLimit = kMaxServiceDataEntries + 1;
+  DynamicByteBuffer raw_ad(kOverLimit * 4);
+  for (size_t i = 0; i < kOverLimit; ++i) {
+    uint16_t uuid16 = static_cast<uint16_t>(i + 1);
+    raw_ad[i * 4 + 0] = 0x03;  // length: type (1) + uuid16 (2)
+    raw_ad[i * 4 + 1] = static_cast<uint8_t>(DataType::kServiceData16Bit);
+    raw_ad[i * 4 + 2] = static_cast<uint8_t>(uuid16 & 0xFF);
+    raw_ad[i * 4 + 3] = static_cast<uint8_t>((uuid16 >> 8) & 0xFF);
+  }
+  AdvertisingData::ParseResult result = AdvertisingData::FromBytes(raw_ad);
+  ASSERT_TRUE(result.is_error());
+  EXPECT_EQ(AdvertisingData::ParseError::kTooManyEntries, result.error_value());
+}
+
+TEST(AdvertisingDataTest, UriEntryCountBounded) {
+  AdvertisingData data;
+  for (size_t i = 0; i < kMaxUris; ++i) {
+    EXPECT_TRUE(data.AddUri(
+        bt_lib_cpp_string::StringPrintf("https://example.com/%zu", i)));
+  }
+  EXPECT_EQ(kMaxUris, data.uris().size());
+
+  // Adding a duplicate URI when at the cap succeeds.
+  EXPECT_TRUE(data.AddUri("https://example.com/0"));
+
+  // Adding a new distinct URI beyond the cap fails.
+  EXPECT_FALSE(data.AddUri("https://example.com/overflow"));
+  EXPECT_EQ(kMaxUris, data.uris().size());
+}
+
+TEST(AdvertisingDataTest, FromBytesRejectsTooManyUris) {
+  constexpr size_t kOverLimit = kMaxUris + 1;
+  DynamicByteBuffer raw_ad(kOverLimit * 4);
+  for (size_t i = 0; i < kOverLimit; ++i) {
+    raw_ad[i * 4 + 0] = 0x03;  // length: type (1) + 2 URI bytes
+    raw_ad[i * 4 + 1] = static_cast<uint8_t>(DataType::kURI);
+    raw_ad[i * 4 + 2] = 0x17;  // https:
+    raw_ad[i * 4 + 3] = static_cast<uint8_t>('a' + i);
+  }
+  AdvertisingData::ParseResult result = AdvertisingData::FromBytes(raw_ad);
+  ASSERT_TRUE(result.is_error());
+  EXPECT_EQ(AdvertisingData::ParseError::kTooManyEntries, result.error_value());
+}
+
+TEST(AdvertisingDataTest, FromBytesAllowsDuplicateUriAtCap) {
+  constexpr size_t kNumTlvs = kMaxUris + 1;
+  DynamicByteBuffer raw_ad(kNumTlvs * 4);
+  for (size_t i = 0; i < kMaxUris; ++i) {
+    raw_ad[i * 4 + 0] = 0x03;  // length: type (1) + 2 URI bytes
+    raw_ad[i * 4 + 1] = static_cast<uint8_t>(DataType::kURI);
+    raw_ad[i * 4 + 2] = 0x17;  // https:
+    raw_ad[i * 4 + 3] = static_cast<uint8_t>('a' + i);
+  }
+  const size_t offset = kMaxUris * 4;
+  raw_ad[offset + 0] = 0x03;
+  raw_ad[offset + 1] = static_cast<uint8_t>(DataType::kURI);
+  raw_ad[offset + 2] = 0x17;  // https:
+  raw_ad[offset + 3] = static_cast<uint8_t>('a');
+
+  AdvertisingData::ParseResult result = AdvertisingData::FromBytes(raw_ad);
+  ASSERT_TRUE(result.is_ok());
+  EXPECT_EQ(kMaxUris, result->uris().size());
+  EXPECT_EQ(1u, result->uris().count("https:a"));
+}
+
+TEST(AdvertisingDataTest, MaxUuidsAcrossAllWidthsRoundTrip) {
+  constexpr size_t kPerMapUuids =
+      kMax16BitUuids + kMax32BitUuids + kMax128BitUuids;
+  constexpr size_t kExpectedWireBytes =
+      2 * ((2 + kMax16BitUuids * UUIDElemSize::k16Bit) +
+           (2 + kMax32BitUuids * UUIDElemSize::k32Bit) +
+           (2 + kMax128BitUuids * UUIDElemSize::k128Bit));
+  static_assert(kExpectedWireBytes == 1504);
+
+  auto make_128 = [](uint8_t id) {
+    UInt128 raw = {0x01,
+                   0x02,
+                   0x03,
+                   0x04,
+                   0x05,
+                   0x06,
+                   0x07,
+                   0x08,
+                   0x09,
+                   0x0a,
+                   0x0b,
+                   0x0c,
+                   0x0d,
+                   0x0e,
+                   0x0f,
+                   id};
+    return UUID(raw);
+  };
+
+  // Encode all six maximum-size UUID TLVs in descending order to also exercise
+  // sorted flat insertion and order-independent equality.
+  DynamicByteBuffer raw_ad(kExpectedWireBytes);
+  size_t pos = 0;
+  auto append_group =
+      [&](DataType type, UUIDElemSize width, size_t count, auto make_uuid) {
+        raw_ad[pos++] = static_cast<uint8_t>(1 + count * width);
+        raw_ad[pos++] = static_cast<uint8_t>(type);
+        for (size_t i = count; i > 0; --i) {
+          UUID uuid = make_uuid(i - 1);
+          auto target = raw_ad.mutable_view(pos);
+          pos += uuid.ToBytes(&target);
+        }
+      };
+
+  auto make_16 = [](size_t i) { return UUID(static_cast<uint16_t>(i + 1)); };
+  auto make_32 = [](size_t i) {
+    return UUID(static_cast<uint32_t>(0x00010000u + i));
+  };
+  auto make_128_idx = [&](size_t i) {
+    return make_128(static_cast<uint8_t>(i));
+  };
+
+  append_group(DataType::kComplete16BitServiceUuids,
+               UUIDElemSize::k16Bit,
+               kMax16BitUuids,
+               make_16);
+  append_group(DataType::kComplete32BitServiceUuids,
+               UUIDElemSize::k32Bit,
+               kMax32BitUuids,
+               make_32);
+  append_group(DataType::kComplete128BitServiceUuids,
+               UUIDElemSize::k128Bit,
+               kMax128BitUuids,
+               make_128_idx);
+  append_group(DataType::kSolicitationUuid16Bit,
+               UUIDElemSize::k16Bit,
+               kMax16BitUuids,
+               make_16);
+  append_group(DataType::kSolicitationUuid32Bit,
+               UUIDElemSize::k32Bit,
+               kMax32BitUuids,
+               make_32);
+  append_group(DataType::kSolicitationUuid128Bit,
+               UUIDElemSize::k128Bit,
+               kMax128BitUuids,
+               make_128_idx);
+  ASSERT_EQ(pos, kExpectedWireBytes);
+
+  AdvertisingData::ParseResult parsed = AdvertisingData::FromBytes(raw_ad);
+  ASSERT_TRUE(parsed.is_ok());
+  EXPECT_EQ(parsed->service_uuids().size(), kPerMapUuids);
+  EXPECT_EQ(parsed->solicitation_uuids().size(), kPerMapUuids);
+  EXPECT_EQ(parsed->CalculateBlockSize(), kExpectedWireBytes);
+
+  DynamicByteBuffer reencoded(parsed->CalculateBlockSize());
+  ASSERT_TRUE(parsed->WriteBlock(&reencoded, std::nullopt));
+  AdvertisingData::ParseResult round_tripped =
+      AdvertisingData::FromBytes(reencoded);
+  ASSERT_TRUE(round_tripped.is_ok());
+  EXPECT_EQ(*parsed, *round_tripped);
+
+  AdvertisingData copied;
+  parsed->Copy(&copied);
+  EXPECT_EQ(*parsed, copied);
+}
+
+TEST(AdvertisingDataTest, AddUuidAtCapAcceptsDuplicatesAndRejectsOverflow) {
+  AdvertisingData data;
+  constexpr uint16_t kStart16 = 0x0001;
+  constexpr uint32_t kStart32 = 0x00010000u;
+  constexpr UInt128 kStart128 = {0x01,
+                                 0x02,
+                                 0x03,
+                                 0x04,
+                                 0x05,
+                                 0x06,
+                                 0x07,
+                                 0x08,
+                                 0x09,
+                                 0x0a,
+                                 0x0b,
+                                 0x0c,
+                                 0x0d,
+                                 0x0e,
+                                 0x0f,
+                                 0x00};
+
+  const UUID overflow_16 = AddNDistinctUuids(data, kStart16, kMax16BitUuids);
+  const UUID overflow_32 = AddNDistinctUuids(data, kStart32, kMax32BitUuids);
+  const UUID overflow_128 = AddNDistinctUuids(data, kStart128, kMax128BitUuids);
+
+  EXPECT_TRUE(data.AddServiceUuid(UUID(kStart16)));
+  EXPECT_TRUE(data.AddServiceUuid(UUID(kStart32)));
+  EXPECT_TRUE(data.AddServiceUuid(UUID(kStart128)));
+  EXPECT_TRUE(data.AddSolicitationUuid(UUID(kStart16)));
+  EXPECT_TRUE(data.AddSolicitationUuid(UUID(kStart32)));
+  EXPECT_TRUE(data.AddSolicitationUuid(UUID(kStart128)));
+  EXPECT_FALSE(data.AddServiceUuid(overflow_16));
+  EXPECT_FALSE(data.AddServiceUuid(overflow_32));
+  EXPECT_FALSE(data.AddServiceUuid(overflow_128));
+  EXPECT_FALSE(data.AddSolicitationUuid(overflow_16));
+  EXPECT_FALSE(data.AddSolicitationUuid(overflow_32));
+  EXPECT_FALSE(data.AddSolicitationUuid(overflow_128));
+}
+
 }  // namespace
 }  // namespace bt
