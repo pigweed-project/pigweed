@@ -12,6 +12,10 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 
+use core::mem::MaybeUninit;
+use core::{ptr, slice};
+
+use console::Console;
 use foreign_box::ForeignRc;
 use memory_config::MemoryRegionType;
 use pw_cast::CastInto as _;
@@ -620,6 +624,83 @@ fn handle_debug_shutdown<'a, K: Kernel>(kernel: K, mut args: K::SyscallArgs<'a>)
     crate::target::shutdown(exit_code);
 }
 
+// 80 bytes (a 16-byte multiple) fits a full default-sized
+// `Base64TokenizedMessageWriter` frame (74 bytes: `$` + 72 base64 + `\n`) in a
+// single `Console::write_all` call so per-call-locking backends do not split it
+// mid-message.
+const DEBUG_LOG_STAGING_BUF_SIZE: usize = 80;
+
+/// Copy a raw pointer buffer in [`DEBUG_LOG_STAGING_BUF_SIZE`]-byte stack
+/// chunks and pass each initialized chunk to `write_chunk`.
+///
+/// # Safety
+/// If `len > 0`, `ptr..ptr + len` must be non-null, non-wrapping, have
+/// `len <= isize::MAX`, lie within a single allocated object with valid read
+/// provenance, remain valid for reads of initialized bytes with no concurrent
+/// writes (no data races, including from `write_chunk`) for the duration of the
+/// call, and not overlap the current kernel stack.
+unsafe fn write_raw_chunks(
+    mut ptr: *const u8,
+    mut len: usize,
+    mut write_chunk: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    let mut buf = MaybeUninit::<[u8; DEBUG_LOG_STAGING_BUF_SIZE]>::uninit();
+    let dst = buf.as_mut_ptr().cast::<u8>();
+
+    while len > 0 {
+        let chunk_len = len.min(DEBUG_LOG_STAGING_BUF_SIZE);
+        // SAFETY: `chunk_len <= len <= isize::MAX`. `ptr..ptr + chunk_len` is a
+        // subrange of the caller-validated range, so it lies within a single
+        // allocated object with valid read provenance, holds initialized bytes
+        // with no concurrent writes, and is disjoint from the kernel stack
+        // (`dst`). `dst..dst + chunk_len` is valid for writes with alignment 1.
+        unsafe {
+            ptr::copy_nonoverlapping(ptr, dst, chunk_len);
+        }
+        // SAFETY: `copy_nonoverlapping` initialized `chunk_len` bytes at `dst`,
+        // which stays live and unaliased for the duration of `write_chunk`.
+        let chunk = unsafe { slice::from_raw_parts(dst.cast_const(), chunk_len) };
+        write_chunk(chunk)?;
+        // `ptr..ptr + len` does not wrap; `wrapping_add` preserves provenance
+        // without requiring an `inbounds` offset on the final iteration.
+        ptr = ptr.wrapping_add(chunk_len);
+        len -= chunk_len;
+    }
+
+    Ok(())
+}
+
+/// Write a raw pointer buffer to the console.
+///
+/// Care is taken to isolate this function's staging buffer so it does not push
+/// `debug_log` past the kernel stack high-water mark of deeper paths:
+/// - Marked `#[inline(never)]` so the staging buffer is not hoisted into the
+///   shared syscall dispatch frame (`handle_svc` / `handle_ecall` /
+///   `trap_handler`).
+/// - Scoped to a single `(ptr, len)` write (rather than all of
+///   `handle_debug_log`) so its frame does not overlap buffer-validation or
+///   other sibling callee frames.
+/// - Only reachable from `debug_log` on userspace threads' kernel stacks, where
+///   this frame (including the 80-byte buffer) plus `console_backend_write_all`
+///   stays well below blocking, IPC, exit/termination, and `TokenizedWriter`
+///   paths (including at preemptible points on Cortex-M) for normal threads and
+///   in-tree backends.
+///
+/// # Safety
+/// If `len > 0`, `ptr..ptr + len` must be non-null, non-wrapping, have
+/// `len <= isize::MAX`, lie within a single allocated object with valid read
+/// provenance, remain valid for reads of initialized bytes with no concurrent
+/// writes (no data races) for the duration of the call, and not overlap the
+/// current kernel stack.
+#[inline(never)]
+unsafe fn write_raw_to_console(console: &mut Console, ptr: *const u8, len: usize) -> Result<()> {
+    // SAFETY: Caller upholds the `ptr..ptr + len` validity, provenance,
+    // no-concurrent-writes, and stack-disjointness preconditions;
+    // `Console::write_all` only reads the staged `chunk` slice and does not
+    // mutate user memory.
+    unsafe { write_raw_chunks(ptr, len, |chunk| console.write_all(chunk)) }
+}
+
 fn handle_debug_log<'a, K: Kernel>(kernel: K, mut args: K::SyscallArgs<'a>) -> Result<()> {
     let buffer_addr = args.next_usize()?;
     let buffer_len = args.next_usize()?;
@@ -639,7 +720,13 @@ fn handle_debug_log<'a, K: Kernel>(kernel: K, mut args: K::SyscallArgs<'a>) -> R
     )?;
     let mut console = console::Console::new();
     for byteslice in buffer.as_slices() {
-        console.write_all(byteslice)?;
+        // SAFETY: `byteslice` is a live `&[u8]` from `SyscallBuffer::as_slices()`
+        // (non-null, non-wrapping, `len <= isize::MAX`, within one allocated
+        // object with valid read provenance, initialized readable bytes). The
+        // current thread keeps the owning process alive, `Buffer`'s syscall
+        // contract forbids concurrent userspace writes for the call, and user
+        // processes do not have access to the kernel stack.
+        unsafe { write_raw_to_console(&mut console, byteslice.as_ptr(), byteslice.len()) }?;
     }
 
     let ret = Ok(());
@@ -758,4 +845,121 @@ pub fn handle_syscall<'a, K: Kernel>(
     crate::trace_span_end_if!(kernel, SYSCALL_TRACE);
 
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use unittest::test;
+
+    use super::*;
+
+    const fn make_pattern<const N: usize>() -> [u8; N] {
+        let mut buf = [0u8; N];
+        let mut i = 0;
+        let mut val = 0u8;
+        while i < N {
+            buf[i] = val;
+            val = val.wrapping_add(1);
+            i += 1;
+        }
+        buf
+    }
+
+    static PATTERN: [u8; DEBUG_LOG_STAGING_BUF_SIZE * 2 + 5] = make_pattern();
+
+    fn assert_staged_chunks(input: &'static [u8], expected_lens: &[usize]) -> unittest::Result<()> {
+        let input_start = input.as_ptr().addr();
+        let input_end = input_start + input.len();
+        let mut offset: usize = 0;
+        let mut calls = 0;
+        let mut len_mismatch = false;
+        let mut data_mismatch = false;
+        let mut aliased = false;
+
+        // SAFETY: `input` is a slice of immutable static initialized memory
+        // outside the kernel stack, so it cannot wrap, exceed `isize::MAX`,
+        // overlap the stack, or be concurrently mutated during the call.
+        let res = unsafe {
+            write_raw_chunks(input.as_ptr(), input.len(), |chunk| {
+                if expected_lens.get(calls) != Some(&chunk.len()) {
+                    len_mismatch = true;
+                }
+                if input.get(offset..offset.saturating_add(chunk.len())) != Some(chunk) {
+                    data_mismatch = true;
+                }
+                let chunk_start = chunk.as_ptr().addr();
+                let chunk_end = chunk_start.saturating_add(chunk.len());
+                if chunk_start < input_end && input_start < chunk_end {
+                    aliased = true;
+                }
+                offset = offset.saturating_add(chunk.len());
+                calls += 1;
+                Ok(())
+            })
+        };
+
+        unittest::assert_eq!(res, Ok(()));
+        unittest::assert_eq!(calls, expected_lens.len());
+        unittest::assert_eq!(offset, input.len());
+        unittest::assert_false!(len_mismatch);
+        unittest::assert_false!(data_mismatch);
+        unittest::assert_false!(aliased);
+        Ok(())
+    }
+
+    #[test]
+    fn write_raw_chunks_empty_skips_write() -> unittest::Result<()> {
+        let mut calls = 0;
+        // SAFETY: `len == 0`, so `write_raw_chunks` requires no valid pointer
+        // range and performs no reads.
+        let res = unsafe {
+            write_raw_chunks(ptr::null(), 0, |_| {
+                calls += 1;
+                Ok(())
+            })
+        };
+        unittest::assert_eq!(res, Ok(()));
+        unittest::assert_eq!(calls, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn write_raw_chunks_single_partial_chunk() -> unittest::Result<()> {
+        assert_staged_chunks(&PATTERN[..13], &[13])
+    }
+
+    #[test]
+    fn write_raw_chunks_exact_buffer_size() -> unittest::Result<()> {
+        assert_staged_chunks(
+            &PATTERN[..DEBUG_LOG_STAGING_BUF_SIZE],
+            &[DEBUG_LOG_STAGING_BUF_SIZE],
+        )
+    }
+
+    #[test]
+    fn write_raw_chunks_multiple_chunks() -> unittest::Result<()> {
+        assert_staged_chunks(
+            &PATTERN,
+            &[DEBUG_LOG_STAGING_BUF_SIZE, DEBUG_LOG_STAGING_BUF_SIZE, 5],
+        )
+    }
+
+    #[test]
+    fn write_raw_chunks_propagates_error_and_stops() -> unittest::Result<()> {
+        let mut calls = 0;
+        // SAFETY: `PATTERN` is immutable static initialized memory outside the
+        // kernel stack and is never mutated.
+        let res = unsafe {
+            write_raw_chunks(PATTERN.as_ptr(), PATTERN.len(), |_| {
+                calls += 1;
+                if calls == 2 {
+                    return Err(Error::DataLoss);
+                }
+                Ok(())
+            })
+        };
+        unittest::assert_eq!(res, Err(Error::DataLoss));
+        unittest::assert_eq!(calls, 2);
+        Ok(())
+    }
 }
