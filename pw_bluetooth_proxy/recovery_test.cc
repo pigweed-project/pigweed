@@ -17,6 +17,7 @@
 #if PW_BLUETOOTH_PROXY_CONFIG_ENABLE_RECOVERY
 
 #include <cstdint>
+#include <mutex>
 #include <utility>
 
 #include "pw_allocator/testing.h"
@@ -28,6 +29,9 @@
 #include "pw_bluetooth_proxy_private/test_utils.h"
 #include "pw_function/function.h"
 #include "pw_status/status.h"
+#include "pw_sync/mutex.h"
+#include "pw_thread/test_thread_context.h"
+#include "pw_thread/thread.h"
 #include "pw_unit_test/framework.h"
 
 namespace pw::bluetooth::proxy {
@@ -1238,6 +1242,61 @@ TEST_F(L2capRecoveryTest, RegisterBasicModeChannelStateUpdateCallback) {
   EXPECT_EQ(removed_channel.connection_handle, kLeConnectionHandle1);
   EXPECT_EQ(removed_channel.local_cid, kLocalCid1);
 }
+
+#if PW_BLUETOOTH_PROXY_ASYNC == 0 && PW_THREAD_JOINING_ENABLED
+
+TEST_F(L2capRecoveryTest,
+       L2capDisconnectionRspConcurrentWithCreditsAndResetKeepsCleanSnapshot) {
+  for (int i = 0; i < 20; ++i) {
+    struct State {
+      sync::Mutex snapshot_mutex;
+      ProxyHostSnapshot snapshot;
+    } state;
+    std::optional<ProxyHost> proxy;
+    proxy.emplace([](H4PacketWithHci&&) {},
+                  [](H4PacketWithH4&&) {},
+                  /*le_acl_credits_to_reserve=*/2,
+                  /*br_edr_acl_credits_to_reserve=*/0,
+                  GetProxyHostAllocator(),
+                  [&state](const ProxyHostStateUpdate& update) {
+                    std::lock_guard lock(state.snapshot_mutex);
+                    PW_TEST_EXPECT_OK(state.snapshot.ApplyStateUpdate(update));
+                  });
+    PW_TEST_ASSERT_OK(
+        SendLeReadBufferResponseFromController(*proxy, kLeMaxAclCredits));
+    PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+        *proxy, kLeConnectionHandle1, emboss::StatusCode::SUCCESS));
+
+    L2capCoc coc = BuildCoc(*proxy,
+                            {.handle = kLeConnectionHandle1,
+                             .local_cid = kLocalCid1,
+                             .remote_cid = kRemoteCid1});
+
+    thread::test::TestThreadContext ctx;
+    Thread credits_thread(ctx.options(), [&coc]() {
+      coc.SendAdditionalRxCredits(1).IgnoreError();
+    });
+    PW_TEST_EXPECT_OK(SendL2capDisconnectRsp(*proxy,
+                                             Direction::kFromController,
+                                             AclTransportType::kLe,
+                                             kLeConnectionHandle1,
+                                             /*source_cid=*/kLocalCid1,
+                                             /*destination_cid=*/kRemoteCid1));
+    credits_thread.join();
+    {
+      std::lock_guard lock(state.snapshot_mutex);
+      EXPECT_TRUE(state.snapshot.l2cap.l2cap_channels.empty());
+    }
+    proxy->Reset();
+    {
+      std::lock_guard lock(state.snapshot_mutex);
+      EXPECT_TRUE(state.snapshot.l2cap.l2cap_channels.empty());
+    }
+    proxy.reset();
+  }
+}
+
+#endif  // PW_BLUETOOTH_PROXY_ASYNC == 0 && PW_THREAD_JOINING_ENABLED
 
 TEST_F(L2capRecoveryTest,
        RegisterCreditBasedFlowControlChannelStateUpdateCallback) {

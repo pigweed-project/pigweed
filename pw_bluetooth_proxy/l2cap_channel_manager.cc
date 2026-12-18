@@ -592,8 +592,33 @@ L2capChannelManager::DeregisterChannelLocked(
   return node;
 }
 
+void L2capChannelManager::InsertNode(L2capChannelNodeSet& set,
+                                     UniquePtr<L2capChannelNode>&& node) {
+  PW_CHECK(set.insert(*node.Release()).second);
+}
+
+UniquePtr<L2capChannelManager::L2capChannelNode> L2capChannelManager::TakeNode(
+    L2capChannelNodeSet& set, L2capChannelNode& node) {
+  // `IntrusiveMap::erase()` only unlinks `node` without destructing it, so it
+  // is safe to re-wrap in a `UniquePtr` allocated from `allocator_`.
+  set.erase(node);
+  return UniquePtr<L2capChannelNode>(&node, allocator_);
+}
+
+void L2capChannelManager::CloseAndDestroyNodes(L2capChannelNodeSet& nodes) {
+  while (!nodes.empty()) {
+    UniquePtr<L2capChannelNode> node = TakeNode(nodes, *nodes.begin());
+    node->mapped().Close();
+  }
+}
+
 void L2capChannelManager::DeregisterAndCloseChannels(L2capChannelEvent event) {
   L2capChannelMap channels_to_close(impl_.allocator());
+  // Channels already deregistered by a signaling disconnect whose deferred
+  // `Close()` and destruction have not run yet; moved out under the lock and
+  // kept separate from `channels_to_close` because a CID can be reacquired and
+  // disconnected again before `DeliverPendingEvents()` drains.
+  L2capChannelNodeSet pending_to_finish = MakeChannelNodeSet();
   {
     std::lock_guard links_lock(links_mutex_);
     ResetLogicalLinksLocked();
@@ -606,7 +631,12 @@ void L2capChannelManager::DeregisterAndCloseChannels(L2capChannelEvent event) {
           DeregisterChannelLocked(channel, /*notify_state_update=*/false);
       channels_to_close.insert(std::move(node));
     }
+    pending_to_finish.swap(pending_close_channels_);
   }
+  // Close pending-close channels before active ones so earlier-disconnected
+  // channels finish before `channels_to_close` runs (e.g., a superseded channel
+  // on the same CID, or a pending RFCOMM link before `kReset` drains the rest).
+  CloseAndDestroyNodes(pending_to_finish);
   for (auto& [key, channel] : channels_to_close) {
     channel.Close(event);
   }
@@ -730,6 +760,12 @@ void L2capChannelManager::HandleAclDisconnectionComplete(
       "connection_handle: %u",
       connection_handle);
   L2capChannelMap channels_to_close(impl_.allocator());
+  // Channels already deregistered by a signaling disconnect on this ACL link
+  // whose deferred `Close()` and destruction have not run yet; moved out under
+  // the lock so they are closed outside it. Kept separate from
+  // `channels_to_close` because a CID can be reacquired and disconnected again
+  // before `DeliverPendingEvents()` drains.
+  L2capChannelNodeSet pending_to_finish = MakeChannelNodeSet();
   {
     std::lock_guard links_lock(links_mutex_);
     [[maybe_unused]] const bool link_erased =
@@ -745,6 +781,13 @@ void L2capChannelManager::HandleAclDisconnectionComplete(
         channels_to_close.insert(std::move(node));
       }
     }
+    for (auto it = pending_close_channels_.begin();
+         it != pending_close_channels_.end();) {
+      L2capChannelNode& node = *it++;
+      if (node.mapped().connection_handle() == connection_handle) {
+        InsertNode(pending_to_finish, TakeNode(pending_close_channels_, node));
+      }
+    }
 #if PW_BLUETOOTH_PROXY_CONFIG_ENABLE_RECOVERY
     if (link_erased && state_update_callback_) {
       state_update_callback_(
@@ -752,6 +795,9 @@ void L2capChannelManager::HandleAclDisconnectionComplete(
     }
 #endif  // PW_BLUETOOTH_PROXY_CONFIG_ENABLE_RECOVERY
   }
+  // Close pending-close channels before active ones so an earlier-disconnected
+  // channel closes before a reacquired channel sharing the same CID.
+  CloseAndDestroyNodes(pending_to_finish);
   for (auto& [key, channel] : channels_to_close) {
     channel.Close();
   }
@@ -772,26 +818,36 @@ void L2capChannelManager::HandleDisconnectionComplete(
     return;
   }
 
-  UniquePtr<L2capChannelNode> node;
   {
     std::lock_guard lock(channels_mutex());
     uint32_t key =
         L2capChannel::MakeKey(params.connection_handle, params.local_cid);
     auto it = channels_by_local_cid_.find(key);
-    if (it != channels_by_local_cid_.end()) {
-      L2capChannel& channel = it->second;
-      node = DeregisterChannelLocked(channel);
+    if (it != channels_by_local_cid_.end() &&
+        it->second.remote_cid() == params.remote_cid) {
+      it->second.PrepareForDeferredClose();
+      auto node = DeregisterChannelLocked(it->second);
+      InsertNode(pending_close_channels_, std::move(node));
     }
-  }
-  // Close and destroy the channel after releasing `channels_mutex_`: `Close`
-  // calls the client's event callback, which may acquire `channels_mutex_`.
-  if (node != nullptr) {
-    node->mapped().Close();
   }
   status_tracker_.HandleDisconnectionComplete(params);
 }
 
 void L2capChannelManager::DeliverPendingEvents() {
+  for (;;) {
+    UniquePtr<L2capChannelNode> node;
+    {
+      std::lock_guard lock(channels_mutex());
+      if (!pending_close_channels_.empty()) {
+        node =
+            TakeNode(pending_close_channels_, *pending_close_channels_.begin());
+      }
+    }
+    if (node == nullptr) {
+      break;
+    }
+    node->mapped().Close();
+  }
   status_tracker_.DeliverPendingEvents();
 }
 

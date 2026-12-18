@@ -99,6 +99,15 @@ bool L2capChannel::Stop() {
   return true;
 }
 
+void L2capChannel::PrepareForDeferredClose() {
+  std::lock_guard lock(impl_.mutex_);
+  if (state_ != State::kRunning) {
+    return;
+  }
+  state_ = State::kStopped;
+  impl_.ClearQueue();
+}
+
 void L2capChannel::Close(L2capChannelEvent event) {
   {
     std::lock_guard rx_lock(rx_mutex_);
@@ -675,7 +684,7 @@ Status L2capChannel::SendAdditionalRxCredits(uint16_t additional_rx_credits) {
 
   DrainChannelQueuesIfNewTx();
 
-  if (status.ok()) {
+  if (status.ok() && state() == State::kRunning) {
     NotifyCreditMutation();
   }
 

@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 
 #include "pw_allocator/allocator.h"
@@ -32,6 +33,7 @@
 #include "pw_bluetooth_proxy/l2cap_coc.h"
 #include "pw_bluetooth_proxy/l2cap_snapshot.h"
 #include "pw_containers/dynamic_map.h"
+#include "pw_containers/intrusive_map.h"
 #include "pw_function/function.h"
 #include "pw_multibuf/simple_allocator.h"
 #include "pw_sync/lock_annotations.h"
@@ -172,14 +174,18 @@ class L2capChannelManager final : public L2capChannelManagerInterface {
   void HandleAclDisconnectionComplete(uint16_t connection_handle)
       PW_LOCKS_EXCLUDED(links_mutex_, channels_mutex());
 
-  // Called when a l2cap channel connection is disconnected.
+  // Called when an L2CAP channel is disconnected via L2CAP signaling.
+  //
+  // Matching channels are deregistered immediately and closed (with client
+  // event delivery and destruction) when `DeliverPendingEvents()` (or ACL
+  // disconnection / reset) runs outside ACL and manager locks.
   void HandleDisconnectionComplete(
       const L2capStatusTracker::DisconnectParams& params)
       PW_LOCKS_EXCLUDED(channels_mutex());
 
-  // Deliver any pending connection events. Should not be called while holding
-  // channels_mutex_.
-  void DeliverPendingEvents() PW_LOCKS_EXCLUDED(channels_mutex());
+  // Deliver any pending connection events and finish deferred channel closes
+  // (which may block on active borrows and invoke callbacks).
+  void DeliverPendingEvents() PW_LOCKS_EXCLUDED(links_mutex_, channels_mutex());
 
   // Register a logical link with the L2CAP layer.
   //
@@ -271,6 +277,22 @@ class L2capChannelManager final : public L2capChannelManagerInterface {
   using L2capChannelIterator =
       internal::L2capChannelManagerImpl::L2capChannelIterator;
   using L2capChannelNode = internal::L2capChannelManagerImpl::L2capChannelNode;
+  using L2capChannelNodeSet =
+      IntrusiveMap<const L2capChannelNode*, L2capChannelNode>;
+
+  static L2capChannelNodeSet MakeChannelNodeSet() {
+    return L2capChannelNodeSet(
+        std::less<>(), [](const L2capChannelNode& node) { return &node; });
+  }
+
+  static void InsertNode(L2capChannelNodeSet& set,
+                         UniquePtr<L2capChannelNode>&& node);
+
+  UniquePtr<L2capChannelNode> TakeNode(L2capChannelNodeSet& set,
+                                       L2capChannelNode& node);
+
+  void CloseAndDestroyNodes(L2capChannelNodeSet& nodes)
+      PW_LOCKS_EXCLUDED(links_mutex_, channels_mutex());
 
   static constexpr internal::Mutex& channels_mutex()
       PW_LOCK_RETURNED(internal::L2capChannelManagerImpl::channels_mutex()) {
@@ -347,6 +369,11 @@ class L2capChannelManager final : public L2capChannelManagerInterface {
 
   // Secondary L2CAP channel lookup mapped by remote CID (non-owning).
   L2capChannelRefMap channels_by_remote_cid_ PW_GUARDED_BY(channels_mutex());
+
+  // Channels disconnected via L2CAP signaling whose Close() and destruction are
+  // deferred until DeliverPendingEvents() (outside ACL and manager locks).
+  L2capChannelNodeSet pending_close_channels_ PW_GUARDED_BY(channels_mutex()) =
+      MakeChannelNodeSet();
 
   Allocator& allocator_;
 

@@ -156,6 +156,14 @@ class L2capChannel final : public internal::TxEngine::Delegate {
   // otherwise (transitioning to or already in `State::kStopped`).
   bool Stop();
 
+  // Transitions `State::kRunning` to `State::kStopped` and clears the TX queue
+  // without acquiring `rx_mutex_`, so callers holding `channels_mutex_` can
+  // reject new writes and credit replenishments while `Close()` is deferred.
+  // Leaves `State::kNew` and `State::kClosed` unchanged. In async mode, closes
+  // `payload_handle_` while keeping `request_handle_` open so the deferred
+  // `Close()` still delivers its event.
+  void PrepareForDeferredClose() PW_LOCKS_EXCLUDED(impl_.mutex_);
+
   // Enter `State::kClosed` and disconnects the client. This has all the same
   // effects as stopping the channel and sends `event` unless the client has
   // disconnected. No-op if channel is already `State::kClosed`.

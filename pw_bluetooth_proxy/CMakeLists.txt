@@ -189,6 +189,7 @@ set(PW_BLUETOOTH_PROXY_PUBLIC_DEPS
   pw_containers.dynamic_queue
   pw_containers.flat_map
   pw_containers.inline_queue
+  pw_containers.intrusive_map
   pw_containers.vector
   pw_function
   pw_multibuf
