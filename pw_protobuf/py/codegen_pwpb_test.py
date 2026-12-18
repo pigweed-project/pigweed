@@ -13,11 +13,13 @@
 # the License.
 """Tests for pw_protobuf C++ header code generation."""
 
+from pathlib import Path
+import tempfile
 import unittest
 
-from google.protobuf import descriptor_pb2
+from google.protobuf import descriptor_pb2, text_format
 
-from pw_protobuf import codegen_pwpb
+from pw_protobuf import codegen_pwpb, options as pwpb_options
 
 
 class CodegenPwpbTest(unittest.TestCase):
@@ -94,6 +96,75 @@ class CodegenPwpbTest(unittest.TestCase):
         self.assertIn('WriteRepeatedSfixed64', content)
         self.assertNotIn('WritePackedSfixed4', content)
         self.assertNotIn('WriteRepeatedSfixed4', content)
+
+
+class OptionsTest(unittest.TestCase):
+    """Tests options file parsing for .pwpb_options and .options files."""
+
+    @staticmethod
+    def _load_file(filename: str, content: str) -> pwpb_options.ParsedOptions:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / filename
+            path.write_text(content, encoding='utf-8')
+            parsed: pwpb_options.ParsedOptions = []
+            pwpb_options.load_options_from(parsed, path)
+            return parsed
+
+    def test_multiline_comment_stripped(self) -> None:
+        parsed = self._load_file(
+            'test.pwpb_options',
+            '/*\n'
+            ' * Commented out option:\n'
+            'pkg.Msg.ignored max_size:99\n'
+            ' */\n'
+            'pkg.Msg.kept /* inline */ max_size:32\n',
+        )
+        self.assertEqual(
+            pwpb_options.match_options('pkg.Msg.ignored', parsed).max_size, 0
+        )
+        self.assertEqual(
+            pwpb_options.match_options('pkg.Msg.kept', parsed).max_size, 32
+        )
+
+    def test_pwpb_options_unknown_field_raises(self) -> None:
+        with self.assertRaises(text_format.ParseError):
+            self._load_file('test.pwpb_options', 'pkg.Msg.field max_siz:32\n')
+
+    def test_pwpb_options_invalid_value_raises(self) -> None:
+        with self.assertRaises(text_format.ParseError):
+            self._load_file(
+                'test.pwpb_options', 'pkg.Msg.field max_size:invalid\n'
+            )
+
+    def test_pwpb_options_single_token_line_raises(self) -> None:
+        with self.assertRaises(text_format.ParseError):
+            self._load_file('test.pwpb_options', 'pkg.Msg.field:max_size:32\n')
+
+    def test_legacy_options_mixed_nanopb_and_pwpb_line(self) -> None:
+        parsed = self._load_file(
+            'test.options',
+            'pkg.Msg.a max_size:32 type:FT_STATIC\n'
+            'pkg.Msg.b type:FT_INLINE max_size:64\n'
+            'pkg.Msg.c type:FT_CALLBACK\n',
+        )
+        self.assertEqual(
+            pwpb_options.match_options('pkg.Msg.a', parsed).max_size, 32
+        )
+        self.assertEqual(
+            pwpb_options.match_options('pkg.Msg.b', parsed).max_size, 64
+        )
+        self.assertEqual(
+            pwpb_options.match_options('pkg.Msg.c', parsed).max_size, 0
+        )
+
+    def test_legacy_options_ignores_unparseable_lines(self) -> None:
+        parsed = self._load_file(
+            'test.options',
+            'syntax = "proto3";\npkg.Msg.only_path\npkg.Msg.a max_size:16\n',
+        )
+        self.assertEqual(
+            pwpb_options.match_options('pkg.Msg.a', parsed).max_size, 16
+        )
 
 
 if __name__ == '__main__':

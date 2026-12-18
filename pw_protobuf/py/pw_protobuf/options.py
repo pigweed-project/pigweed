@@ -22,7 +22,9 @@ from google.protobuf import text_format
 from pw_protobuf_codegen_protos.codegen_options_pb2 import CodegenOptions
 from pw_protobuf_protos.field_options_pb2 import FieldOptions
 
-_MULTI_LINE_COMMENT_RE = re.compile(r'/\*.*?\*/', flags=re.MULTILINE)
+_MULTI_LINE_COMMENT_RE = re.compile(
+    r'/\*.*?\*/', flags=re.MULTILINE | re.DOTALL
+)
 _SINGLE_LINE_COMMENT_RE = re.compile(r'//.*?$', flags=re.MULTILINE)
 _SHELL_STYLE_COMMENT_RE = re.compile(r'#.*?$', flags=re.MULTILINE)
 
@@ -32,6 +34,7 @@ ParsedOptions = list[tuple[str, CodegenOptions]]
 
 def load_options_from(options: ParsedOptions, options_file_name: Path):
     """Loads a single options file for the given .proto"""
+    is_pwpb_options = options_file_name.suffix == '.pwpb_options'
     with open(options_file_name) as options_file:
         # Read the options file and strip all styles of comments before parsing.
         options_data = options_file.read()
@@ -41,16 +44,33 @@ def load_options_from(options: ParsedOptions, options_file_name: Path):
 
         for line in options_data.split('\n'):
             parts = line.strip().split(None, 1)
+            if not parts:
+                continue
             if len(parts) < 2:
+                if is_pwpb_options:
+                    raise text_format.ParseError(
+                        f'{options_file_name}: invalid options line: '
+                        f'{line.strip()!r}'
+                    )
                 continue
 
             # Parse as a name glob followed by a protobuf text format.
-            try:
-                opts = CodegenOptions()
-                text_format.Merge(parts[1], opts)
-                options.append((parts[0], opts))
-            except:  # pylint: disable=bare-except
-                continue
+            opts = CodegenOptions()
+            if is_pwpb_options:
+                try:
+                    text_format.Merge(parts[1], opts)
+                except text_format.ParseError as exc:
+                    raise text_format.ParseError(
+                        f'{options_file_name}: {exc}'
+                    ) from exc
+            else:
+                # Legacy shared .options files may contain Nanopb-specific
+                # fields alongside pwpb options on the same line.
+                try:
+                    text_format.Merge(parts[1], opts, allow_unknown_field=True)
+                except text_format.ParseError:
+                    continue
+            options.append((parts[0], opts))
 
 
 def _load_options_with_suffix(
