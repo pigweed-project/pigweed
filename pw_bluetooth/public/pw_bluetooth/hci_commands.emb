@@ -197,6 +197,34 @@ bits LEInitiatingPHYBits:
   2 [+1]  Flag  le_coded
 
 
+bits LEAllPHYBits:
+  -- Bitfield for All_PHYs in LE Set Default PHY and LE Set PHY commands
+  -- (Core Spec v7.0, Vol 4, Part E, Sections 7.8.48 and 7.8.49).
+  0 [+1]  Flag  no_tx_preference
+    -- The Host has no preference among the transmitter PHYs supported by the Controller.
+
+  1 [+1]  Flag  no_rx_preference
+    -- The Host has no preference among the receiver PHYs supported by the Controller.
+
+
+bits LEPHYBits:
+  -- Bitfield for TX_PHYs and RX_PHYs in LE Set Default PHY and LE Set PHY
+  -- commands (Core Spec v7.0, Vol 4, Part E, Sections 7.8.48 and 7.8.49).
+  0 [+1]  Flag  le_1m
+  1 [+1]  Flag  le_2m
+  2 [+1]  Flag  le_coded
+  4 [+1]  Flag  le_hdt
+
+
+enum LEDataLengthPHYs:
+  -- PHYS parameter of the LE data length commands, selecting the PHYs that
+  -- the data length parameters apply to (Core Spec v7.0, Vol 4, Part E,
+  -- Sections 7.8.33 and 7.8.34).
+  [maximum_bits: 8]
+  ALL_GFSK_PHYS = 0x00
+  LE_HDT_PHY    = 0x01
+
+
 enum LEPrivacyMode:
   -- Possible values for the |privacy_mode| parameter in an LE Set Privacy Mode
   -- command
@@ -2229,9 +2257,12 @@ struct LECreateConnectionCancelCommand:
   let hdr_size = hci.CommandHeader.$size_in_bytes
   0 [+hdr_size]  hci.CommandHeader  header
 
-# 7.8.14 LE Read Filter Accept List Size command
-# HCI_LE_Read_Filter_Accept_List_Size
-# TODO: b/265052417 - Definition needs to be added
+
+struct LEReadFilterAcceptListSizeCommand:
+  -- 7.8.14 LE Read Filter Accept List Size command (v4.0) (LE)
+  -- HCI_LE_Read_Filter_Accept_List_Size
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header
 
 
 struct LEClearFilterAcceptListCommand:
@@ -2443,19 +2474,90 @@ struct LERemoteConnectionParameterRequestNegativeReplyCommand:
   $next [+1]         hci.StatusCode     reason
     -- Reason that the connection parameter request was rejected.
 
-# 7.8.33 LE Set Data Length command
-# HCI_LE_Set_Data_Length
-# TODO: b/265052417 - Definition needs to be added
+
+struct LESetDataLengthCommandV1:
+  -- 7.8.33 LE Set Data Length [v1] command (v4.2) (LE)
+  -- HCI_LE_Set_Data_Length [v1]
+
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+
+  0     [+hdr_size]  hci.CommandHeader  header
+
+  $next [+2]         UInt               connection_handle
+    -- Connection_Handle (only the lower 12 bits are meaningful).
+    -- Range: 0x0000 to 0x0EFF
+    [requires: 0x0000 <= this <= 0x0EFF]
+
+  $next [+2]         UInt               tx_octets
+    -- Preferred maximum number of payload octets.
+    -- Range: 0x001B to 0x1FEF (GFSK PHYs: 0x001B to 0x00FB)
+    [requires: 0x001B <= this <= 0x1FEF]
+
+  $next [+2]         UInt               tx_time
+    -- Preferred maximum packet transmission time in microseconds.
+    -- Range: 0x0109 to 0x4290 (GFSK PHYs: 0x0148 to 0x4290)
+    [requires: 0x0109 <= this <= 0x4290]
 
 
-# 7.8.34 LE Read Suggested Default Data Length command
-# HCI_LE_Read_Suggested_Default_Data_Length
-# TODO: b/265052417 - Definition needs to be added
+struct LESetDataLengthCommandV2:
+  -- 7.8.33 LE Set Data Length [v2] command (v7.0) (LE)
+  -- HCI_LE_Set_Data_Length [v2]
+
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+
+  0     [+hdr_size]  hci.CommandHeader  header
+
+  $next [+2]         UInt               connection_handle
+    -- Connection_Handle (only the lower 12 bits are meaningful).
+    -- Range: 0x0000 to 0x0EFF
+    [requires: 0x0000 <= this <= 0x0EFF]
+
+  $next [+2]         UInt               tx_octets
+    -- Preferred maximum number of payload octets.
+    -- Range: 0x001B to 0x1FEF (GFSK PHYs: 0x001B to 0x00FB)
+    [requires: 0x001B <= this <= 0x1FEF]
+
+  $next [+2]         UInt               tx_time
+    -- Preferred maximum packet transmission time in microseconds.
+    -- Range: 0x0109 to 0x4290 (GFSK PHYs: 0x0148 to 0x4290)
+    [requires: 0x0109 <= this <= 0x4290]
+
+  $next [+1]         LEDataLengthPHYs   phys
+    -- PHYs that `tx_octets` and `tx_time` apply to.
 
 
-# 7.8.35 LE Write Suggested Default Data Length command
-# HCI_LE_Write_Suggested_Default_Data_Length
-# TODO: b/265052417 - Definition needs to be added
+struct LEReadSuggestedDefaultDataLengthCommandV1:
+  -- 7.8.34 LE Read Suggested Default Data Length [v1] command (v4.2) (LE)
+  -- HCI_LE_Read_Suggested_Default_Data_Length [v1]
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header
+
+
+struct LEReadSuggestedDefaultDataLengthCommandV2:
+  -- 7.8.34 LE Read Suggested Default Data Length [v2] command (v7.0) (LE)
+  -- HCI_LE_Read_Suggested_Default_Data_Length [v2]
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0     [+hdr_size]  hci.CommandHeader  header
+  $next [+1]         LEDataLengthPHYs   phys
+    -- PHYs to read the suggested default data length for.
+
+
+struct LEWriteSuggestedDefaultDataLengthCommandV1:
+  -- 7.8.35 LE Write Suggested Default Data Length [v1] command (v4.2) (LE)
+  -- HCI_LE_Write_Suggested_Default_Data_Length [v1]
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0     [+hdr_size]  hci.CommandHeader  header
+  $next [+2]         UInt               suggested_max_tx_octets
+    -- Host's suggested maximum number of payload octets.
+    -- Range: 0x001B to 0x1FEF (GFSK PHYs: 0x001B to 0x00FB)
+    [requires: 0x001B <= this <= 0x1FEF]
+
+  $next [+2]         UInt               suggested_max_tx_time
+    -- Host's suggested maximum packet transmission time in microseconds.
+    -- Range: 0x0109 to 0x4290 (GFSK PHYs: 0x0148 to 0x4290)
+    [requires: 0x0109 <= this <= 0x4290]
+
+# TODO: b/265052417 - LE Write Suggested Default Data Length [v2] definition needs to be added
 
 
 # 7.8.36 LE Read Local P-256 Public Key command
@@ -2484,10 +2586,12 @@ struct LEClearResolvingListCommand:
   let hdr_size = hci.CommandHeader.$size_in_bytes
   0 [+hdr_size]  hci.CommandHeader  header
 
-# 7.8.41 LE Read Resolving List Size command
-# HCI_LE_Read_Resolving_List_Size
-# TODO: b/265052417 - Definition needs to be added
 
+struct LEReadResolvingListSizeCommand:
+  -- 7.8.41 LE Read Resolving List Size command (v4.2) (LE)
+  -- HCI_LE_Read_Resolving_List_Size
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header
 
 # 7.8.42 LE Read Peer Resolvable Address command
 # HCI_LE_Read_Peer_Resolvable_Address
@@ -2506,14 +2610,29 @@ struct LESetAddressResolutionEnableCommand:
   0     [+hdr_size]  hci.CommandHeader       header
   $next [+1]         hci.GenericEnableParam  address_resolution_enable
 
-# 7.8.45 LE Set Resolvable Private Address Timeout command
-# HCI_LE_Set_Resolvable_Private_Address_Timeout
-# TODO: b/265052417 - Definition needs to be added
+
+struct LESetResolvablePrivateAddressTimeoutCommandV1:
+  -- 7.8.45 LE Set Resolvable Private Address Timeout [v1] command (v4.2) (LE)
+  -- HCI_LE_Set_Resolvable_Private_Address_Timeout [v1]
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0     [+hdr_size]  hci.CommandHeader  header
+  $next [+2]         UInt               rpa_timeout
+    -- Length of time in seconds before the Controller uses a new RPA.
+    -- Range: 0x0001 to 0x0E10 (1 s to 1 hour). Default: 0x0384 (15 minutes)
+    -- when [v2] is unsupported, or a random value in 8 to 15 minutes when
+    -- [v2] is supported (Core Spec v7.0, Vol 4, Part E, Section 7.8.45).
+    [requires: 0x0001 <= this <= 0x0E10]
+
+# TODO: b/265052417 - LE Set Resolvable Private Address Timeout [v2] definition needs to be added
 
 
-# 7.8.46 LE Read Maximum Data Length command
-# HCI_LE_Read_Maximum_Data_Length
-# TODO: b/265052417 - Definition needs to be added
+struct LEReadMaximumDataLengthCommandV1:
+  -- 7.8.46 LE Read Maximum Data Length [v1] command (v4.2) (LE)
+  -- HCI_LE_Read_Maximum_Data_Length [v1]
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header
+
+# TODO: b/265052417 - LE Read Maximum Data Length [v2] definition needs to be added
 
 
 # 7.8.47 LE Read PHY command
@@ -2521,10 +2640,23 @@ struct LESetAddressResolutionEnableCommand:
 # TODO: b/265052417 - Definition needs to be added
 
 
-# 7.8.48 LE Set Default PHY command
-# HCI_LE_Set_Default_PHY
-# TODO: b/265052417 - Definition needs to be added
+struct LESetDefaultPHYCommand:
+  -- 7.8.48 LE Set Default PHY command (v5.0) (LE)
+  -- HCI_LE_Set_Default_PHY
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0     [+hdr_size]                      hci.CommandHeader  header
+  $next [+1]  bits:
+    0     [+LEAllPHYBits.$size_in_bits]  LEAllPHYBits       all_phys
 
+  $next [+1]  bits:
+    0     [+LEPHYBits.$size_in_bits]     LEPHYBits          tx_phys
+      -- Ignored when `all_phys.no_tx_preference` is true; otherwise at least
+      -- one bit shall be set (Core Spec v7.0, Vol 4, Part E, Section 7.8.48).
+
+  $next [+1]  bits:
+    0     [+LEPHYBits.$size_in_bits]     LEPHYBits          rx_phys
+      -- Ignored when `all_phys.no_rx_preference` is true; otherwise at least
+      -- one bit shall be set (Core Spec v7.0, Vol 4, Part E, Section 7.8.48).
 
 # 7.8.49 LE Set PHY command
 # HCI_LE_Set_PHY
@@ -2957,6 +3089,13 @@ struct LEClearPeriodicAdvertiserListCommand:
   0 [+hdr_size]  hci.CommandHeader  header
 
 
+struct LEReadPeriodicAdvertiserListSizeCommand:
+  -- 7.8.73 LE Read Periodic Advertiser List Size command (v5.0) (LE)
+  -- HCI_LE_Read_Periodic_Advertiser_List_Size
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header
+
+
 struct LEPeriodicAdvertisingSyncTransferCommand:
   -- 7.8.89 LE Periodic Advertising Sync Transfer command (v5.1) (LE)
   -- HCI_LE_Periodic_Advertising_Sync_Transfer
@@ -3279,3 +3418,49 @@ struct LESetHostFeatureCommand:
 
   $next [+1]         hci.GenericEnableParam  bit_value
     -- Indicates if Host feature is enabled or disabled
+
+
+struct LESetDefaultSubrateCommand:
+  -- 7.8.123 LE Set Default Subrate command (v5.3) (LE)
+  -- HCI_LE_Set_Default_Subrate
+
+  [requires: subrate_max >= subrate_min && continuation_number < subrate_max && subrate_max*(max_latency+1) <= 500]
+
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+
+  0     [+hdr_size]  hci.CommandHeader  header
+
+  $next [+2]         UInt               subrate_min
+    -- Minimum subrate factor allowed in requests by a Peripheral.
+    -- Range: 0x0001 to 0x01F4
+    [requires: 0x0001 <= this <= 0x01F4]
+
+  $next [+2]         UInt               subrate_max
+    -- Maximum subrate factor allowed in requests by a Peripheral.
+    -- Range: 0x0001 to 0x01F4
+    [requires: 0x0001 <= this <= 0x01F4]
+
+  $next [+2]         UInt               max_latency
+    -- Maximum Peripheral latency, in units of subrated connection intervals,
+    -- allowed in requests by a Peripheral.
+    -- Range: 0x0000 to 0x01F3
+    [requires: 0x0000 <= this <= 0x01F3]
+
+  $next [+2]         UInt               continuation_number
+    -- Minimum number of underlying connection events to remain active after a
+    -- packet containing a Link Layer PDU with a non-zero Length field is sent
+    -- or received, allowed in requests by a Peripheral.
+    -- Range: 0x0000 to 0x01F3
+    [requires: 0x0000 <= this <= 0x01F3]
+
+  $next [+2]         UInt               supervision_timeout
+    -- Maximum supervision timeout allowed in requests by a Peripheral.
+    -- Time = N * 10 ms (Range: 100 ms to 32 s)
+    [requires: 0x000A <= this <= 0x0C80]
+
+
+struct LEReadAllLocalSupportedFeaturesCommand:
+  -- 7.8.128 LE Read All Local Supported Features command (v6.0) (LE)
+  -- HCI_LE_Read_All_Local_Supported_Features
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header

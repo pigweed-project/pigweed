@@ -1446,6 +1446,18 @@ struct LEReadAdvertisingChannelTxPowerCommandCompleteEvent:
     [requires: this <= 20]
 
 
+struct LEReadFilterAcceptListSizeCommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.14 LE Read Filter Accept List Size command)
+  [requires: status != hci.StatusCode.SUCCESS || filter_accept_list_size >= 0x01]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+1]         UInt                      filter_accept_list_size
+    -- Total number of Filter Accept List entries that can be stored in the Controller.
+    -- Range: 0x01 to 0xFF
+
+
 struct LERandCommandCompleteEvent:
   -- 7.7.14 Command Complete event (7.8.23 LE Rand command)
   let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
@@ -1454,6 +1466,21 @@ struct LERandCommandCompleteEvent:
   hdr_size   [+1]         hci.StatusCode            status
   hdr_size+1 [+8]         UInt                      random_number_uint
   hdr_size+1 [+8]         UInt:8[8]                 random_number_bytes
+
+
+struct LELongTermKeyRequestNegativeReplyCommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.26 LE Long Term Key Request Negative Reply command)
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1, on error the controller
+  -- echoes the command's connection_handle, so only enforce the range when
+  -- status == SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || connection_handle <= 0x0EFF]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+2]         UInt                      connection_handle
+    -- Connection handle. Only the lower 12 bits are meaningful.
+    -- Range: 0x0000 to 0x0EFF
 
 
 struct LEReadSupportedStatesCommandCompleteEvent:
@@ -1480,6 +1507,104 @@ struct LERemoteConnectionParameterRequestNegativeReplyCommandCompleteEvent:
   $next [+1]         hci.StatusCode            status
   $next [+2]         UInt                      connection_handle
     [requires: 0x0000 <= this <= 0x0EFF]
+
+
+struct LESetDataLengthV1CommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.33 LE Set Data Length [v1] command)
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1, on error the controller
+  -- echoes the command's connection_handle, so only enforce the range when
+  -- status == SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || connection_handle <= 0x0EFF]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+2]         UInt                      connection_handle
+    -- Connection handle. Only the lower 12 bits are meaningful.
+    -- Range: 0x0000 to 0x0EFF
+
+
+struct LESetDataLengthV2CommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.33 LE Set Data Length [v2] command)
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1, on error the controller
+  -- echoes the command's connection_handle, so only enforce the range when
+  -- status == SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || connection_handle <= 0x0EFF]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+2]         UInt                      connection_handle
+    -- Connection handle. Only the lower 12 bits are meaningful.
+    -- Range: 0x0000 to 0x0EFF
+
+
+struct LEReadSuggestedDefaultDataLengthV1CommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.34 LE Read Suggested Default Data Length [v1] command)
+  [requires: status != hci.StatusCode.SUCCESS || (0x001B <= suggested_max_tx_octets <= 0x1FEF && 0x0109 <= suggested_max_tx_time <= 0x4290)]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+2]         UInt                      suggested_max_tx_octets
+    -- Host's suggested maximum number of payload octets.
+    -- Range: 0x001B to 0x1FEF (GFSK PHYs: 0x001B to 0x00FB)
+
+  $next [+2]         UInt                      suggested_max_tx_time
+    -- Host's suggested maximum packet transmission time in microseconds.
+    -- Range: 0x0109 to 0x4290 (GFSK PHYs: 0x0148 to 0x4290)
+
+
+struct LEReadSuggestedDefaultDataLengthV2CommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.34 LE Read Suggested Default Data Length [v2] command)
+  [requires: status != hci.StatusCode.SUCCESS || (0x001B <= suggested_max_tx_octets <= 0x1FEF && 0x0109 <= suggested_max_tx_time <= 0x4290)]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+2]         UInt                      suggested_max_tx_octets
+    -- Host's suggested maximum number of payload octets for the PHYs given in
+    -- the command.
+    -- Range: 0x001B to 0x1FEF
+
+  $next [+2]         UInt                      suggested_max_tx_time
+    -- Host's suggested maximum packet transmission time in microseconds for
+    -- the PHYs given in the command.
+    -- Range: 0x0109 to 0x4290
+
+
+struct LEReadResolvingListSizeCommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.41 LE Read Resolving List Size command)
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+1]         UInt                      resolving_list_size
+    -- Total number of resolving list entries that can be stored in the Controller.
+
+
+struct LEReadMaximumDataLengthV1CommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.46 LE Read Maximum Data Length [v1] command)
+  [requires: status != hci.StatusCode.SUCCESS || (0x001B <= supported_max_tx_octets <= 0x1FEF && 0x0109 <= supported_max_tx_time <= 0x4290 && 0x001B <= supported_max_rx_octets <= 0x1FEF && 0x0109 <= supported_max_rx_time <= 0x4290)]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+2]         UInt                      supported_max_tx_octets
+    -- Maximum number of payload octets supported for TX.
+    -- Range: 0x001B to 0x1FEF (GFSK PHYs: 0x001B to 0x00FB)
+
+  $next [+2]         UInt                      supported_max_tx_time
+    -- Maximum packet TX time supported, in microseconds.
+    -- Range: 0x0109 to 0x4290 (GFSK PHYs: 0x0148 to 0x4290)
+
+  $next [+2]         UInt                      supported_max_rx_octets
+    -- Maximum number of payload octets supported for RX.
+    -- Range: 0x001B to 0x1FEF (GFSK PHYs: 0x001B to 0x00FB)
+
+  $next [+2]         UInt                      supported_max_rx_time
+    -- Maximum packet RX time supported, in microseconds.
+    -- Range: 0x0109 to 0x4290 (GFSK PHYs: 0x0148 to 0x4290)
 
 
 struct LESetExtendedAdvertisingParametersCommandCompleteEvent:
@@ -1515,6 +1640,18 @@ struct LEReadNumberOfSupportedAdvertisingSetsCommandCompleteEvent:
   $next [+1]         hci.StatusCode            status
   $next [+1]         UInt                      num_supported_advertising_sets
     [requires: 1 <= this <= 0xF0]
+
+
+struct LEReadPeriodicAdvertiserListSizeCommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.73 LE Read Periodic Advertiser List Size command)
+  [requires: status != hci.StatusCode.SUCCESS || periodic_advertiser_list_size >= 0x01]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+1]         UInt                      periodic_advertiser_list_size
+    -- Total number of Periodic Advertiser List entries that can be stored in the Controller.
+    -- Range: 0x01 to 0xFF
 
 
 struct LESetCIGParametersCommandCompleteEvent:
@@ -1565,6 +1702,21 @@ struct LESetupISODataPathCommandCompleteEvent:
   $next [+2]         UInt                      connection_handle
     -- Connection handle of the CIS or BIS. Only the lower 12-bits are meaningful.
     -- Range: 0x0000 to 0x0EFF
+
+
+struct LEReadAllLocalSupportedFeaturesCommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.8.128 LE Read All Local Supported Features command)
+  [requires: status != hci.StatusCode.SUCCESS || max_page <= 0x0A]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+1]         UInt                      max_page
+    -- Highest-numbered page of supported LE features with at least one bit set to 1.
+    -- Range: 0x00 to 0x0A
+
+  $next [+248]       UInt:8[248]               le_features
+    -- Bit mask list of supported LE features (Core Spec v7.0, Vol 6, Part B, Section 4.6).
 
 
 struct CommandStatusEvent:

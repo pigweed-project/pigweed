@@ -1010,14 +1010,16 @@ TEST(EmbossTest, LEConnectionCompleteErrorAllowsUnusedFields) {
       emboss::LEEnhancedConnectionCompleteSubeventV2Writer>();
 }
 
-// Verifies a Command Complete event whose zero-initialized return parameters
-// are valid on `SUCCESS` fails `Ok()` once `set_invalid` writes out-of-range
-// parameters, and passes `Ok()` again when the status is an error.
-template <typename WriterT, typename SetInvalidFn>
-void VerifyCommandCompleteErrorAllowsOutOfRange(SetInvalidFn set_invalid) {
+// Verifies a Command Complete event passes `Ok()` on `SUCCESS` once `set_valid`
+// writes in-range return parameters, fails `Ok()` once `set_invalid` writes
+// out-of-range parameters, and passes `Ok()` again when the status is an error.
+template <typename WriterT, typename SetValidFn, typename SetInvalidFn>
+void VerifyCommandCompleteErrorAllowsOutOfRange(SetValidFn set_valid,
+                                                SetInvalidFn set_invalid) {
   std::array<uint8_t, WriterT::SizeInBytes()> buf{};
   WriterT writer(buf.data(), buf.size());
   writer.status().Write(emboss::StatusCode::SUCCESS);
+  set_valid(writer);
   EXPECT_TRUE(writer.Ok());
 
   set_invalid(writer);
@@ -1025,6 +1027,14 @@ void VerifyCommandCompleteErrorAllowsOutOfRange(SetInvalidFn set_invalid) {
 
   writer.status().Write(emboss::StatusCode::UNSPECIFIED_ERROR);
   EXPECT_TRUE(writer.Ok());
+}
+
+// Same as above, for Command Complete events whose zero-initialized return
+// parameters are already valid on `SUCCESS`, so no `set_valid` step is needed.
+template <typename WriterT, typename SetInvalidFn>
+void VerifyCommandCompleteErrorAllowsOutOfRange(SetInvalidFn set_invalid) {
+  VerifyCommandCompleteErrorAllowsOutOfRange<WriterT>([](auto&) {},
+                                                      set_invalid);
 }
 
 // Verifies BR/EDR Command Complete events enforce return-parameter ranges on
@@ -1160,6 +1170,141 @@ TEST(EmbossTest, ReadLocalSupportedCodecsV2CommandCompleteEvent) {
   EXPECT_FALSE(vendor.transport().br_edr_acl().Read());
   EXPECT_TRUE(vendor.transport().le_cis().Read());
   EXPECT_FALSE(vendor.transport().le_bis().Read());
+}
+
+// Verifies the `LESetDefaultPHYCommand` All_PHYs, TX_PHYs, and RX_PHYs bits
+// are written to the three octets after the command header.
+TEST(EmbossTest, LESetDefaultPHYCommandBitLayout) {
+  std::array<uint8_t, emboss::LESetDefaultPHYCommandView::SizeInBytes()> buf{};
+  auto writer = emboss::MakeLESetDefaultPHYCommandView(&buf);
+  writer.all_phys().no_rx_preference().Write(true);
+  writer.tx_phys().le_1m().Write(true);
+  writer.tx_phys().le_2m().Write(true);
+  writer.tx_phys().le_hdt().Write(true);
+  writer.rx_phys().le_coded().Write(true);
+  ASSERT_TRUE(writer.Ok());
+
+  // Header is left zeroed; only the parameters are checked.
+  constexpr std::array<uint8_t, 6> kExpected{
+      0x00, 0x00, 0x00, 0x02, 0x13, 0x04};
+  EXPECT_EQ(buf, kExpected);
+}
+
+// Verifies `LESetDataLengthCommandV2` places the PHYS octet after the v1
+// parameters.
+TEST(EmbossTest, LESetDataLengthCommandV2Layout) {
+  std::array<uint8_t, emboss::LESetDataLengthCommandV2View::SizeInBytes()>
+      buf{};
+  auto writer = emboss::MakeLESetDataLengthCommandV2View(&buf);
+  writer.connection_handle().Write(0x0123);
+  writer.tx_octets().Write(0x00FB);
+  writer.tx_time().Write(0x0848);
+  writer.phys().Write(emboss::LEDataLengthPHYs::LE_HDT_PHY);
+  ASSERT_TRUE(writer.Ok());
+
+  // Header is left zeroed; only the parameters are checked.
+  constexpr std::array<uint8_t, 10> kExpected{
+      0x00, 0x00, 0x00, 0x23, 0x01, 0xFB, 0x00, 0x48, 0x08, 0x01};
+  EXPECT_EQ(buf, kExpected);
+}
+
+// Writes `LESetDefaultSubrateCommand` parameters that satisfy every
+// cross-parameter constraint into `writer`.
+template <typename WriterT>
+void WriteValidLESetDefaultSubrate(WriterT& writer) {
+  writer.subrate_min().Write(2);
+  writer.subrate_max().Write(4);
+  writer.max_latency().Write(5);
+  writer.continuation_number().Write(1);
+  writer.supervision_timeout().Write(0x00C8);
+}
+
+// Verifies `LESetDefaultSubrateCommand` requires `subrate_max` to be at least
+// `subrate_min`.
+TEST(EmbossTest, LESetDefaultSubrateCommandRequiresMaxAtLeastMin) {
+  std::array<uint8_t, emboss::LESetDefaultSubrateCommandView::SizeInBytes()>
+      buf{};
+  auto writer = emboss::MakeLESetDefaultSubrateCommandView(&buf);
+  WriteValidLESetDefaultSubrate(writer);
+  writer.subrate_min().Write(4);
+  EXPECT_TRUE(writer.Ok());
+  writer.subrate_min().Write(5);
+  EXPECT_FALSE(writer.Ok());
+}
+
+// Verifies `LESetDefaultSubrateCommand` requires `continuation_number` to be
+// less than `subrate_max`.
+TEST(EmbossTest, LESetDefaultSubrateCommandRequiresContinuationBelowMax) {
+  std::array<uint8_t, emboss::LESetDefaultSubrateCommandView::SizeInBytes()>
+      buf{};
+  auto writer = emboss::MakeLESetDefaultSubrateCommandView(&buf);
+  WriteValidLESetDefaultSubrate(writer);
+  writer.continuation_number().Write(3);
+  EXPECT_TRUE(writer.Ok());
+  writer.continuation_number().Write(4);
+  EXPECT_FALSE(writer.Ok());
+}
+
+// Verifies `LESetDefaultSubrateCommand` requires
+// `subrate_max * (max_latency + 1)` to be at most 500.
+TEST(EmbossTest, LESetDefaultSubrateCommandRequiresLatencyBudget) {
+  std::array<uint8_t, emboss::LESetDefaultSubrateCommandView::SizeInBytes()>
+      buf{};
+  auto writer = emboss::MakeLESetDefaultSubrateCommandView(&buf);
+  WriteValidLESetDefaultSubrate(writer);
+  writer.subrate_max().Write(3);
+  writer.max_latency().Write(165);  // 3 * 166 == 498
+  EXPECT_TRUE(writer.Ok());
+  writer.max_latency().Write(166);  // 3 * 167 == 501
+  EXPECT_FALSE(writer.Ok());
+}
+
+// Verifies LE Command Complete events enforce return-parameter ranges on
+// `SUCCESS` while still passing `Ok()` on error status.
+TEST(EmbossTest, LECommandCompleteErrorAllowsOutOfRangeFields) {
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::LEReadFilterAcceptListSizeCommandCompleteEventWriter>(
+      [](auto& w) { w.filter_accept_list_size().Write(1); },
+      [](auto& w) { w.filter_accept_list_size().Write(0); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::LELongTermKeyRequestNegativeReplyCommandCompleteEventWriter>(
+      [](auto& w) { w.connection_handle().Write(0x0F00); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::LESetDataLengthV1CommandCompleteEventWriter>(
+      [](auto& w) { w.connection_handle().Write(0x0F00); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::LESetDataLengthV2CommandCompleteEventWriter>(
+      [](auto& w) { w.connection_handle().Write(0x0F00); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::LEReadSuggestedDefaultDataLengthV1CommandCompleteEventWriter>(
+      [](auto& w) {
+        w.suggested_max_tx_octets().Write(0x001B);
+        w.suggested_max_tx_time().Write(0x0109);
+      },
+      [](auto& w) { w.suggested_max_tx_octets().Write(0); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::LEReadSuggestedDefaultDataLengthV2CommandCompleteEventWriter>(
+      [](auto& w) {
+        w.suggested_max_tx_octets().Write(0x001B);
+        w.suggested_max_tx_time().Write(0x0109);
+      },
+      [](auto& w) { w.suggested_max_tx_octets().Write(0); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::LEReadMaximumDataLengthV1CommandCompleteEventWriter>(
+      [](auto& w) {
+        w.supported_max_tx_octets().Write(0x001B);
+        w.supported_max_tx_time().Write(0x0109);
+        w.supported_max_rx_octets().Write(0x001B);
+        w.supported_max_rx_time().Write(0x0109);
+      },
+      [](auto& w) { w.supported_max_tx_octets().Write(0); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::LEReadPeriodicAdvertiserListSizeCommandCompleteEventWriter>(
+      [](auto& w) { w.periodic_advertiser_list_size().Write(1); },
+      [](auto& w) { w.periodic_advertiser_list_size().Write(0); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::LEReadAllLocalSupportedFeaturesCommandCompleteEventWriter>(
+      [](auto& w) { w.max_page().Write(0x0B); });
 }
 
 }  // namespace

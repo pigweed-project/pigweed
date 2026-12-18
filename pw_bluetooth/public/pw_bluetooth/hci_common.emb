@@ -492,8 +492,17 @@ enum OpCode:
   LE_CREATE_CONNECTION_CANCEL                                  = 0x200E
     -- LE Create Connection Cancel Command (v4.0) (LE)
 
+  LE_READ_FILTER_ACCEPT_LIST_SIZE                              = 0x200F
+    -- LE Read Filter Accept List Size Command (v4.0) (LE)
+
   LE_CLEAR_FILTER_ACCEPT_LIST                                  = 0x2010
     -- LE Clear Filter Accept List Command (v4.0) (LE)
+
+  LE_ADD_DEVICE_TO_FILTER_ACCEPT_LIST                          = 0x2011
+    -- LE Add Device To Filter Accept List Command (v4.0) (LE)
+
+  LE_REMOVE_DEVICE_FROM_FILTER_ACCEPT_LIST                     = 0x2012
+    -- LE Remove Device From Filter Accept List Command (v4.0) (LE)
 
   LE_CONNECTION_UPDATE                                         = 0x2013
     -- LE Connection Update Command (v4.0) (LE)
@@ -516,6 +525,9 @@ enum OpCode:
   LE_LONG_TERM_KEY_REQUEST_REPLY                               = 0x201A
     -- LE Long Term Key Request Reply Command (v4.0) (LE)
 
+  LE_LONG_TERM_KEY_REQUEST_NEGATIVE_REPLY                      = 0x201B
+    -- LE Long Term Key Request Negative Reply Command (v4.0) (LE)
+
   LE_READ_SUPPORTED_STATES                                     = 0x201C
     -- LE Read Supported States Command (v4.0) (LE)
 
@@ -537,6 +549,12 @@ enum OpCode:
   LE_SET_DATA_LENGTH                                           = 0x2022
     -- LE Set Data Length Command (v4.2) (LE)
 
+  LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_V1                     = 0x2023
+    -- LE Read Suggested Default Data Length [v1] Command (v4.2) (LE)
+
+  LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_V1                    = 0x2024
+    -- LE Write Suggested Default Data Length [v1] Command (v4.2) (LE)
+
   LE_READ_LOCAL_P256_PUBLIC_KEY                                = 0x2025
     -- LE Read Local P-256 Public Key Command (v4.2) (LE)
 
@@ -548,6 +566,9 @@ enum OpCode:
 
   LE_READ_RESOLVING_LIST_SIZE                                  = 0x202A
     -- LE Read Resolving List Size Command (v4.2) (LE)
+
+  LE_SET_RESOLVABLE_PRIVATE_ADDRESS_TIMEOUT_V1                 = 0x202E
+    -- LE Set Resolvable Private Address Timeout [v1] Command (v4.2) (LE)
 
   LE_READ_MAXIMUM_DATA_LENGTH                                  = 0x202F
     -- LE Read Maximum Data Length Command (v4.2) (LE)
@@ -629,6 +650,9 @@ enum OpCode:
 
   LE_CLEAR_PERIODIC_ADVERTISER_LIST                            = 0x2049
     -- LE Clear Periodic Advertiser List Command (v5.0) (LE)
+
+  LE_READ_PERIODIC_ADVERTISER_LIST_SIZE                        = 0x204A
+    -- LE Read Periodic Advertiser List Size Command (v5.0) (LE)
 
   LE_READ_TRANSMIT_POWER                                       = 0x204B
     -- LE Read Transmit Power Command (v5.0) (LE)
@@ -726,6 +750,9 @@ enum OpCode:
   LE_READ_ISO_LINK_QUALITY                                     = 0x2075
     -- LE Read ISO Link Quality Command (v5.2) (LE)
 
+  LE_SET_DEFAULT_SUBRATE                                       = 0x207D
+    -- LE Set Default Subrate Command (v5.3) (LE)
+
   LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V2                    = 0x207F
     -- LE Set Extended Advertising Parameters Command (v5.4) (LE)
 
@@ -737,6 +764,15 @@ enum OpCode:
 
   LE_SET_PERIODIC_ADVERTISING_PARAMETERS_V2                    = 0x2086
     -- LE Set Periodic Advertising Parameters Command [v2] (v5.4) (LE)
+
+  LE_READ_ALL_LOCAL_SUPPORTED_FEATURES                         = 0x2087
+    -- LE Read All Local Supported Features Command (v6.0) (LE)
+
+  LE_SET_DATA_LENGTH_V2                                        = 0x20AA
+    -- LE Set Data Length Command [v2] (v7.0) (LE)
+
+  LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_V2                     = 0x20B1
+    -- LE Read Suggested Default Data Length Command [v2] (v7.0) (LE)
 
   ### Android Vendor Commands (OGF 0x3F)
   ### See https://source.android.com/devices/bluetooth/hci_requirements
