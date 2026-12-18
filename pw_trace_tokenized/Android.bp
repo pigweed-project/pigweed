@@ -87,7 +87,6 @@ genrule {
 
 cc_library_headers {
     name: "pw_trace_pwpb",
-    cpp_std: "c++20",
     vendor_available: true,
     host_supported: true,
     generated_headers: [

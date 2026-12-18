@@ -74,7 +74,6 @@ cc_library_headers {
 // see pw_rpc_defaults
 cc_defaults {
     name: "pw_transfer_core_defaults",
-    cpp_std: "c++20",
     defaults: [
         "pw_android_common_backends",
         "pw_rpc_raw_defaults",
@@ -190,7 +189,6 @@ genrule {
 
 cc_library_headers {
     name: "pw_transfer_pwpb",
-    cpp_std: "c++20",
     vendor_available: true,
     host_supported: true,
     generated_headers: [
@@ -205,7 +203,6 @@ cc_library_headers {
 
 cc_library_headers {
     name: "pw_transfer_raw_rpc",
-    cpp_std: "c++20",
     vendor_available: true,
     host_supported: true,
     generated_headers: [
