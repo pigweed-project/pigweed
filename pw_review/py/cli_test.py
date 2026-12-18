@@ -1,0 +1,757 @@
+#!/usr/bin/env python3
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+"""Unit tests for `pw_review.cli`."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import textwrap
+from typing import Any
+import unittest
+from unittest import mock
+
+from pw_review import diff, errors, findings, plan, report, run, suite
+from pw_review.cli import (
+    main as cli,
+    parser as cli_parser,
+    render as cli_render,
+)
+
+
+def _write_minimal_suite(
+    path: Path, suite_id: str, *, scope: str = "**/*.cc"
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        textwrap.dedent(
+            f"""\
+            schema_version: 1
+            suite_id: {suite_id}
+            title: {suite_id} Suite
+            scope:
+              - '{scope}'
+            sections:
+              - title: Checks
+                rules:
+                  - id: check-item
+                    title: Verify invariant for {suite_id}
+                    guidance: Confirm invariant holds in matched files.
+            """
+        ),
+        encoding="utf-8",
+    )
+
+
+class CliTest(unittest.TestCase):
+    """Tests for `pw_review.cli` subcommands and error formatting."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp_dir = Path(tmp.name)
+        env_patch = mock.patch.dict(os.environ, {"PW_REVIEW_AI": "0"})
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+
+    def _run_cli_text(
+        self, argv: str | list[str], *, stdin_text: str | None = None
+    ) -> str:
+        argv_list = argv.split() if isinstance(argv, str) else argv
+        buf = io.StringIO()
+        stdin_ctx = (
+            mock.patch.object(sys, "stdin", io.StringIO(stdin_text))
+            if stdin_text is not None
+            else contextlib.nullcontext()
+        )
+        with stdin_ctx, contextlib.redirect_stdout(buf):
+            rc = cli.main(argv_list)
+        self.assertEqual(rc, 0)
+        return buf.getvalue()
+
+    def _run_cli_error(
+        self, argv: str | list[str], *, stdin_text: str | None = None
+    ) -> str:
+        argv_list = argv.split() if isinstance(argv, str) else argv
+        err_buf = io.StringIO()
+        stdin_ctx = (
+            mock.patch.object(sys, "stdin", io.StringIO(stdin_text))
+            if stdin_text is not None
+            else contextlib.nullcontext()
+        )
+        with stdin_ctx, contextlib.redirect_stderr(err_buf):
+            rc = cli.main(argv_list)
+        self.assertEqual(rc, 1)
+        return err_buf.getvalue()
+
+    def test_resolve_mode_precedence(self) -> None:
+        """Verifies `--agent`, `PW_REVIEW_AI`, and harness env precedence."""
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(
+                cli_render.resolve_mode(False), cli_render.Mode.HUMAN
+            )
+            self.assertEqual(
+                cli_render.resolve_mode(True), cli_render.Mode.AGENT
+            )
+        with mock.patch.dict(os.environ, {"GEMINI_CLI": "1"}, clear=True):
+            self.assertEqual(
+                cli_render.resolve_mode(False), cli_render.Mode.AGENT
+            )
+        with mock.patch.dict(
+            os.environ,
+            {"GEMINI_CLI": "1", "PW_REVIEW_AI": "0"},
+            clear=True,
+        ):
+            self.assertEqual(
+                cli_render.resolve_mode(False), cli_render.Mode.HUMAN
+            )
+            self.assertEqual(
+                cli_render.resolve_mode(True), cli_render.Mode.AGENT
+            )
+        with mock.patch.dict(os.environ, {"PW_REVIEW_AI": "true"}, clear=True):
+            self.assertEqual(
+                cli_render.resolve_mode(False), cli_render.Mode.AGENT
+            )
+
+    def test_cli_plan_and_lint(self) -> None:
+        """Verifies CLI `plan` / `lint` output and strict run-dir reuse."""
+        suite_path = self.tmp_dir / "pw_review/suites/pw_cpp_core.yaml"
+        _write_minimal_suite(suite_path, "pw-cpp-core")
+        extra_suite_path = self.tmp_dir / "pw_review/suites/pw_kvs.yaml"
+        _write_minimal_suite(extra_suite_path, "pw-kvs")
+
+        patch_text = textwrap.dedent(
+            """\
+            diff --git a/pw_kvs/flash.cc b/pw_kvs/flash.cc
+            --- a/pw_kvs/flash.cc
+            +++ b/pw_kvs/flash.cc
+            @@ -1,1 +1,2 @@
+             int x = 0;
+            +int y = 1;
+            """
+        )
+        patch_path = self.tmp_dir / "change.patch"
+        patch_path.write_text(patch_text, encoding="utf-8")
+        msg_path = self.tmp_dir / "msg.txt"
+        msg_path.write_text("pw_kvs: Update flash\n", encoding="utf-8")
+        out_dir = self.tmp_dir / "out"
+
+        lint_text = self._run_cli_text(
+            ["lint", str(suite_path), str(extra_suite_path)]
+        )
+        self.assertEqual(lint_text.strip(), "Validated 2 suite(s) (2 rule(s))")
+        lint_all_text = self._run_cli_text(
+            ["lint", "--all", str(suite_path), str(extra_suite_path)]
+        )
+        self.assertIn("pw-cpp-core, pw-kvs", lint_all_text)
+        lint_agent = self._run_cli_text(
+            ["lint", "--agent", str(suite_path), str(extra_suite_path)]
+        )
+        self.assertIn("command: lint\nsuites: 2\nrules: 2\n", lint_agent)
+        plan_agent = self._run_cli_text(
+            f"plan --agent --repo-root {self.tmp_dir} "
+            f"--patch-file {patch_path} "
+            f"--commit-message-file {msg_path} --out-dir {out_dir}"
+        )
+
+        self.assertIn("command: plan\n", plan_agent)
+        self.assertIn("prompts: 2\n", plan_agent)
+        self.assertIn("uncovered_files: none\n", plan_agent)
+        review_plan = run.RunDir(out_dir).load_manifest().plan
+        self.assertEqual(review_plan.repo_root, self.tmp_dir)
+        self.assertEqual(
+            [p.prompt_id for p in review_plan.prompts],
+            ["pw-cpp-core", "pw-kvs"],
+        )
+
+        # Verify auto-created `--out-dir` with real `--patch-file`.
+        auto_plan_agent = self._run_cli_text(
+            f"plan --agent --repo-root {self.tmp_dir} "
+            f"--patch-file {patch_path}"
+        )
+        out_dir_lines = [
+            line.removeprefix("out_dir: ")
+            for line in auto_plan_agent.splitlines()
+            if line.startswith("out_dir: ")
+        ]
+        self.assertEqual(len(out_dir_lines), 1)
+        self.addCleanup(shutil.rmtree, out_dir_lines[0], ignore_errors=True)
+        self.assertIn("prompts: 2\n", auto_plan_agent)
+
+        # Re-running `plan` into an existing `--out-dir` refuses to overwrite.
+        reuse_err = self._run_cli_error(
+            f"plan --repo-root {self.tmp_dir} --patch-file {patch_path} "
+            f"--out-dir {out_dir}"
+        )
+        self.assertIn("code: manifest_already_exists", reuse_err)
+
+        # Planning into a fresh directory preserves unrelated user files.
+        shared_dir = self.tmp_dir / "shared_dir"
+        shared_dir.mkdir()
+        user_patch = shared_dir / "unrelated.patch"
+        user_patch.write_text("keep me\n", encoding="utf-8")
+        plan_text = self._run_cli_text(
+            f"plan --repo-root {self.tmp_dir} --patch-file {patch_path} "
+            f"--out-dir {shared_dir}"
+        )
+        self.assertIn("Planned 2 review prompt(s)", plan_text)
+        self.assertIn(
+            f"Next: evaluate prompts and run `{plan.DEFAULT_REVIEW_INVOCATION}",
+            plan_text,
+        )
+        self.assertTrue(user_patch.is_file())
+
+    def test_cli_plan_cleans_up_auto_temp_dir_on_failure(self) -> None:
+        """Verifies cmd_plan removes an auto-created temp dir on failure."""
+        suite_path = self.tmp_dir / "pw_review/suites/pw_cpp_core.yaml"
+        _write_minimal_suite(suite_path, "pw-cpp-core")
+        patch_path = self.tmp_dir / "change.patch"
+        patch_path.write_text(
+            "diff --git a/pw_kvs/flash.cc b/pw_kvs/flash.cc\n"
+            "--- a/pw_kvs/flash.cc\n+++ b/pw_kvs/flash.cc\n"
+            "@@ -1,1 +1,2 @@\n int x = 0;\n+int y = 1;\n",
+            encoding="utf-8",
+        )
+        created_dirs: list[Path] = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def _track_mkdtemp(*args: Any, **kwargs: Any) -> str:
+            path_str = real_mkdtemp(*args, **kwargs)
+            created_dirs.append(Path(path_str))
+            return path_str
+
+        with (
+            mock.patch.object(
+                tempfile, "mkdtemp", autospec=True, side_effect=_track_mkdtemp
+            ),
+            mock.patch.object(
+                run.RunDir,
+                "create",
+                autospec=True,
+                side_effect=OSError("disk full"),
+            ),
+        ):
+            err_msg = self._run_cli_error(
+                f"plan --repo-root {self.tmp_dir} --patch-file {patch_path}"
+            )
+        self.assertIn("code: io_error", err_msg)
+        self.assertEqual(len(created_dirs), 1)
+        self.assertFalse(created_dirs[0].exists())
+
+        with (
+            mock.patch.object(
+                tempfile, "mkdtemp", autospec=True, side_effect=_track_mkdtemp
+            ),
+            mock.patch.object(
+                run.RunDir,
+                "create",
+                autospec=True,
+                side_effect=KeyboardInterrupt(),
+            ),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                cli.main(
+                    [
+                        "plan",
+                        "--repo-root",
+                        str(self.tmp_dir),
+                        "--patch-file",
+                        str(patch_path),
+                    ]
+                )
+        self.assertEqual(len(created_dirs), 2)
+        self.assertFalse(created_dirs[1].exists())
+
+    def test_cli_lint_explicit_path_and_error_handling(self) -> None:
+        """Verifies explicit `cli lint <path>` and 3-line error output."""
+        suite_path = self.tmp_dir / "custom_suite.yaml"
+        _write_minimal_suite(suite_path, "custom-suite")
+        lint_out = self._run_cli_text(f"lint --agent {suite_path}")
+        self.assertIn("suites: 1\nrules: 1\n", lint_out)
+
+        err_msg = self._run_cli_error(
+            f"plan --repo-root {self.tmp_dir} "
+            f"--patch-file {self.tmp_dir / 'missing.patch'} "
+            f"--out-dir {self.tmp_dir / 'out'}"
+        )
+        self.assertIn("error:", err_msg)
+        self.assertIn("code: patch_not_found", err_msg)
+        self.assertIn("hint:", err_msg)
+        self.assertNotIn("--help", err_msg)
+
+        bad_root_err = self._run_cli_error(
+            f"plan --repo-root {self.tmp_dir / 'missing_root'} "
+            f"--patch-file {suite_path}"
+        )
+        self.assertIn("code: repo_root_not_found", bad_root_err)
+
+        bad_args_err = self._run_cli_error(["report", "--unknown-flag"])
+        self.assertIn("error:", bad_args_err)
+        self.assertIn("code: invalid_arguments", bad_args_err)
+        self.assertIn("hint: usage:", bad_args_err)
+        self.assertNotIn("--help", bad_args_err)
+
+        missing_cmd_err = self._run_cli_error([])
+        self.assertIn("code: invalid_arguments", missing_cmd_err)
+        self.assertIn("{plan,respond,report,lint}", missing_cmd_err)
+        self.assertNotIn("--help", missing_cmd_err)
+
+        err = self._run_cli_error(["respond", "--all"])
+        self.assertIn("code: invalid_arguments", err)
+
+        # Verify manifest_not_found, file_not_found, and invalid_input.
+        missing_report = self._run_cli_error(
+            ["report", "--out-dir", str(self.tmp_dir / "no_such_dir")]
+        )
+        self.assertIn("code: manifest_not_found", missing_report)
+
+        missing_msg_err = self._run_cli_error(
+            [
+                "plan",
+                "--repo-root",
+                str(self.tmp_dir),
+                "--patch-file",
+                str(suite_path),
+                "--commit-message-file",
+                str(self.tmp_dir / "missing_msg.txt"),
+            ]
+        )
+        self.assertIn("code: file_not_found", missing_msg_err)
+        self.assertIn("Commit message file not found:", missing_msg_err)
+        self.assertIn("--commit-message-file", missing_msg_err)
+
+        bad_suite = self.tmp_dir / "bad_suite.yaml"
+        bad_suite.write_text("schema_version: 1\n", encoding="utf-8")
+        bad_lint = self._run_cli_error(["lint", str(bad_suite)])
+        self.assertIn("code: invalid_input", bad_lint)
+
+    def test_cli_all_flag_unfolds_plan_and_report(self) -> None:
+        """Verifies `--all` unfolds rules/pruned/suppressed/checklist."""
+        suite_path = self.tmp_dir / "pw_review/suites/pw_cpp_core.yaml"
+        suite_path.parent.mkdir(parents=True, exist_ok=True)
+        suite_path.write_text(
+            textwrap.dedent(
+                """\
+                schema_version: 1
+                suite_id: pw-cpp-core
+                title: C++ Core
+                scope: ['**/*.cc']
+                sections:
+                  - title: Checks
+                    rules:
+                      - id: active-rule
+                        title: Active rule
+                        guidance: Verify active rule holds.
+                      - id: pruned-rule
+                        title: Pruned rule
+                        triggers: ['NEVER_MATCHES']
+                        guidance: Verify pruned rule holds.
+                """
+            ),
+            encoding="utf-8",
+        )
+        patch_path = self.tmp_dir / "change.patch"
+        patch_path.write_text(
+            "diff --git a/pw_kvs/flash.cc b/pw_kvs/flash.cc\n"
+            "--- a/pw_kvs/flash.cc\n+++ b/pw_kvs/flash.cc\n"
+            "@@ -1,1 +1,2 @@\n int x = 0;\n+int y = 1;\n",
+            encoding="utf-8",
+        )
+        human_out_dir = self.tmp_dir / "all_human"
+        plan_human = self._run_cli_text(
+            f"plan --all --repo-root {self.tmp_dir} "
+            f"--patch-file {patch_path} --out-dir {human_out_dir}"
+        )
+        self.assertIn("    rules: pw-cpp-core/active-rule", plan_human)
+        self.assertIn("    pruned: pw-cpp-core/pruned-rule", plan_human)
+
+        agent_out_dir = self.tmp_dir / "all_agent"
+        plan_agent = self._run_cli_text(
+            f"plan --all --agent --repo-root {self.tmp_dir} "
+            f"--patch-file {patch_path} --out-dir {agent_out_dir}"
+        )
+        self.assertIn("  rules: pw-cpp-core/active-rule", plan_agent)
+        self.assertIn("  pruned: pw-cpp-core/pruned-rule", plan_agent)
+        self.assertIn("  files: pw_kvs/flash.cc", plan_agent)
+
+        out_of_diff_yaml = (
+            "findings:\n"
+            "  - rule: active-rule\n"
+            "    file: pw_kvs/flash.cc\n"
+            "    line: 99\n"
+            "    severity: should-fix\n"
+            "    scope: out-of-diff\n"
+            "    issue: Pre-existing issue outside this diff.\n"
+        )
+        self._run_cli_text(
+            f"respond --out-dir {agent_out_dir} --prompt-id pw-cpp-core "
+            "--input -",
+            stdin_text=out_of_diff_yaml,
+        )
+
+        report_human_default = self._run_cli_text(
+            f"report --out-dir {agent_out_dir}"
+        )
+        self.assertNotIn("## Checklist Audit", report_human_default)
+        self.assertNotIn(
+            "## Suppressed & Filtered Findings", report_human_default
+        )
+
+        report_human_all = self._run_cli_text(
+            f"report --all --out-dir {agent_out_dir}"
+        )
+        self.assertIn("## Checklist Audit", report_human_all)
+        self.assertIn("## Suppressed & Filtered Findings", report_human_all)
+        self.assertIn("`pw-cpp-core/active-rule`", report_human_all)
+
+        report_agent_default = self._run_cli_text(
+            f"report --agent --out-dir {agent_out_dir}"
+        )
+        self.assertNotIn("## suppressed (", report_agent_default)
+        self.assertNotIn("## checklist (", report_agent_default)
+
+        report_agent_all = self._run_cli_text(
+            f"report --all --agent --out-dir {agent_out_dir}"
+        )
+        self.assertIn("## suppressed (1;", report_agent_all)
+        self.assertIn("OUT_OF_DIFF", report_agent_all)
+        self.assertIn("## checklist (1/1 complete;", report_agent_all)
+
+    def _write_respond_test_plan(self, out_dir: Path) -> run.RunDir:
+        r_alloc = suite.Rule(
+            id="no-dynamic-allocation",
+            suite_id="test-suite",
+            section_title="Memory",
+            title="No dynamic allocation",
+            guidance="Avoid heap allocation.",
+            severity=suite.Severity.BLOCKING,
+            category=suite.Category.SIZE,
+            doc="https://pigweed.dev/style/",
+        )
+        r_status = suite.Rule(
+            id="error-handling",
+            suite_id="test-suite",
+            section_title="Errors",
+            title="Error handling",
+            guidance="Return pw::Status.",
+            doc="https://pigweed.dev/style/",
+        )
+        file_diffs = diff.parse_unified_diff(
+            "diff --git a/pw_kvs/flash_memory.cc b/pw_kvs/flash_memory.cc\n"
+            "--- a/pw_kvs/flash_memory.cc\n"
+            "+++ b/pw_kvs/flash_memory.cc\n"
+            "@@ -10,2 +10,3 @@ namespace pw::kvs {\n"
+            " void Foo() {\n"
+            "+  std::vector<int> scratch;\n"
+            " }\n"
+        )
+        review_plan = plan.ReviewPlan(
+            repo_root=self.tmp_dir,
+            base_ref="HEAD~1",
+            patch_path=out_dir / "target.patch",
+            commit_message="",
+            prompts=(
+                plan.ReviewPrompt(
+                    prompt_id="pw-clean",
+                    title="Clean",
+                    rule_ids=(r_status.rule_id,),
+                ),
+                plan.ReviewPrompt(
+                    prompt_id="pw-cpp-core",
+                    title="C++ Core",
+                    rule_ids=(
+                        r_alloc.rule_id,
+                        r_status.rule_id,
+                    ),
+                ),
+            ),
+            rules_by_id={r.rule_id: r for r in (r_alloc, r_status)},
+            files_by_path={f.path: f for f in file_diffs},
+        )
+        run_dir, _ = run.RunDir.create(out_dir, review_plan)
+        return run_dir
+
+    def test_cli_respond_validation_errors(self) -> None:
+        """Verifies `respond` error codes without side effects."""
+        empty_dir = self.tmp_dir / "empty_out"
+        empty_dir.mkdir()
+        self.assertIn(
+            "code: manifest_not_found",
+            self._run_cli_error(
+                f"respond --out-dir {empty_dir} --prompt-id p --pass".split()
+            ),
+        )
+
+        out_dir = self.tmp_dir / "cli_respond_errors"
+        self._write_respond_test_plan(out_dir)
+        rp = f"respond --out-dir {out_dir} --prompt-id pw-cpp-core"
+        fc = "pw_kvs/flash_memory.cc"
+        missing_in = self.tmp_dir / "missing.yaml"
+
+        def _resp_yaml(path: str, line: int, extra: str = "") -> str:
+            return (
+                "findings:\n"
+                "  - rule: no-dynamic-allocation\n"
+                f"    file: {path}\n"
+                f"    line: {line}\n"
+                "    severity: blocking\n"
+                "    issue: Problem\n"
+                f"{extra}"
+            )
+
+        cases: tuple[tuple[str, str | None, str, str], ...] = (
+            (
+                f"respond --out-dir {out_dir} --prompt-id bogus --pass",
+                None,
+                "unknown_prompt_id",
+                "pw-cpp-core",
+            ),
+            (rp, None, "missing_arguments", "respond requires --pass"),
+            (
+                f"{rp} --input -",
+                _resp_yaml("pw_kvs/unrelated.cc", 11),
+                "invalid_finding_file",
+                fc,
+            ),
+            (
+                f"{rp} --input -",
+                _resp_yaml(fc, 99),
+                "line_not_in_diff",
+                "10-12 (or set scope: out-of-diff)",
+            ),
+            (
+                f"{rp} --input {missing_in}",
+                None,
+                "input_not_found",
+                "Input file not found",
+            ),
+            (
+                f"{rp} --input - --pass",
+                "findings: []\n",
+                "conflicting_flags",
+                "--input cannot be combined",
+            ),
+            (
+                f"{rp} --input -",
+                "unexpected_key: 123\n",
+                "invalid_input",
+                "Schema validation failed",
+            ),
+            (
+                f"{rp} --input -",
+                "findings: [unclosed\n",
+                "invalid_yaml",
+                "Invalid YAML syntax",
+            ),
+        )
+        for cmd_str, stdin_data, expected_code, expected_substr in cases:
+            with self.subTest(expected_code=expected_code, cmd=cmd_str):
+                err_msg = self._run_cli_error(
+                    cmd_str.split(), stdin_text=stdin_data
+                )
+                self.assertIn(f"code: {expected_code}", err_msg)
+                self.assertIn(expected_substr, err_msg)
+
+        self.assertFalse((out_dir / "pw-cpp-core.response.json").exists())
+        out_of_diff_ok = self._run_cli_text(
+            f"{rp} --agent --input -",
+            stdin_text=_resp_yaml(fc, 99, "    scope: out-of-diff\n"),
+        )
+        self.assertIn("receipt: respond\n", out_of_diff_ok)
+
+    # Why: astroid misinfers RunDir.create @classmethod tuple return via helper.
+    # pylint: disable=no-member
+    def test_cli_respond_subcommand(self) -> None:
+        """Verifies `respond` (`--pass`, `--input`) and report generation."""
+        out_dir = self.tmp_dir / "cli_yaml_stdin"
+        run_dir = self._write_respond_test_plan(out_dir)
+        clean_human = self._run_cli_text(
+            f"respond --out-dir {out_dir} --prompt-id pw-clean --pass"
+        )
+        self.assertIn(
+            "Recorded pw-clean (1 rule(s), 0 finding(s))", clean_human
+        )
+
+        respond_yaml = textwrap.dedent(
+            """\
+            findings:
+              - rule: no-dynamic-allocation
+                file: pw_kvs/flash_memory.cc
+                line: 11
+                severity: blocking
+                issue: Avoid std::vector in core module.
+                suggestion: |
+                  pw::Vector<int, 4> scratch;
+                  scratch.push_back(1);
+            """
+        )
+        resp_out = self._run_cli_text(
+            f"respond --agent --out-dir {out_dir} --prompt-id pw-cpp-core "
+            "--input -",
+            stdin_text=respond_yaml,
+        )
+        self.assertIn("receipt: respond\n", resp_out)
+        self.assertIn("rules_evaluated: 2\n", resp_out)
+        self.assertIn("findings: 1\n", resp_out)
+
+        saved_resp = json.loads(
+            run_dir.response_path("pw-cpp-core").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            saved_resp["rules"]["test-suite/error-handling"]["status"], "PASS"
+        )
+        self.assertEqual(
+            saved_resp["rules"]["test-suite/no-dynamic-allocation"]["findings"][
+                0
+            ]["suggestion"],
+            "pw::Vector<int, 4> scratch;\nscratch.push_back(1);",
+        )
+
+        final_report = run_dir.evaluate_report()
+        self.assertEqual(final_report.verdict, report.ReviewVerdict.NEEDS_FIXES)
+        self.assertEqual(
+            final_report.findings[0].disposition, findings.Disposition.FIX_NOW
+        )
+
+    def test_cli_hardening_envelope_agent_flag_tty_and_bwd(self) -> None:
+        """Verifies single-line errors, top-level --agent, TTY guard, BWD."""
+        formatted = cli.format_error(
+            errors.ReviewerError(
+                "line1\nhint: spoofed",
+                code="bad\ncode",
+                hint="fix\nit",
+            )
+        )
+        self.assertEqual(
+            formatted.splitlines(),
+            [
+                "error: line1 hint: spoofed",
+                "code: bad code",
+                "hint: fix it",
+            ],
+        )
+
+        top_parser = cli_parser.build_parser()
+        plan_args = ["--patch-file", "a.patch", "--repo-root", "."]
+        self.assertTrue(
+            top_parser.parse_args(["--agent", "plan", *plan_args]).agent
+        )
+        self.assertTrue(
+            top_parser.parse_args(["plan", "--agent", *plan_args]).agent
+        )
+        self.assertFalse(top_parser.parse_args(["plan", *plan_args]).agent)
+        help_buf = io.StringIO()
+        with (
+            contextlib.redirect_stdout(help_buf),
+            self.assertRaises(SystemExit),
+        ):
+            top_parser.parse_args(["plan", "--help"])
+        self.assertIn(
+            "--repo-root must match the patch's tree",
+            " ".join(help_buf.getvalue().split()),
+        )
+
+        out_dir = self.tmp_dir / "tty_run"
+        self._write_respond_test_plan(out_dir)
+
+        class _TtyStream(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(sys, "stdin", _TtyStream("")),
+            contextlib.redirect_stderr(stderr),
+        ):
+            rc = cli.main(
+                [
+                    "respond",
+                    "--out-dir",
+                    str(out_dir),
+                    "--prompt-id",
+                    "pw-cpp-core",
+                    "--input",
+                    "-",
+                ]
+            )
+        self.assertEqual(rc, 1)
+        self.assertIn("code: empty_stdin", stderr.getvalue())
+
+        bwd_err = io.StringIO()
+        with (
+            mock.patch.dict(
+                os.environ,
+                {"BUILD_WORKING_DIRECTORY": str(self.tmp_dir / "no_such_bwd")},
+            ),
+            contextlib.redirect_stderr(bwd_err),
+        ):
+            rc = cli.main(None)
+        self.assertEqual(rc, 1)
+        self.assertIn("code: file_not_found", bwd_err.getvalue())
+
+    def test_cli_plan_warns_on_empty_suites_and_rejects_garbage_patch(
+        self,
+    ) -> None:
+        """Verifies empty-suite warning, human uncovered_files, bad patch."""
+        empty_repo = self.tmp_dir / "no_suites_repo"
+        empty_repo.mkdir()
+        patch = self.tmp_dir / "valid.patch"
+        patch.write_text(
+            "diff --git a/pw_kvs/a.cc b/pw_kvs/a.cc\n"
+            "--- a/pw_kvs/a.cc\n+++ b/pw_kvs/a.cc\n"
+            "@@ -1,1 +1,2 @@\n int x = 1;\n+int y = 2;\n",
+            encoding="utf-8",
+        )
+        err_buf = io.StringIO()
+        with contextlib.redirect_stderr(err_buf):
+            out_human = self._run_cli_text(
+                [
+                    "plan",
+                    "--repo-root",
+                    str(empty_repo),
+                    "--patch-file",
+                    str(patch),
+                    "--out-dir",
+                    str(self.tmp_dir / "empty_plan_out"),
+                ]
+            )
+        self.assertIn("Uncovered files: pw_kvs/a.cc", out_human)
+        self.assertIn("warning: no review suites found", err_buf.getvalue())
+
+        garbage = self.tmp_dir / "garbage.patch"
+        garbage.write_text("not a diff\n", encoding="utf-8")
+        err = self._run_cli_error(
+            [
+                "plan",
+                "--repo-root",
+                str(empty_repo),
+                "--patch-file",
+                str(garbage),
+                "--out-dir",
+                str(self.tmp_dir / "garbage_out"),
+            ]
+        )
+        self.assertIn("code: invalid_input", err)
+        self.assertIn("no unified diff headers", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

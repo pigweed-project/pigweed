@@ -12,7 +12,7 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
-load("//pw_build:python.bzl", "pw_py_library", "pw_py_test")
+load("//pw_build:python.bzl", "pw_py_binary", "pw_py_library", "pw_py_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -100,8 +100,30 @@ pw_py_library(
 )
 
 pw_py_library(
-    name = "pw_review",
+    name = "cli",
+    srcs = [
+        "pw_review/cli/__init__.py",
+        "pw_review/cli/commands.py",
+        "pw_review/cli/main.py",
+        "pw_review/cli/parser.py",
+        "pw_review/cli/render.py",
+    ],
     deps = [
+        ":errors",
+        ":findings",
+        ":plan",
+        ":report",
+        ":run",
+        ":suite",
+        "@pigweed_python_packages//pyyaml",
+    ],
+)
+
+pw_py_library(
+    name = "pw_review",
+    srcs = ["pw_review/__main__.py"],
+    deps = [
+        ":cli",
         ":diff",
         ":errors",
         ":findings",
@@ -113,11 +135,24 @@ pw_py_library(
     ],
 )
 
+pw_py_binary(
+    name = "review",
+    srcs = ["pw_review/__main__.py"],
+    main = "pw_review/__main__.py",
+    deps = [":pw_review"],
+)
+
 pw_py_test(
     name = "catalog_test",
     srcs = ["catalog_test.py"],
     data = ["//pw_review:suites"],
     deps = [":suite"],
+)
+
+pw_py_test(
+    name = "cli_test",
+    srcs = ["cli_test.py"],
+    deps = [":pw_review"],
 )
 
 pw_py_test(

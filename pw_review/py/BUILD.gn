@@ -23,6 +23,12 @@ pw_python_package("py") {
   ]
   sources = [
     "pw_review/__init__.py",
+    "pw_review/__main__.py",
+    "pw_review/cli/__init__.py",
+    "pw_review/cli/commands.py",
+    "pw_review/cli/main.py",
+    "pw_review/cli/parser.py",
+    "pw_review/cli/render.py",
     "pw_review/diff.py",
     "pw_review/errors.py",
     "pw_review/findings.py",
@@ -33,6 +39,7 @@ pw_python_package("py") {
     "pw_review/validation.py",
   ]
   tests = [
+    "cli_test.py",
     "diff_test.py",
     "findings_test.py",
     "plan_test.py",
