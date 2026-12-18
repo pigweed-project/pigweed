@@ -746,6 +746,99 @@ class SearchTest(unittest.TestCase):
                 + "\n".join(failures)
             )
 
+    def test_search_result_click_analytics(self):
+        """Verifies clicking a search result logs a GA4 select_content event."""
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                executable_path=get_chromium_executable(),
+                headless=True,
+            )
+            try:
+                context = browser.new_context(
+                    viewport={"width": 1280, "height": 800}
+                )
+                context.route(
+                    "**/googletagmanager.com/**", lambda route: route.abort()
+                )
+                context.route(
+                    "**/google-analytics.com/**", lambda route: route.abort()
+                )
+                page = context.new_page()
+                page.goto(
+                    self.server.url_for("index.html"),
+                    wait_until="domcontentloaded",
+                )
+                page.evaluate(
+                    """() => {
+                      const orig = window.gtag;
+                      window.gtag = (...args) => {
+                        const calls = JSON.parse(
+                            sessionStorage.getItem('gtagCalls') || '[]');
+                        calls.push(args);
+                        sessionStorage.setItem(
+                            'gtagCalls', JSON.stringify(calls));
+                        return orig(...args);
+                      };
+                    }"""
+                )
+
+                # Pagefind only creates the button when the search trigger is
+                # ready to be clicked.
+                search_btn = page.locator(
+                    "#pw-search-desktop button, .pf-trigger-btn"
+                ).first
+                search_btn.wait_for(state="attached", timeout=2000)
+                search_btn.click(force=True)
+                modal = page.locator("pagefind-modal")
+                search_input = modal.locator("pagefind-input input").first
+                search_input.wait_for(state="visible", timeout=2000)
+                search_input.fill("pw_status")
+
+                target_index = 2
+                result_items = modal.locator("li.pf-result")
+                result_items.nth(target_index).wait_for(
+                    state="attached", timeout=5000
+                )
+                modal.evaluate(
+                    "(el, idx) => el.querySelectorAll('li.pf-result')[idx]"
+                    "?.scrollIntoView({block: 'center'})",
+                    target_index,
+                )
+                link = (
+                    result_items.nth(target_index)
+                    .locator("a.pf-result-link")
+                    .first
+                )
+                link.wait_for(state="visible", timeout=5000)
+                href = link.get_attribute("href")
+                assert href is not None
+                expected_id = urlparse(urljoin(page.url, href)).path.lstrip("/")
+                with page.expect_navigation(wait_until="domcontentloaded"):
+                    link.click()
+
+                events = page.evaluate(
+                    """() => JSON.parse(
+                        sessionStorage.getItem('gtagCalls') || '[]'
+                    )"""
+                )
+                self.assertEqual(
+                    events,
+                    [
+                        [
+                            "event",
+                            "select_content",
+                            {
+                                "content_type": "search_result",
+                                "content_id": expected_id,
+                                "search_term": "pw_status",
+                                "result_position": target_index + 1,
+                            },
+                        ]
+                    ],
+                )
+            finally:
+                browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

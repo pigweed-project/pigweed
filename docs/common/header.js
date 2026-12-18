@@ -459,6 +459,52 @@ class PwHeader extends HTMLElement {
       if (modal.shadowRoot) {
         observeTarget(modal.shadowRoot);
       }
+
+      // Guard against attaching duplicate click listeners if setupPagefind()
+      // runs again for the same modal element.
+      if (!modal.hasAttribute('data-analytics-bound')) {
+        modal.setAttribute('data-analytics-bound', 'true');
+        // Capture before Pagefind's dialog click handler closes the modal.
+        modal.addEventListener(
+          'click',
+          (event) => {
+            const link = event.target?.closest?.('pagefind-results a[href]');
+            if (!link || typeof window.gtag !== 'function') return;
+            const searchTerm =
+              modal.querySelector('pagefind-input input')?.value.trim() || '';
+            const contentId = formatSearchResultPath(link.getAttribute('href'));
+            if (!searchTerm || !contentId) return;
+            const resultItem = link.closest('li.pf-result');
+            const resultItems = resultItem?.parentElement
+              ? Array.from(resultItem.parentElement.children).filter((el) =>
+                  el.matches('li.pf-result'),
+                )
+              : [];
+            const resultIndex = resultItem
+              ? resultItems.indexOf(resultItem)
+              : -1;
+            // GA4 recommended `select_content` event with `search_term` and
+            // 1-based `result_position` (counts all `li.pf-result` entries,
+            // including unhydrated skeletons above the viewport and enclosing
+            // sub-heading clicks). Custom parameters must be registered under
+            // GA4 Admin > Data display > Custom definitions to appear in
+            // standard reports and Explorations (`search_term` is registered as
+            // an event-scoped custom dimension; register `result_position` as
+            // an event-scoped custom dimension and/or custom metric).
+            // https://developers.google.com/analytics/devguides/collection/ga4/reference/events#select_content
+            const params = {
+              content_type: 'search_result',
+              content_id: contentId,
+              search_term: searchTerm,
+            };
+            if (resultIndex >= 0) {
+              params.result_position = resultIndex + 1;
+            }
+            window.gtag('event', 'select_content', params);
+          },
+          true,
+        );
+      }
     }
   }
 }
@@ -483,6 +529,21 @@ function formatDocPath(href) {
     return docPath || 'index.html';
   } catch (e) {
     return href.split('#')[0].split('?')[0].replace(/^\//, '');
+  }
+}
+
+/**
+ * Resolves a search result href into a site-relative path, keeping any hash.
+ */
+function formatSearchResultPath(href) {
+  const docPath = formatDocPath(href);
+  if (!docPath) return '';
+  try {
+    const { hash } = new URL(href, window.location.href);
+    return `${docPath}${hash}`;
+  } catch (e) {
+    const hashIndex = href.indexOf('#');
+    return hashIndex >= 0 ? `${docPath}${href.slice(hashIndex)}` : docPath;
   }
 }
 

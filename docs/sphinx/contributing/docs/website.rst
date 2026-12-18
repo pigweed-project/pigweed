@@ -558,9 +558,9 @@ URL rewrite customization that we need. See :bug:`386257958` and
 
 .. _contrib-docs-website-analytics:
 
--------------------
-Google Analytics ID
--------------------
+----------------
+Google Analytics
+----------------
 The ``pigweed.dev`` Google Analytics ID (``G-JQJJWFZWFB``) is hardcoded in
 :cs:`docs/common/head.py`, which injects the Google tag snippet at the start of
 ``<head>`` (immediately after any leading ``charset`` ``<meta>`` tag) on every
@@ -571,6 +571,25 @@ Hardcoding the production ID is safe for local previews and staging builds
 because we have a Google Analytics filter (**Admin > Data collection and
 modification > Data filters**) configured to only accept traffic coming from
 ``pigweed.dev``.
+
+.. _contrib-docs-website-analytics-search:
+
+Search result click tracking
+============================
+.. _recommended: https://support.google.com/analytics/answer/9267735
+.. _select_content: https://developers.google.com/analytics/devguides/collection/ga4/reference/events#select_content
+
+When a visitor clicks a search result link inside ``<pagefind-modal>``,
+``//docs/common/header.js`` sends GA4's `recommended`_ `select_content`_ event
+with ``content_type`` set to ``'search_result'``, ``content_id`` set to the
+site-relative path (including any ``#fragment``), ``search_term`` set to the
+trimmed query, and ``result_position`` set to the 1-based position of the
+enclosing result entry (so clicking a sub-heading inside the 20th result logs
+``20``). Under **Admin > Data display > Custom definitions**, ``search_term``
+was registered as an event-scoped custom dimension; register ``result_position``
+as an event-scoped custom dimension (to break down clicks by rank) and/or custom
+metric (to compute averages) so it appears alongside ``select_content`` in
+standard GA4 reports and Explorations.
 
 .. _contrib-docs-website-tests:
 
