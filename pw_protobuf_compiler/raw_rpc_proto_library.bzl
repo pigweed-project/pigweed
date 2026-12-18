@@ -34,7 +34,6 @@ def raw_rpc_proto_library(*, name, deps, **kwargs):
 _pw_raw_rpc_proto_compiler_aspect = proto_compiler_aspect(
     ["raw_rpc.pb.h"],
     "//pw_rpc/py:plugin_raw",
-    ["--no-legacy-namespace"],
 )
 
 _pw_raw_rpc_proto_library = rule(

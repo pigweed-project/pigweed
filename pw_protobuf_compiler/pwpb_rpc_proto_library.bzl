@@ -41,7 +41,6 @@ def pwpb_rpc_proto_library(*, name, deps, pwpb_proto_library_deps, **kwargs):
 _pw_pwpb_rpc_proto_compiler_aspect = proto_compiler_aspect(
     ["rpc.pwpb.h"],
     "//pw_rpc/py:plugin_pwpb",
-    ["--no-legacy-namespace"],
 )
 
 _pw_pwpb_rpc_proto_library = rule(

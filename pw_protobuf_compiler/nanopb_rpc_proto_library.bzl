@@ -48,7 +48,6 @@ def nanopb_rpc_proto_library(*, name, deps, nanopb_proto_library_deps, tags = []
 _pw_nanopb_rpc_proto_compiler_aspect = proto_compiler_aspect(
     ["rpc.pb.h"],
     "//pw_rpc/py:plugin_nanopb",
-    ["--no-legacy-namespace"],
 )
 
 _pw_nanopb_rpc_proto_library = rule(
