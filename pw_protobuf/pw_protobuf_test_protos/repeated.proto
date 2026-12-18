@@ -25,6 +25,7 @@ message RepeatedTest {
   repeated bool bools = 7;
   repeated uint64 uint64s = 8;
   repeated Enum enums = 9;
+  repeated sfixed64 sfixed64s = 10;
 }
 
 // Like RepeatedTest but all fields have max_count set.

@@ -36,7 +36,6 @@ PLUGIN_NAME = 'pw_protobuf'
 PLUGIN_VERSION = '0.1.0'
 
 PROTO_H_EXTENSION = '.pwpb.h'
-PROTO_CC_EXTENSION = '.pwpb.cc'
 
 PROTOBUF_NAMESPACE = '::pw::protobuf'
 _INTERNAL_NAMESPACE = '::pw::protobuf::internal'
@@ -1763,7 +1762,7 @@ class PackedSfixed64WriteMethod(PackedWriteMethod):
         return [('pw::span<const int64_t>', 'values')]
 
     def _encoder_fn(self) -> str:
-        return 'WritePackedSfixed4'
+        return 'WritePackedSfixed64'
 
 
 class PackedSfixed64WriteVectorMethod(PackedWriteMethod):
@@ -1773,7 +1772,7 @@ class PackedSfixed64WriteVectorMethod(PackedWriteMethod):
         return [('const ::pw::Vector<int64_t>&', 'values')]
 
     def _encoder_fn(self) -> str:
-        return 'WriteRepeatedSfixed4'
+        return 'WriteRepeatedSfixed64'
 
 
 class Sfixed64ReadMethod(ReadMethod):

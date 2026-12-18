@@ -60,6 +60,41 @@ class CodegenPwpbTest(unittest.TestCase):
             files[0].content().splitlines(),
         )
 
+    def test_repeated_sfixed64_encoder_methods(self) -> None:
+        """Verifies repeated sfixed64 uses Write{Packed,Repeated}Sfixed64."""
+        field_proto = descriptor_pb2.FieldDescriptorProto
+        proto_file = descriptor_pb2.FileDescriptorProto(
+            name='pkg/test.proto',
+            package='pkg',
+            syntax='proto3',
+            message_type=[
+                descriptor_pb2.DescriptorProto(
+                    name='TestMessage',
+                    field=[
+                        field_proto(
+                            name='values',
+                            number=1,
+                            label=field_proto.LABEL_REPEATED,
+                            type=field_proto.TYPE_SFIXED64,
+                        ),
+                    ],
+                ),
+            ],
+        )
+        options = codegen_pwpb.GeneratorOptions(
+            oneof_callbacks=True,
+            exclude_legacy_snake_case_field_name_enums=True,
+            suppress_legacy_namespace=False,
+        )
+        output_files = codegen_pwpb.process_proto_file(proto_file, [], options)
+        if output_files is None:
+            self.fail('Expected process_proto_file to return output files')
+        content = list(output_files)[0].content()
+        self.assertIn('WritePackedSfixed64', content)
+        self.assertIn('WriteRepeatedSfixed64', content)
+        self.assertNotIn('WritePackedSfixed4', content)
+        self.assertNotIn('WriteRepeatedSfixed4', content)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -442,6 +442,48 @@ TEST(CodegenRepeated, PackedScalarVector) {
             0);
 }
 
+TEST(CodegenRepeated, PackedSfixed64) {
+  std::byte encode_buffer[RepeatedTest::kMaxEncodedSizeBytesWithoutValues + 24];
+
+  stream::MemoryWriter writer(encode_buffer);
+  RepeatedTest::StreamEncoder repeated_test(writer, ByteSpan());
+  constexpr int64_t values[] = {-1, 0x0102030405060708};
+  PW_TEST_ASSERT_OK(repeated_test.WriteSfixed64s(span(values)));
+
+  // clang-format off
+  constexpr auto expected_proto = bytes::Array<
+    // sfixed64s[], v={-1, 0x0102030405060708}
+    0x52, 0x10,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01
+  >();
+  // clang-format on
+
+  PW_TEST_ASSERT_OK(repeated_test.status());
+  EXPECT_SEQ_EQ(writer.WrittenData(), expected_proto);
+}
+
+TEST(CodegenRepeated, PackedSfixed64Vector) {
+  std::byte encode_buffer[RepeatedTest::kMaxEncodedSizeBytesWithoutValues + 24];
+
+  stream::MemoryWriter writer(encode_buffer);
+  RepeatedTest::StreamEncoder repeated_test(writer, ByteSpan());
+  const pw::Vector<int64_t, 2> values = {-1, 0x0102030405060708};
+  PW_TEST_ASSERT_OK(repeated_test.WriteSfixed64s(values));
+
+  // clang-format off
+  constexpr auto expected_proto = bytes::Array<
+    // sfixed64s[], v={-1, 0x0102030405060708}
+    0x52, 0x10,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01
+  >();
+  // clang-format on
+
+  PW_TEST_ASSERT_OK(repeated_test.status());
+  EXPECT_SEQ_EQ(writer.WrittenData(), expected_proto);
+}
+
 TEST(CodegenRepeated, PackedEnum) {
   std::byte encode_buffer[RepeatedTest::kMaxEncodedSizeBytesWithoutValues + 8];
 
