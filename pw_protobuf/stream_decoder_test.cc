@@ -1390,6 +1390,74 @@ TEST(StreamDecoder, PackedVarintInsufficientSpace) {
   EXPECT_EQ(uint32[1], 50u);
 }
 
+TEST(StreamDecoder, PackedVarintTruncatedAtFieldBoundary) {
+  // clang-format off
+  constexpr uint8_t encoded_proto[] = {
+    // type=uint32[], k=1, v={0, 50, 100, <truncated>}
+    0x0a, 0x04,
+    0x00,
+    0x32,
+    0x64,
+    0x96,
+    // type=uint32, k=2, v=1
+    0x10, 0x01,
+    // type=uint32, k=3, v=2
+    0x18, 0x02,
+  };
+  // clang-format on
+
+  stream::MemoryReader reader(as_bytes(span(encoded_proto)));
+  StreamDecoder decoder(reader);
+
+  EXPECT_EQ(decoder.Next(), OkStatus());
+  ASSERT_EQ(decoder.FieldNumber().value(), 1u);
+  std::array<uint32_t, 8> uint32{};
+  StatusWithSize size = decoder.ReadPackedUint32(uint32);
+  EXPECT_EQ(size.status(), Status::DataLoss());
+  ASSERT_EQ(size.size(), 3u);
+  EXPECT_EQ(uint32[0], 0u);
+  EXPECT_EQ(uint32[1], 50u);
+  EXPECT_EQ(uint32[2], 100u);
+
+  // The decoder's position is no longer at a field boundary, so the error is
+  // sticky rather than skipping ahead and misparsing the following fields.
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
+TEST(StreamDecoder, PackedVarintPastNestedBounds) {
+  // clang-format off
+  constexpr uint8_t encoded_proto[] = {
+    // Submessage key=1, length=4
+    0x0a, 0x04,
+      // type=uint32[], k=1, length=4, but only 2 bytes remain in the parent.
+      0x0a, 0x04,
+      0x01,
+      0x02,
+    // End submessage
+    // type=uint32, k=2, v=3
+    0x10, 0x03,
+  };
+  // clang-format on
+
+  stream::MemoryReader reader(as_bytes(span(encoded_proto)));
+  StreamDecoder decoder(reader);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  {
+    StreamDecoder nested = decoder.GetNestedDecoder();
+    ASSERT_EQ(nested.Next(), OkStatus());
+    ASSERT_EQ(nested.FieldNumber().value(), 1u);
+
+    // The packed field must not be decoded using the parent's bytes.
+    std::array<uint32_t, 8> uint32{};
+    StatusWithSize size = nested.ReadPackedUint32(uint32);
+    EXPECT_EQ(size.status(), Status::DataLoss());
+    EXPECT_EQ(size.size(), 0u);
+    EXPECT_EQ(nested.Next(), Status::DataLoss());
+  }
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
 TEST(StreamDecoder, PackedVarintVector) {
   // clang-format off
   constexpr uint8_t encoded_proto[] = {

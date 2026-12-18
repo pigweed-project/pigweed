@@ -717,8 +717,10 @@ class PW_ATTRIBUTE_VIEW StreamDecoder {
 
   Status ReadVarintField(span<std::byte> out, internal::VarintType decode_type);
 
+  // Reads a single varint of at most max_size bytes.
   StatusWithSize ReadOneVarint(span<std::byte> out,
-                               internal::VarintType decode_type);
+                               internal::VarintType decode_type,
+                               size_t max_size);
 
   template <typename T>
   Result<T> ReadVarintField(internal::VarintType decode_type) {

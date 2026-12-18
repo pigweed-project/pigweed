@@ -322,16 +322,17 @@ Status StreamDecoder::ReadVarintField(span<std::byte> out,
            "int64_t, or uint64_t");
   PW_TRY(CheckOkToRead(WireType::kVarint));
 
-  const StatusWithSize sws = ReadOneVarint(out, decode_type);
+  const StatusWithSize sws = ReadOneVarint(out, decode_type, RemainingBytes());
   if (sws.status() != Status::DataLoss())
     field_consumed_ = true;
   return sws.status();
 }
 
 StatusWithSize StreamDecoder::ReadOneVarint(span<std::byte> out,
-                                            VarintType decode_type) {
+                                            VarintType decode_type,
+                                            size_t max_size) {
   uint64_t value;
-  StatusWithSize sws = varint::Read(reader_, &value, RemainingBytes());
+  StatusWithSize sws = varint::Read(reader_, &value, max_size);
   position_ += sws.size();
   if (sws.IsOutOfRange()) {
     // Out of range indicates the end of the stream. As a value is expected
@@ -340,6 +341,10 @@ StatusWithSize StreamDecoder::ReadOneVarint(span<std::byte> out,
     return StatusWithSize(status_, sws.size());
   }
   if (!sws.ok()) {
+    // The varint was only partially consumed (or the stream failed), so the
+    // decoder's position no longer matches a field boundary. Latch the error
+    // so that decoding can't continue from a desynchronized position.
+    status_ = sws.status();
     return sws;
   }
 
@@ -506,7 +511,10 @@ StatusWithSize StreamDecoder::ReadPackedVarintField(span<std::byte> out,
   size_t bytes_read = 0;
   size_t number_out = 0;
   while (bytes_read < delimited_field_size_ && !out.empty()) {
-    const StatusWithSize sws = ReadOneVarint(out.first(elem_size), decode_type);
+    // Bound each varint to the remainder of the packed field so that a
+    // truncated final varint doesn't consume bytes from the next field.
+    const StatusWithSize sws = ReadOneVarint(
+        out.first(elem_size), decode_type, delimited_field_size_ - bytes_read);
     if (!sws.ok()) {
       return StatusWithSize(sws.status(), number_out);
     }
