@@ -759,14 +759,8 @@ void L2capChannelManager::HandleAclDisconnectionComplete(
   status_tracker_.HandleAclDisconnectionComplete(connection_handle);
 }
 
-void L2capChannelManager::HandleDisconnectionCompleteLocked(
-    const L2capStatusTracker::DisconnectParams& params)
-    PW_NO_LOCK_SAFETY_ANALYSIS {
-  // Must be called under channels_lock_ but we can't use proper lock annotation
-  // here since the call comes via signaling channel.
-  // TODO: https://pwbug.dev/390511432 - Figure out way to add annotations to
-  // enforce this invariant.
-
+void L2capChannelManager::HandleDisconnectionComplete(
+    const L2capStatusTracker::DisconnectParams& params) {
   // Prevent deletion of fixed channels via L2CAP signaling disconnection
   // events.
   if (IsFixedChannel(params.local_cid)) {
@@ -778,12 +772,20 @@ void L2capChannelManager::HandleDisconnectionCompleteLocked(
     return;
   }
 
-  uint32_t key =
-      L2capChannel::MakeKey(params.connection_handle, params.local_cid);
-  auto it = channels_by_local_cid_.find(key);
-  if (it != channels_by_local_cid_.end()) {
-    L2capChannel& channel = it->second;
-    auto node = DeregisterChannelLocked(channel);
+  UniquePtr<L2capChannelNode> node;
+  {
+    std::lock_guard lock(channels_mutex());
+    uint32_t key =
+        L2capChannel::MakeKey(params.connection_handle, params.local_cid);
+    auto it = channels_by_local_cid_.find(key);
+    if (it != channels_by_local_cid_.end()) {
+      L2capChannel& channel = it->second;
+      node = DeregisterChannelLocked(channel);
+    }
+  }
+  // Close and destroy the channel after releasing `channels_mutex_`: `Close`
+  // calls the client's event callback, which may acquire `channels_mutex_`.
+  if (node != nullptr) {
     node->mapped().Close();
   }
   status_tracker_.HandleDisconnectionComplete(params);

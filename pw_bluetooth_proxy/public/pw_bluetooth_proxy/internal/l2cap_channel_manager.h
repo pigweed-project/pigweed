@@ -173,13 +173,9 @@ class L2capChannelManager final : public L2capChannelManagerInterface {
       PW_LOCKS_EXCLUDED(links_mutex_, channels_mutex());
 
   // Called when a l2cap channel connection is disconnected.
-  //
-  // Must be called under channels_mutex_ but we can't use proper lock
-  // annotation here since the call comes via signaling channel.
-  // TODO: https://pwbug.dev/390511432 - Figure out way to add annotations to
-  // enforce this invariant.
-  void HandleDisconnectionCompleteLocked(
-      const L2capStatusTracker::DisconnectParams& params);
+  void HandleDisconnectionComplete(
+      const L2capStatusTracker::DisconnectParams& params)
+      PW_LOCKS_EXCLUDED(channels_mutex());
 
   // Deliver any pending connection events. Should not be called while holding
   // channels_mutex_.

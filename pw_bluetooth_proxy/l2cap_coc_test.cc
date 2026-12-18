@@ -2778,6 +2778,137 @@ TEST_F(L2capCocSegmentationTest, SduSentWhenSegmentedOverFullRangeOfMps) {
   EXPECT_EQ(capture.sdus_received, sdus_sent);
 }
 
+TEST_F(L2capCocTest, WriteFromRxInvalidEventOnCreditOverflow) {
+  constexpr uint16_t kHandle = 0x123;
+  constexpr uint16_t kOverflowLocalCid = 0x0040;
+  constexpr uint16_t kOverflowRemoteCid = 0x0060;
+  constexpr uint16_t kTxLocalCid = 0x0050;
+  constexpr uint16_t kTxRemoteCid = 0x0070;
+
+  ProxyHost proxy([](H4PacketWithHci&&) {},
+                  [](H4PacketWithH4&&) {},
+                  /*le_acl_credits_to_reserve=*/1,
+                  /*br_edr_acl_credits_to_reserve=*/0,
+                  GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendLeReadBufferResponseFromController(proxy, 1));
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kHandle, emboss::StatusCode::SUCCESS));
+
+  using TestClassPtr = decltype(this);
+  struct {
+    TestClassPtr test = nullptr;
+    std::optional<L2capCoc> tx_coc;
+    int events_received = 0;
+  } state;
+  state.test = this;
+  state.tx_coc = BuildCoc(proxy,
+                          CocParameters{
+                              .handle = kHandle,
+                              .local_cid = kTxLocalCid,
+                              .remote_cid = kTxRemoteCid,
+                          });
+  L2capCoc overflow_coc = BuildCoc(
+      proxy,
+      CocParameters{
+          .handle = kHandle,
+          .local_cid = kOverflowLocalCid,
+          .remote_cid = kOverflowRemoteCid,
+          .tx_credits = 1,
+          .event_fn = [&state](L2capChannelEvent event) {
+            EXPECT_EQ(event, L2capChannelEvent::kRxInvalid);
+            // Writing drains TX queues under `channels_mutex_`, so this
+            // deadlocks in sync mode if `HandleFlowControlCreditInd` holds
+            // `channels_mutex_` across `AddTxCredits`.
+            PW_TEST_EXPECT_OK(
+                state.tx_coc->Write(state.test->MakeEmptyMultiBuf()).status);
+            ++state.events_received;
+          },
+      });
+
+  constexpr size_t kCreditIndLen =
+      emboss::L2capFlowControlCreditInd::IntrinsicSizeInBytes();
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      CFrameWithStorage cframe,
+      SetupCFrame(kHandle,
+                  cpp23::to_underlying(emboss::L2capFixedCid::LE_U_SIGNALING),
+                  kCreditIndLen));
+  emboss::L2capFlowControlCreditIndWriter ind =
+      emboss::MakeL2capFlowControlCreditIndView(
+          cframe.writer.payload().BackingStorage().data(),
+          cframe.writer.payload().SizeInBytes());
+  ind.command_header().code().Write(
+      emboss::L2capSignalingPacketCode::FLOW_CONTROL_CREDIT_IND);
+  ind.command_header().identifier().Write(1);
+  ind.command_header().data_length().Write(
+      kCreditIndLen -
+      emboss::L2capSignalingCommandHeader::IntrinsicSizeInBytes());
+  ind.cid().Write(kOverflowRemoteCid);
+  ind.credits().Write(0xFFFF);
+
+  H4PacketWithHci credit_ind_packet{emboss::H4PacketType::ACL_DATA,
+                                    cframe.acl.hci_span()};
+  proxy.HandleH4HciFromController(std::move(credit_ind_packet));
+  RunDispatcher();
+
+  EXPECT_EQ(state.events_received, 1);
+}
+
+TEST_F(L2capCocTest, WriteFromCloseEventOnL2capDisconnectionRsp) {
+  constexpr uint16_t kHandle = 0x123;
+  constexpr uint16_t kDisconnectCid = 0x0040;
+  constexpr uint16_t kTxCid = 0x0050;
+
+  ProxyHost proxy([](H4PacketWithHci&&) {},
+                  [](H4PacketWithH4&&) {},
+                  /*le_acl_credits_to_reserve=*/1,
+                  /*br_edr_acl_credits_to_reserve=*/0,
+                  GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendLeReadBufferResponseFromController(proxy, 1));
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kHandle, emboss::StatusCode::SUCCESS));
+
+  using TestClassPtr = decltype(this);
+  struct {
+    TestClassPtr test = nullptr;
+    std::optional<L2capCoc> tx_coc;
+    int events_received = 0;
+  } state;
+  state.test = this;
+  state.tx_coc = BuildCoc(proxy,
+                          CocParameters{
+                              .handle = kHandle,
+                              .local_cid = kTxCid,
+                              .remote_cid = kTxCid,
+                          });
+  L2capCoc disconnect_coc = BuildCoc(
+      proxy,
+      CocParameters{
+          .handle = kHandle,
+          .local_cid = kDisconnectCid,
+          .remote_cid = kDisconnectCid,
+          .event_fn = [&state](L2capChannelEvent event) {
+            EXPECT_EQ(event, L2capChannelEvent::kChannelClosedByOther);
+            // Writing drains TX queues under `channels_mutex_`, so this
+            // deadlocks in sync mode if `HandleDisconnectionComplete`
+            // holds `channels_mutex_` across `Close()`.
+            PW_TEST_EXPECT_OK(
+                state.tx_coc->Write(state.test->MakeEmptyMultiBuf()).status);
+            ++state.events_received;
+          },
+      });
+
+  PW_TEST_EXPECT_OK(SendL2capDisconnectRsp(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kLe,
+                                           kHandle,
+                                           /*source_cid=*/kDisconnectCid,
+                                           /*destination_cid=*/kDisconnectCid));
+
+  EXPECT_EQ(state.events_received, 1);
+}
+
 #if PW_THREAD_JOINING_ENABLED
 TEST_F(L2capCocTest, ConcurrentDisconnectionDuringDrain) {
   constexpr uint16_t kHandle1 = 0x123;

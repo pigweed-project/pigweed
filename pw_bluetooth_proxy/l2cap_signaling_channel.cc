@@ -22,6 +22,7 @@
 #include "pw_bluetooth/l2cap_frames.emb.h"
 #include "pw_bluetooth_proxy/direction.h"
 #include "pw_bluetooth_proxy/internal/l2cap_channel_manager.h"
+#include "pw_bluetooth_proxy/internal/locked_l2cap_channel.h"
 #include "pw_bluetooth_proxy/l2cap_channel_common.h"
 #include "pw_bytes/span.h"
 #include "pw_log/log.h"
@@ -410,7 +411,7 @@ void L2capSignalingChannel::HandleDisconnectionRsp(
                         ? cmd.source_cid().Read()
                         : cmd.destination_cid().Read();
 
-  l2cap_channel_manager_.HandleDisconnectionCompleteLocked(
+  l2cap_channel_manager_.HandleDisconnectionComplete(
       L2capStatusTracker::DisconnectParams{
           .connection_handle = channel_->connection_handle(),
           .remote_cid = remote,
@@ -418,13 +419,7 @@ void L2capSignalingChannel::HandleDisconnectionRsp(
 }
 
 bool L2capSignalingChannel::HandleFlowControlCreditInd(
-    emboss::L2capFlowControlCreditIndView cmd) PW_NO_LOCK_SAFETY_ANALYSIS {
-  // This function is always called with L2capChannelManager channels lock held,
-  // but we can't assert that with annotations since we don't have a complete
-  // type for L2capChannelManager in l2cap_channel.h.
-  // TODO: https://pwbug.dev/390511432 - Figure out way to add annotations to
-  // enforce this invariant.
-
+    emboss::L2capFlowControlCreditIndView cmd) {
   if (!cmd.IsComplete()) {
     PW_LOG_ERROR(
         "Buffer is too small for L2CAP_FLOW_CONTROL_CREDIT_IND. So will "
@@ -432,14 +427,23 @@ bool L2capSignalingChannel::HandleFlowControlCreditInd(
     return false;
   }
 
-  // Since this is called as a result of handling a received packet, the
-  // channels lock is already held so we should use the *Locked variant to
-  // lookup.
-  L2capChannel* found_channel =
-      l2cap_channel_manager_.FindChannelByRemoteCidLocked(
+  std::optional<LockedL2capChannel> found_channel =
+      l2cap_channel_manager_.FindChannelByRemoteCid(
           channel_->connection_handle(), cmd.cid().Read());
   if (found_channel) {
-    std::ignore = found_channel->AddTxCredits(cmd.credits().Read());
+    // Release `channels_mutex_` before `AddTxCredits`, which can call the
+    // client's event callback (e.g. `kRxInvalid` on credit overflow). That
+    // callback may write to a channel, which also acquires `channels_mutex_`.
+    // In sync mode, the borrow keeps the channel alive after the lock is
+    // released.
+#if PW_BLUETOOTH_PROXY_ASYNC == 0
+    internal::BorrowedL2capChannel temp_channel =
+        found_channel->channel().Borrow();
+#else
+    L2capChannel* temp_channel = &found_channel->channel();
+#endif  // PW_BLUETOOTH_PROXY_ASYNC == 0
+    found_channel.reset();
+    std::ignore = temp_channel->AddTxCredits(cmd.credits().Read());
     return true;
   }
   return false;
