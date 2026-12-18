@@ -16,6 +16,7 @@
 
 #include "pw_bluetooth_sapphire/internal/host/common/identifier.h"
 #include "pw_bluetooth_sapphire/internal/host/common/macros.h"
+#include "pw_bluetooth_sapphire/internal/host/common/weak_self.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/pairing_delegate.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/peer.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/secure_simple_pairing_state.h"
@@ -389,7 +390,9 @@ class LegacyPairingState final {
 
   inspect::Node inspect_node_;
 
-  BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(LegacyPairingState);
+  WeakSelf<LegacyPairingState> weak_self_{this};
+
+  BT_DISALLOW_COPY_ASSIGN_AND_MOVE(LegacyPairingState);
 };
 
 }  // namespace bt::gap

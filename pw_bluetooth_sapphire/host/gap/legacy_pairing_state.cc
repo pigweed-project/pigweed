@@ -606,22 +606,37 @@ void LegacyPairingState::OnAuthenticationComplete(
     pw::bluetooth::emboss::StatusCode status_code) {
   PW_CHECK(link_.is_alive());
 
-  if (is_pairing() && peer_->bredr() && peer_->bredr()->bonded() &&
-      status_code == pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING) {
-    // Even though we have provided our link key, the peer does not have a valid
-    // link key. We restart the pairing process again by sending a
-    // HCI_Authentication_Requested command.
-    bt_log(INFO,
-           "gap-bredr",
-           "Re-initiating pairing on link %#.4x for peer id %s as remote "
-           "device reports no key",
-           handle(),
-           bt_str(peer_id_));
-    peer_missing_key_ = true;
-    current_pairing_->allow_automatic = false;
-    state_ = State::kInitiatorWaitLinkKeyRequest;
-    send_auth_request_callback_();
-    return;
+  const bool peer_bonded = peer_->bredr() && peer_->bredr()->bonded();
+  const bool pin_or_key_missing =
+      status_code == pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING;
+  if (is_pairing() && peer_bonded && pin_or_key_missing) {
+    // Only retry pairing once if authentication fails with a previously bonded
+    // link key (no new link key generated in this pairing attempt), rather than
+    // retrying after a newly generated key or an in-progress exchange fails.
+    const bool new_link_key_received =
+        current_pairing_->security_properties.has_value();
+    const bool authenticating_recalled_key =
+        state_ == State::kInitiatorWaitAuthComplete && !new_link_key_received;
+    if (authenticating_recalled_key && !peer_missing_key_) {
+      // Even though we have provided our link key, the peer does not have a
+      // valid link key. We restart the pairing process again by sending a
+      // HCI_Authentication_Requested command.
+      bt_log(INFO,
+             "gap-bredr",
+             "Re-initiating pairing on link %#.4x for peer id %s as remote "
+             "device reports no key",
+             handle(),
+             bt_str(peer_id_));
+      if (link_->encryption_status() ==
+          pw::bluetooth::emboss::EncryptionStatus::OFF) {
+        link_->ClearLinkKey();
+      }
+      peer_missing_key_ = true;
+      current_pairing_->allow_automatic = false;
+      state_ = State::kInitiatorWaitLinkKeyRequest;
+      send_auth_request_callback_();
+      return;
+    }
   }
 
   // The pairing process may fail early, which the controller will deliver as an
@@ -985,6 +1000,7 @@ std::vector<fit::closure> LegacyPairingState::CompletePairingRequests(
           });
     }
     request_queue_.clear();
+    peer_missing_key_ = false;
     current_pairing_ = nullptr;
     return callbacks_to_signal;
   }
@@ -1042,8 +1058,12 @@ std::vector<fit::closure> LegacyPairingState::CompletePairingRequests(
       it = request_queue_.erase(it);
     }
   }
+  const auto self = weak_self_.GetWeakPtr();
+  peer_missing_key_ = false;
   current_pairing_ = nullptr;
-  InitiateNextPairingRequest();
+  if (self.is_alive()) {
+    InitiateNextPairingRequest();
+  }
 
   return callbacks_to_signal;
 }

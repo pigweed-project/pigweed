@@ -50,6 +50,12 @@ class BrEdrConnection : public AclConnection, public WeakSelf<BrEdrConnection> {
     ltk_type_ = type;
   }
 
+  void ClearLinkKey() {
+    reset_ltk();
+    ltk_type_.reset();
+    set_use_secure_connections(false);
+  }
+
   const std::optional<hci_spec::LinkKeyType>& ltk_type() { return ltk_type_; }
 
   std::optional<uint8_t> encryption_key_size() const {

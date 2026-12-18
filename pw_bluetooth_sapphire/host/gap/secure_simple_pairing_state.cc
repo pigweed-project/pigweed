@@ -288,8 +288,11 @@ void SecureSimplePairingState::InitiateNextPairingRequest() {
 
   PairingRequest& request = request_queue_.front();
 
+  ClearMissingKeyIfBondReplaced();
+  const bool allow_automatic = outgoing_connection_ && !peer_missing_key_;
+
   current_pairing_ = Pairing::MakeInitiator(request.security_requirements,
-                                            outgoing_connection_,
+                                            allow_automatic,
                                             peer_->MutBrEdr().RegisterPairing(),
                                             dispatcher_);
 
@@ -680,6 +683,8 @@ std::optional<hci_spec::LinkKey> SecureSimplePairingState::OnLinkKeyRequest() {
 
   PW_CHECK(peer_.is_alive());
 
+  ClearMissingKeyIfBondReplaced();
+
   std::optional<sm::LTK> link_key;
 
   if (peer_missing_key_) {
@@ -981,24 +986,62 @@ bool SecureSimplePairingState::OnLinkKeyNotification(
   return EnableEncryption();
 }
 
+void SecureSimplePairingState::ClearMissingKeyIfBondReplaced() {
+  const bool tracking_missing_key =
+      peer_missing_key_ && missing_link_key_.has_value();
+  const bool peer_bonded =
+      peer_.is_alive() && peer_->bredr() && peer_->bredr()->bonded();
+  if (!tracking_missing_key || !peer_bonded) {
+    return;
+  }
+  const std::optional<sm::LTK>& stored_bond = peer_->bredr()->link_key();
+  const bool bond_replaced =
+      stored_bond.has_value() && stored_bond->key() != *missing_link_key_;
+  if (bond_replaced) {
+    peer_missing_key_ = false;
+    missing_link_key_.reset();
+  }
+}
+
 void SecureSimplePairingState::OnAuthenticationComplete(
     pw::bluetooth::emboss::StatusCode status_code) {
-  if (is_pairing() && peer_->bredr() && peer_->bredr()->bonded() &&
-      status_code == pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING) {
-    // We have provided our link key, but the remote side says they don't have a
-    // key. Pretend we don't have a link key, then start the pairing over. We
-    // will get consent even if we are otherwise kAutomatic
-    bt_log(
-        INFO,
-        "gap-bredr",
-        "Re-initiating pairing on %#.4x (id %s) as remote side reports no key.",
-        handle(),
-        bt_str(peer_id()));
-    peer_missing_key_ = true;
-    current_pairing_->allow_automatic = false;
-    state_ = State::kInitiatorWaitLinkKeyRequest;
-    send_auth_request_callback_();
-    return;
+  const bool peer_bonded = peer_->bredr() && peer_->bredr()->bonded();
+  const bool pin_or_key_missing =
+      status_code == pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING;
+  if (is_pairing() && peer_bonded && pin_or_key_missing) {
+    // Only retry pairing once if authentication fails with a previously bonded
+    // link key (no new link key generated in this pairing attempt), rather than
+    // retrying after a newly generated key or an in-progress exchange fails.
+    const bool new_link_key_received =
+        current_pairing_->received_link_key_security_properties.has_value();
+    const bool authenticating_recalled_key =
+        state_ == State::kInitiatorWaitAuthComplete && !new_link_key_received;
+    if (authenticating_recalled_key && !peer_missing_key_) {
+      // We have provided our link key, but the remote side says they don't have
+      // a key. Pretend we don't have a link key, then start the pairing over.
+      // We will get consent even if we are otherwise kAutomatic.
+      bt_log(INFO,
+             "gap-bredr",
+             "Re-initiating pairing on %#.4x (id %s) as remote side reports no "
+             "key.",
+             handle(),
+             bt_str(peer_id()));
+      missing_link_key_ =
+          link_->ltk().has_value()
+              ? link_->ltk()
+              : (peer_->bredr()->link_key().has_value()
+                     ? std::optional(peer_->bredr()->link_key()->key())
+                     : std::nullopt);
+      if (link_->encryption_status() ==
+          pw::bluetooth::emboss::EncryptionStatus::OFF) {
+        link_->ClearLinkKey();
+      }
+      peer_missing_key_ = true;
+      current_pairing_->allow_automatic = false;
+      state_ = State::kInitiatorWaitLinkKeyRequest;
+      send_auth_request_callback_();
+      return;
+    }
   }
   // The pairing process may fail early, which the controller will deliver as an
   // Authentication Complete with a non-success status. Log and proxy the error
@@ -1400,6 +1443,8 @@ std::vector<fit::closure> SecureSimplePairingState::CompletePairingRequests(
           });
     }
     request_queue_.clear();
+    peer_missing_key_ = false;
+    missing_link_key_.reset();
     current_pairing_ = nullptr;
     return callbacks_to_signal;
   }
@@ -1466,8 +1511,13 @@ std::vector<fit::closure> SecureSimplePairingState::CompletePairingRequests(
       it = request_queue_.erase(it);
     }
   }
+  const auto self = weak_self_.GetWeakPtr();
+  peer_missing_key_ = false;
+  missing_link_key_.reset();
   current_pairing_ = nullptr;
-  InitiateNextPairingRequest();
+  if (self.is_alive()) {
+    InitiateNextPairingRequest();
+  }
 
   return callbacks_to_signal;
 }

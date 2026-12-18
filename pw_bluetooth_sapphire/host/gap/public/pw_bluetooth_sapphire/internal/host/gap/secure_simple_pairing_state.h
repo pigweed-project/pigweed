@@ -564,6 +564,13 @@ class SecureSimplePairingState final {
   // True when the remote device has reported it doesn't have a link key.
   bool peer_missing_key_;
 
+  // The recalled link key that the remote device reported missing, so a fresh
+  // bond (e.g. derived via LE CTKD while BR/EDR pairing was parked) is not
+  // mistakenly suppressed.
+  std::optional<hci_spec::LinkKey> missing_link_key_;
+
+  void ClearMissingKeyIfBondReplaced();
+
   // True while an LE pairing completion callback registered by
   // InitiateNextPairingRequest() is pending, so that repeated parking in
   // kInitiatorWaitLEPairingComplete registers at most one callback.

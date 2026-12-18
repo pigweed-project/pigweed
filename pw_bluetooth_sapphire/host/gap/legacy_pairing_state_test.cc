@@ -2592,6 +2592,298 @@ TEST_F(LegacyPairingStateTest, OnLinkKeyRequestRecallsValidSub16ByteLinkKey) {
 }
 
 TEST_F(LegacyPairingStateTest,
+       PinOrKeyMissingDuringLegacyPairingRetryPinExchangeFailsPairing) {
+  FakePairingDelegate pairing_delegate(kTestLocalIoCap);
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(/*confirm=*/false);
+      });
+
+  TestStatusHandler status_handler;
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/true,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  auto existing_link_key = sm::LTK(
+      sm::SecurityProperties(kTestLegacyLinkKeyType, sm::kMaxEncryptionKeySize),
+      kTestLinkKey);
+  EXPECT_TRUE(peer()->MutBrEdr().SetBondData(existing_link_key));
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+  ASSERT_TRUE(pairing_state.OnLinkKeyRequest().has_value());
+
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(2u, auth_request_count());
+
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  std::optional<uint16_t> pin_reply = 1234;
+  pairing_state.OnPinCodeRequest(
+      [&pin_reply](std::optional<uint16_t> pin) { pin_reply = pin; });
+  EXPECT_EQ(std::nullopt, pin_reply);
+
+  // Once the retry enters PIN exchange, PIN_OR_KEY_MISSING terminates pairing.
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING),
+            *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING),
+            *initiator_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest,
+       PinOrKeyMissingOnRetryAuthCompleteFailsLegacyPairing) {
+  FakePairingDelegate pairing_delegate(kTestLocalIoCap);
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(/*confirm=*/true);
+      });
+
+  TestStatusHandler status_handler;
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/true,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  auto existing_link_key = sm::LTK(
+      sm::SecurityProperties(kTestLegacyLinkKeyType, sm::kMaxEncryptionKeySize),
+      kTestLinkKey);
+  EXPECT_TRUE(peer()->MutBrEdr().SetBondData(existing_link_key));
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+  ASSERT_TRUE(pairing_state.OnLinkKeyRequest().has_value());
+
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(2u, auth_request_count());
+
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  pairing_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                  kTestLegacyLinkKeyType));
+
+  // If the retry's own authentication fails with PIN_OR_KEY_MISSING in
+  // kInitiatorWaitAuthComplete, pairing must fail rather than hang or loop.
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(2u, auth_request_count());
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING),
+            *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING),
+            *initiator_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest,
+       PinOrKeyMissingWithoutRetryOnBondedPeerFailsLegacyPairing) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kKeyboardOnly);
+  pairing_delegate.SetRequestPasskeyCallback(
+      [](PeerId, auto cb) { cb(/*passkey=*/-1); });
+
+  TestStatusHandler status_handler;
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  auto existing_link_key = sm::LTK(
+      sm::SecurityProperties(kTestLegacyLinkKeyType, sm::kMaxEncryptionKeySize),
+      kTestLinkKey);
+  EXPECT_TRUE(peer()->MutBrEdr().SetBondData(existing_link_key));
+
+  std::optional<uint16_t> pin_reply = 1234;
+  pairing_state.OnPinCodeRequest(
+      [&pin_reply](std::optional<uint16_t> pin) { pin_reply = pin; });
+  EXPECT_EQ(std::nullopt, pin_reply);
+
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING),
+            *status_handler.status());
+}
+
+TEST_F(LegacyPairingStateTest,
+       NonMissingKeyAuthErrorDuringLegacyPairingRetryFailsPairing) {
+  FakePairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/true,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  auto existing_link_key = sm::LTK(
+      sm::SecurityProperties(kTestLegacyLinkKeyType, sm::kMaxEncryptionKeySize),
+      kTestLinkKey);
+  EXPECT_TRUE(peer()->MutBrEdr().SetBondData(existing_link_key));
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+  ASSERT_TRUE(pairing_state.OnLinkKeyRequest().has_value());
+
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(2u, auth_request_count());
+
+  // Non-PIN_OR_KEY_MISSING errors during retry must still fail pairing.
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *initiator_handler.status());
+}
+
+TEST_F(
+    LegacyPairingStateTest,
+    PinOrKeyMissingInWaitPinCodeRequestAndWaitLinkKeyAndPostNotificationFails) {
+  // 1. kWaitPinCodeRequest (right after retry's negative OnLinkKeyRequest).
+  {
+    FakePairingDelegate delegate(kTestLocalIoCap);
+    TestStatusHandler status_handler;
+    LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                     delegate.GetWeakPtr(),
+                                     connection()->GetWeakPtr(),
+                                     /*outgoing_connection=*/true,
+                                     &dispatcher(),
+                                     MakeAuthRequestCallback(),
+                                     status_handler.MakeStatusCallback());
+    ASSERT_TRUE(peer()->MutBrEdr().SetBondData(
+        sm::LTK(sm::SecurityProperties(kTestLegacyLinkKeyType,
+                                       sm::kMaxEncryptionKeySize),
+                kTestLinkKey)));
+
+    TestStatusHandler initiator_handler;
+    pairing_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+    ASSERT_TRUE(pairing_state.OnLinkKeyRequest().has_value());
+    ASSERT_TRUE(connection()->ltk().has_value());
+
+    pairing_state.OnAuthenticationComplete(
+        pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+    EXPECT_FALSE(connection()->ltk().has_value());
+    EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+
+    pairing_state.OnAuthenticationComplete(
+        pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+    EXPECT_EQ(1, status_handler.call_count());
+    EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING),
+              *status_handler.status());
+    EXPECT_EQ(1, initiator_handler.call_count());
+  }
+
+  // 2. kWaitLinkKey (after PIN confirmation, before OnLinkKeyNotification).
+  {
+    FakePairingDelegate delegate(kTestLocalIoCap);
+    delegate.SetDisplayPasskeyCallback(
+        [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+          cb(/*confirm=*/true);
+        });
+    TestStatusHandler status_handler;
+    LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                     delegate.GetWeakPtr(),
+                                     connection()->GetWeakPtr(),
+                                     /*outgoing_connection=*/true,
+                                     &dispatcher(),
+                                     MakeAuthRequestCallback(),
+                                     status_handler.MakeStatusCallback());
+    TestStatusHandler initiator_handler;
+    pairing_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+    ASSERT_TRUE(pairing_state.OnLinkKeyRequest().has_value());
+    pairing_state.OnAuthenticationComplete(
+        pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+    EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+    pairing_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+
+    pairing_state.OnAuthenticationComplete(
+        pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+    EXPECT_EQ(1, status_handler.call_count());
+    EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING),
+              *status_handler.status());
+    EXPECT_EQ(1, initiator_handler.call_count());
+  }
+
+  // 3. First-time pairing where peer becomes bonded before
+  // OnAuthenticationComplete(PIN_OR_KEY_MISSING) on the new key: must fail
+  // rather than starting a bogus missing-key retry, and kNotReady abort resets
+  // peer_missing_key_.
+  {
+    peer()->MutBrEdr().ClearBondData();
+    FakePairingDelegate delegate(kTestLocalIoCap);
+    delegate.SetDisplayPasskeyCallback(
+        [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+          cb(/*confirm=*/true);
+        });
+    TestStatusHandler status_handler;
+    LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                     delegate.GetWeakPtr(),
+                                     connection()->GetWeakPtr(),
+                                     /*outgoing_connection=*/true,
+                                     &dispatcher(),
+                                     MakeAuthRequestCallback(),
+                                     status_handler.MakeStatusCallback());
+    const size_t base_auth_count = auth_request_count();
+    TestStatusHandler initiator_handler;
+    pairing_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+    EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+    pairing_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+    EXPECT_TRUE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                    kTestLegacyLinkKeyType));
+    ASSERT_TRUE(peer()->MutBrEdr().SetBondData(
+        sm::LTK(sm::SecurityProperties(kTestLegacyLinkKeyType,
+                                       sm::kMaxEncryptionKeySize),
+                kTestLinkKey)));
+
+    pairing_state.OnAuthenticationComplete(
+        pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+    EXPECT_EQ(base_auth_count + 1u, auth_request_count());
+    EXPECT_EQ(1, status_handler.call_count());
+    EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING),
+              *status_handler.status());
+
+    // Verify kNotReady abort during retry resets peer_missing_key_.
+    connection()->ClearLinkKey();
+    LegacyPairingState abort_state(peer()->GetWeakPtr(),
+                                   delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/true,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   NoOpStatusCallback);
+    TestStatusHandler abort_initiator;
+    abort_state.InitiatePairing(abort_initiator.MakeStatusCallback());
+    ASSERT_TRUE(abort_state.OnLinkKeyRequest().has_value());
+    abort_state.OnAuthenticationComplete(
+        pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+    EXPECT_EQ(std::nullopt, abort_state.OnLinkKeyRequest());
+    abort_state.SetPairingDelegate(PairingDelegate::WeakPtr());
+    abort_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+    ASSERT_EQ(1, abort_initiator.call_count());
+    EXPECT_EQ(ToResult(HostError::kNotReady), *abort_initiator.status());
+    EXPECT_TRUE(abort_state.OnLinkKeyRequest().has_value());
+  }
+}
+
+TEST_F(LegacyPairingStateTest,
        SecureConnectionsOnlyIgnoresPreAclCombinationRecalledKey) {
   FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
   const sm::LTK kLegacyBond(
