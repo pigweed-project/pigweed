@@ -67,7 +67,16 @@ SecureSimplePairingState::SecureSimplePairingState(
   PW_CHECK(status_callback_);
   link_->set_encryption_change_callback(
       fit::bind_member<&SecureSimplePairingState::OnEncryptionChange>(this));
+  superseded_auth_expiry_task_.set_function([this] {
+    const bool parked_without_pairing =
+        state_ == State::kIdle ||
+        state_ == State::kInitiatorWaitLEPairingComplete;
+    if (parked_without_pairing) {
+      superseded_auth_ = {};
+    }
+  });
   cleanup_cb_ = [](SecureSimplePairingState* self) {
+    self->ResetSupersededAuth();
     if (self->link_.is_alive()) {
       self->link_->set_encryption_change_callback(nullptr);
     }
@@ -265,6 +274,7 @@ void SecureSimplePairingState::InitiateNextPairingRequest() {
            handle(),
            bt_str(peer_id()));
     state_ = State::kInitiatorWaitLEPairingComplete;
+    ArmSupersededAuthIdleExpiry();
     // A rejected responder SSP can return here repeatedly during a single LE
     // pairing; only register one completion callback.
     if (waiting_for_le_pairing_) {
@@ -301,6 +311,7 @@ void SecureSimplePairingState::InitiateNextPairingRequest() {
          "Initiating queued pairing on %#.4x (id %s)",
          handle(),
          bt_str(peer_id()));
+  superseded_auth_expiry_task_.Cancel();
   state_ = State::kInitiatorWaitLinkKeyRequest;
   send_auth_request_callback_();
 }
@@ -363,21 +374,41 @@ void SecureSimplePairingState::OnIoCapabilityResponse(IoCapability peer_iocap) {
   // If we previously provided a key for peer to pair, but that didn't work,
   // they may try to re-pair.  Cancel the previous pairing if they try to
   // restart.
+  const State prev_state = state();
+  std::unique_ptr<Pairing> superseded_pairing;
   bool re_pairing_bonded_peer = false;
-  if (state() == State::kWaitEncryption) {
+  if (state() == State::kWaitEncryption ||
+      (peer_missing_key_ && (state() == State::kInitiatorWaitLinkKeyRequest ||
+                             state() == State::kInitiatorWaitIoCapRequest))) {
     PW_CHECK(is_pairing());
-    current_pairing_ = nullptr;
+    if (state() == State::kInitiatorWaitLinkKeyRequest) {
+      ResetSupersededAuth();
+      superseded_auth_ = {.link_key_request = true, .auth_complete = true};
+    } else if (state() == State::kInitiatorWaitIoCapRequest) {
+      ResetSupersededAuth();
+      superseded_auth_ = {.auth_complete = true};
+    } else {
+      superseded_auth_.replied_with_new_key = false;
+    }
+    // Keep the old PairingToken alive until MakeResponder registers the new one
+    // so pairing_tokens_count_ does not momentarily drop to 0 and wake a parked
+    // LE SecurityManagerImpl into starting LE pairing mid-transition.
+    superseded_pairing = std::move(current_pairing_);
     state_ = State::kIdle;
-    // We reached kWaitEncryption by handing out a stored bonded link key. The
-    // peer rejecting that key and restarting SSP is the same semantic event as
-    // OnAuthenticationComplete(PIN_OR_KEY_MISSING): force user consent for the
-    // new pairing so an RF spoofer of a bonded BD_ADDR cannot silently re-pair
-    // on an outgoing link.
+    // We reached kWaitEncryption (or kInitiatorWaitLinkKeyRequest /
+    // kInitiatorWaitIoCapRequest during a missing-key retry) after handing out
+    // a stored bonded link key. Force user consent for the new pairing so an RF
+    // spoofer of a bonded BD_ADDR cannot silently re-pair on an outgoing link.
     re_pairing_bonded_peer = true;
   }
   if (state() == State::kIdle ||
       state() == State::kInitiatorWaitLEPairingComplete) {
     PW_CHECK(!is_pairing());
+    if (prev_state == State::kIdle) {
+      ResetSupersededAuth();
+    } else {
+      superseded_auth_expiry_task_.Cancel();
+    }
     // Responder SSP denial (1/3): reject peer-initiated BR/EDR SSP while LE
     // pairing with the same peer is in progress. This applies the Core Spec
     // v6.0, Vol 3, Part C, Sec 14.2 rule (initiate pairing on only one
@@ -616,8 +647,14 @@ void SecureSimplePairingState::OnSimplePairingComplete(
              handle(),
              bt_str(peer_id()),
              bt_str(result));
+      if (superseded_auth_.saw_post_request_missing_key) {
+        ResetSupersededAuth();
+      }
       state_ = State::kIdle;
       InitiateNextPairingRequest();
+      if (state_ == State::kIdle) {
+        ArmSupersededAuthIdleExpiry();
+      }
       return;
     }
     FailWithUnexpectedEvent(__func__);
@@ -667,6 +704,9 @@ void SecureSimplePairingState::OnSimplePairingComplete(
 
   current_pairing_->pending_confirmation_cb = nullptr;
   current_pairing_->pending_passkey_cb = nullptr;
+  if (!initiator() && superseded_auth_.auth_complete) {
+    superseded_auth_.responder_ssp_succeeded = true;
+  }
   state_ = State::kWaitLinkKey;
   if (!current_pairing_->delegate_changed && pairing_delegate().is_alive()) {
     pairing_delegate()->CompletePairing(peer_id(), fit::ok());
@@ -674,11 +714,41 @@ void SecureSimplePairingState::OnSimplePairingComplete(
 }
 
 std::optional<hci_spec::LinkKey> SecureSimplePairingState::OnLinkKeyRequest() {
+  if (superseded_auth_.link_key_request && !initiator() &&
+      state_ != State::kFailed) {
+    superseded_auth_.link_key_request = false;
+    // If the responder pairing that superseded our request has already
+    // produced a key, let the Controller authenticate with it rather than
+    // telling it we have none, which would start yet another pairing. The
+    // link may still carry the stale recalled key, so only reply once this
+    // pairing's Link Key Notification has been received.
+    if (is_pairing() &&
+        current_pairing_->received_link_key_security_properties.has_value() &&
+        link_->ltk().has_value()) {
+      superseded_auth_.replied_with_new_key = true;
+      bt_log(INFO,
+             "gap-bredr",
+             "peer %s missing key, replying to superseded auth request with "
+             "the newly paired key",
+             bt_str(peer_id()));
+      return link_->ltk();
+    }
+    bt_log(INFO,
+           "gap-bredr",
+           "peer %s missing key, ignoring our key for superseded auth request",
+           bt_str(peer_id()));
+    return std::nullopt;
+  }
+
   if (state() != State::kIdle &&
       state() != State::kInitiatorWaitLinkKeyRequest &&
       state() != State::kInitiatorWaitLEPairingComplete) {
     FailWithUnexpectedEvent(__func__);
     return std::nullopt;
+  }
+
+  if (initiator()) {
+    ResetSupersededAuth();
   }
 
   PW_CHECK(peer_.is_alive());
@@ -731,6 +801,7 @@ std::optional<hci_spec::LinkKey> SecureSimplePairingState::OnLinkKeyRequest() {
   // The link key request may be received outside of Simple Pairing (e.g. when
   // the peer initiates the authentication procedure).
   if (!is_pairing()) {
+    ResetSupersededAuth();
     if (link_key.has_value()) {
       link_->set_link_key(link_key->key(),
                           link_key->security().GetLinkKeyType());
@@ -1003,20 +1074,51 @@ void SecureSimplePairingState::ClearMissingKeyIfBondReplaced() {
   }
 }
 
+void SecureSimplePairingState::ResetSupersededAuth() {
+  superseded_auth_ = {};
+  superseded_auth_expiry_task_.Cancel();
+}
+
+void SecureSimplePairingState::ArmSupersededAuthIdleExpiry() {
+  if (superseded_auth_.auth_complete &&
+      !superseded_auth_expiry_task_.is_pending()) {
+    superseded_auth_expiry_task_.PostAfter(kSupersededAuthCompleteTimeout);
+  }
+}
+
 void SecureSimplePairingState::OnAuthenticationComplete(
     pw::bluetooth::emboss::StatusCode status_code) {
+  const bool in_responder_flow =
+      (is_pairing() && !initiator()) ||
+      state() == State::kResponderRejectingIoCapRequest ||
+      state() == State::kWaitRejectedPairingComplete;
+  const bool parked_without_pairing =
+      state_ == State::kIdle ||
+      state_ == State::kInitiatorWaitLEPairingComplete;
   const bool peer_bonded = peer_->bredr() && peer_->bredr()->bonded();
   const bool pin_or_key_missing =
       status_code == pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING;
-  if (is_pairing() && peer_bonded && pin_or_key_missing) {
-    const bool can_ignore_duplicate_missing_key =
+  if (peer_bonded && pin_or_key_missing) {
+    const bool awaiting_superseded_link_key_request =
+        parked_without_pairing && superseded_auth_.link_key_request;
+    const bool in_initiator_ssp_exchange =
         initiator() && (state_ == State::kInitiatorWaitLinkKeyRequest ||
                         state_ == State::kInitiatorWaitIoCapResponse ||
                         state_ == State::kWaitUserConfirmationRequest ||
                         state_ == State::kWaitUserPasskeyRequest ||
                         state_ == State::kWaitUserPasskeyNotification ||
                         state_ == State::kWaitPairingComplete);
-    if (peer_missing_key_ && can_ignore_duplicate_missing_key) {
+    const bool missing_key_retry_active =
+        peer_missing_key_ || superseded_auth_.link_key_request;
+    const bool can_ignore_duplicate_missing_key =
+        missing_key_retry_active && !superseded_auth_.replied_with_new_key &&
+        (in_responder_flow || awaiting_superseded_link_key_request ||
+         in_initiator_ssp_exchange);
+    if (can_ignore_duplicate_missing_key) {
+      if (superseded_auth_.auth_complete &&
+          !superseded_auth_.link_key_request) {
+        superseded_auth_.saw_post_request_missing_key = true;
+      }
       bt_log(INFO,
              "gap-bredr",
              "Ignoring PIN_OR_KEY_MISSING on %#.4x (id %s) in state \"%s\" as "
@@ -1030,9 +1132,11 @@ void SecureSimplePairingState::OnAuthenticationComplete(
     // link key (no new link key generated in this pairing attempt), rather than
     // retrying after a newly generated key or an in-progress exchange fails.
     const bool new_link_key_received =
+        is_pairing() &&
         current_pairing_->received_link_key_security_properties.has_value();
     const bool authenticating_recalled_key =
-        state_ == State::kInitiatorWaitAuthComplete && !new_link_key_received;
+        is_pairing() && state_ == State::kInitiatorWaitAuthComplete &&
+        !new_link_key_received;
     if (authenticating_recalled_key && !peer_missing_key_) {
       // We have provided our link key, but the remote side says they don't have
       // a key. Pretend we don't have a link key, then start the pairing over.
@@ -1060,6 +1164,44 @@ void SecureSimplePairingState::OnAuthenticationComplete(
       return;
     }
   }
+
+  const bool can_absorb_superseded_auth_in_state =
+      state_ != State::kFailed && !initiator();
+  const bool can_absorb_success =
+      status_code == pw::bluetooth::emboss::StatusCode::SUCCESS &&
+      (superseded_auth_.replied_with_new_key ||
+       superseded_auth_.responder_ssp_succeeded);
+  const bool is_expected_auth_rejection =
+      status_code == pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING ||
+      status_code ==
+          pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE ||
+      status_code == pw::bluetooth::emboss::StatusCode::PAIRING_NOT_ALLOWED;
+  const bool can_absorb_auth_rejection =
+      is_expected_auth_rejection && !superseded_auth_.replied_with_new_key;
+  const bool is_controller_collision_or_disallowed =
+      status_code ==
+          pw::bluetooth::emboss::StatusCode::LMP_ERROR_TRANSACTION_COLLISION ||
+      status_code ==
+          pw::bluetooth::emboss::StatusCode::DIFFERENT_TRANSACTION_COLLISION ||
+      status_code == pw::bluetooth::emboss::StatusCode::COMMAND_DISALLOWED ||
+      status_code == pw::bluetooth::emboss::StatusCode::LMP_PDU_NOT_ALLOWED;
+  const bool can_absorb_superseded_auth_status =
+      can_absorb_success || can_absorb_auth_rejection ||
+      is_controller_collision_or_disallowed;
+  if (superseded_auth_.auth_complete && can_absorb_superseded_auth_in_state &&
+      can_absorb_superseded_auth_status) {
+    bt_log(DEBUG,
+           "gap-bredr",
+           "Ignoring Authentication Complete (%s) on %#.4x (id: %s) in state "
+           "\"%s\" from superseded authentication request",
+           bt_str(ToResult(status_code)),
+           handle(),
+           bt_str(peer_id()),
+           ToString(state_));
+    ResetSupersededAuth();
+    return;
+  }
+
   // The pairing process may fail early, which the controller will deliver as an
   // Authentication Complete with a non-success status. Log and proxy the error
   // code.
@@ -1462,6 +1604,12 @@ std::vector<fit::closure> SecureSimplePairingState::CompletePairingRequests(
     request_queue_.clear();
     peer_missing_key_ = false;
     missing_link_key_.reset();
+    if (state_ == State::kFailed ||
+        superseded_auth_.saw_post_request_missing_key) {
+      ResetSupersededAuth();
+    } else if (state_ == State::kIdle) {
+      ArmSupersededAuthIdleExpiry();
+    }
     current_pairing_ = nullptr;
     return callbacks_to_signal;
   }
@@ -1531,9 +1679,16 @@ std::vector<fit::closure> SecureSimplePairingState::CompletePairingRequests(
   const auto self = weak_self_.GetWeakPtr();
   peer_missing_key_ = false;
   missing_link_key_.reset();
+  if (superseded_auth_.link_key_request ||
+      superseded_auth_.saw_post_request_missing_key) {
+    ResetSupersededAuth();
+  }
   current_pairing_ = nullptr;
   if (self.is_alive()) {
     InitiateNextPairingRequest();
+    if (self.is_alive() && state_ == State::kIdle) {
+      ArmSupersededAuthIdleExpiry();
+    }
   }
 
   return callbacks_to_signal;

@@ -7035,5 +7035,478 @@ TEST_F(
   }
 }
 
+// Fixture for tests where a bonded peer loses its link key and initiates Simple
+// Pairing while our missing-key authentication retry is in flight.
+class PeerSspDuringMissingKeyRetryTest : public PairingStateTest {
+ public:
+  static constexpr UInt128 kNewLinkKeyValue{
+      9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+
+  void TearDown() override {
+    pairing_state_.reset();
+    PairingStateTest::TearDown();
+  }
+
+  // Initializes a bonded peer, initiates pairing, recalls the stale key, and
+  // delivers PIN_OR_KEY_MISSING so SecureSimplePairingState queues a retry and
+  // waits in kInitiatorWaitLinkKeyRequest.
+  void StartMissingKeyRetry(
+      sm::IOCapability local_iocap = sm::IOCapability::kNoInputNoOutput) {
+    pairing_delegate_ = std::make_unique<FakePairingDelegate>(local_iocap);
+    pairing_state_ = std::make_unique<SecureSimplePairingState>(
+        peer()->GetWeakPtr(),
+        pairing_delegate_->GetWeakPtr(),
+        connection()->GetWeakPtr(),
+        /*outgoing_connection=*/true,
+        MakeAuthRequestCallback(),
+        status_handler_.MakeStatusCallback(),
+        /*low_energy_address_delegate=*/this,
+        /*controller_remote_public_key_validation_supported=*/true,
+        sm_factory_func(),
+        dispatcher());
+
+    EXPECT_TRUE(peer()->MutBrEdr().SetBondData(
+        sm::LTK(sm::SecurityProperties(kTestUnauthenticatedLinkKeyType192,
+                                       sm::kMaxEncryptionKeySize),
+                kTestLinkKey)));
+
+    pairing_state_->InitiatePairing(kNoSecurityRequirements,
+                                    initiator_handler_.MakeStatusCallback());
+    ASSERT_TRUE(pairing_state_->OnLinkKeyRequest().has_value());
+    pairing_state_->OnAuthenticationComplete(
+        pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+    ASSERT_EQ(2u, auth_request_count());
+  }
+
+  void SetAutoConfirmDelegateCallbacks() {
+    pairing_delegate_->SetConfirmPairingCallback(
+        [this](PeerId peer_id, auto cb) {
+          confirm_pairing_count_++;
+          EXPECT_EQ(peer()->identifier(), peer_id);
+          ASSERT_TRUE(cb);
+          cb(true);
+        });
+    pairing_delegate_->SetCompletePairingCallback(
+        [this](PeerId peer_id, sm::Result<> status) {
+          EXPECT_EQ(peer()->identifier(), peer_id);
+          EXPECT_EQ(fit::ok(), status);
+        });
+  }
+
+  // Advances an already-started NoInputNoOutput responder SSP exchange from
+  // OnIoCapabilityRequest through OnLinkKeyNotification into kWaitEncryption.
+  void CompleteResponderSspToWaitEncryption(
+      const UInt128& link_key = kNewLinkKeyValue) {
+    ASSERT_EQ(IoCapability::NO_INPUT_NO_OUTPUT,
+              pairing_state_->OnIoCapabilityRequest());
+    const size_t prev_confirm_count = confirm_pairing_count_;
+    SetAutoConfirmDelegateCallbacks();
+    bool confirmed = false;
+    pairing_state_->OnUserConfirmationRequest(
+        kTestPasskey, [&confirmed](bool confirm) { confirmed = confirm; });
+    EXPECT_EQ(prev_confirm_count + 1, confirm_pairing_count_);
+    EXPECT_TRUE(confirmed);
+    pairing_state_->OnSimplePairingComplete(
+        pw::bluetooth::emboss::StatusCode::SUCCESS);
+    EXPECT_TRUE(pairing_state_->OnLinkKeyNotification(
+        link_key, kTestUnauthenticatedLinkKeyType192));
+  }
+
+  void ExpectPairingSucceeded() {
+    connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+    ASSERT_EQ(1, status_handler_.call_count());
+    EXPECT_EQ(fit::ok(), *status_handler_.status());
+    ASSERT_EQ(1, initiator_handler_.call_count());
+    EXPECT_EQ(fit::ok(), *initiator_handler_.status());
+  }
+
+  SecureSimplePairingState& pairing_state() { return *pairing_state_; }
+  FakePairingDelegate& pairing_delegate() { return *pairing_delegate_; }
+  const TestStatusHandler& status_handler() const { return status_handler_; }
+  const TestStatusHandler& initiator_handler() const {
+    return initiator_handler_;
+  }
+  size_t confirm_pairing_count() const { return confirm_pairing_count_; }
+
+ private:
+  TestStatusHandler status_handler_;
+  TestStatusHandler initiator_handler_;
+  std::unique_ptr<FakePairingDelegate> pairing_delegate_;
+  std::unique_ptr<SecureSimplePairingState> pairing_state_;
+  size_t confirm_pairing_count_ = 0;
+};
+
+TEST_F(PeerSspDuringMissingKeyRetryTest, TransitionsToResponderAndCompletes) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  EXPECT_EQ(0, status_handler().call_count());
+
+  // Peer initiates Simple Pairing before our retry receives Link_Key_Request.
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  EXPECT_FALSE(pairing_state().initiator());
+  EXPECT_EQ(0, status_handler().call_count());
+
+  // Superseded Link_Key_Request and late duplicate PIN_OR_KEY_MISSING during
+  // responder SSP are absorbed without clobbering responder state.
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+  EXPECT_FALSE(pairing_state().initiator());
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(0, status_handler().call_count());
+
+  RETURN_IF_FATAL(CompleteResponderSspToWaitEncryption());
+
+  // Superseded HCI_Authentication_Complete(SUCCESS) arriving in kWaitEncryption
+  // is absorbed without failing responder pairing.
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_EQ(0, status_handler().call_count());
+
+  RETURN_IF_FATAL(ExpectPairingSucceeded());
+
+  // Subsequent link key requests recall the bond now that peer_missing_key_ is
+  // cleared.
+  EXPECT_TRUE(pairing_state().OnLinkKeyRequest().has_value());
+}
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       TransitionsFromWaitIoCapRequestAndAbsorbsTrailingFailureInIdle) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+
+  // Controller emits the retry's Link_Key_Request immediately (moving to
+  // kInitiatorWaitIoCapRequest) before the peer's SSP wins over the air.
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  EXPECT_FALSE(pairing_state().initiator());
+  RETURN_IF_FATAL(CompleteResponderSspToWaitEncryption());
+  RETURN_IF_FATAL(ExpectPairingSucceeded());
+
+  // Trailing Authentication_Complete from the superseded retry arriving in
+  // kIdle after encryption completes is absorbed.
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(1, status_handler().call_count());
+}
+
+// Exact field order from b/568997774: PIN_OR_KEY_MISSING, our retry, a second
+// PIN_OR_KEY_MISSING before Link_Key_Request, then peer SSP. The superseded
+// command never delivers trailing events, so completion must reset unconsumed
+// superseded-event flags and allow subsequent bond recall.
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       DuplicatePinOrKeyMissingBeforePeerIoCapResponseCompletesAndRecallsBond) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(2u, auth_request_count());
+  EXPECT_EQ(0, status_handler().call_count());
+
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  EXPECT_FALSE(pairing_state().initiator());
+  EXPECT_TRUE(peer()->MutBrEdr().is_pairing());
+  RETURN_IF_FATAL(CompleteResponderSspToWaitEncryption());
+  RETURN_IF_FATAL(ExpectPairingSucceeded());
+  EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
+
+  ASSERT_TRUE(peer()->bredr()->bonded());
+  std::optional<hci_spec::LinkKey> recalled =
+      pairing_state().OnLinkKeyRequest();
+  ASSERT_TRUE(recalled.has_value());
+  EXPECT_EQ(peer()->bredr()->link_key()->key().value(), recalled->value());
+}
+
+// Late Link_Key_Request from the superseded command arriving after responder
+// SSP has produced a new key replies with that new key and absorbs one
+// Authentication_Complete(SUCCESS) in kIdle.
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       SupersededLinkKeyRequestAfterNewKeyRepliesWithNewKey) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  RETURN_IF_FATAL(CompleteResponderSspToWaitEncryption(kNewLinkKeyValue));
+  ASSERT_TRUE(connection()->ltk().has_value());
+
+  std::optional<hci_spec::LinkKey> reply = pairing_state().OnLinkKeyRequest();
+  ASSERT_TRUE(reply.has_value());
+  EXPECT_EQ(kNewLinkKeyValue, reply->value());
+  EXPECT_EQ(0, status_handler().call_count());
+
+  RETURN_IF_FATAL(ExpectPairingSucceeded());
+
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_EQ(1, status_handler().call_count());
+
+  // A second unexpected Authentication_Complete is not absorbed.
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  ASSERT_EQ(2, status_handler().call_count());
+  EXPECT_EQ(ToResult(HostError::kNotSupported), *status_handler().status());
+}
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       OnIoCapabilityRequestBeforeSupersededLinkKeyRequestSucceeds) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+
+  // Controller delivers both peer IO capability events before the queued retry
+  // Link_Key_Request and its LMP collision completion.
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  ASSERT_EQ(IoCapability::NO_INPUT_NO_OUTPUT,
+            pairing_state().OnIoCapabilityRequest());
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+  EXPECT_EQ(0, status_handler().call_count());
+
+  SetAutoConfirmDelegateCallbacks();
+  bool confirmed = false;
+  pairing_state().OnUserConfirmationRequest(
+      kTestPasskey, [&confirmed](bool confirm) { confirmed = confirm; });
+  EXPECT_EQ(1u, confirm_pairing_count());
+  EXPECT_TRUE(confirmed);
+
+  pairing_state().OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::LMP_ERROR_TRANSACTION_COLLISION);
+  EXPECT_EQ(0, status_handler().call_count());
+
+  EXPECT_TRUE(pairing_state().OnLinkKeyNotification(
+      kNewLinkKeyValue, kTestUnauthenticatedLinkKeyType192));
+  RETURN_IF_FATAL(ExpectPairingSucceeded());
+}
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       HoldsPairingTokenAndClearsStaleFlagsOnNextResponderPairing) {
+  RETURN_IF_FATAL(StartMissingKeyRetry(sm::IOCapability::kDisplayYesNo));
+
+  // Switching to responder SSP must hold the BR/EDR PairingToken continuously
+  // so a parked LE pairing cannot claim the slot mid-transition.
+  bool completion_cb_fired = false;
+  std::optional<Peer::PairingToken> parked_le_token;
+  peer()->MutBrEdr().add_pairing_completion_callback([&]() {
+    completion_cb_fired = true;
+    parked_le_token = peer()->MutLe().RegisterPairing();
+  });
+
+  pairing_state().OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_FALSE(completion_cb_fired);
+  EXPECT_FALSE(parked_le_token.has_value());
+
+  // Reject responder SSP without a delegate, then start a fresh responder SSP
+  // from kIdle: stale superseded flags must not absorb an unexpected SUCCESS.
+  pairing_state().SetPairingDelegate(PairingDelegate::WeakPtr());
+  EXPECT_EQ(std::nullopt, pairing_state().OnIoCapabilityRequest());
+  EXPECT_TRUE(completion_cb_fired);
+  parked_le_token.reset();
+  ASSERT_EQ(1, status_handler().call_count());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler().status());
+
+  pairing_delegate().SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, auto, auto) {});
+  pairing_delegate().SetCompletePairingCallback(
+      [](PeerId, sm::Result<> status) { EXPECT_EQ(fit::ok(), status); });
+  pairing_state().SetPairingDelegate(pairing_delegate().GetWeakPtr());
+  pairing_state().OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  ASSERT_EQ(IoCapability::DISPLAY_YES_NO,
+            pairing_state().OnIoCapabilityRequest());
+  pairing_state().OnUserConfirmationRequest(kTestPasskey,
+                                            NoOpUserConfirmationCallback);
+  pairing_state().OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_TRUE(pairing_state().OnLinkKeyNotification(
+      kNewLinkKeyValue, kTestAuthenticatedLinkKeyType192));
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  ASSERT_EQ(2, status_handler().call_count());
+  EXPECT_EQ(ToResult(HostError::kNotSupported), *status_handler().status());
+}
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       SupersededAuthEventsAfterResponderRejectedWithoutDelegateDoNotFailLink) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  pairing_state().SetPairingDelegate(PairingDelegate::WeakPtr());
+  EXPECT_EQ(std::nullopt, pairing_state().OnIoCapabilityRequest());
+  ASSERT_EQ(1, status_handler().call_count());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler().status());
+
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(1, status_handler().call_count());
+}
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       SupersededAuthCompleteAfterIdleTimeoutExpiresFailsLink) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  pairing_state().SetPairingDelegate(PairingDelegate::WeakPtr());
+  EXPECT_EQ(std::nullopt, pairing_state().OnIoCapabilityRequest());
+  ASSERT_EQ(1, status_handler().call_count());
+  EXPECT_EQ(ToResult(HostError::kNotReady), *status_handler().status());
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+
+  RunFor(SecureSimplePairingState::kSupersededAuthCompleteTimeout);
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  ASSERT_EQ(2, status_handler().call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler().status());
+}
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       RejectedDuringLePairingPreservesMissingKey) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+
+  // LE pairing blocks responder SSP; our queued initiator request parks in
+  // kInitiatorWaitLEPairingComplete and absorbs trailing superseded events.
+  std::optional<Peer::PairingToken> le_pairing_token =
+      peer()->MutLe().RegisterPairing();
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  EXPECT_EQ(std::nullopt, pairing_state().OnIoCapabilityRequest());
+  pairing_state().OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(2u, auth_request_count());
+
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(0, status_handler().call_count());
+  EXPECT_EQ(0, initiator_handler().call_count());
+
+  // Once LE pairing finishes, initiator pairing resumes and must still reply
+  // negatively to Link_Key_Request instead of handing out the stale bond.
+  le_pairing_token.reset();
+  EXPECT_EQ(3u, auth_request_count());
+  EXPECT_TRUE(pairing_state().initiator());
+  ASSERT_TRUE(peer()->bredr()->bonded());
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+
+  ASSERT_EQ(IoCapability::NO_INPUT_NO_OUTPUT,
+            pairing_state().OnIoCapabilityRequest());
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  SetAutoConfirmDelegateCallbacks();
+  pairing_state().OnUserConfirmationRequest(kTestPasskey,
+                                            NoOpUserConfirmationCallback);
+  pairing_state().OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_TRUE(pairing_state().OnLinkKeyNotification(
+      kNewLinkKeyValue, kTestUnauthenticatedLinkKeyType192));
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  RETURN_IF_FATAL(ExpectPairingSucceeded());
+}
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       SupersededAuthCompleteInWaitLePairingCompleteBoundedByTimeout) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  std::optional<Peer::PairingToken> le_pairing_token =
+      peer()->MutLe().RegisterPairing();
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  EXPECT_EQ(std::nullopt, pairing_state().OnIoCapabilityRequest());
+  pairing_state().OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+
+  RunFor(SecureSimplePairingState::kSupersededAuthCompleteTimeout);
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  ASSERT_EQ(1, status_handler().call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler().status());
+  ASSERT_EQ(1, initiator_handler().call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *initiator_handler().status());
+}
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       SupersededAuthCompleteSuccessBeforeResponderSspCompleteFailsLink) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  ASSERT_EQ(IoCapability::NO_INPUT_NO_OUTPUT,
+            pairing_state().OnIoCapabilityRequest());
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  ASSERT_EQ(1, status_handler().call_count());
+  EXPECT_EQ(ToResult(HostError::kNotSupported), *status_handler().status());
+  ASSERT_EQ(1, initiator_handler().call_count());
+  EXPECT_EQ(ToResult(HostError::kNotSupported), *initiator_handler().status());
+}
+
+class SupersededAuthCompleteRejectionAfterNewKeyTest
+    : public PeerSspDuringMissingKeyRetryTest,
+      public ::testing::WithParamInterface<pw::bluetooth::emboss::StatusCode> {
+};
+
+TEST_P(SupersededAuthCompleteRejectionAfterNewKeyTest, FailsLink) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  RETURN_IF_FATAL(CompleteResponderSspToWaitEncryption());
+
+  // Replying to the late Link_Key_Request with the new key starts live mutual
+  // authentication with that key, so a subsequent rejection must fail the link.
+  ASSERT_TRUE(pairing_state().OnLinkKeyRequest().has_value());
+  pairing_state().OnAuthenticationComplete(GetParam());
+  ASSERT_EQ(1, status_handler().call_count());
+  EXPECT_EQ(ToResult(GetParam()), *status_handler().status());
+  ASSERT_EQ(1, initiator_handler().call_count());
+  EXPECT_EQ(ToResult(GetParam()), *initiator_handler().status());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    PeerSspDuringMissingKeyRetryTest,
+    SupersededAuthCompleteRejectionAfterNewKeyTest,
+    ::testing::Values(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE,
+                      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING));
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       ResponderSspRestartFromWaitEncryptionPreservesResponderSspSucceeded) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  RETURN_IF_FATAL(CompleteResponderSspToWaitEncryption());
+  ASSERT_TRUE(pairing_state().OnLinkKeyRequest().has_value());
+
+  // Peer restarts responder SSP from kWaitEncryption; queued SUCCESS from the
+  // first SSP exchange arriving before the second finishes is still absorbed.
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  ASSERT_EQ(IoCapability::NO_INPUT_NO_OUTPUT,
+            pairing_state().OnIoCapabilityRequest());
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_EQ(0, status_handler().call_count());
+
+  const UInt128 kSecondLinkKeyValue{
+      7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7};
+  pairing_state().OnUserConfirmationRequest(kTestPasskey,
+                                            NoOpUserConfirmationCallback);
+  pairing_state().OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_TRUE(pairing_state().OnLinkKeyNotification(
+      kSecondLinkKeyValue, kTestUnauthenticatedLinkKeyType192));
+  RETURN_IF_FATAL(ExpectPairingSucceeded());
+}
+
+TEST_F(PeerSspDuringMissingKeyRetryTest,
+       PostLinkKeyRequestMissingKeyDuringResponderSspDoesNotLeakIntoIdle) {
+  RETURN_IF_FATAL(StartMissingKeyRetry());
+  pairing_state().OnIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT);
+  EXPECT_EQ(std::nullopt, pairing_state().OnLinkKeyRequest());
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(0, status_handler().call_count());
+
+  RETURN_IF_FATAL(CompleteResponderSspToWaitEncryption());
+  RETURN_IF_FATAL(ExpectPairingSucceeded());
+
+  // superseded_auth_ must be cleared on entering kIdle so a later failure is
+  // not swallowed.
+  pairing_state().OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE);
+  ASSERT_EQ(2, status_handler().call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler().status());
+}
+
 }  // namespace
 }  // namespace bt::gap

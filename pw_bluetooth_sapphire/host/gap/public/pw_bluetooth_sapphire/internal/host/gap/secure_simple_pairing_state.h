@@ -185,6 +185,12 @@ class SecureSimplePairingState final {
   using StatusCallback =
       fit::function<void(hci_spec::ConnectionHandle, hci::Result<>)>;
 
+  // Timeout for absorbing a trailing HCI_Authentication_Complete in kIdle after
+  // responder pairing completes or is rejected without a delegate, matching the
+  // LMP response timeout (Core Spec v6.0, Vol 2, Part C, Section 2.4.1).
+  static constexpr pw::chrono::SystemClock::duration
+      kSupersededAuthCompleteTimeout = std::chrono::seconds(30);
+
   // Constructs a SecureSimplePairingState for the ACL connection |link| to
   // |peer_id|. |outgoing_connection| should be true if this device connected,
   // and false if it was an incoming connection. This object will receive
@@ -571,6 +577,35 @@ class SecureSimplePairingState final {
 
   void ClearMissingKeyIfBondReplaced();
 
+  // Trailing events still expected from an outbound
+  // HCI_Authentication_Requested command that was superseded when the peer
+  // initiated Simple Pairing during a missing-key retry. Each flag is cleared
+  // as its event is absorbed. When pairing returns to kIdle before the
+  // Controller delivers HCI_Authentication_Complete, auth_complete remains
+  // armed until the event arrives, a new responder pairing begins from kIdle,
+  // a subsequent initiator attempt advances to its own exchange, pairing fails,
+  // or kSupersededAuthCompleteTimeout elapses.
+  struct SupersededAuth {
+    bool link_key_request = false;
+    bool auth_complete = false;
+    // Set if a duplicate PIN_OR_KEY_MISSING arrives after `link_key_request`
+    // is cleared, so `CompletePairingRequests()` clears `superseded_auth_`
+    // upon leaving responder flow without disabling `SUCCESS` absorption while
+    // responder SSP is still active.
+    bool saw_post_request_missing_key = false;
+    // Set when responder `OnSimplePairingComplete(SUCCESS)` arrives, allowing
+    // a trailing `Authentication_Complete(SUCCESS)` to be absorbed.
+    bool responder_ssp_succeeded = false;
+    // Set when the superseded `OnLinkKeyRequest()` replied with the newly
+    // paired responder key, so only `Authentication_Complete(SUCCESS)` (or a
+    // controller collision/disallowed status) may be absorbed.
+    bool replied_with_new_key = false;
+  };
+  SupersededAuth superseded_auth_;
+
+  void ResetSupersededAuth();
+  void ArmSupersededAuthIdleExpiry();
+
   // True while an LE pairing completion callback registered by
   // InitiateNextPairingRequest() is pending, so that repeated parking in
   // kInitiatorWaitLEPairingComplete registers at most one callback.
@@ -616,6 +651,8 @@ class SecureSimplePairingState final {
   std::unique_ptr<sm::SecurityManager> security_manager_;
 
   pw::async::Dispatcher& dispatcher_;
+
+  SmartTask superseded_auth_expiry_task_{dispatcher_};
 
   struct InspectProperties {
     inspect::StringProperty encryption_status;
