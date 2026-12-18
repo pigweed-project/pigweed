@@ -37,6 +37,10 @@ auto GenericIntrusiveQueue::erase_after(Item* pos) -> Item* {
 }
 
 auto GenericIntrusiveQueue::erase_after(Item* first, Item* last) -> Item* {
+  // Return if the range is empty, unless it is from before_begin to end.
+  if (first == last && first != list_.before_begin()) {
+    return last;
+  }
   if (last == list_.end() && first->next_ != last) {
     tail_ = first;
   }

@@ -380,6 +380,57 @@ TEST(IntrusiveQueueTest, EraseAfter_Range) {
   queue.clear();
 }
 
+TEST(IntrusiveQueueTest, EraseAfter_EmptyRangeIsNoOp) {
+  Queue queue;
+  Item i1(1);
+  Item i2(2);
+  Item i3(3);
+  Item i4(4);
+
+  queue.push_back(i1);
+  queue.push_back(i2);
+  queue.push_back(i3);
+
+  auto last = queue.begin();
+  ++last;
+  ++last;  // i3
+  auto it = queue.erase_after(last, last);
+  EXPECT_EQ(it, last);
+
+  // The tail must still be valid, so push_back appends after i3.
+  queue.push_back(i4);
+  constexpr int kExpected[] = {1, 2, 3, 4};
+  ASSERT_EQ(static_cast<size_t>(std::distance(queue.begin(), queue.end())),
+            std::size(kExpected));
+  size_t index = 0;
+  for (const Item& item : queue) {
+    EXPECT_EQ(item.GetNumber(), kExpected[index++]);
+  }
+  EXPECT_EQ(queue.back().GetNumber(), 4);
+
+  queue.clear();
+}
+
+TEST(IntrusiveQueueTest, EraseAfter_BeforeBeginToEndErasesAll) {
+  Queue queue;
+  Item i1(1);
+  Item i2(2);
+  Item i3(3);
+
+  queue.push_back(i1);
+  queue.push_back(i2);
+
+  auto it = queue.erase_after(queue.before_begin(), queue.end());
+  EXPECT_EQ(it, queue.end());
+  EXPECT_TRUE(queue.empty());
+
+  queue.push_back(i3);
+  EXPECT_EQ(queue.front().GetNumber(), 3);
+  EXPECT_EQ(queue.back().GetNumber(), 3);
+
+  queue.clear();
+}
+
 TEST(IntrusiveQueueTest, ConstAccess) {
   Queue queue;
   Item i1(1);
