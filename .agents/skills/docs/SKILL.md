@@ -63,8 +63,8 @@ Triggers:
 * "rest formatting"
 * The user is creating a significant amount of new documentation
   and has asked for help getting it ready to publish.
-* A workflow (such as `bulletin`) explicitly requires formatting of generated
-  RST files
+* A workflow (such as `bulletin` or `changelog`) explicitly requires formatting
+  of generated RST files
 
 Guards:
 

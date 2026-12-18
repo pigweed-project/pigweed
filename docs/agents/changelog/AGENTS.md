@@ -207,9 +207,16 @@ code:
 
 Avoid both bulleted and comma-separated inventories of helper methods, wrapper
 variants, overloads, or CLI flags (especially methods already demonstrated in
-`example`), omit header paths when `#include`s already appear in `example` (as
-well as internal subpackage paths), and omit low-level wire or implementation
-details unless callers need them to use the API.
+`example`), and omit header paths when `#include`s already appear in `example`.
+
+Avoid unnecessary implementation details that downstream callers do not interact
+with directly, such as private classes or internal subpackages, internal build
+scripts or undocumented CLIs (name the public Bazel, GN, or CMake rules
+instead), internal Bazel flag transitions, lock or allocator internals, and
+low-level wire mechanics unless callers need them to use the API. Follow
+`//docs/sphinx/style/writing.rst`: prefer plain, short sentences, avoid
+em-dashes and semicolons, and spell out acronyms on first use in `body` (not in
+`title`).
 
 Do **not** include Sphinx cross-reference roles (`:ref:`, `:doc:`, `:cc:`,
 `:cpp:`, `:c:`, `:py:`) or inline hyperlinks in `body` or `highlight`. Always
@@ -234,7 +241,7 @@ must be indented by 3 spaces. For example:
 
 ```toml
 example = """
-.. code-block:: cpp
+.. code-block:: c++
 
    int n = 5 + 6;
 """
@@ -251,6 +258,21 @@ alone. Whenever `example` is non-empty, you **must** also populate
 `example_proof` with a concise note citing the exact file/line numbers or build
 and test commands that prove the example is accurate (`next` rejects non-empty
 `example` fields without `example_proof`).
+
+Keep code examples free of unnecessary implementation details and test-fixture
+artifacts:
+
+* **Match the public API level in `body`**: For example, show `PW_LOG_*` when
+  the story is about logging rather than low-level buffer-tokenization helpers.
+* **Strip test scaffolding and unrelated plumbing**: Omit unused `use_repo(...)`
+  lines or internal test fixtures, and use placeholders (such as
+  `version:2@<your-tag>`) instead of hard-coded tags from tests that may go
+  stale.
+* **Keep snippets idiomatic and bug-free**: Declare all variables used in the
+  snippet, avoid dangling captures of stack-local objects, and handle
+  `[[nodiscard]]` return values so the snippet compiles cleanly on its own.
+* **Demonstrate what is new**: Do not copy an existing test that only exercises
+  pre-existing behavior.
 
 See `//docs/agents/rst/AGENTS.md` for guidance on what language values (lexer
 short names) to use for the `.. code-block:: <lang>` directive.
@@ -407,13 +429,17 @@ Once all commits have been processed (`{"next": null}`), perform a holistic
 review of `//docs/agents/changelog/resources/data.toml` against the 2 most
 recent published changelogs in `//docs/sphinx/changelog/<YYYY>/`:
 
-1. **Cohesion, merging, & pruning**: Verify that every story has a single
-   unifying narrative. Split grab-bag stories (`"X, Y, and Z in pw_foo"`),
-   merge tightly coupled companion stories that deliver one end-to-end
-   capability across modules, and demote small, niche, or low-signal stories to
-   `<= 250` or `stories.<category_id>.misc` (`score = 0`). Also check commits
-   near UTC month boundaries or with older CL numbers against earlier files in
-   `//docs/sphinx/changelog/` to confirm the feature was not already covered.
+1. **Cohesion, merging, & pruning**: Aim for at most ~20 rendered stories.
+   Verify that every story has a single unifying narrative. Split grab-bag
+   stories (`"X, Y, and Z in pw_foo"`), merge tightly coupled companion stories
+   that deliver one end-to-end capability across modules, and demote small,
+   niche, or low-signal stories to `<= 250` or `stories.<category_id>.misc`
+   (`score = 0`). Drop or explicitly scope upstream-only build and tooling
+   changes (such as Pigweed `.bazelrc` configs, `dev_dependency` repos, or
+   root-module-only `MODULE.bazel` settings that downstream projects do not
+   inherit). Also check commits near UTC month boundaries or with older CL
+   numbers against earlier files in `//docs/sphinx/changelog/` to confirm the
+   feature was not already covered.
 2. **Curate story CL lists**: Review any rendered story (`score > 250`) with a
    long `commits` list (for example, more than ~5 CLs) and use judgment to move
    secondary build, visibility, cleanup, or polish commits to
@@ -424,15 +450,18 @@ recent published changelogs in `//docs/sphinx/changelog/<YYYY>/`:
    `score >= 750`, and merge overlapping highlights that describe two halves of
    the same workflow.
 5. **Value-focused prose & links**: Verify that every `title` reads naturally
-   (no awkward noun stacks), every `body` is a concise 1–4 sentence
-   present-tense paragraph explaining purpose and user value rather than
-   reciting an inventory of helper methods/classes/flags, every `highlight` is
-   an active imperative verb phrase, and neither contains `:ref:`/`:cc:`
-   cross-reference roles or inline links.
-6. **Code examples & proofs**: Review every story to decide whether an
-   `example` is needed: delete trivial or redundant examples, add examples
-   where a story benefits from one, verify or compile every snippet against
-   in-tree sources/tests, and ensure `example_proof` is populated for each.
+   and every `body` follows the `body` guidelines above (concise 1–4 sentence
+   present-tense prose focused on user value, without unnecessary
+   implementation details, helper-method inventories, em-dashes, or
+   semicolons). Confirm that described capabilities were introduced by the
+   month's commits rather than pre-existing before a refactor. Verify that
+   every `highlight` is an active imperative verb phrase, and neither `body`
+   nor `highlight` contains `:ref:`/`:cc:` cross-reference roles or inline
+   links.
+6. **Code examples & proofs**: Decide whether each story needs an `example`,
+   deleting trivial or redundant ones and adding them where helpful. Confirm
+   each example follows the `example` guidelines above, verify or compile it
+   against in-tree sources/tests, and ensure `example_proof` is populated.
    Re-run `next` to confirm all automated checks pass.
 7. **Generate `NOTES.md`**: Create a temporary `NOTES.md` at the repository
    root summarizing the top highlights, borderline stories kept or cut, code
@@ -450,7 +479,7 @@ bazelisk run //docs/agents/changelog/scripts -- end --year=<YYYY> --month=<MM>
 This command transforms `data.toml` into reStructuredText. The transformed
 content will be written to `//docs/sphinx/changelog/<YYYY>/<MM>.rst`.
 
-## 7. Build and format the docs
+## 7. Update indexes and build files
 
 Add the new `//docs/sphinx/changelog/<YYYY>/<MM>.rst` file to
 `//docs/sphinx/changelog/BUILD.bazel` and `//docs/sphinx/changelog/index.rst`.
@@ -459,6 +488,28 @@ Check `//docs/sphinx/index.rst`. If the changelog update that you just created
 is more recent than the update that the `docs-root-changelog` section is
 pointing to, update the `include` and `ref` to point to the latest changelog
 update.
+
+## 8. Review reStructuredText style
+
+Review and format `//docs/sphinx/changelog/<YYYY>/<MM>.rst` using the `rst`
+workflow at `//docs/agents/rst/AGENTS.md`. Changelog rules take precedence over
+conflicting `rst` conventions during this pass: keep double-backtick inline code
+(not `:cc:`/`:cs:` roles) and inline `.. code-block::` snippets (not
+`.. literalinclude::`).
+
+Pay particular attention to style rules that `end` does not enforce
+automatically:
+
+* Wrap prose and `Highlights:` bullets at 80 columns, using 2-space
+  continuations on wrapped bullet items (matching recent files in
+  `//docs/sphinx/changelog/<YYYY>/`).
+* Remove blank lines immediately after section headings (and check heading
+  adornment lengths if any title was manually edited after `end`).
+* Verify `.. code-block:: <lang>` directives use canonical lexer short names
+  from `//docs/agents/rst/AGENTS.md` (such as `c++`, `py`, `rs`, `bazel`) and
+  3-space directive indentation.
+
+## 9. Format and build the docs
 
 Format the modified files:
 
