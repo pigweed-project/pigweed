@@ -50,6 +50,8 @@ TargetVariant variant_cast(SourceVariant&& source) {
       std::forward<SourceVariant>(source));
 }
 
+bool IsFixedChannel(uint16_t channel_id) { return channel_id < 0x40; }
+
 struct ActiveRelease {
   thread::Id thread_id{};
   ActiveRelease* prev = nullptr;
@@ -764,6 +766,18 @@ void L2capChannelManager::HandleDisconnectionCompleteLocked(
   // here since the call comes via signaling channel.
   // TODO: https://pwbug.dev/390511432 - Figure out way to add annotations to
   // enforce this invariant.
+
+  // Prevent deletion of fixed channels via L2CAP signaling disconnection
+  // events.
+  if (IsFixedChannel(params.local_cid)) {
+    PW_LOG_WARN(
+        "btproxy: Ignoring Disconnection Complete for fixed channel CID %#x on "
+        "connection %#x",
+        params.local_cid,
+        params.connection_handle);
+    return;
+  }
+
   uint32_t key =
       L2capChannel::MakeKey(params.connection_handle, params.local_cid);
   auto it = channels_by_local_cid_.find(key);

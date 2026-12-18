@@ -4293,8 +4293,8 @@ class L2capStatusTrackerTest : public ProxyHostTest,
                                public L2capStatusDelegate {
  public:
   static constexpr uint16_t kPsm = 1;
-  static constexpr uint16_t kSourceCid = 30;
-  static constexpr uint16_t kDestinationCid = 31;
+  static constexpr uint16_t kSourceCid = 100;
+  static constexpr uint16_t kDestinationCid = 101;
   static constexpr uint16_t kHandle = 123;
 
   void SetUp() override {
@@ -4378,8 +4378,8 @@ class L2capStatusTrackerTest : public ProxyHostTest,
 
 // TODO(b/405201804): Add test that check MTU value in the response
 TEST_F(L2capStatusTrackerTest, L2capConfigurationMTUCalled) {
-  constexpr uint16_t kLocalCid = 30;
-  constexpr uint16_t kRemoteCid = 31;
+  constexpr uint16_t kLocalCid = 100;
+  constexpr uint16_t kRemoteCid = 101;
 
   SetupConnectedChannel(kRemoteCid, kLocalCid);
 
@@ -6806,6 +6806,34 @@ TEST_F(AclFragTest, UnhandledRecombinedPduBeforeMaxLeAclLengthKnown) {
     // Channel received the PDU, but rejected it.
     EXPECT_EQ(capture.channel_pdus_received, 1);
   }
+}
+
+TEST_F(ProxyHostTest, SignalingChannelDestructionUaf) {
+  pw::Function<void(H4PacketWithHci && packet)> send_to_host_fn(
+      []([[maybe_unused]] H4PacketWithHci&& packet) {});
+  pw::Function<void(H4PacketWithH4 && packet)> send_to_controller_fn(
+      []([[maybe_unused]] H4PacketWithH4&& packet) {});
+
+  ProxyHost proxy = ProxyHost(std::move(send_to_host_fn),
+                              std::move(send_to_controller_fn),
+                              /*le_acl_credits_to_reserve=*/0,
+                              /*br_edr_acl_credits_to_reserve=*/0,
+                              GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+
+  constexpr uint16_t kHandle = 0x123;
+  PW_TEST_ASSERT_OK(
+      SendConnectionCompleteEvent(proxy, kHandle, emboss::StatusCode::SUCCESS));
+
+  // Send DISCONNECTION_RSP from controller targeting the signaling channel
+  // itself. For BR/EDR, signaling CID is 1.
+  constexpr uint16_t kSignalingCid = 1;
+  PW_TEST_EXPECT_OK(SendL2capDisconnectRsp(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kBrEdr,
+                                           kHandle,
+                                           /*source_cid=*/kSignalingCid,
+                                           /*destination_cid=*/kSignalingCid));
 }
 
 #if PW_BLUETOOTH_PROXY_ASYNC != 0
