@@ -55,6 +55,7 @@ pw_py_library(
         "pw_presubmit/format_code.py",
         "pw_presubmit/git_repo.py",
         "pw_presubmit/gitmodules.py",
+        "pw_presubmit/go_checks.py",
         "pw_presubmit/inclusive_language.py",
         "pw_presubmit/install_hook.py",
         "pw_presubmit/javascript_checks.py",
@@ -687,6 +688,14 @@ pw_py_test(
         ":gn_runfiles",
         ":pw_presubmit",
         "//pw_build/py:pw_build",
+    ],
+)
+
+pw_py_test(
+    name = "go_checks_test",
+    srcs = ["go_checks_test.py"],
+    deps = [
+        ":pw_presubmit",
     ],
 )
 

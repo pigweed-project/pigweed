@@ -175,6 +175,8 @@ def bazel(
 
     except PresubmitFailure as exc:
         if stdout:
+            if not stdout.closed:
+                stdout.flush()
             failure = bazel_parser.parse_bazel_stdout(Path(stdout.name))
             if failure:
                 ctx.fail(failure)

@@ -313,6 +313,26 @@ There is one Bazel-related check: the ``includes_presubmit_check`` verifies
 that ``cc_library`` Bazel targets don't use the ``includes`` attribute.  See
 :bug:`378564135` for a discussion of why this attribute should be avoided.
 
+Go checks
+=========
+The ``pw_presubmit.go_checks`` module provides ``go_vulncheck`` (running
+``govulncheck``) and ``go_licenses`` (running ``go-licenses check``) over
+Pigweed's pure-Go packages (``./pw_ghish/...`` and ``./pw_grpc/gen/...``) using
+the ``go`` binary from Bazel's ``go_sdk`` toolchain (or ``go`` on ``PATH``).
+Because both checks execute pinned ``go run`` tools and query Go module /
+vulnerability services at runtime, they require network access.
+
+.. note::
+   Because standard ``go`` tooling cannot load Bazel-generated proto imports
+   without a Bazel build, ``pw_grpc/integration_test.go`` and
+   ``pw_target_runner/go/...`` are currently excluded from these scans. Those
+   targets are the sole importers of ``google.golang.org/grpc``,
+   ``google.golang.org/grpc/examples``, ``google.golang.org/protobuf``, and
+   their transitive dependencies (``golang.org/x/net``, ``golang.org/x/sys``,
+   ``golang.org/x/text``, ``google.golang.org/genproto/googleapis/rpc``), so
+   changes to ``go.mod``, ``go.sum``, or those Go files trigger the checks but
+   do not audit those dependencies yet. See :bug:`589698224`.
+
 Inclusive language
 ==================
 .. inclusive-language: disable
