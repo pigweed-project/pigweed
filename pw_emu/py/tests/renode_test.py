@@ -200,13 +200,13 @@ class TestRenodeChannels(ConfigHelperWithEmulator):
         # enable RX and TX
         self.set_reg(usart_cr1, 0xC)
 
-        stream = self._emu.get_channel_stream('test_uart')
-        stream.write('test\n'.encode('ascii'))
+        with self._emu.get_channel_stream('test_uart') as stream:
+            stream.write('test\n'.encode('ascii'))
 
-        self.assertEqual(self.poll_data(5), ord('t'))
-        self.assertEqual(self.poll_data(5), ord('e'))
-        self.assertEqual(self.poll_data(5), ord('s'))
-        self.assertEqual(self.poll_data(5), ord('t'))
+            self.assertEqual(self.poll_data(5), ord('t'))
+            self.assertEqual(self.poll_data(5), ord('e'))
+            self.assertEqual(self.poll_data(5), ord('s'))
+            self.assertEqual(self.poll_data(5), ord('t'))
 
 
 class TestRenodeChannelsPty(TestRenodeChannels):

@@ -136,29 +136,45 @@ class RenodeLauncher(Launcher):
         return self._start_cmd
 
     def _post_start(self) -> None:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        robot = self._handles.channels['gdb']
-        assert isinstance(robot, Handles.TcpChannel)
-
         # renode is slow to start especially during host load
         deadline = time.monotonic() + 120
-        connected = False
-        err = None
-        while time.monotonic() < deadline:
-            try:
-                sock.connect((robot.host, robot.port))
-                connected = True
-                break
-            except OSError as exc:
-                err = exc
-            time.sleep(1)
 
-        if not connected:
-            msg = 'failed to connect to robot channel'
-            msg += f'({robot.host}:{robot.port}): {err}'
-            raise RunError('renode', msg)
+        for chan_name in ['robot', 'gdb']:
+            chan = self._handles.channels.get(chan_name)
+            if not chan:
+                continue
+            assert isinstance(chan, Handles.TcpChannel)
 
-        sock.close()
+            connected = False
+            err: OSError | None = None
+            while time.monotonic() < deadline:
+                if not self._proc_running(self._emu):
+                    break
+                try:
+                    with socket.socket(
+                        socket.AF_INET, socket.SOCK_STREAM
+                    ) as sock:
+                        sock.connect((chan.host, chan.port))
+                    connected = True
+                    break
+                except OSError as exc:
+                    err = exc
+                time.sleep(1)
+
+            if not connected:
+                if not self._proc_running(self._emu):
+                    msg = (
+                        f'process terminated while waiting for {chan_name} '
+                        f'channel ({chan.host}:{chan.port})'
+                    )
+                else:
+                    msg = (
+                        f'timed out connecting to {chan_name} channel '
+                        f'({chan.host}:{chan.port})'
+                    )
+                    if err is not None:
+                        msg += f': {err}'
+                raise RunError('renode', msg)
 
     def _get_connector(self, wdir: Path) -> Connector:
         return RenodeConnector(wdir)
@@ -172,9 +188,8 @@ class RenodeConnector(Connector):
         if self.get_emu() != 'renode':
             raise WrongEmulator('renode', self.get_emu())
         robot = self._handles.channels['robot']
-        host = robot.host
-        port = robot.port
-        self._proxy = xmlrpc.client.ServerProxy(f'http://{host}:{port}/')
+        assert isinstance(robot, Handles.TcpChannel)
+        self._url = f'http://{robot.host}:{robot.port}/'
 
     def _request(self, cmd: str, args: list[str]) -> Any:
         """Send a request using the robot interface.
@@ -185,7 +200,8 @@ class RenodeConnector(Connector):
 
         """
 
-        resp = self._proxy.run_keyword(cmd, args)
+        with xmlrpc.client.ServerProxy(self._url) as proxy:
+            resp = proxy.run_keyword(cmd, args)
         if not isinstance(resp, dict):
             raise RenodeRobotError('expected dictionary in response')
         if resp['status'] != 'PASS':

@@ -881,6 +881,19 @@ class Launcher(ABC):
 
         return None
 
+    def _proc_running(self, name: str) -> bool:
+        """Checks if a registered process is running."""
+
+        proc = self._handles.procs.get(name)
+        if proc is None:
+            return False
+        try:
+            return psutil.Process(proc.pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return False
+        except psutil.AccessDenied:
+            return True
+
     def _stop_procs(self):
         """Stop all registered processes."""
 
@@ -960,12 +973,16 @@ class Launcher(ABC):
         try:
             self._post_start()
         except RunError as err:
-            self._handles.save(wdir)
-            connector = self._get_connector(self._wdir)
-            if not connector.running():
-                msg = err.msg + '; dumping logs:\n' + connector.get_logs()
-                raise RunError(err.proc, msg)
-            raise err
+            try:
+                self._handles.save(wdir)
+                connector = self._get_connector(self._wdir)
+                if not connector.running():
+                    msg = err.msg + '; dumping logs:\n' + connector.get_logs()
+                    raise RunError(err.proc, msg)
+                raise err
+            finally:
+                self._stop_procs()
+                self._path('handles.json').unlink(missing_ok=True)
         self._handles.save(wdir)
 
         if proc:
