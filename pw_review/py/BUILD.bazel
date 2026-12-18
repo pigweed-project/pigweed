@@ -79,12 +79,27 @@ pw_py_library(
 )
 
 pw_py_library(
+    name = "verifier",
+    srcs = ["pw_review/verifier.py"],
+    deps = [
+        ":diff",
+        ":errors",
+        ":findings",
+        ":plan",
+        ":suite",
+        ":validation",
+        "@pigweed_python_packages//jsonschema",
+    ],
+)
+
+pw_py_library(
     name = "report",
     srcs = ["pw_review/report.py"],
     deps = [
         ":findings",
         ":plan",
         ":suite",
+        ":verifier",
     ],
 )
 
@@ -96,6 +111,7 @@ pw_py_library(
         ":findings",
         ":plan",
         ":report",
+        ":verifier",
     ],
 )
 
@@ -115,6 +131,7 @@ pw_py_library(
         ":report",
         ":run",
         ":suite",
+        ":verifier",
         "@pigweed_python_packages//pyyaml",
     ],
 )
@@ -132,6 +149,7 @@ pw_py_library(
         ":run",
         ":suite",
         ":validation",
+        ":verifier",
     ],
 )
 
@@ -189,12 +207,14 @@ pw_py_test(
     name = "run_test",
     srcs = ["run_test.py"],
     deps = [
+        ":diff",
         ":errors",
         ":findings",
         ":plan",
         ":report",
         ":run",
         ":suite",
+        ":verifier",
     ],
 )
 
@@ -205,5 +225,18 @@ pw_py_test(
         ":suite",
         ":validation",
         "@pigweed_python_packages//jsonschema",
+    ],
+)
+
+pw_py_test(
+    name = "verifier_test",
+    srcs = ["verifier_test.py"],
+    deps = [
+        ":diff",
+        ":errors",
+        ":findings",
+        ":plan",
+        ":suite",
+        ":verifier",
     ],
 )

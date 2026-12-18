@@ -38,7 +38,8 @@ def build_parser() -> _ArgumentParser:
     parser = _ArgumentParser(
         prog="pw_review",
         description=(
-            "Command-line interface (`plan`, `respond`, `report`, `lint`)."
+            "Command-line interface (`plan`, `respond`, `verify`, `report`, "
+            "`lint`)."
         ),
     )
     parser.add_argument(
@@ -125,6 +126,24 @@ def build_parser() -> _ArgumentParser:
         dest="pass_all",
         action="store_true",
         help="Record all assigned rules as PASS with no findings.",
+    )
+
+    p_ver = sub.add_parser(
+        "verify",
+        parents=[common],
+        help="Write and validate finding verifier verdicts.",
+    )
+    p_ver.add_argument(
+        "--out-dir",
+        type=Path,
+        required=True,
+        help="Review run directory created by plan.",
+    )
+    p_ver.add_argument(
+        "--input",
+        type=str,
+        required=True,
+        help="Path to YAML/JSON verifier verdicts payload, or '-' for stdin.",
     )
 
     p_rep = sub.add_parser(

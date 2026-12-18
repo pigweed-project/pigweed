@@ -37,6 +37,7 @@ pw_python_package("py") {
     "pw_review/run.py",
     "pw_review/suite.py",
     "pw_review/validation.py",
+    "pw_review/verifier.py",
   ]
   tests = [
     "cli_test.py",
@@ -46,6 +47,7 @@ pw_python_package("py") {
     "report_test.py",
     "run_test.py",
     "suite_test.py",
+    "verifier_test.py",
   ]
   pylintrc = "$dir_pigweed/.pylintrc"
   mypy_ini = "$dir_pigweed/.mypy.ini"

@@ -25,7 +25,7 @@ import shlex
 import tempfile
 from typing import Any
 
-from pw_review import findings, plan, report
+from pw_review import findings, plan, report, verifier
 from pw_review.errors import ReviewerError
 from pw_review.plan import ReviewPrompt
 
@@ -36,7 +36,57 @@ class RunPhase(str, Enum):
     """Lifecycle state recorded in `manifest.json`."""
 
     PLANNED = "planned"
+    VERIFYING = "verifying"
+    VERIFIED = "verified"
     COMPLETE = "complete"
+
+
+@dataclass(frozen=True)
+class VerificationState:
+    """Pass-2 verification metadata recorded in `manifest.json`."""
+
+    prompt_file: str
+    patch_file: str | None
+    response_file: str | None
+    candidates: dict[str, str]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serializes verification state to a JSON-compatible dictionary."""
+        return {
+            "prompt_file": self.prompt_file,
+            "patch_file": self.patch_file,
+            "response_file": self.response_file,
+            "candidates": dict(self.candidates),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> VerificationState:
+        """Constructs `VerificationState` from decoded manifest JSON."""
+        plan.reject_unknown_keys(
+            data, frozenset(f.name for f in fields(cls)), "verification"
+        )
+        raw_candidates = data["candidates"]
+        if not isinstance(raw_candidates, Mapping):
+            raise TypeError("verification.candidates must be a mapping")
+        candidates: dict[str, str] = {}
+        for k, v in raw_candidates.items():
+            if not isinstance(v, str) or not plan.is_safe_repo_path(v):
+                raise ValueError(f"Unsafe verification candidate path: {v!r}")
+            candidates[str(k)] = v
+        return cls(
+            prompt_file=str(data["prompt_file"]),
+            patch_file=(
+                str(data["patch_file"])
+                if data.get("patch_file") is not None
+                else None
+            ),
+            response_file=(
+                str(data["response_file"])
+                if data.get("response_file") is not None
+                else None
+            ),
+            candidates=candidates,
+        )
 
 
 @dataclass(frozen=True)
@@ -68,23 +118,69 @@ class ReportState:
         )
 
 
+def _validate_phase_invariants(
+    phase: RunPhase,
+    verification: VerificationState | None,
+    report_state: ReportState | None,
+) -> None:
+    if phase == RunPhase.PLANNED:
+        if verification is not None or report_state is not None:
+            raise ValueError(
+                "planned manifest must not include verification or report"
+            )
+    elif phase == RunPhase.VERIFYING:
+        if (
+            verification is None
+            or verification.response_file is not None
+            or report_state is not None
+        ):
+            raise ValueError(
+                "verifying manifest requires pending verification and no report"
+            )
+    elif phase == RunPhase.VERIFIED:
+        if (
+            verification is None
+            or verification.response_file is None
+            or report_state is not None
+        ):
+            raise ValueError(
+                "verified manifest requires completed verification and no "
+                "report"
+            )
+    elif phase == RunPhase.COMPLETE:
+        if report_state is None:
+            raise ValueError("complete manifest requires report")
+        if verification is not None and verification.response_file is None:
+            raise ValueError(
+                "complete manifest with verification requires response_file"
+            )
+
+
 @dataclass(frozen=True)
 class RunManifest:
     """Authoritative state and plan snapshot stored in `manifest.json`."""
 
     phase: RunPhase
     plan: plan.ReviewPlan
+    verification: VerificationState | None = None
     report: ReportState | None = None
     schema_version: int = MANIFEST_SCHEMA_VERSION
 
     def require_planned(self) -> None:
         """Raises `ReviewerError` if this manifest is not in `PLANNED`."""
-        if self.phase != RunPhase.PLANNED:
+        if self.phase == RunPhase.PLANNED:
+            return
+        if self.phase == RunPhase.COMPLETE:
             raise ReviewerError(
                 "Review run is already complete; responses are frozen.",
                 code="run_already_complete",
                 hint="start a new review run via 'plan' to re-evaluate prompts",
             )
+        raise ReviewerError(
+            "Pass-2 verification has already started; responses are frozen.",
+            code="verification_already_started",
+            hint="start a new review run via 'plan' to re-evaluate prompts",
+        )
 
     def require_prompt(self, prompt_id: str) -> ReviewPrompt:
         """Returns the planned `ReviewPrompt` for `prompt_id` or raises."""
@@ -111,6 +207,11 @@ class RunManifest:
             "schema_version": self.schema_version,
             "phase": self.phase.value,
             "plan": asdict(self.plan),
+            "verification": (
+                self.verification.to_dict()
+                if self.verification is not None
+                else None
+            ),
             "report": (
                 self.report.to_dict() if self.report is not None else None
             ),
@@ -132,16 +233,19 @@ class RunManifest:
             )
             phase = RunPhase(data["phase"])
             review_plan = plan.ReviewPlan.from_dict(data["plan"])
+            raw_ver = data.get("verification")
+            verification = (
+                VerificationState.from_dict(raw_ver)
+                if raw_ver is not None
+                else None
+            )
             raw_report = data.get("report")
             report_state = (
                 ReportState.from_dict(raw_report)
                 if raw_report is not None
                 else None
             )
-            if phase == RunPhase.PLANNED and report_state is not None:
-                raise ValueError("planned manifest must not include report")
-            if phase == RunPhase.COMPLETE and report_state is None:
-                raise ValueError("complete manifest requires report")
+            _validate_phase_invariants(phase, verification, report_state)
         except (KeyError, TypeError, ValueError) as exc:
             raise ReviewerError(
                 f"Invalid manifest data: {exc}",
@@ -151,6 +255,7 @@ class RunManifest:
         return cls(
             phase=phase,
             plan=review_plan,
+            verification=verification,
             report=report_state,
             schema_version=version,
         )
@@ -218,6 +323,21 @@ class RunDir:
     def response_path(self, prompt_id: str) -> Path:
         """Path to `<prompt_id>.response.json`."""
         return self.root / f"{prompt_id}.response.json"
+
+    @property
+    def verifier_prompt_path(self) -> Path:
+        """Path to `verifier.prompt.md`."""
+        return self.root / "verifier.prompt.md"
+
+    @property
+    def verifier_patch_path(self) -> Path:
+        """Path to `verifier.patch`."""
+        return self.root / "verifier.patch"
+
+    @property
+    def verifier_response_path(self) -> Path:
+        """Path to `verifier.response.json`."""
+        return self.root / "verifier.response.json"
 
     @property
     def report_json_path(self) -> Path:
@@ -320,6 +440,29 @@ class RunDir:
         run_dir.save_manifest(manifest)
         return run_dir, manifest
 
+    def require_verifiable(self, manifest: RunManifest) -> VerificationState:
+        """Returns `VerificationState` if `verify` is allowed in this phase."""
+        if manifest.phase == RunPhase.COMPLETE:
+            raise ReviewerError(
+                "Review run is already complete; verdicts are frozen.",
+                code="run_already_complete",
+                hint="start a new review run via 'plan' to re-evaluate prompts",
+            )
+        if (
+            manifest.phase not in (RunPhase.VERIFYING, RunPhase.VERIFIED)
+            or manifest.verification is None
+        ):
+            raise ReviewerError(
+                f"Verifier prompt not found in {self.root}.",
+                code="verifier_prompt_not_found",
+                hint=(
+                    f"run '{plan.reviewer_invocation()} report "
+                    f"--out-dir {shlex.quote(str(self.root))}' first or check "
+                    "--out-dir"
+                ),
+            )
+        return manifest.verification
+
     def record_response(
         self,
         prompt_id: str,
@@ -336,6 +479,34 @@ class RunDir:
         json_text = findings.serialize_response_text(evaluations)
         write_atomic(self.response_path(prompt_id), json_text)
         return manifest
+
+    def record_verdicts(
+        self, raw_verdicts: Mapping[str, verifier.VerifierVerdict]
+    ) -> dict[str, verifier.VerifierVerdict]:
+        """Validates verdicts, writes `verifier.response.json`, commits state.
+
+        Validates directly against `manifest.verification.candidates` without
+        reloading Pass-1 responses. Allowed in `VERIFYING` and `VERIFIED`
+        (allowing verifier retries before final `report`).
+        """
+        manifest = self.load_manifest()
+        ver_state = self.require_verifiable(manifest)
+        verdicts = verifier.validate_and_build_verdicts(
+            raw_verdicts,
+            candidate_files=ver_state.candidates,
+            files_by_path=manifest.plan.files_by_path,
+        )
+        json_text = verifier.serialize_verifier_text(verdicts)
+        write_atomic(self.verifier_response_path, json_text)
+        updated = replace(
+            manifest,
+            phase=RunPhase.VERIFIED,
+            verification=replace(
+                ver_state, response_file=self.verifier_response_path.name
+            ),
+        )
+        self.save_manifest(updated)
+        return verdicts
 
     def load_responses(
         self, review_plan: plan.ReviewPlan
@@ -365,24 +536,19 @@ class RunDir:
             responses[prompt.prompt_id] = parsed
         return responses
 
-    def evaluate_report(self) -> report.ReviewReport:
-        """Evaluates responses and commits terminal report artifacts.
+    def load_verdicts(self) -> dict[str, verifier.VerifierVerdict]:
+        """Loads and validates `verifier.response.json` from this run dir."""
+        path = self.verifier_response_path
+        try:
+            return verifier.parse_verifier_from_text(
+                path.read_text(encoding="utf-8")
+            )
+        except ValueError as err:
+            raise ValueError(f"{path}: {err}") from err
 
-        - In `PLANNED` with missing responses: returns `INCOMPLETE_CHECKLIST`
-          without writing `report.json` or `report.md` or advancing the phase.
-        - In `PLANNED` with a complete checklist: writes `report.json` and
-          `report.md`, then atomically commits `manifest.json` to `COMPLETE`.
-        - In `COMPLETE`: reassembles the finalized report read-only without
-          modifying files on disk.
-        """
-        manifest = self.load_manifest()
-        responses = self.load_responses(manifest.plan)
-        review_report = report.create_review_report(manifest.plan, responses)
-        if manifest.phase == RunPhase.COMPLETE:
-            return review_report
-        if review_report.verdict == report.ReviewVerdict.INCOMPLETE_CHECKLIST:
-            return review_report
-
+    def _commit_terminal_report(
+        self, manifest: RunManifest, review_report: report.ReviewReport
+    ) -> report.ReviewReport:
         write_atomic(
             self.report_json_path,
             json.dumps(
@@ -408,3 +574,117 @@ class RunDir:
         )
         self.save_manifest(updated)
         return review_report
+
+    def _enter_verifying(
+        self,
+        manifest: RunManifest,
+        review_report: report.ReviewReport,
+        verifiable: list[findings.Finding],
+    ) -> report.ReviewReport:
+        candidate_file_set = {f.file for f in verifiable}
+        scoped_files = {
+            path: file_diff
+            for path, file_diff in manifest.plan.files_by_path.items()
+            if path in candidate_file_set
+        }
+        rendered = verifier.render_verifier_prompt(
+            verifiable,
+            manifest.plan.rules_by_id,
+            scoped_files,
+            repo_root=manifest.plan.repo_root,
+            commit_message=manifest.plan.commit_message,
+            base_ref=manifest.plan.base_ref,
+            patch_path=self.verifier_patch_path,
+        )
+        if rendered.uses_patch_file:
+            write_atomic(self.verifier_patch_path, rendered.patch_text + "\n")
+        write_atomic(self.verifier_prompt_path, rendered.markdown)
+        updated = replace(
+            manifest,
+            phase=RunPhase.VERIFYING,
+            verification=VerificationState(
+                prompt_file=self.verifier_prompt_path.name,
+                patch_file=(
+                    self.verifier_patch_path.name
+                    if rendered.uses_patch_file
+                    else None
+                ),
+                response_file=None,
+                candidates={f.id: f.file for f in verifiable},
+            ),
+        )
+        self.save_manifest(updated)
+        return replace(
+            review_report,
+            verdict=report.ReviewVerdict.PENDING_VERIFICATION,
+            pending_verifier_prompt=self.verifier_prompt_path,
+        )
+
+    def evaluate_report(self) -> report.ReviewReport:
+        """Evaluates responses and advances the run state machine.
+
+        - `PLANNED` (incomplete): returns `INCOMPLETE_CHECKLIST` with no writes.
+        - `PLANNED` (complete, >0 `FIX_NOW`): writes `verifier.prompt.md`,
+          commits `VERIFYING`, and returns `PENDING_VERIFICATION`.
+        - `PLANNED` (complete, 0 `FIX_NOW`): writes `report.json` and
+          `report.md`, commits `COMPLETE`.
+        - `VERIFYING`: idempotently returns `PENDING_VERIFICATION`.
+        - `VERIFIED`: applies recorded verdicts, writes `report.json` and
+          `report.md`, commits `COMPLETE`.
+        - `COMPLETE`: reassembles the finalized report read-only.
+        """
+        manifest = self.load_manifest()
+        responses = self.load_responses(manifest.plan)
+
+        if manifest.phase == RunPhase.COMPLETE:
+            verdicts = (
+                self.load_verdicts()
+                if manifest.verification is not None
+                else None
+            )
+            return report.create_review_report(
+                manifest.plan, responses, verifier_verdicts=verdicts
+            )
+
+        if manifest.phase == RunPhase.VERIFYING:
+            pass1 = report.create_review_report(manifest.plan, responses)
+            if pass1.verdict == report.ReviewVerdict.INCOMPLETE_CHECKLIST:
+                raise ReviewerError(
+                    "Pass-1 responses are incomplete while in VERIFYING phase.",
+                    code="incomplete_responses",
+                    hint="start a new review run via 'plan'",
+                )
+            return replace(
+                pass1,
+                verdict=report.ReviewVerdict.PENDING_VERIFICATION,
+                pending_verifier_prompt=self.verifier_prompt_path,
+            )
+
+        if manifest.phase == RunPhase.VERIFIED:
+            verdicts = self.load_verdicts()
+            final_report = report.create_review_report(
+                manifest.plan, responses, verifier_verdicts=verdicts
+            )
+            if (
+                final_report.verdict
+                == report.ReviewVerdict.INCOMPLETE_CHECKLIST
+            ):
+                raise ReviewerError(
+                    "Pass-1 responses are incomplete while in VERIFIED phase.",
+                    code="incomplete_responses",
+                    hint="start a new review run via 'plan'",
+                )
+            return self._commit_terminal_report(manifest, final_report)
+
+        # RunPhase.PLANNED
+        pass1 = report.create_review_report(manifest.plan, responses)
+        if pass1.verdict == report.ReviewVerdict.INCOMPLETE_CHECKLIST:
+            return pass1
+        verifiable = [
+            f
+            for f in pass1.findings
+            if f.disposition == findings.Disposition.FIX_NOW
+        ]
+        if verifiable:
+            return self._enter_verifying(manifest, pass1, verifiable)
+        return self._commit_terminal_report(manifest, pass1)

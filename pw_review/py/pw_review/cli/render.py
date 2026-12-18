@@ -23,9 +23,14 @@ from pathlib import Path
 import shlex
 from typing import NoReturn
 
-from pw_review import plan, report
+from pw_review import plan, report, verifier
 from pw_review.cli import commands
-from pw_review.findings import ChecklistItem, ChecklistState, Finding
+from pw_review.findings import (
+    ChecklistItem,
+    ChecklistState,
+    Disposition,
+    Finding,
+)
 
 _AGENT_ENV_VARS: tuple[str, ...] = (
     "AI_AGENT",
@@ -176,6 +181,39 @@ def _render_respond_human(result: commands.RespondResult) -> str:
     )
 
 
+def _render_verify_agent(result: commands.VerifyResult) -> str:
+    run_dir = result.run_dir
+    next_cmd = _report_cmd(run_dir.root)
+    counts = result.counts
+    return "\n".join(
+        [
+            "receipt: verify",
+            f"response: {run_dir.verifier_response_path}",
+            f"verdicts: {result.verdicts}",
+            f"confirmed: {counts.get(verifier.VerifierDecision.CONFIRMED, 0)}",
+            f"refuted: {counts.get(verifier.VerifierDecision.REFUTED, 0)}",
+            "human_decision: "
+            f"{counts.get(verifier.VerifierDecision.HUMAN_DECISION, 0)}",
+            f"duplicate: {counts.get(verifier.VerifierDecision.DUPLICATE, 0)}",
+            *_agent_trailer(result.warnings, next_cmd),
+        ]
+    )
+
+
+def _render_verify_human(result: commands.VerifyResult) -> str:
+    summary = ", ".join(
+        f"{dec.value.lower()}: {result.counts.get(dec, 0)}"
+        for dec in verifier.VerifierDecision
+        if result.counts.get(dec, 0) > 0
+    )
+    header = (
+        f"Recorded {result.verdicts} verifier verdict(s) ({summary})"
+        if summary
+        else f"Recorded {result.verdicts} verifier verdict(s)"
+    )
+    return f"{header}\nNext: run `{_report_cmd(result.run_dir.root)}`"
+
+
 def _render_agent_finding_block(finding: Finding) -> list[str]:
     lines = [
         f"### [{finding.id}] `{finding.file}:{finding.line}` — "
@@ -187,6 +225,8 @@ def _render_agent_finding_block(finding: Finding) -> list[str]:
     if finding.quote:
         lines.append(f"- quote: {finding.quote}")
     lines.append(f"- issue: {finding.issue}")
+    if finding.disposition == Disposition.HUMAN_DECISION and finding.reason:
+        lines.append(f"- reason: {finding.reason}")
     if finding.suggestion:
         if "\n" in finding.suggestion:
             fence = plan.markdown_fence(finding.suggestion)
@@ -281,6 +321,22 @@ def _incomplete_checklist_next(
     )
 
 
+def _agent_report_next_step(
+    review_report: report.ReviewReport,
+    incomplete_items: Sequence[ChecklistItem],
+    verifier_prompt_str: str,
+    report_cmd: str,
+) -> str:
+    if review_report.verdict == report.ReviewVerdict.PENDING_VERIFICATION:
+        return (
+            f"dispatch finding-verifier on {verifier_prompt_str}, then "
+            f"re-run: {report_cmd}"
+        )
+    if review_report.verdict == report.ReviewVerdict.INCOMPLETE_CHECKLIST:
+        return _incomplete_checklist_next(incomplete_items, report_cmd)
+    return "none"
+
+
 def _render_report_agent(
     result: commands.ReportResult, *, show_all: bool
 ) -> str:
@@ -299,12 +355,27 @@ def _render_report_agent(
     ]
     total_checklist = len(review_report.checklist_items)
     report_cmd = _report_cmd(run_dir.root)
-    if review_report.verdict == report.ReviewVerdict.INCOMPLETE_CHECKLIST:
-        next_str = _incomplete_checklist_next(incomplete_items, report_cmd)
+    is_pending = (
+        review_report.verdict == report.ReviewVerdict.PENDING_VERIFICATION
+    )
+    is_incomplete = (
+        review_report.verdict == report.ReviewVerdict.INCOMPLETE_CHECKLIST
+    )
+    verifier_prompt_str = (
+        str(review_report.pending_verifier_prompt)
+        if review_report.pending_verifier_prompt is not None
+        else "none"
+    )
+    next_str = _agent_report_next_step(
+        review_report, incomplete_items, verifier_prompt_str, report_cmd
+    )
+    if is_pending:
+        report_json_val = "skipped (pending verification)"
+        report_md_val = "skipped (pending verification)"
+    elif is_incomplete:
         report_json_val = "skipped"
         report_md_val = "skipped"
     else:
-        next_str = "none"
         report_json_val = str(run_dir.report_json_path)
         report_md_val = str(run_dir.report_md_path)
 
@@ -313,15 +384,23 @@ def _render_report_agent(
         f"out_dir: {run_dir.root}",
         f"verdict: {review_report.verdict.value}",
         f"fix_now: {len(buckets.fix_now)}",
+        f"human_decision: {len(buckets.human_decision)}",
         f"nit: {len(buckets.nits)}",
         f"suppressed: {len(buckets.suppressed)}",
         f"checklist: {len(complete_items)}/{total_checklist} complete",
+        f"verifier_prompt: {verifier_prompt_str}",
         f"report_json: {report_json_val}",
         f"report_md: {report_md_val}",
         *_agent_trailer(result.warnings, next_str),
     ]
+    if is_pending:
+        return "\n".join(lines)
 
-    for label, group in (("fix_now", buckets.fix_now), ("nit", buckets.nits)):
+    for label, group in (
+        ("fix_now", buckets.fix_now),
+        ("human_decision", buckets.human_decision),
+        ("nit", buckets.nits),
+    ):
         if group:
             lines.extend(["", f"## {label} ({len(group)}; {_DATA_BOUNDARY})"])
             for finding in group:
@@ -343,13 +422,21 @@ def _render_report_agent(
 def _render_report_human(
     result: commands.ReportResult, *, show_all: bool
 ) -> str:
+    review_report = result.report
+    if review_report.pending_verifier_prompt is not None:
+        return (
+            f"Pending verification ({review_report.verdict.value}): "
+            f"{review_report.pending_verifier_prompt}\n"
+            "Next: evaluate verifier prompt and run "
+            f"`{_report_cmd(result.run_dir.root)}`"
+        )
     markdown = report.render_report_markdown(
-        result.report, show_all=show_all
+        review_report, show_all=show_all
     ).rstrip()
-    if result.report.verdict == report.ReviewVerdict.INCOMPLETE_CHECKLIST:
+    if review_report.verdict == report.ReviewVerdict.INCOMPLETE_CHECKLIST:
         incomplete_items = [
             item
-            for item in result.report.checklist_items
+            for item in review_report.checklist_items
             if item.state != ChecklistState.COMPLETE
         ]
         report_cmd = _report_cmd(result.run_dir.root)
@@ -399,6 +486,12 @@ def render_result(
             _render_respond_agent(result)
             if mode == Mode.AGENT
             else _render_respond_human(result)
+        )
+    if isinstance(result, commands.VerifyResult):
+        return (
+            _render_verify_agent(result)
+            if mode == Mode.AGENT
+            else _render_verify_human(result)
         )
     if isinstance(result, commands.ReportResult):
         return (

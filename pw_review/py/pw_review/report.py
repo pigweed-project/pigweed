@@ -18,8 +18,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 
-from pw_review import plan
+from pw_review import plan, verifier
 from pw_review.findings import (
     ChecklistItem,
     ChecklistState,
@@ -50,6 +51,7 @@ class ReviewVerdict(str, Enum):
     PASS = "PASS"
     NEEDS_FIXES = "NEEDS_FIXES"
     INCOMPLETE_CHECKLIST = "INCOMPLETE_CHECKLIST"
+    PENDING_VERIFICATION = "PENDING_VERIFICATION"
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,7 @@ class ReviewReport:
     verdict: ReviewVerdict
     checklist_items: tuple[ChecklistItem, ...] = ()
     findings: tuple[Finding, ...] = ()
+    pending_verifier_prompt: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,8 @@ def partition_findings(items: Sequence[Finding]) -> PartitionedFindings:
     for finding in items:
         if finding.disposition == Disposition.FIX_NOW:
             fix_now.append(finding)
+        elif finding.disposition == Disposition.HUMAN_DECISION:
+            human_decision.append(finding)
         elif finding.disposition == Disposition.NIT:
             nits.append(finding)
         else:
@@ -124,6 +129,8 @@ def _format_finding_block(finding: Finding) -> list[str]:
     if finding.quote:
         lines.append(f"- **Quote:** > {finding.quote}")
     lines.append(f"- **Issue:** {finding.issue}")
+    if finding.disposition == Disposition.HUMAN_DECISION and finding.reason:
+        lines.append(f"- **Decision Context:** {finding.reason}")
     if finding.suggestion:
         fence = plan.markdown_fence(finding.suggestion)
         lines.extend(
@@ -141,7 +148,7 @@ def _format_finding_block(finding: Finding) -> list[str]:
 def render_report_markdown(
     review_report: ReviewReport, *, show_all: bool = False
 ) -> str:
-    """Renders `report.md` grouped by `FIX_NOW`, `NIT`, and filtered."""
+    """Renders `report.md` grouped by disposition and filtered findings."""
     buckets = partition_findings(review_report.findings)
     complete_count = sum(
         1
@@ -154,6 +161,8 @@ def render_report_markdown(
         "",
         f"- **Verdict:** `{review_report.verdict.value}`",
         f"- **Actionable Findings (`FIX_NOW`):** {len(buckets.fix_now)}",
+        "- **Needs Human Decision (`HUMAN_DECISION`):** "
+        f"{len(buckets.human_decision)}",
         f"- **Nits (`NIT`):** {len(buckets.nits)}",
         f"- **Suppressed / Filtered:** {len(buckets.suppressed)}",
         f"- **Checklist Audit:** {complete_count}/"
@@ -162,6 +171,7 @@ def render_report_markdown(
     ]
     for heading, group in (
         ("## Actionable Findings (`FIX_NOW`)", buckets.fix_now),
+        ("## Needs Human Decision (`HUMAN_DECISION`)", buckets.human_decision),
         ("## Nits (`NIT`)", buckets.nits),
     ):
         lines.extend([heading, ""])
@@ -241,8 +251,10 @@ def render_report_markdown(
 def create_review_report(
     review_plan: plan.ReviewPlan,
     responses_by_prompt: Mapping[str, Mapping[str, RuleEvaluation]],
+    *,
+    verifier_verdicts: Mapping[str, verifier.VerifierVerdict] | None = None,
 ) -> ReviewReport:
-    """Builds a `ReviewReport` from `review_plan` and suite responses."""
+    """Builds a `ReviewReport` from `review_plan`, responses, and verdicts."""
     rules_by_prompt = {
         prompt.prompt_id: [
             review_plan.rules_by_id[rid] for rid in prompt.rule_ids
@@ -251,6 +263,8 @@ def create_review_report(
     }
     checklist_items = audit_checklist(rules_by_prompt, responses_by_prompt)
     triaged = triage_findings(review_plan.rules_by_id, responses_by_prompt)
+    if verifier_verdicts is not None:
+        triaged = verifier.apply_verifier_verdicts(triaged, verifier_verdicts)
     budgeted = apply_nit_budget(triaged)
     verdict = _compute_verdict(checklist_items, budgeted)
     return ReviewReport(

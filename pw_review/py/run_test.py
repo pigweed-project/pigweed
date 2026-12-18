@@ -26,7 +26,7 @@ from typing import Any
 import unittest
 from unittest import mock
 
-from pw_review import errors, findings, plan, report, run, suite
+from pw_review import errors, findings, plan, report, run, suite, verifier
 
 _SAMPLE_DIFF = textwrap.dedent(
     """\
@@ -66,6 +66,7 @@ class RunDirTest(unittest.TestCase):
                         triggers:
                           - 'std::vector'
                         guidance: Use fixed-capacity containers instead.
+                        doc: https://pigweed.dev/style/
                 """
             )
         )
@@ -105,8 +106,8 @@ class RunDirTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "manifest_already_exists")
 
     def test_pass1_lifecycle_and_complete_idempotence(self) -> None:
-        """Verifies PLANNED -> COMPLETE transition and frozen respond."""
-        run_dir = self._create_sample_run("lifecycle")
+        """Verifies PLANNED -> COMPLETE transition when 0 FIX_NOW."""
+        run_dir = self._create_sample_run("lifecycle_clean")
         incomplete = run_dir.evaluate_report()
         self.assertEqual(
             incomplete.verdict, report.ReviewVerdict.INCOMPLETE_CHECKLIST
@@ -114,6 +115,16 @@ class RunDirTest(unittest.TestCase):
         self.assertEqual(run_dir.load_manifest().phase, run.RunPhase.PLANNED)
         self.assertFalse(run_dir.report_json_path.exists())
         self.assertFalse(run_dir.report_md_path.exists())
+
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            run_dir.record_verdicts(
+                {
+                    "F01": verifier.VerifierVerdict(
+                        verifier.VerifierDecision.CONFIRMED, "Too early"
+                    )
+                }
+            )
+        self.assertEqual(ctx.exception.code, "verifier_prompt_not_found")
 
         pass_evals = {
             "pw-cpp-core/no-dynamic-allocation": findings.RuleEvaluation(
@@ -128,6 +139,7 @@ class RunDirTest(unittest.TestCase):
         self.assertEqual(final_report.verdict, report.ReviewVerdict.PASS)
         manifest = run_dir.load_manifest()
         self.assertEqual(manifest.phase, run.RunPhase.COMPLETE)
+        self.assertIsNone(manifest.verification)
         self.assertIsNotNone(manifest.report)
         assert manifest.report is not None
         self.assertEqual(manifest.report.verdict, report.ReviewVerdict.PASS)
@@ -143,10 +155,119 @@ class RunDirTest(unittest.TestCase):
             run_dir.report_md_path.read_text(encoding="utf-8"), "sentinel\n"
         )
 
-        # Recording responses after COMPLETE is refused.
+        # Recording responses or verdicts after COMPLETE is refused.
         with self.assertRaises(errors.ReviewerError) as ctx:
             run_dir.record_response("pw-cpp-core", pass_evals)
         self.assertEqual(ctx.exception.code, "run_already_complete")
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            run_dir.record_verdicts({})
+        self.assertEqual(ctx.exception.code, "run_already_complete")
+
+    def test_pass2_state_machine_and_respond_freeze(self) -> None:
+        """Verifies PLANNED -> VERIFYING -> VERIFIED -> COMPLETE lifecycle."""
+        run_dir = self._create_sample_run("lifecycle_pass2")
+        fail_evals = {
+            "pw-cpp-core/no-dynamic-allocation": findings.RuleEvaluation(
+                status=findings.RuleStatus.FAIL,
+                evidence="Line 11 allocates std::vector.",
+                findings=(
+                    findings.RawFinding(
+                        file="pw_kvs/flash_memory.cc",
+                        line=11,
+                        severity=suite.Severity.BLOCKING,
+                        issue="Heap allocation.",
+                    ),
+                ),
+            )
+        }
+        run_dir.record_response("pw-cpp-core", fail_evals)
+
+        with mock.patch.object(plan, "DEFAULT_MAX_PROMPT_LINES", 10):
+            pending = run_dir.evaluate_report()
+        self.assertEqual(
+            pending.verdict, report.ReviewVerdict.PENDING_VERIFICATION
+        )
+        self.assertEqual(
+            pending.pending_verifier_prompt, run_dir.verifier_prompt_path
+        )
+        self.assertTrue(run_dir.verifier_prompt_path.is_file())
+        self.assertTrue(run_dir.verifier_patch_path.is_file())
+        self.assertFalse(run_dir.report_json_path.exists())
+        self.assertFalse(run_dir.report_md_path.exists())
+
+        manifest = run_dir.load_manifest()
+        self.assertEqual(manifest.phase, run.RunPhase.VERIFYING)
+        self.assertIsNotNone(manifest.verification)
+        assert manifest.verification is not None
+        self.assertEqual(
+            manifest.verification.candidates, {"F01": "pw_kvs/flash_memory.cc"}
+        )
+        self.assertEqual(manifest.verification.patch_file, "verifier.patch")
+
+        # Repeated report during VERIFYING is idempotent.
+        pending_again = run_dir.evaluate_report()
+        self.assertEqual(
+            pending_again.verdict, report.ReviewVerdict.PENDING_VERIFICATION
+        )
+
+        # Pass-1 responses are frozen once VERIFYING begins.
+        saved_response = run_dir.response_path("pw-cpp-core").read_text(
+            encoding="utf-8"
+        )
+        alt_evals = {
+            "pw-cpp-core/no-dynamic-allocation": findings.RuleEvaluation(
+                status=findings.RuleStatus.PASS,
+                evidence="Attempted overwrite.",
+            )
+        }
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            run_dir.record_response("pw-cpp-core", alt_evals)
+        self.assertEqual(ctx.exception.code, "verification_already_started")
+        self.assertEqual(
+            run_dir.response_path("pw-cpp-core").read_text(encoding="utf-8"),
+            saved_response,
+        )
+
+        # Recording verdicts advances to VERIFIED and supports retry.
+        run_dir.record_verdicts(
+            {
+                "F01": verifier.VerifierVerdict(
+                    verifier.VerifierDecision.CONFIRMED, "Confirmed first."
+                )
+            }
+        )
+        self.assertEqual(run_dir.load_manifest().phase, run.RunPhase.VERIFIED)
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            run_dir.record_response("pw-cpp-core", alt_evals)
+        self.assertEqual(ctx.exception.code, "verification_already_started")
+        self.assertEqual(
+            run_dir.response_path("pw-cpp-core").read_text(encoding="utf-8"),
+            saved_response,
+        )
+
+        run_dir.record_verdicts(
+            {
+                "F01": verifier.VerifierVerdict(
+                    verifier.VerifierDecision.REFUTED,
+                    "SAFE_COUNTERFACTUAL: test helper only",
+                )
+            }
+        )
+        self.assertEqual(run_dir.load_manifest().phase, run.RunPhase.VERIFIED)
+
+        # Final report applies latest verdicts and commits COMPLETE.
+        final_report = run_dir.evaluate_report()
+        self.assertEqual(final_report.verdict, report.ReviewVerdict.PASS)
+        self.assertEqual(
+            final_report.findings[0].disposition, findings.Disposition.REFUTED
+        )
+        self.assertEqual(run_dir.load_manifest().phase, run.RunPhase.COMPLETE)
+        self.assertTrue(run_dir.report_json_path.is_file())
+        self.assertTrue(run_dir.report_md_path.is_file())
+
+        # Read-only reload in COMPLETE still reflects verifier verdicts.
+        reloaded = run_dir.evaluate_report()
+        self.assertEqual(reloaded, final_report)
 
     # pylint: enable=no-member
 
@@ -254,6 +375,91 @@ class RunDirTest(unittest.TestCase):
                             "json_file": "report.json",
                             "markdown_file": "report.md",
                             "extra": 1,
+                        },
+                    }
+                )
+            ),
+            "planned_with_verification": mutate(
+                lambda d: d.__setitem__(
+                    "verification",
+                    {
+                        "prompt_file": "verifier.prompt.md",
+                        "patch_file": None,
+                        "response_file": None,
+                        "candidates": {"F01": "pw_kvs/flash_memory.cc"},
+                    },
+                )
+            ),
+            "verifying_without_verification": mutate(
+                lambda d: d.__setitem__("phase", "verifying")
+            ),
+            "verifying_with_response_file": mutate(
+                lambda d: d.update(
+                    {
+                        "phase": "verifying",
+                        "verification": {
+                            "prompt_file": "verifier.prompt.md",
+                            "patch_file": None,
+                            "response_file": "verifier.response.json",
+                            "candidates": {"F01": "pw_kvs/flash_memory.cc"},
+                        },
+                    }
+                )
+            ),
+            "verified_without_response_file": mutate(
+                lambda d: d.update(
+                    {
+                        "phase": "verified",
+                        "verification": {
+                            "prompt_file": "verifier.prompt.md",
+                            "patch_file": None,
+                            "response_file": None,
+                            "candidates": {"F01": "pw_kvs/flash_memory.cc"},
+                        },
+                    }
+                )
+            ),
+            "complete_with_pending_verification": mutate(
+                lambda d: d.update(
+                    {
+                        "phase": "complete",
+                        "verification": {
+                            "prompt_file": "verifier.prompt.md",
+                            "patch_file": None,
+                            "response_file": None,
+                            "candidates": {"F01": "pw_kvs/flash_memory.cc"},
+                        },
+                        "report": {
+                            "verdict": "PASS",
+                            "json_file": "report.json",
+                            "markdown_file": "report.md",
+                        },
+                    }
+                )
+            ),
+            "unknown_verification_key": mutate(
+                lambda d: d.update(
+                    {
+                        "phase": "verifying",
+                        "verification": {
+                            "prompt_file": "verifier.prompt.md",
+                            "patch_file": None,
+                            "response_file": None,
+                            "candidates": {"F01": "pw_kvs/flash_memory.cc"},
+                            "extra": 1,
+                        },
+                    }
+                )
+            ),
+            "unsafe_verification_candidate_path": mutate(
+                lambda d: d.update(
+                    {
+                        "phase": "verifying",
+                        "verification": {
+                            "prompt_file": "verifier.prompt.md",
+                            "patch_file": None,
+                            "response_file": None,
+                            "candidates": {"F01": "../escape.cc"},
                         },
                     }
                 )

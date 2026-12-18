@@ -28,6 +28,7 @@ _HANDLERS: Mapping[
 ] = {
     "plan": commands.cmd_plan,
     "respond": commands.cmd_respond,
+    "verify": commands.cmd_verify,
     "report": commands.cmd_report,
     "lint": commands.cmd_lint,
 }

@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import functools
 from pathlib import Path
@@ -27,7 +27,7 @@ from typing import TypeVar
 
 import yaml
 
-from pw_review import findings, plan, report, run, suite
+from pw_review import findings, plan, report, run, suite, verifier
 from pw_review.errors import ReviewerError
 
 _ParsedT = TypeVar("_ParsedT")
@@ -54,6 +54,16 @@ class RespondResult:
 
 
 @dataclass(frozen=True)
+class VerifyResult:
+    """Result returned by the `verify` subcommand."""
+
+    run_dir: run.RunDir
+    verdicts: int
+    counts: Mapping[verifier.VerifierDecision, int]
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ReportResult:
     """Result returned by the `report` subcommand."""
 
@@ -72,7 +82,9 @@ class LintResult:
     warnings: tuple[str, ...] = ()
 
 
-CommandResult = PlanResult | RespondResult | ReportResult | LintResult
+CommandResult = (
+    PlanResult | RespondResult | VerifyResult | ReportResult | LintResult
+)
 
 
 def _read_text_file(
@@ -239,6 +251,22 @@ def cmd_respond(args: argparse.Namespace) -> RespondResult:
         rules_evaluated=len(evaluations),
         findings=sum(len(v) for v in findings_by_rule.values()),
     )
+
+
+def cmd_verify(args: argparse.Namespace) -> VerifyResult:
+    """Validates and records Pass-2 finding verifier verdicts."""
+    run_dir = run.RunDir(args.out_dir)
+    manifest = run_dir.load_manifest()
+    run_dir.require_verifiable(manifest)
+    raw_verdicts = _read_structured_input(
+        args.input, verifier.parse_verify_input
+    )
+    verdicts = run_dir.record_verdicts(raw_verdicts)
+    counts = {
+        dec: sum(1 for v in verdicts.values() if v.decision == dec)
+        for dec in verifier.VerifierDecision
+    }
+    return VerifyResult(run_dir=run_dir, verdicts=len(verdicts), counts=counts)
 
 
 def cmd_report(args: argparse.Namespace) -> ReportResult:

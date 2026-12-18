@@ -21,6 +21,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import sys
 import tempfile
@@ -311,11 +312,13 @@ class CliTest(unittest.TestCase):
 
         missing_cmd_err = self._run_cli_error([])
         self.assertIn("code: invalid_arguments", missing_cmd_err)
-        self.assertIn("{plan,respond,report,lint}", missing_cmd_err)
+        self.assertIn("{plan,respond,verify,report,lint}", missing_cmd_err)
         self.assertNotIn("--help", missing_cmd_err)
 
-        err = self._run_cli_error(["respond", "--all"])
-        self.assertIn("code: invalid_arguments", err)
+        for cmd in ("respond", "verify"):
+            with self.subTest(cmd=cmd):
+                err = self._run_cli_error([cmd, "--all"])
+                self.assertIn("code: invalid_arguments", err)
 
         # Verify manifest_not_found, file_not_found, and invalid_input.
         missing_report = self._run_cli_error(
@@ -489,20 +492,56 @@ class CliTest(unittest.TestCase):
         run_dir, _ = run.RunDir.create(out_dir, review_plan)
         return run_dir
 
-    def test_cli_respond_validation_errors(self) -> None:
-        """Verifies `respond` error codes without side effects."""
+    def test_cli_respond_and_verify_validation_errors(self) -> None:
+        """Verifies `respond` and `verify` error codes without side effects."""
         empty_dir = self.tmp_dir / "empty_out"
         empty_dir.mkdir()
+        ver_sample = f"verify --out-dir {empty_dir} --input -"
+        ver_one = "verdicts:\n  F01:\n    decision: CONFIRMED\n    reason: R\n"
         self.assertIn(
             "code: manifest_not_found",
             self._run_cli_error(
                 f"respond --out-dir {empty_dir} --prompt-id p --pass".split()
             ),
         )
+        self.assertIn(
+            "code: manifest_not_found",
+            self._run_cli_error(ver_sample.split(), stdin_text=ver_one),
+        )
+        self._write_respond_test_plan(empty_dir)
+        self.assertIn(
+            "code: verifier_prompt_not_found",
+            self._run_cli_error(ver_sample.split(), stdin_text=ver_one),
+        )
 
         out_dir = self.tmp_dir / "cli_respond_errors"
         self._write_respond_test_plan(out_dir)
+        ver_dir = self.tmp_dir / "cli_verify_errors"
+        ver_run_dir = self._write_respond_test_plan(ver_dir)
+        self._run_cli_text(
+            f"respond --out-dir {ver_dir} --prompt-id pw-clean --pass"
+        )
+        self._run_cli_text(
+            f"respond --out-dir {ver_dir} --prompt-id pw-cpp-core --input -",
+            stdin_text=textwrap.dedent(
+                """\
+                findings:
+                  - rule: no-dynamic-allocation
+                    file: pw_kvs/flash_memory.cc
+                    line: 11
+                    severity: blocking
+                    issue: First issue
+                  - rule: error-handling
+                    file: pw_kvs/flash_memory.cc
+                    line: 12
+                    severity: should-fix
+                    issue: Second issue
+                """
+            ),
+        )
+        self._run_cli_text(f"report --out-dir {ver_dir}")
         rp = f"respond --out-dir {out_dir} --prompt-id pw-cpp-core"
+        vp = f"verify --out-dir {ver_dir} --input -"
         fc = "pw_kvs/flash_memory.cc"
         missing_in = self.tmp_dir / "missing.yaml"
 
@@ -561,6 +600,64 @@ class CliTest(unittest.TestCase):
                 "invalid_yaml",
                 "Invalid YAML syntax",
             ),
+            (
+                f"respond --out-dir {ver_dir} --prompt-id pw-clean --pass",
+                None,
+                "verification_already_started",
+                "Pass-2 verification has already started",
+            ),
+            (
+                f"verify --out-dir {ver_dir}",
+                None,
+                "invalid_arguments",
+                "--input",
+            ),
+            (
+                vp,
+                "verdicts: [unclosed\n",
+                "invalid_yaml",
+                "Invalid YAML syntax",
+            ),
+            (
+                vp,
+                "verdicts: {}\n",
+                "invalid_input",
+                "Schema validation failed",
+            ),
+            (
+                vp,
+                "verdicts:\n  F01: {decision: BOGUS, reason: x}\n",
+                "invalid_decision",
+                "CONFIRMED|REFUTED",
+            ),
+            (
+                vp,
+                ver_one,
+                "missing_verdicts",
+                "Missing verdicts for candidate finding(s): F02",
+            ),
+            (
+                vp,
+                (
+                    "verdicts:\n"
+                    "  F01: {decision: CONFIRMED, reason: Real}\n"
+                    "  F02: {decision: DUPLICATE, reason: Dup}\n"
+                    "  F99: {decision: REFUTED, reason: Extra}\n"
+                ),
+                "unknown_verdict_id",
+                "F99",
+            ),
+            (
+                vp,
+                (
+                    "verdicts:\n"
+                    "  F01: {decision: CONFIRMED, reason: Real, "
+                    "anchor_line: 99}\n"
+                    "  F02: {decision: DUPLICATE, reason: Dup}\n"
+                ),
+                "line_not_in_diff",
+                "10-12",
+            ),
         )
         for cmd_str, stdin_data, expected_code, expected_substr in cases:
             with self.subTest(expected_code=expected_code, cmd=cmd_str):
@@ -571,6 +668,10 @@ class CliTest(unittest.TestCase):
                 self.assertIn(expected_substr, err_msg)
 
         self.assertFalse((out_dir / "pw-cpp-core.response.json").exists())
+        # Why: astroid misinfers RunDir.create @classmethod tuple return.
+        # pylint: disable=no-member
+        self.assertFalse(ver_run_dir.verifier_response_path.exists())
+        # pylint: enable=no-member
         out_of_diff_ok = self._run_cli_text(
             f"{rp} --agent --input -",
             stdin_text=_resp_yaml(fc, 99, "    scope: out-of-diff\n"),
@@ -579,8 +680,8 @@ class CliTest(unittest.TestCase):
 
     # Why: astroid misinfers RunDir.create @classmethod tuple return via helper.
     # pylint: disable=no-member
-    def test_cli_respond_subcommand(self) -> None:
-        """Verifies `respond` (`--pass`, `--input`) and report generation."""
+    def test_cli_respond_and_verify_subcommands(self) -> None:
+        """Verifies `respond` (`--pass`, `--input`) and `verify`."""
         out_dir = self.tmp_dir / "cli_yaml_stdin"
         run_dir = self._write_respond_test_plan(out_dir)
         clean_human = self._run_cli_text(
@@ -625,11 +726,43 @@ class CliTest(unittest.TestCase):
             "pw::Vector<int, 4> scratch;\nscratch.push_back(1);",
         )
 
-        final_report = run_dir.evaluate_report()
-        self.assertEqual(final_report.verdict, report.ReviewVerdict.NEEDS_FIXES)
-        self.assertEqual(
-            final_report.findings[0].disposition, findings.Disposition.FIX_NOW
+        pending_human = self._run_cli_text(f"report --out-dir {out_dir}")
+        self.assertIn(
+            "Pending verification (PENDING_VERIFICATION)", pending_human
         )
+
+        verify_yaml = (
+            "verdicts:\n"
+            "  F01:\n"
+            "    decision: CONFIRMED\n"
+            "    reason: 'CONFIRMED: std::vector used at flash_memory.cc:12'\n"
+            "    severity: should_fix\n"
+            "    anchor_line: 12\n"
+        )
+        ver_human = self._run_cli_text(
+            ["verify", "--out-dir", str(out_dir), "--input", "-"],
+            stdin_text=verify_yaml,
+        )
+        self.assertIn("Recorded 1 verifier verdict(s)", ver_human)
+        self.assertIn("confirmed: 1", ver_human)
+        self.assertIn(
+            f"report --out-dir {shlex.quote(str(out_dir))}", ver_human
+        )
+        ver_out = self._run_cli_text(
+            ["verify", "--agent", "--out-dir", str(out_dir), "--input", "-"],
+            stdin_text=verify_yaml,
+        )
+        self.assertIn("receipt: verify\n", ver_out)
+        self.assertIn("confirmed: 1\n", ver_out)
+
+        pass2 = run_dir.evaluate_report()
+        self.assertIsNone(pass2.pending_verifier_prompt)
+        self.assertEqual(pass2.verdict, report.ReviewVerdict.NEEDS_FIXES)
+        self.assertEqual(
+            pass2.findings[0].disposition, findings.Disposition.FIX_NOW
+        )
+        self.assertEqual(pass2.findings[0].severity, suite.Severity.SHOULD_FIX)
+        self.assertEqual(pass2.findings[0].line, 12)
 
     def test_cli_hardening_envelope_agent_flag_tty_and_bwd(self) -> None:
         """Verifies single-line errors, top-level --agent, TTY guard, BWD."""
