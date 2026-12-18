@@ -16,7 +16,7 @@
 # pigweed.dev Sphinx themes
 breathe==4.35.0
 pydata-sphinx-theme==0.18.0
-pagefind[extended]==1.5.2
+pagefind[extended]==1.6.0
 pyparsing==3.3.2
 sphinx-copybutton==0.5.1
 sphinx-reredirects==0.1.3

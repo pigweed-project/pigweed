@@ -1363,17 +1363,17 @@ packaging==26.3 \
     #   sphinx
     #   west
     #   wheel
-pagefind==1.5.2 \
-    --hash=sha256:6c4086ad9eaa7e8f863085652f6b1093549b1737848d946daa0706ee57f778d1 \
-    --hash=sha256:fffddd6e2016b06bdca83b83d4ac4bef379cf0559f05ecdb6908a8729a27dbf3
+pagefind==1.6.0 \
+    --hash=sha256:744864df19d4dc0d75873ec9117e67328a1aaa208151c7acfca5fab03dcc41d8 \
+    --hash=sha256:c1ab35dd3573f95a8d8f25f9ffac30db8829577b5945641d1bdbf60620a3bd5c
     # via -r pw_env_setup/py/pw_env_setup/virtualenv_setup/pigweed_upstream_requirements.txt
-pagefind-bin-extended==1.5.2 \
-    --hash=sha256:1762f4a8c2137ca07261b0fec1b441df1ba421a0f124a86e33c43c09ca2d1d6c \
-    --hash=sha256:2a59c73b19857f84d7f3482c781897bd20d9409ab4b4e146d54c7b67713dd7cb \
-    --hash=sha256:2bf653ca30062b50e461887b14cd97be8e44dce6a28b9949b02db4b7f7ca694f \
-    --hash=sha256:9c4e2d7e0def5ba3a7814594e1d91cb6876030c5e05ccec53cc778b94d8af6e6 \
-    --hash=sha256:bcf47caa731c423c6ba355f593cf41febde986a296e8dd3a47620c72aa7a18e1 \
-    --hash=sha256:c4db4b46e5aa42c6641cee257b0767895a1d9471c2332717763116e295bd7340
+pagefind-bin-extended==1.6.0 \
+    --hash=sha256:2feaa020607f50619aa85acd449ec72f21aa2badc761d208b9d9081ab8319e7a \
+    --hash=sha256:6f4083d60983c93507c7f0c29dbeed047931869ce8741bfdb888187d84b280a8 \
+    --hash=sha256:99708a712f7726a24b126c528f30c865bee20609d048869653b71ff3ef590906 \
+    --hash=sha256:9db35ab5586a3c9f7e870455b656211ecf3e5637ed1a5d8a7ff62805dc4065d0 \
+    --hash=sha256:aa0f02472a9ab4cc7a80add88c9d62d269962eaaebdb2392c41387c93b428178 \
+    --hash=sha256:bfb1e4e597a8ef72bbd19f14197c40a9b85f0ecc250d282a9146057ba8bc28d2
     # via pagefind
 parameterized==0.9.0 \
     --hash=sha256:4e0758e3d41bea3bbd05ec14fc2c24736723f243b28d702081aef438c9372b1b \
