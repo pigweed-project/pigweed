@@ -418,6 +418,55 @@ class SearchTest(unittest.TestCase):
             f"First search result excerpt should not contain 'No Matches', got: {excerpt_text}",
         )
 
+    def _get_search_result_paths(self, query: str, count: int) -> list[str]:
+        """Returns relative paths for up to `count` results for `query`."""
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                executable_path=get_chromium_executable(),
+                headless=True,
+            )
+            try:
+                context = browser.new_context(
+                    viewport={"width": 1280, "height": 800}
+                )
+                context.route(
+                    "**/googletagmanager.com/**", lambda route: route.abort()
+                )
+                context.route(
+                    "**/google-analytics.com/**", lambda route: route.abort()
+                )
+                (paths,) = self._query_top_search_results(
+                    context.new_page(), [query], count=count
+                )
+            finally:
+                browser.close()
+        return paths
+
+    def test_search_results_exclude_doxygen_directory_pages(self):
+        """Verifies that searching for 'Directory Reference' returns results
+        and none of them are Doxygen directory pages (api/cc/dir_*.html)."""
+        paths = self._get_search_result_paths("Directory Reference", count=100)
+        self.assertTrue(
+            paths, "Expected search results for 'Directory Reference'"
+        )
+        self.assertEqual(
+            [path for path in paths if path.startswith("api/cc/dir_")],
+            [],
+            "Search results should not include Doxygen directory pages",
+        )
+
+    def test_search_results_exclude_rustdoc_redirects(self):
+        """Verifies that searching for 'Redirecting to' returns results and
+        none of them are rustdoc redirect pages. Rustdoc creates a redirect
+        page at macro.<name>!.html for every macro."""
+        paths = self._get_search_result_paths("Redirecting to", count=100)
+        self.assertTrue(paths, "Expected search results for 'Redirecting to'")
+        self.assertEqual(
+            [path for path in paths if path.endswith("!.html")],
+            [],
+            "Search results should not include rustdoc redirect pages",
+        )
+
     def test_search_results_exclude_rustdoc_source_links(self):
         """Verifies that searching for 'pw_time' returns results and none of the
         .pf-result-link[href] values match the pattern */rustdoc/src/*."""
@@ -520,8 +569,6 @@ class SearchTest(unittest.TestCase):
             paths.append(urlparse(urljoin(page.url, href)).path.lstrip("/"))
         return paths
 
-    # Some queries fail until we tune the ranking.
-    @unittest.expectedFailure
     def test_search_ranking(self):
         """Verifies curated queries return their expected page in the top 5.
 
@@ -644,8 +691,6 @@ class SearchTest(unittest.TestCase):
             for urls in raw_results
         ]
 
-    # Some queries fail until we tune the ranking.
-    @unittest.expectedFailure
     def test_module_homepage_ranking(self):
         """Verifies every module's homepage ranks in the top 5 search results.
 

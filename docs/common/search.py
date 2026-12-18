@@ -18,7 +18,9 @@ from pathlib import Path
 from pagefind.index import IndexConfig, PagefindIndex
 
 # Selectors excluded from Pagefind indexing to prevent UI/anchor artifacts
-# from polluting search results.
+# from polluting search results. Pagefind doesn't index a page when all of its
+# text is excluded. We use that to keep some kinds of pages out of search
+# results completely, e.g. `body.rustdoc.src`.
 _PW_EXCLUDE_SELECTORS = [
     '.pw-skip-link',  # "Skip to main content" a11y feature
     '#pw-toc-fab',  # Page ToC FAB
@@ -41,6 +43,7 @@ _DOXYGEN_EXCLUDE_SELECTORS = [
     '#Loading',  # Search results UI
     '#Searching',  # Search results UI
     '#NoMatches',  # Search results UI
+    'body[data-title$=" Directory Reference"]',  # Directory pages
 ]
 
 _RUSTDOC_EXCLUDE_SELECTORS = [
@@ -50,6 +53,10 @@ _RUSTDOC_EXCLUDE_SELECTORS = [
     '.skip-main-content',  # "Skip to main content" a11y feature
     '#copy-path',  # Item path copy button
     'body.rustdoc.src',  # Source pages
+    # Redirect pages ("Redirecting to ..."). `<body>` has no attributes on
+    # these pages. It has `class` on other rustdoc pages, `data-default-mode`
+    # on Sphinx pages, and `data-title` on Doxygen pages.
+    'body:not([class]):not([data-default-mode]):not([data-title]) > p',
 ]
 
 _EXCLUDE_SELECTORS = (

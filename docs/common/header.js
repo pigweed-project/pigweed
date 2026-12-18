@@ -12,6 +12,30 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 
+// How we tune search results. If you change these values, run the ranking
+// tests. See "Tune search ranking" in
+// //docs/sphinx/contributing/docs/website.rst.
+const PAGEFIND_RANKING = {
+  // Rank exact matches above longer words that only start with the search
+  // term.
+  // https://pagefind.app/docs/ranking/#configuring-term-similarity
+  termSimilarity: 10.0,
+  // Pagefind favors short pages by default. Favor them less so that guides
+  // and module homepages can compete with short API reference pages.
+  // https://pagefind.app/docs/ranking/#configuring-page-length
+  pageLength: 0.25,
+  // How much a match in each metadata field boosts a page.
+  // https://pagefind.app/docs/ranking/#configuring-metadata-weights
+  metaWeights: {
+    // Ignore matches in image URLs and image alt text.
+    image: 0.0,
+    image_alt: 0.0,
+    // `alias` is the module name without `pw_`, e.g. `async2`.
+    // //docs/sphinx/layout/layout.html adds it to module homepages.
+    alias: 8.0,
+  },
+};
+
 /**
  * Custom element for the Pigweed header bar.
  */
@@ -386,6 +410,11 @@ class PwHeader extends HTMLElement {
       script.type = 'module';
       script.src = `${root}search/pagefind-component-ui.js`;
       script.setAttribute('data-pagefind-js', '');
+      script.addEventListener('load', () => {
+        window.PagefindComponents.configureInstance('default', {
+          ranking: PAGEFIND_RANKING,
+        });
+      });
       document.head.appendChild(script);
     }
 

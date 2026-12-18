@@ -58,7 +58,10 @@ $darkmode
 <link href="$relpath^$stylesheet" rel="stylesheet" type="text/css" />
 $extrastylesheet
 </head>
-<body>
+<!-- We copy the page title into `data-title` so that `docs/common/search.py`
+     can keep some kinds of pages out of search results by title. E.g. it
+     skips every page with a title like "pw_spi Directory Reference". -->
+<body data-title="$title">
 <!-- `pw-sentinel` will be replaced during site build
      post-processing (`docs/common/__init__.py`) with the
      compiled universal site header. -->

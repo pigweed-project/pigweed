@@ -26,9 +26,16 @@ the License.
     {% set tokens = pagename.split('/') %}
     {% set module_name = tokens[0] %}
     {% set maybe_doc_name = tokens[1] %}
-    {% if maybe_doc_name == 'docs' %}
+    {% if tokens|length == 2 and maybe_doc_name == 'docs' %}
       {# It's the homepage for a module. Use the normal title. #}
       <title>{{ title|striptags|e }}{{ titlesuffix }}</title>
+      {# Pagefind treats `pw_async2` as one word, so a search for `async2`
+         doesn't find this page. To fix that we add the module name without
+         `pw_` to the page as Pagefind metadata. `data-pagefind-meta` tells
+         Pagefind to store the `content` value in a metadata field named
+         `alias`.
+         https://pagefind.app/docs/metadata/#capturing-metadata-from-an-attribute #}
+      <meta name="pw-search-alias" content="{{ module_name[3:] }}" data-pagefind-meta="alias[content]"/>
     {% else %}
       {# It's a subpage of the module's docs, e.g. the API reference.
          Prepend the module's name so that it's easier to see what module

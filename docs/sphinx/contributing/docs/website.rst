@@ -436,6 +436,100 @@ Selectors are grouped by subsite:
    this does not seem to work as reliably as the ``_PW_EXCLUDE_SELECTORS``
    approach.
 
+.. _contrib-docs-website-search-ranking:
+
+Tune search ranking
+===================
+.. _Pagefind metadata: https://pagefind.app/docs/metadata/
+.. _ranking weights: https://pagefind.app/docs/ranking/
+
+With Pagefind's default settings the search results on ``pigweed.dev`` aren't
+very good. E.g. a search for ``async2`` doesn't find the ``pw_async2`` homepage
+at all. There are 2 main reasons:
+
+* One search index covers 3 very different subsites. Sphinx pages are mostly
+  long guides. Doxygen and ``rustdoc`` pages are mostly short, and there are
+  thousands of them. Pagefind favors short pages by default, so API reference
+  pages tend to outrank the guide or module homepage that you're looking for.
+* Pagefind treats ``pw_async2`` as a single word. A search for ``async2`` only
+  finds pages that contain ``async2`` on its own.
+
+How we tune the results
+-----------------------
+We make 3 small changes:
+
+* **Skip pages that nobody wants to find.** ``_EXCLUDE_SELECTORS`` in
+  :cs:`docs/common/search.py` keeps Doxygen directory pages, ``rustdoc``
+  redirect pages, and ``rustdoc`` source code pages out of the index.
+* **Add an alias to every module homepage.**
+  :cs:`docs/sphinx/layout/layout.html` adds the module name without ``pw_``
+  (e.g. ``async2``) to each module homepage as `Pagefind metadata`_.
+* **Adjust Pagefind's ranking weights.** ``PAGEFIND_RANKING`` in
+  :cs:`docs/common/header.js` sets Pagefind's `ranking weights`_. The comments
+  there explain what each weight does.
+
+Known problems
+--------------
+The results are better now but they're still not great. There's more work to
+do:
+
+* We don't have a good solution for Doxygen or ``rustdoc`` pages yet. The
+  alias only exists on Sphinx module homepages. E.g. when you search for
+  ``pw::Vector`` the ``pw::Vector`` page is the 3rd result, below 2
+  ``pw::VectorStorage`` pages.
+* Some pages barely make it into the top 5. E.g. the ``Channels`` guide is the
+  5th result for ``Channels``.
+* Pages with the same score are listed in the order that Pagefind happened to
+  read them. E.g. a search for ``sys_io`` gives the ``pw_sys_io`` homepage and
+  all 10 of its backends the same score, so the homepage can end up anywhere
+  from 1st to 11th.
+
+Other approaches
+----------------
+Here are the other approaches that we've tried or considered:
+
+* **Only adjust the ranking weights.** This is the least work but it's not
+  enough on its own. A weight can't help when the search term isn't on the
+  page, and improving one query often makes another one worse.
+* **Add keywords to individual pages.** The reStructuredText ``meta`` directive
+  can add keywords to a Sphinx page as `Pagefind metadata`_ without any new
+  code. Someone has to write the keywords for each page though, and it only
+  works for Sphinx. We haven't tried this in the real docs build yet.
+* **Inject keywords into the HTML during site assembly.** This is the only
+  approach that covers Sphinx, Doxygen, and ``rustdoc``. We prototyped it and
+  decided against it for now because it adds a lot of code to maintain.
+* **Build a separate index for each subsite.** Pagefind can merge indexes and
+  weight each one differently. When we tried this the results were no better
+  than adjusting the ranking weights.
+
+Change the ranking
+------------------
+Improving one query often makes another one worse, so we test a lot of queries
+every time we change the ranking. The tests are in
+:cs:`docs/tests/search_test.py`:
+
+* ``SearchTest.test_module_homepage_ranking`` searches for every module by its
+  full name (``pw_async2``) and by its name without ``pw_`` (``async2``).
+* ``SearchTest.test_search_ranking`` searches for everything else that we care
+  about, e.g. guides and API reference pages.
+
+Both tests expect the right page to be in the top 5 results.
+
+#. Add the query that you want to improve to
+   ``SearchTest.test_search_ranking``.
+#. Change ``PAGEFIND_RANKING`` (or whatever else you're trying) and rebuild the
+   docs.
+#. Run the ranking tests to check that your query passes and that you didn't
+   break any of the other queries:
+
+   .. code-block:: console
+
+      $ bazelisk build //docs
+      $ cd docs/tests
+      $ bazelisk test --nocache_test_results \
+          --test_arg=SearchTest.test_search_ranking \
+          --test_arg=SearchTest.test_module_homepage_ranking //:search_test
+
 .. _contrib-docs-website-search-nosearch:
 
 Remove a page from search results
