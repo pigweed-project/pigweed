@@ -608,6 +608,34 @@ TEST(Vector, Modify_Insert_CountCopies) {
   EXPECT_EQ(Counter::created, 10);
 }
 
+TEST(Vector, Modify_Insert_CountCopiesAtFrontMoreThanShifted) {
+  Vector<Counter, 10> vector({Counter(1), Counter(2)});
+
+  // Inserting more copies than there are shifted elements requires some new
+  // elements to be constructed in unallocated slots, not assigned.
+  auto first_inserted = vector.insert(vector.cbegin(), 3, Counter{9});
+  EXPECT_EQ(first_inserted, vector.cbegin());
+
+  const std::array<int, 5> expected{9, 9, 9, 1, 2};
+  ASSERT_EQ(vector.size(), expected.size());
+  for (size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_EQ(vector[i].value, expected[i]);
+  }
+}
+
+TEST(Vector, Modify_Insert_CountCopiesInMiddleMoreThanShifted) {
+  Vector<Counter, 10> vector({Counter(1), Counter(2), Counter(3)});
+
+  auto first_inserted = vector.insert(vector.cbegin() + 1, 4, Counter{9});
+  EXPECT_EQ(first_inserted, vector.cbegin() + 1);
+
+  const std::array<int, 7> expected{1, 9, 9, 9, 9, 2, 3};
+  ASSERT_EQ(vector.size(), expected.size());
+  for (size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_EQ(vector[i].value, expected[i]);
+  }
+}
+
 TEST(Vector, Modify_Insert_IteratorRange) {
   std::array array_to_insert_first{0, 1, 2, 8, 9};
   std::array array_to_insert_middle{3, 4, 5, 6, 7};

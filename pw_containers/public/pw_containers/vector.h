@@ -630,7 +630,7 @@ typename Vector<T>::iterator Vector<T>::insert(
   ShiftEntriesForInsert(insertion_point, count);
 
   size_type inserted = 0;
-  while (insertion_point < end() && inserted < count) {
+  while (insertion_point + inserted < end() && inserted < count) {
     *(insertion_point + inserted) = value;
     inserted += 1;
   }
