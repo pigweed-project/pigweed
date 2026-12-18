@@ -514,6 +514,49 @@ Status ProxyHostTest::SendL2capConnectionRsp(
   return OkStatus();
 }
 
+Status ProxyHostTest::SendL2capDisconnectReq(ProxyHost& proxy,
+                                             Direction direction,
+                                             AclTransportType transport,
+                                             uint16_t handle,
+                                             uint16_t source_cid,
+                                             uint16_t destination_cid) {
+  constexpr size_t kDisconnectionReqLen =
+      emboss::L2capDisconnectionReq::IntrinsicSizeInBytes();
+  PW_TRY_ASSIGN(
+      auto cframe,
+      SetupCFrame(
+          handle,
+          transport == AclTransportType::kBrEdr
+              ? cpp23::to_underlying(emboss::L2capFixedCid::ACL_U_SIGNALING)
+              : cpp23::to_underlying(emboss::L2capFixedCid::LE_U_SIGNALING),
+          kDisconnectionReqLen));
+
+  emboss::L2capDisconnectionReqWriter disconn_req_writer =
+      emboss::MakeL2capDisconnectionReqView(
+          cframe.writer.payload().BackingStorage().data(),
+          cframe.writer.payload().SizeInBytes());
+  disconn_req_writer.command_header().code().Write(
+      emboss::L2capSignalingPacketCode::DISCONNECTION_REQ);
+  disconn_req_writer.command_header().data_length().Write(
+      kDisconnectionReqLen -
+      emboss::L2capSignalingCommandHeader::IntrinsicSizeInBytes());
+  disconn_req_writer.source_cid().Write(source_cid);
+  disconn_req_writer.destination_cid().Write(destination_cid);
+
+  if (direction == Direction::kFromHost) {
+    H4PacketWithH4 packet{emboss::H4PacketType::ACL_DATA, cframe.acl.h4_span()};
+    proxy.HandleH4HciFromHost(std::move(packet));
+  } else if (direction == Direction::kFromController) {
+    H4PacketWithHci packet{emboss::H4PacketType::ACL_DATA,
+                           cframe.acl.hci_span()};
+    proxy.HandleH4HciFromController(std::move(packet));
+  } else {
+    return Status::InvalidArgument();
+  }
+  RunDispatcher();
+  return OkStatus();
+}
+
 Status ProxyHostTest::SendL2capDisconnectRsp(ProxyHost& proxy,
                                              Direction direction,
                                              AclTransportType transport,

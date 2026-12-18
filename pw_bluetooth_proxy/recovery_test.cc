@@ -1243,6 +1243,63 @@ TEST_F(L2capRecoveryTest, RegisterBasicModeChannelStateUpdateCallback) {
   EXPECT_EQ(removed_channel.local_cid, kLocalCid1);
 }
 
+TEST_F(L2capRecoveryTest, L2capDisconnectionReqEmitsChannelRemovedOnce) {
+  Vector<ProxyHostStateUpdate, 4> updates;
+  ProxyHost proxy([](H4PacketWithHci&&) {},
+                  [](H4PacketWithH4&&) {},
+                  /*le_acl_credits_to_reserve=*/2,
+                  /*br_edr_acl_credits_to_reserve=*/0,
+                  GetProxyHostAllocator(),
+                  [&updates](const ProxyHostStateUpdate& update) {
+                    if (std::holds_alternative<L2capChannelSnapshot>(update) ||
+                        std::holds_alternative<L2capChannelRemoved>(update)) {
+                      updates.push_back(update);
+                    }
+                  });
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(
+      SendLeReadBufferResponseFromController(proxy, kLeMaxAclCredits));
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kLeConnectionHandle1, emboss::StatusCode::SUCCESS));
+  updates.clear();
+
+  Result<UniquePtr<ChannelProxy>> channel = proxy.InterceptBasicModeChannel(
+      {.connection_handle = ConnectionHandle{kLeConnectionHandle1},
+       .local_channel_id = kLocalCid1,
+       .remote_channel_id = kRemoteCid1,
+       .transport = AclTransportType::kLe},
+      [](span<const std::byte>, ConnectionHandle, uint16_t, uint16_t) {
+        return true;
+      },
+      [](span<const std::byte>, ConnectionHandle, uint16_t, uint16_t) {
+        return true;
+      },
+      /*event_fn=*/nullptr);
+  PW_TEST_ASSERT_OK(channel);
+  ASSERT_EQ(updates.size(), 1u);
+
+  PW_TEST_ASSERT_OK(SendL2capDisconnectReq(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kLe,
+                                           kLeConnectionHandle1,
+                                           /*source_cid=*/kRemoteCid1,
+                                           /*destination_cid=*/kLocalCid1));
+  ASSERT_EQ(updates.size(), 2u);
+  ASSERT_TRUE(std::holds_alternative<L2capChannelRemoved>(updates[1]));
+  EXPECT_EQ(std::get<L2capChannelRemoved>(updates[1]).connection_handle,
+            kLeConnectionHandle1);
+  EXPECT_EQ(std::get<L2capChannelRemoved>(updates[1]).local_cid, kLocalCid1);
+
+  // Subsequent L2CAP_DISCONNECTION_RSP must not emit a duplicate removal.
+  PW_TEST_ASSERT_OK(SendL2capDisconnectRsp(proxy,
+                                           Direction::kFromHost,
+                                           AclTransportType::kLe,
+                                           kLeConnectionHandle1,
+                                           /*source_cid=*/kRemoteCid1,
+                                           /*destination_cid=*/kLocalCid1));
+  EXPECT_EQ(updates.size(), 2u);
+}
+
 #if PW_BLUETOOTH_PROXY_ASYNC == 0 && PW_THREAD_JOINING_ENABLED
 
 TEST_F(L2capRecoveryTest,

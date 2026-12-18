@@ -68,7 +68,9 @@ class L2capStatusDelegate
   virtual void HandleConfigurationChanged(
       const L2capChannelConfigurationInfo&) {}
 
-  /// Called when a l2cap channel connection is disconnected.
+  /// Called when a l2cap channel connection is disconnected, triggered by
+  /// `L2CAP_DISCONNECTION_REQ`, `L2CAP_DISCONNECTION_RSP`, or ACL
+  /// disconnection.
   ///
   /// Note you cannot Register or Unregister a delegate in this method.
   virtual void HandleDisconnectionComplete(

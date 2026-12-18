@@ -396,26 +396,78 @@ void L2capSignalingChannel::HandleConfigurationRsp(
   }
 }
 
-void L2capSignalingChannel::HandleDisconnectionReq(
-    Direction, emboss::L2capDisconnectionReqView) {
-  // TODO: https://pwbug.dev/379558046 - On reception of this event we should
-  // stop queueing data on this connection.
-}
-
-void L2capSignalingChannel::HandleDisconnectionRsp(
-    Direction direction, emboss::L2capDisconnectionRspView cmd) {
-  uint16_t local = direction == Direction::kFromHost
-                       ? cmd.destination_cid().Read()
-                       : cmd.source_cid().Read();
-  uint16_t remote = direction == Direction::kFromHost
-                        ? cmd.source_cid().Read()
-                        : cmd.destination_cid().Read();
+void L2capSignalingChannel::HandleDisconnection(bool is_request,
+                                                uint16_t data_length,
+                                                uint16_t local_cid,
+                                                uint16_t remote_cid) {
+  // Core Spec v7.0, Vol 3, Part A, Sections 4.6 and 4.7: the data length of
+  // L2CAP_DISCONNECTION_REQ and L2CAP_DISCONNECTION_RSP is 4 octets (DCID +
+  // SCID).
+  constexpr uint16_t kExpectedDataLength =
+      emboss::L2capDisconnectionReq::IntrinsicSizeInBytes() -
+      emboss::L2capSignalingCommandHeader::IntrinsicSizeInBytes();
+  static_assert(
+      kExpectedDataLength ==
+      emboss::L2capDisconnectionRsp::IntrinsicSizeInBytes() -
+          emboss::L2capSignalingCommandHeader::IntrinsicSizeInBytes());
+  if (data_length != kExpectedDataLength) {
+    if (is_request) {
+      PW_LOG_WARN(
+          "Ignoring L2CAP_DISCONNECTION_REQ with invalid data length %u "
+          "(expected %u, connection_handle=%#x)",
+          data_length,
+          kExpectedDataLength,
+          channel_->connection_handle());
+    } else {
+      PW_LOG_WARN(
+          "Ignoring L2CAP_DISCONNECTION_RSP with invalid data length %u "
+          "(expected %u, connection_handle=%#x)",
+          data_length,
+          kExpectedDataLength,
+          channel_->connection_handle());
+    }
+    return;
+  }
 
   l2cap_channel_manager_.HandleDisconnectionComplete(
       L2capStatusTracker::DisconnectParams{
           .connection_handle = channel_->connection_handle(),
-          .remote_cid = remote,
-          .local_cid = local});
+          .remote_cid = remote_cid,
+          .local_cid = local_cid});
+}
+
+void L2capSignalingChannel::HandleDisconnectionReq(
+    Direction direction, emboss::L2capDisconnectionReqView cmd) {
+  // Core Spec v7.0, Vol 3, Part A, Section 4.6: SCID specifies the endpoint on
+  // the device sending the request and DCID specifies the endpoint on the
+  // device receiving the request.
+  const uint16_t local_cid = direction == Direction::kFromHost
+                                 ? cmd.source_cid().Read()
+                                 : cmd.destination_cid().Read();
+  const uint16_t remote_cid = direction == Direction::kFromHost
+                                  ? cmd.destination_cid().Read()
+                                  : cmd.source_cid().Read();
+  HandleDisconnection(/*is_request=*/true,
+                      cmd.command_header().data_length().Read(),
+                      local_cid,
+                      remote_cid);
+}
+
+void L2capSignalingChannel::HandleDisconnectionRsp(
+    Direction direction, emboss::L2capDisconnectionRspView cmd) {
+  // Core Spec v7.0, Vol 3, Part A, Section 4.7: DCID identifies the endpoint
+  // on the device sending the response and SCID identifies the endpoint on the
+  // device receiving the response.
+  const uint16_t local_cid = direction == Direction::kFromHost
+                                 ? cmd.destination_cid().Read()
+                                 : cmd.source_cid().Read();
+  const uint16_t remote_cid = direction == Direction::kFromHost
+                                  ? cmd.source_cid().Read()
+                                  : cmd.destination_cid().Read();
+  HandleDisconnection(/*is_request=*/false,
+                      cmd.command_header().data_length().Read(),
+                      local_cid,
+                      remote_cid);
 }
 
 bool L2capSignalingChannel::HandleFlowControlCreditInd(

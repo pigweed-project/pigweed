@@ -4852,6 +4852,65 @@ TEST_F(L2capStatusTrackerTest, L2capEventsHostInitiated) {
   EXPECT_FALSE(info.has_value());
 }
 
+TEST_F(L2capStatusTrackerTest,
+       L2capDisconnectionReqControllerInitiatedAlertsDelegate) {
+  SetupConnectedChannel();
+  ASSERT_TRUE(info.has_value());
+
+  PW_TEST_EXPECT_OK(
+      SendL2capDisconnectReq(proxy(),
+                             Direction::kFromController,
+                             AclTransportType::kBrEdr,
+                             kHandle,
+                             /*source_cid=*/kSourceCid,
+                             /*destination_cid=*/kDestinationCid));
+  EXPECT_FALSE(info.has_value());
+
+  // Subsequent L2CAP_DISCONNECTION_RSP should be a no-op (no duplicate alert).
+  PW_TEST_EXPECT_OK(
+      SendL2capDisconnectRsp(proxy(),
+                             Direction::kFromHost,
+                             AclTransportType::kBrEdr,
+                             kHandle,
+                             /*source_cid=*/kSourceCid,
+                             /*destination_cid=*/kDestinationCid));
+  EXPECT_FALSE(info.has_value());
+}
+
+TEST_F(L2capStatusTrackerTest,
+       L2capDisconnectionReqHostInitiatedAlertsDelegate) {
+  PW_TEST_EXPECT_OK(SendConnectionCompleteEvent(
+      proxy(), kHandle, emboss::StatusCode::SUCCESS));
+  PW_TEST_EXPECT_OK(SendL2capConnectionReq(
+      proxy(), Direction::kFromHost, kHandle, kSourceCid, kPsm));
+  PW_TEST_EXPECT_OK(
+      SendL2capConnectionRsp(proxy(),
+                             Direction::kFromController,
+                             kHandle,
+                             kSourceCid,
+                             kDestinationCid,
+                             emboss::L2capConnectionRspResultCode::SUCCESSFUL));
+  ASSERT_TRUE(info.has_value());
+
+  PW_TEST_EXPECT_OK(
+      SendL2capDisconnectReq(proxy(),
+                             Direction::kFromHost,
+                             AclTransportType::kBrEdr,
+                             kHandle,
+                             /*source_cid=*/kSourceCid,
+                             /*destination_cid=*/kDestinationCid));
+  EXPECT_FALSE(info.has_value());
+
+  PW_TEST_EXPECT_OK(
+      SendL2capDisconnectRsp(proxy(),
+                             Direction::kFromController,
+                             AclTransportType::kBrEdr,
+                             kHandle,
+                             /*source_cid=*/kSourceCid,
+                             /*destination_cid=*/kDestinationCid));
+  EXPECT_FALSE(info.has_value());
+}
+
 TEST_F(ProxyHostConnectionEventTest, HciDisconnectionAlertsListeners) {
   pw::Function<void(H4PacketWithH4 && packet)> send_to_controller_fn(
       [](H4PacketWithH4&&) {});
@@ -5244,6 +5303,583 @@ TEST_F(ProxyHostConnectionEventTest,
   PW_TEST_EXPECT_OK(SendDisconnectionCompleteEvent(proxy, kConnectionHandle));
   EXPECT_EQ(GetState(chan2), L2capChannel::State::kClosed);
   EXPECT_EQ(events_received, 3);
+}
+
+TEST_F(ProxyHostConnectionEventTest,
+       L2capDisconnectionReqFromHostClosesChannels) {
+  int host_packets = 0;
+  int controller_packets = 0;
+  ProxyHost proxy(
+      [&host_packets](H4PacketWithHci&&) { ++host_packets; },
+      [&controller_packets](H4PacketWithH4&&) { ++controller_packets; },
+      /*le_acl_credits_to_reserve=*/0,
+      /*br_edr_acl_credits_to_reserve=*/0,
+      GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  constexpr uint16_t kLocalCid = 0x111;
+  constexpr uint16_t kRemoteCid = 0x211;
+  int events_received = 0;
+  auto event_fn = [&events_received](L2capChannelEvent event) {
+    ++events_received;
+    EXPECT_EQ(event, L2capChannelEvent::kChannelClosedByOther);
+  };
+  BasicL2capChannel chan1 = BuildBasicL2capChannel(proxy,
+                                                   {.handle = kConnectionHandle,
+                                                    .local_cid = kLocalCid,
+                                                    .remote_cid = kRemoteCid,
+                                                    .event_fn = event_fn});
+  BasicL2capChannel chan2 =
+      BuildBasicL2capChannel(proxy,
+                             {.handle = kConnectionHandle,
+                              .local_cid = kLocalCid + 1,
+                              .remote_cid = kRemoteCid + 1,
+                              .event_fn = event_fn});
+
+  const int before_host = host_packets;
+  const int before_controller = controller_packets;
+  // Host-initiated DISCONNECTION_REQ: SCID is local, DCID is remote.
+  PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                           Direction::kFromHost,
+                                           AclTransportType::kLe,
+                                           kConnectionHandle,
+                                           /*source_cid=*/kLocalCid,
+                                           /*destination_cid=*/kRemoteCid));
+  EXPECT_EQ(events_received, 1);
+  EXPECT_EQ(GetState(chan1), L2capChannel::State::kClosed);
+  EXPECT_EQ(GetState(chan2), L2capChannel::State::kRunning);
+  EXPECT_EQ(controller_packets, before_controller + 1);
+  EXPECT_EQ(host_packets, before_host);
+
+  // Subsequent DISCONNECTION_RSP from controller does not re-notify.
+  PW_TEST_EXPECT_OK(SendL2capDisconnectRsp(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kLe,
+                                           kConnectionHandle,
+                                           /*source_cid=*/kLocalCid,
+                                           /*destination_cid=*/kRemoteCid));
+  EXPECT_EQ(events_received, 1);
+  EXPECT_EQ(host_packets, before_host + 1);
+  EXPECT_EQ(controller_packets, before_controller + 1);
+}
+
+TEST_F(ProxyHostConnectionEventTest,
+       L2capDisconnectionReqFromControllerClosesChannels) {
+  int host_packets = 0;
+  int controller_packets = 0;
+  ProxyHost proxy(
+      [&host_packets](H4PacketWithHci&&) { ++host_packets; },
+      [&controller_packets](H4PacketWithH4&&) { ++controller_packets; },
+      /*le_acl_credits_to_reserve=*/0,
+      /*br_edr_acl_credits_to_reserve=*/0,
+      GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  constexpr uint16_t kLocalCid = 0x111;
+  constexpr uint16_t kRemoteCid = 0x211;
+  int events_received = 0;
+  auto event_fn = [&events_received](L2capChannelEvent event) {
+    ++events_received;
+    EXPECT_EQ(event, L2capChannelEvent::kChannelClosedByOther);
+  };
+  BasicL2capChannel chan1 = BuildBasicL2capChannel(proxy,
+                                                   {.handle = kConnectionHandle,
+                                                    .local_cid = kLocalCid,
+                                                    .remote_cid = kRemoteCid,
+                                                    .event_fn = event_fn});
+  BasicL2capChannel chan2 =
+      BuildBasicL2capChannel(proxy,
+                             {.handle = kConnectionHandle,
+                              .local_cid = kLocalCid + 1,
+                              .remote_cid = kRemoteCid + 1,
+                              .event_fn = event_fn});
+
+  const int before_host = host_packets;
+  const int before_controller = controller_packets;
+  // Controller-initiated DISCONNECTION_REQ: SCID is remote, DCID is local.
+  PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kLe,
+                                           kConnectionHandle,
+                                           /*source_cid=*/kRemoteCid,
+                                           /*destination_cid=*/kLocalCid));
+  EXPECT_EQ(events_received, 1);
+  EXPECT_EQ(GetState(chan1), L2capChannel::State::kClosed);
+  EXPECT_EQ(GetState(chan2), L2capChannel::State::kRunning);
+  EXPECT_EQ(host_packets, before_host + 1);
+  EXPECT_EQ(controller_packets, before_controller);
+
+  // Subsequent DISCONNECTION_RSP from host does not re-notify.
+  PW_TEST_EXPECT_OK(SendL2capDisconnectRsp(proxy,
+                                           Direction::kFromHost,
+                                           AclTransportType::kLe,
+                                           kConnectionHandle,
+                                           /*source_cid=*/kRemoteCid,
+                                           /*destination_cid=*/kLocalCid));
+  EXPECT_EQ(events_received, 1);
+  EXPECT_EQ(controller_packets, before_controller + 1);
+  EXPECT_EQ(host_packets, before_host + 1);
+}
+
+TEST_F(ProxyHostConnectionEventTest,
+       L2capDisconnectionReqDiscardsQueuedTxAndRejectsWrites) {
+  int controller_packets = 0;
+  ProxyHost proxy(
+      [](H4PacketWithHci&&) {},
+      [&controller_packets](H4PacketWithH4&&) { ++controller_packets; },
+      /*le_acl_credits_to_reserve=*/1,
+      /*br_edr_acl_credits_to_reserve=*/0,
+      GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendLeReadBufferResponseFromController(proxy, 1));
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  constexpr uint16_t kLocalCid = 0x0040;
+  constexpr uint16_t kRemoteCid = 0x0050;
+  BasicL2capChannel chan = BuildBasicL2capChannel(proxy,
+                                                  {.handle = kConnectionHandle,
+                                                   .local_cid = kLocalCid,
+                                                   .remote_cid = kRemoteCid});
+
+  // Consume the single ACL credit, then queue a second payload.
+  const std::array<uint8_t, 4> kPayload = {1, 2, 3, 4};
+  PW_TEST_EXPECT_OK(chan.Write(MultiBufFromSpan(span(kPayload))).status);
+  RunDispatcher();
+  EXPECT_EQ(controller_packets, 1);
+
+  PW_TEST_EXPECT_OK(chan.Write(MultiBufFromSpan(span(kPayload))).status);
+  RunDispatcher();
+  EXPECT_EQ(controller_packets, 1);
+
+  // Receiving DISCONNECTION_REQ discards the queued Tx payload.
+  PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kLe,
+                                           kConnectionHandle,
+                                           /*source_cid=*/kRemoteCid,
+                                           /*destination_cid=*/kLocalCid));
+
+  // Returning the ACL credit must not send the discarded payload.
+  PW_TEST_ASSERT_OK(
+      SendNumberOfCompletedPackets(proxy, {{kConnectionHandle, 1}}));
+  EXPECT_EQ(controller_packets, 1);
+  EXPECT_EQ(chan.Write(MultiBufFromSpan(span(kPayload))).status,
+            Status::FailedPrecondition());
+}
+
+TEST_F(ProxyHostConnectionEventTest,
+       L2capDisconnectionReqMismatchedCidIgnored) {
+  int host_packets = 0;
+  int controller_packets = 0;
+  ProxyHost proxy(
+      [&host_packets](H4PacketWithHci&&) { ++host_packets; },
+      [&controller_packets](H4PacketWithH4&&) { ++controller_packets; },
+      /*le_acl_credits_to_reserve=*/0,
+      /*br_edr_acl_credits_to_reserve=*/0,
+      GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  constexpr uint16_t kLocalCid = 0x0040;
+  constexpr uint16_t kRemoteCid = 0x0050;
+  int events_received = 0;
+  BasicL2capChannel chan = BuildBasicL2capChannel(
+      proxy,
+      {.handle = kConnectionHandle,
+       .local_cid = kLocalCid,
+       .remote_cid = kRemoteCid,
+       .event_fn = [&events_received](L2capChannelEvent) {
+         ++events_received;
+       }});
+
+  // Matching DCID (local) with wrong SCID (remote) must be ignored.
+  const int before_host = host_packets;
+  const int before_controller = controller_packets;
+  PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kLe,
+                                           kConnectionHandle,
+                                           /*source_cid=*/kRemoteCid + 1,
+                                           /*destination_cid=*/kLocalCid));
+  // Swapped SCID/DCID must also be ignored.
+  PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kLe,
+                                           kConnectionHandle,
+                                           /*source_cid=*/kLocalCid,
+                                           /*destination_cid=*/kRemoteCid));
+  // Host-initiated request with wrong DCID (remote) must also be ignored.
+  PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                           Direction::kFromHost,
+                                           AclTransportType::kLe,
+                                           kConnectionHandle,
+                                           /*source_cid=*/kLocalCid,
+                                           /*destination_cid=*/kRemoteCid + 1));
+
+  EXPECT_EQ(events_received, 0);
+  EXPECT_EQ(GetState(chan), L2capChannel::State::kRunning);
+  EXPECT_EQ(host_packets, before_host + 2);
+  EXPECT_EQ(controller_packets, before_controller + 1);
+}
+
+TEST_F(ProxyHostConnectionEventTest,
+       L2capDisconnectionReqAndRspFixedCidIgnored) {
+  int host_packets = 0;
+  int controller_packets = 0;
+  ProxyHost proxy(
+      [&host_packets](H4PacketWithHci&&) { ++host_packets; },
+      [&controller_packets](H4PacketWithH4&&) { ++controller_packets; },
+      /*le_acl_credits_to_reserve=*/0,
+      /*br_edr_acl_credits_to_reserve=*/0,
+      GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  constexpr uint16_t kBrEdrHandle = kConnectionHandle + 1;
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+  PW_TEST_ASSERT_OK(SendConnectionCompleteEvent(
+      proxy, kBrEdrHandle, emboss::StatusCode::SUCCESS));
+
+  int events_received = 0;
+  auto event_fn = [&events_received](L2capChannelEvent) { ++events_received; };
+  GattNotifyChannel gatt = BuildGattNotifyChannel(proxy,
+                                                  {.handle = kConnectionHandle,
+                                                   .attribute_handle = 1,
+                                                   .event_fn = event_fn});
+  constexpr uint16_t kMaxFixedCid = 0x003F;
+  constexpr uint16_t kDynamicLocalCid = 0x0041;
+  constexpr uint16_t kDynamicRemoteCid = 0x0051;
+  BasicL2capChannel fixed_local_chan =
+      BuildBasicL2capChannel(proxy,
+                             {.handle = kConnectionHandle,
+                              .local_cid = kMaxFixedCid,
+                              .remote_cid = kDynamicRemoteCid,
+                              .transport = AclTransportType::kLe,
+                              .event_fn = event_fn});
+  BasicL2capChannel fixed_remote_chan =
+      BuildBasicL2capChannel(proxy,
+                             {.handle = kConnectionHandle,
+                              .local_cid = kDynamicLocalCid,
+                              .remote_cid = kMaxFixedCid,
+                              .transport = AclTransportType::kLe,
+                              .event_fn = event_fn});
+  BasicL2capChannel le_chan =
+      BuildBasicL2capChannel(proxy,
+                             {.handle = kConnectionHandle,
+                              .local_cid = 0x0040,
+                              .remote_cid = 0x0050,
+                              .transport = AclTransportType::kLe});
+  BasicL2capChannel bredr_chan =
+      BuildBasicL2capChannel(proxy,
+                             {.handle = kBrEdrHandle,
+                              .local_cid = 0x0040,
+                              .remote_cid = 0x0050,
+                              .transport = AclTransportType::kBrEdr});
+
+  constexpr uint16_t kAclSigCid =
+      cpp23::to_underlying(emboss::L2capFixedCid::ACL_U_SIGNALING);
+  constexpr uint16_t kAttCid =
+      cpp23::to_underlying(emboss::L2capFixedCid::LE_U_ATTRIBUTE_PROTOCOL);
+  constexpr uint16_t kLeSigCid =
+      cpp23::to_underlying(emboss::L2capFixedCid::LE_U_SIGNALING);
+  const int before_host = host_packets;
+  const int before_controller = controller_packets;
+  for (Direction direction :
+       {Direction::kFromController, Direction::kFromHost}) {
+    for (uint16_t cid : {kAttCid, kLeSigCid}) {
+      PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                               direction,
+                                               AclTransportType::kLe,
+                                               kConnectionHandle,
+                                               cid,
+                                               cid));
+      PW_TEST_EXPECT_OK(SendL2capDisconnectRsp(proxy,
+                                               direction,
+                                               AclTransportType::kLe,
+                                               kConnectionHandle,
+                                               cid,
+                                               cid));
+    }
+    PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                             direction,
+                                             AclTransportType::kBrEdr,
+                                             kBrEdrHandle,
+                                             kAclSigCid,
+                                             kAclSigCid));
+    PW_TEST_EXPECT_OK(SendL2capDisconnectRsp(proxy,
+                                             direction,
+                                             AclTransportType::kBrEdr,
+                                             kBrEdrHandle,
+                                             kAclSigCid,
+                                             kAclSigCid));
+    for (const auto& [local_cid, remote_cid] :
+         std::array<std::array<uint16_t, 2>, 2>{
+             {{kMaxFixedCid, kDynamicRemoteCid},
+              {kDynamicLocalCid, kMaxFixedCid}}}) {
+      const uint16_t req_scid =
+          direction == Direction::kFromHost ? local_cid : remote_cid;
+      const uint16_t req_dcid =
+          direction == Direction::kFromHost ? remote_cid : local_cid;
+      const uint16_t rsp_scid =
+          direction == Direction::kFromHost ? remote_cid : local_cid;
+      const uint16_t rsp_dcid =
+          direction == Direction::kFromHost ? local_cid : remote_cid;
+      PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                               direction,
+                                               AclTransportType::kLe,
+                                               kConnectionHandle,
+                                               /*source_cid=*/req_scid,
+                                               /*destination_cid=*/req_dcid));
+      PW_TEST_EXPECT_OK(SendL2capDisconnectRsp(proxy,
+                                               direction,
+                                               AclTransportType::kLe,
+                                               kConnectionHandle,
+                                               /*source_cid=*/rsp_scid,
+                                               /*destination_cid=*/rsp_dcid));
+    }
+  }
+  EXPECT_EQ(events_received, 0);
+  EXPECT_EQ(GetState(gatt), L2capChannel::State::kRunning);
+  EXPECT_EQ(GetState(fixed_local_chan), L2capChannel::State::kRunning);
+  EXPECT_EQ(GetState(fixed_remote_chan), L2capChannel::State::kRunning);
+  EXPECT_EQ(host_packets, before_host + 10);
+  EXPECT_EQ(controller_packets, before_controller + 10);
+
+  // Confirm both signaling channels remain active for dynamic channels.
+  PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kLe,
+                                           kConnectionHandle,
+                                           /*source_cid=*/0x0050,
+                                           /*destination_cid=*/0x0040));
+  PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                           Direction::kFromController,
+                                           AclTransportType::kBrEdr,
+                                           kBrEdrHandle,
+                                           /*source_cid=*/0x0050,
+                                           /*destination_cid=*/0x0040));
+  EXPECT_EQ(GetState(le_chan), L2capChannel::State::kClosed);
+  EXPECT_EQ(GetState(bredr_chan), L2capChannel::State::kClosed);
+  EXPECT_EQ(host_packets, before_host + 12);
+}
+
+TEST_F(ProxyHostConnectionEventTest,
+       L2capDisconnectionReqAndRspNullCidIgnored) {
+  int host_packets = 0;
+  int controller_packets = 0;
+  ProxyHost proxy(
+      [&host_packets](H4PacketWithHci&&) { ++host_packets; },
+      [&controller_packets](H4PacketWithH4&&) { ++controller_packets; },
+      /*le_acl_credits_to_reserve=*/0,
+      /*br_edr_acl_credits_to_reserve=*/0,
+      GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  constexpr uint16_t kPsm = 1;
+  struct CountingDelegate final : public L2capStatusDelegate {
+    int disconnections = 0;
+    bool ShouldTrackPsm(uint16_t psm) override { return psm == kPsm; }
+    void HandleConnectionComplete(const L2capChannelConnectionInfo&) override {}
+    void HandleDisconnectionComplete(
+        const L2capChannelConnectionInfo&) override {
+      ++disconnections;
+    }
+  } delegate;
+  proxy.RegisterL2capStatusDelegate(delegate);
+
+  // Track two entries with null local_cid and null remote_cid respectively.
+  PW_TEST_ASSERT_OK(SendL2capConnectionReq(
+      proxy, Direction::kFromController, kConnectionHandle, 0x0051, kPsm));
+  PW_TEST_ASSERT_OK(
+      SendL2capConnectionRsp(proxy,
+                             Direction::kFromHost,
+                             kConnectionHandle,
+                             /*source_cid=*/0x0051,
+                             /*destination_cid=*/0x0000,
+                             emboss::L2capConnectionRspResultCode::SUCCESSFUL));
+  PW_TEST_ASSERT_OK(SendL2capConnectionReq(
+      proxy, Direction::kFromController, kConnectionHandle, 0x0000, kPsm));
+  PW_TEST_ASSERT_OK(
+      SendL2capConnectionRsp(proxy,
+                             Direction::kFromHost,
+                             kConnectionHandle,
+                             /*source_cid=*/0x0000,
+                             /*destination_cid=*/0x0041,
+                             emboss::L2capConnectionRspResultCode::SUCCESSFUL));
+
+  int events_received = 0;
+  BasicL2capChannel chan = BuildBasicL2capChannel(
+      proxy,
+      {.handle = kConnectionHandle,
+       .local_cid = 0x0040,
+       .remote_cid = 0x0050,
+       .transport = AclTransportType::kBrEdr,
+       .event_fn = [&events_received](L2capChannelEvent) {
+         ++events_received;
+       }});
+
+  const int before_host = host_packets;
+  const int before_controller = controller_packets;
+  for (Direction direction :
+       {Direction::kFromController, Direction::kFromHost}) {
+    for (const auto& [local_cid, remote_cid] :
+         std::array<std::array<uint16_t, 2>, 5>{{{0x0000, 0x0050},
+                                                 {0x0040, 0x0000},
+                                                 {0x0000, 0x0051},
+                                                 {0x0041, 0x0000},
+                                                 {0x0000, 0x0000}}}) {
+      const uint16_t req_scid =
+          direction == Direction::kFromHost ? local_cid : remote_cid;
+      const uint16_t req_dcid =
+          direction == Direction::kFromHost ? remote_cid : local_cid;
+      const uint16_t rsp_scid =
+          direction == Direction::kFromHost ? remote_cid : local_cid;
+      const uint16_t rsp_dcid =
+          direction == Direction::kFromHost ? local_cid : remote_cid;
+      PW_TEST_EXPECT_OK(SendL2capDisconnectReq(proxy,
+                                               direction,
+                                               AclTransportType::kBrEdr,
+                                               kConnectionHandle,
+                                               /*source_cid=*/req_scid,
+                                               /*destination_cid=*/req_dcid));
+      PW_TEST_EXPECT_OK(SendL2capDisconnectRsp(proxy,
+                                               direction,
+                                               AclTransportType::kBrEdr,
+                                               kConnectionHandle,
+                                               /*source_cid=*/rsp_scid,
+                                               /*destination_cid=*/rsp_dcid));
+    }
+  }
+  EXPECT_EQ(events_received, 0);
+  EXPECT_EQ(GetState(chan), L2capChannel::State::kRunning);
+  EXPECT_EQ(delegate.disconnections, 0);
+  EXPECT_EQ(host_packets, before_host + 10);
+  EXPECT_EQ(controller_packets, before_controller + 10);
+  proxy.UnregisterL2capStatusDelegate(delegate);
+}
+
+TEST_F(ProxyHostConnectionEventTest, L2capDisconnectionReqTruncatedIgnored) {
+  int host_packets = 0;
+  int controller_packets = 0;
+  ProxyHost proxy(
+      [&host_packets](H4PacketWithHci&&) { ++host_packets; },
+      [&controller_packets](H4PacketWithH4&&) { ++controller_packets; },
+      /*le_acl_credits_to_reserve=*/0,
+      /*br_edr_acl_credits_to_reserve=*/0,
+      GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  int events_received = 0;
+  BasicL2capChannel chan = BuildBasicL2capChannel(
+      proxy,
+      {.handle = kConnectionHandle,
+       .local_cid = 0x0040,
+       .remote_cid = 0x0050,
+       .transport = AclTransportType::kBrEdr,
+       .event_fn = [&events_received](L2capChannelEvent) {
+         ++events_received;
+       }});
+
+  const std::array<uint8_t, 2> kTwoBytePayload = {0x40, 0x00};
+  const int before_host = host_packets;
+  const int before_controller = controller_packets;
+  for (Direction direction :
+       {Direction::kFromController, Direction::kFromHost}) {
+    PW_TEST_EXPECT_OK(SendL2capSignalingCommand(
+        proxy,
+        direction,
+        kConnectionHandle,
+        emboss::L2capSignalingPacketCode::DISCONNECTION_REQ,
+        /*identifier=*/1,
+        /*payload=*/{}));
+    PW_TEST_EXPECT_OK(SendL2capSignalingCommand(
+        proxy,
+        direction,
+        kConnectionHandle,
+        emboss::L2capSignalingPacketCode::DISCONNECTION_REQ,
+        /*identifier=*/2,
+        kTwoBytePayload));
+  }
+  EXPECT_EQ(events_received, 0);
+  EXPECT_EQ(GetState(chan), L2capChannel::State::kRunning);
+  EXPECT_EQ(host_packets, before_host + 2);
+  EXPECT_EQ(controller_packets, before_controller + 2);
+}
+
+TEST_F(ProxyHostConnectionEventTest,
+       L2capDisconnectionReqAndRspOverLengthIgnored) {
+  int host_packets = 0;
+  int controller_packets = 0;
+  ProxyHost proxy(
+      [&host_packets](H4PacketWithHci&&) { ++host_packets; },
+      [&controller_packets](H4PacketWithH4&&) { ++controller_packets; },
+      /*le_acl_credits_to_reserve=*/0,
+      /*br_edr_acl_credits_to_reserve=*/0,
+      GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  int events_received = 0;
+  BasicL2capChannel chan = BuildBasicL2capChannel(
+      proxy,
+      {.handle = kConnectionHandle,
+       .local_cid = 0x0040,
+       .remote_cid = 0x0050,
+       .transport = AclTransportType::kBrEdr,
+       .event_fn = [&events_received](L2capChannelEvent) {
+         ++events_received;
+       }});
+
+  // DCID=0x0040, SCID=0x0050 followed by 2 trailing bytes.
+  const std::array<uint8_t, 6> kLocalDcidPayload = {
+      0x40, 0x00, 0x50, 0x00, 0xAA, 0xBB};
+  // DCID=0x0050, SCID=0x0040 followed by 2 trailing bytes.
+  const std::array<uint8_t, 6> kRemoteDcidPayload = {
+      0x50, 0x00, 0x40, 0x00, 0xAA, 0xBB};
+  const int before_host = host_packets;
+  const int before_controller = controller_packets;
+  PW_TEST_EXPECT_OK(SendL2capSignalingCommand(
+      proxy,
+      Direction::kFromController,
+      kConnectionHandle,
+      emboss::L2capSignalingPacketCode::DISCONNECTION_REQ,
+      /*identifier=*/1,
+      kLocalDcidPayload));
+  PW_TEST_EXPECT_OK(SendL2capSignalingCommand(
+      proxy,
+      Direction::kFromHost,
+      kConnectionHandle,
+      emboss::L2capSignalingPacketCode::DISCONNECTION_REQ,
+      /*identifier=*/2,
+      kRemoteDcidPayload));
+  PW_TEST_EXPECT_OK(SendL2capSignalingCommand(
+      proxy,
+      Direction::kFromController,
+      kConnectionHandle,
+      emboss::L2capSignalingPacketCode::DISCONNECTION_RSP,
+      /*identifier=*/3,
+      kRemoteDcidPayload));
+  PW_TEST_EXPECT_OK(SendL2capSignalingCommand(
+      proxy,
+      Direction::kFromHost,
+      kConnectionHandle,
+      emboss::L2capSignalingPacketCode::DISCONNECTION_RSP,
+      /*identifier=*/4,
+      kLocalDcidPayload));
+  EXPECT_EQ(events_received, 0);
+  EXPECT_EQ(GetState(chan), L2capChannel::State::kRunning);
+  EXPECT_EQ(host_packets, before_host + 2);
+  EXPECT_EQ(controller_packets, before_controller + 2);
 }
 
 TEST_F(ProxyHostConnectionEventTest,

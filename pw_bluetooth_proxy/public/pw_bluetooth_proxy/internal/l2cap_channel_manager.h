@@ -174,7 +174,8 @@ class L2capChannelManager final : public L2capChannelManagerInterface {
   void HandleAclDisconnectionComplete(uint16_t connection_handle)
       PW_LOCKS_EXCLUDED(links_mutex_, channels_mutex());
 
-  // Called when an L2CAP channel is disconnected via L2CAP signaling.
+  // Called when an L2CAP channel is disconnected via L2CAP_DISCONNECTION_REQ or
+  // L2CAP_DISCONNECTION_RSP.
   //
   // Matching channels are deregistered immediately and closed (with client
   // event delivery and destruction) when `DeliverPendingEvents()` (or ACL

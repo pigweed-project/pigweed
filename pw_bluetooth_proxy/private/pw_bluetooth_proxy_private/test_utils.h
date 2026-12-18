@@ -381,6 +381,13 @@ class ProxyHostTest : public testing::Test {
 
       emboss::L2capConnectionRspResultCode result_code);
 
+  Status SendL2capDisconnectReq(ProxyHost& proxy,
+                                Direction direction,
+                                AclTransportType transport,
+                                uint16_t handle,
+                                uint16_t source_cid,
+                                uint16_t destination_cid);
+
   Status SendL2capDisconnectRsp(ProxyHost& proxy,
                                 Direction direction,
                                 AclTransportType transport,

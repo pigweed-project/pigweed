@@ -283,6 +283,22 @@ TEST_F(CreditBasedFlowControlChannelProxyTest, ChannelClosedByOther) {
 }
 
 TEST_F(CreditBasedFlowControlChannelProxyTest,
+       ChannelClosedByDisconnectionReq) {
+  SendEvents();
+  Result<UniquePtr<ChannelProxy>> channel_result = CreateChannel();
+  PW_TEST_ASSERT_OK(channel_result);
+  PW_TEST_EXPECT_OK(
+      SendL2capDisconnectReq(proxy(),
+                             Direction::kFromHost,
+                             AclTransportType::kLe,
+                             kConnectionHandle,
+                             /*source_cid=*/kLocalChannelId,
+                             /*destination_cid=*/kRemoteChannelId));
+  ASSERT_EQ(events().size(), 1u);
+  EXPECT_EQ(events().back(), L2capChannelEvent::kChannelClosedByOther);
+}
+
+TEST_F(CreditBasedFlowControlChannelProxyTest,
        CheckWriteParameterFailsPayloadTooLarge) {
   SendEvents();
   Result<UniquePtr<ChannelProxy>> channel_result = CreateChannel();

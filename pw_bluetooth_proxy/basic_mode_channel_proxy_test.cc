@@ -462,6 +462,24 @@ TEST_F(BasicModeChannelProxyTest, ChannelClosedByOther) {
   TearDown();
 }
 
+TEST_F(BasicModeChannelProxyTest, ChannelClosedByDisconnectionReq) {
+  ProxyHost proxy = CreateProxy();
+  SendEvents(proxy);
+  Result<UniquePtr<ChannelProxy>> channel_result =
+      CreateChannelWithMultiBufCallbacks(proxy);
+  PW_TEST_ASSERT_OK(channel_result);
+  PW_TEST_EXPECT_OK(
+      SendL2capDisconnectReq(proxy,
+                             Direction::kFromController,
+                             AclTransportType::kLe,
+                             kConnectionHandle,
+                             /*source_cid=*/kRemoteChannelId,
+                             /*destination_cid=*/kLocalChannelId));
+  ASSERT_EQ(events().size(), 1u);
+  EXPECT_EQ(events().back(), L2capChannelEvent::kChannelClosedByOther);
+  TearDown();
+}
+
 TEST_F(BasicModeChannelProxyTest, CheckWriteParameterFailsPayloadTooLarge) {
   ProxyHost proxy = CreateProxy();
   SendEvents(proxy);

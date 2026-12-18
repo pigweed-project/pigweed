@@ -218,16 +218,20 @@ class ProxyHost : public L2capChannelManagerInterface {
   ///   data packets (required to prevent interleaving proxy packets between
   ///   fragments of a host L2CAP PDU, for fair
   ///   `HCI_Number_Of_Completed_Packets` credit attribution, to close
-  ///   proxy-managed channels on host-sent `L2CAP_DISCONNECTION_RSP` (BR/EDR
-  ///   CID `0x0001` or LE CID `0x0005`) in response to a remote-initiated
-  ///   `L2CAP_DISCONNECTION_REQ`, and to deliver packets to basic-mode channels
-  ///   with a `payload_from_host_fn` callback).
+  ///   proxy-managed channels immediately on host-sent
+  ///   `L2CAP_DISCONNECTION_REQ` (BR/EDR CID `0x0001` or LE CID `0x0005`) and
+  ///   on host-sent `L2CAP_DISCONNECTION_RSP` as a fallback if a
+  ///   controller-sent `L2CAP_DISCONNECTION_REQ` was missed or fragmented
+  ///   (remote-initiated disconnects otherwise close on controller-sent
+  ///   `L2CAP_DISCONNECTION_REQ`), and to deliver packets to basic-mode
+  ///   channels with a `payload_from_host_fn` callback).
   /// - If using `L2capStatusDelegate` (both credit modes): BR/EDR L2CAP
   ///   signaling packets (CID `0x0001`) on all tracked connections (required
   ///   for `L2CAP_CONNECTION_REQ`, `L2CAP_CONNECTION_RSP`,
-  ///   `L2CAP_CONFIGURATION_REQ`, `L2CAP_CONFIGURATION_RSP`, and
-  ///   `L2CAP_DISCONNECTION_RSP`; `L2capStatusDelegate` does not currently
-  ///   handle credit-based L2CAP channels).
+  ///   `L2CAP_CONFIGURATION_REQ`, `L2CAP_CONFIGURATION_RSP`,
+  ///   `L2CAP_DISCONNECTION_REQ`, and `L2CAP_DISCONNECTION_RSP`;
+  ///   `L2capStatusDelegate` does not currently handle credit-based L2CAP
+  ///   channels).
   /// - When filtering ACL packets in fixed credit reservation mode: if the
   ///   first fragment of any fragmented L2CAP PDU (including a fragmented
   ///   signaling PDU) is passed on a tracked connection, all continuing

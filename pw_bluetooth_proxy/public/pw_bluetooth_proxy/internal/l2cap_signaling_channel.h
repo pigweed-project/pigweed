@@ -137,6 +137,11 @@ class L2capSignalingChannel final {
 
   bool HandlePayloadFromHost(pw::span<uint8_t> payload);
 
+  void HandleDisconnection(bool is_request,
+                           uint16_t data_length,
+                           uint16_t local_cid,
+                           uint16_t remote_cid);
+
   // Get the next Identifier value that should be written to a signaling
   // command and increment the Identifier.
   uint8_t GetNextIdentifierAndIncrement() PW_LOCKS_EXCLUDED(mutex_);

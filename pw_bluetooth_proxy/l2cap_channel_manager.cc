@@ -50,6 +50,12 @@ TargetVariant variant_cast(SourceVariant&& source) {
       std::forward<SourceVariant>(source));
 }
 
+// Core Spec v7.0, Vol 3, Part A, Section 2.1 (Tables 2.1 and 2.3): CID 0x0000
+// is the null identifier and CIDs 0x0001..0x003F are fixed channels;
+// dynamically allocated CIDs begin at 0x0040 (0x0040..0xFFFF on ACL-U,
+// 0x0040..0x007F on LE-U). Per Section 4.6, disconnection must not be initiated
+// if the source CID identifies a fixed channel, and per Section 6.2.1, fixed
+// channel CIDs can never be terminated.
 bool IsFixedChannel(uint16_t channel_id) { return channel_id < 0x40; }
 
 struct ActiveRelease {
@@ -807,13 +813,14 @@ void L2capChannelManager::HandleAclDisconnectionComplete(
 
 void L2capChannelManager::HandleDisconnectionComplete(
     const L2capStatusTracker::DisconnectParams& params) {
-  // Prevent deletion of fixed channels via L2CAP signaling disconnection
-  // events.
-  if (IsFixedChannel(params.local_cid)) {
+  // Prevent deletion of fixed or null channels via L2CAP signaling
+  // disconnection events.
+  if (IsFixedChannel(params.local_cid) || IsFixedChannel(params.remote_cid)) {
     PW_LOG_WARN(
-        "btproxy: Ignoring Disconnection Complete for fixed channel CID %#x on "
-        "connection %#x",
+        "btproxy: Ignoring Disconnection Complete with non-dynamic CID "
+        "(local_cid=%#x, remote_cid=%#x) on connection %#x",
         params.local_cid,
+        params.remote_cid,
         params.connection_handle);
     return;
   }

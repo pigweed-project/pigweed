@@ -95,7 +95,7 @@ class L2capChannel final : public internal::TxEngine::Delegate {
     // Channel is stopped, but the L2CAP connection has not been closed.
     kStopped,
     // L2CAP connection has been closed as the result of an
-    // HCI_Disconnection_Complete event, L2CAP_DISCONNECTION_RSP packet, or
+    // HCI_Disconnection_Complete event, L2CAP_DISCONNECTION_REQ/RSP packet, or
     // HCI_Reset Command packet; or `ProxyHost` dtor has been called.
     kClosed,
   };
