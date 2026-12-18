@@ -1031,6 +1031,21 @@ struct PinCodeRequestNegativeReplyCommandCompleteEvent:
   $next [+hci.BdAddr.$size_in_bytes]  hci.BdAddr                bd_addr
 
 
+struct WriteLinkPolicySettingsCommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.2.10 Write Link Policy Settings command)
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1, on error the controller
+  -- echoes the command's connection_handle, so only enforce the range when
+  -- status == SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || connection_handle <= 0x0EFF]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+2]         UInt                      connection_handle
+    -- Connection handle of the ACL connection. Only the lower 12 bits are meaningful.
+    -- Range: 0x0000 to 0x0EFF
+
+
 struct ReadPinTypeCommandCompleteEvent:
   -- 7.7.14 Command Complete event (7.3.5 Read PIN Type command)
   let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
@@ -1080,6 +1095,36 @@ struct ReadPageScanActivityCommandCompleteEvent:
     [requires: 0x0011 <= this <= 0x1000]
 
 
+struct WriteAutomaticFlushTimeoutCommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.3.30 Write Automatic Flush Timeout command)
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1, on error the controller
+  -- echoes the command's connection_handle, so only enforce the range when
+  -- status == SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || connection_handle <= 0x0EFF]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+2]         UInt                      connection_handle
+    -- Connection handle. Only the lower 12 bits are meaningful.
+    -- Range: 0x0000 to 0x0EFF
+
+
+struct WriteLinkSupervisionTimeoutCommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.3.42 Write Link Supervision Timeout command)
+  -- Per Core Spec v7.0, Vol 4, Part E, Section 4.5.1, on error the controller
+  -- echoes the command's handle, so only enforce the range when
+  -- status == SUCCESS.
+  [requires: status != hci.StatusCode.SUCCESS || handle <= 0x0EFF]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+2]         UInt                      handle
+    -- BR/EDR ACL Connection_Handle. Only the lower 12 bits are meaningful.
+    -- Range: 0x0000 to 0x0EFF
+
+
 struct ReadInquiryScanTypeCommandCompleteEvent:
   -- 7.7.14 Command Complete event (7.3.47 Read Inquiry Scan Type command)
   let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
@@ -1110,6 +1155,18 @@ struct ReadSimplePairingModeCommandCompleteEvent:
   0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
   $next [+1]         hci.StatusCode            status
   $next [+1]         hci.GenericEnableParam    simple_pairing_mode
+
+
+struct ReadInquiryResponseTransmitPowerLevelCommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.3.61 Read Inquiry Response Transmit Power Level command)
+  [requires: status != hci.StatusCode.SUCCESS || (-70 <= tx_power <= 20)]
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]  hci.CommandCompleteEvent  command_complete
+  let header = command_complete.header
+  $next [+1]         hci.StatusCode            status
+  $next [+1]         Int                       tx_power
+    -- Inquiry response TX power level in dBm.
+    -- Range: -70 to 20 dBm
 
 
 struct ReadLocalVersionInfoCommandCompleteEvent:
@@ -1214,6 +1271,74 @@ struct ReadBdAddrCommandCompleteEvent:
   let header = command_complete.header
   $next [+1]                          hci.StatusCode            status
   $next [+hci.BdAddr.$size_in_bytes]  hci.BdAddr                bd_addr
+
+
+struct VendorSpecificCodecId:
+  -- Vendor-specific codec identifier returned by HCI_Read_Local_Supported_Codecs.
+  -- Core Spec v7.0, Vol 4, Part E, Section 7.4.8
+  0     [+2]  UInt  company_id
+    -- Assigned Numbers company identifier.
+
+  $next [+2]  UInt  vendor_defined_codec_id
+    -- Vendor-defined codec identifier.
+
+
+struct ReadLocalSupportedCodecsV1CommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.4.8 Read Local Supported Codecs [v1] command)
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]      hci.CommandCompleteEvent           command_complete
+  let header = command_complete.header
+  $next [+1]             hci.StatusCode                     status
+  $next [+1]             UInt                               num_supported_standard_codecs
+  let num_standard = num_supported_standard_codecs
+  $next [+num_standard]  hci.CodingFormat:8[num_standard]   standard_codec_ids
+    -- Standard codec IDs from Bluetooth Assigned Numbers.
+
+  $next [+1]             UInt                               num_supported_vendor_specific_codecs
+  let num_vendor = num_supported_vendor_specific_codecs
+  let vendor_size = num_vendor*VendorSpecificCodecId.$size_in_bytes
+  $next [+vendor_size]   VendorSpecificCodecId[num_vendor]  vendor_specific_codec_ids
+
+
+bits CodecTransport:
+  -- Transports a codec returned by HCI_Read_Local_Supported_Codecs [v2] is
+  -- supported over.
+  0 [+1]  Flag  br_edr_acl
+  1 [+1]  Flag  br_edr_sco_and_esco
+  2 [+1]  Flag  le_cis
+  3 [+1]  Flag  le_bis
+
+
+struct StandardCodecWithTransport:
+  -- Standard codec returned by HCI_Read_Local_Supported_Codecs [v2].
+  0     [+1]                               hci.CodingFormat  codec_id
+    -- Standard codec ID from Bluetooth Assigned Numbers.
+
+  $next [+1]  bits:
+    0     [+CodecTransport.$size_in_bits]  CodecTransport    transport
+
+
+struct VendorSpecificCodecWithTransport:
+  -- Vendor-specific codec returned by HCI_Read_Local_Supported_Codecs [v2].
+  0     [+VendorSpecificCodecId.$size_in_bytes]  VendorSpecificCodecId  codec_id
+  $next [+1]  bits:
+    0     [+CodecTransport.$size_in_bits]        CodecTransport         transport
+
+
+struct ReadLocalSupportedCodecsV2CommandCompleteEvent:
+  -- 7.7.14 Command Complete event (7.4.8 Read Local Supported Codecs [v2] command)
+  let hdr_size = hci.CommandCompleteEvent.$size_in_bytes
+  0     [+hdr_size]       hci.CommandCompleteEvent                      command_complete
+  let header = command_complete.header
+  $next [+1]              hci.StatusCode                                status
+  $next [+1]              UInt                                          num_supported_standard_codecs
+  let num_standard = num_supported_standard_codecs
+  let standard_size = num_standard*StandardCodecWithTransport.$size_in_bytes
+  $next [+standard_size]  StandardCodecWithTransport[num_standard]      standard_codecs
+  $next [+1]              UInt                                          num_supported_vendor_specific_codecs
+  let num_vendor = num_supported_vendor_specific_codecs
+  let vendor_size = num_vendor*VendorSpecificCodecWithTransport.$size_in_bytes
+  $next [+vendor_size]    VendorSpecificCodecWithTransport[num_vendor]  vendor_specific_codecs
 
 
 struct ReadLocalSupportedControllerDelayCommandCompleteEvent:
@@ -1895,16 +2020,12 @@ struct LEConnectionCompleteSubevent:
   -- than status are not meaningful when status != SUCCESS.
   [requires: status != hci.StatusCode.SUCCESS || (connection_handle <= 0x0EFF && 0x0006 <= connection_interval <= 0x0C80 && peripheral_latency <= 0x01F3 && 0x000A <= supervision_timeout <= 0x0C80)]
   0     [+LEMetaEvent.$size_in_bytes]  LEMetaEvent                  le_meta_event
-
   $next [+1]                           hci.StatusCode               status
-
   $next [+2]                           UInt                         connection_handle
     -- Only the lower 12-bits are meaningful.
 
   $next [+1]                           hci.ConnectionRole           role
-
   $next [+1]                           hci.LEPeerAddressTypeNoAnon  peer_address_type
-
   $next [+hci.BdAddr.$size_in_bytes]   hci.BdAddr                   peer_address
     -- Public Device Address or Random Device Address of the peer device.
 
@@ -1913,7 +2034,6 @@ struct LEConnectionCompleteSubevent:
     -- Range: 7.5 ms to 4 s
 
   $next [+2]                           UInt                         peripheral_latency
-
   $next [+2]                           UInt                         supervision_timeout
     -- Time: N * 10 ms
     -- Range: 100 ms to 32 s
@@ -2005,10 +2125,13 @@ struct LELongTermKeyRequestSubevent:
   $next [+8]                           UInt         random_number
   $next [+2]                           UInt         encrypted_diversifier
 
+
 struct LERemoteConnectionParameterRequestSubevent:
   -- 7.7.65.6 LE Remote Connection Parameter Request event (v4.1) (LE)
   -- HCI_LE_Remote_Connection_Parameter_Request
+
   0     [+LEMetaEvent.$size_in_bytes]  LEMetaEvent  le_meta_event
+
   $next [+2]                           UInt         connection_handle
     -- Only the lower 12-bits are meaningful.
     [requires: 0x0000 <= this <= 0x0EFF]
@@ -2033,7 +2156,6 @@ struct LERemoteConnectionParameterRequestSubevent:
     -- Time: N * 10 ms
     -- Time Range: 100 ms to 32 s
     [requires: 0x000A <= this <= 0x0C80]
-
 
 # 7.7.65.7 LE Data Length Change event
 # HCI_LE_Data_Length_Change

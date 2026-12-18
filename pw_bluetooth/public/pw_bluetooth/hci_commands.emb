@@ -815,10 +815,16 @@ struct ReadRemoteVersionInfoCommand:
     --   Range: 0x0000 to 0x0EFF
     [requires: 0x0000 <= this <= 0x0EFF]
 
-# 7.1.24 Read Clock Offset command
-# HCI_Read_Clock_Offset
-# TODO: b/265052417 - Definition needs to be added
 
+struct ReadClockOffsetCommand:
+  -- 7.1.24 Read Clock Offset command (v1.1) (BR/EDR)
+  -- HCI_Read_Clock_Offset
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0     [+hdr_size]  hci.CommandHeader  header
+  $next [+2]         UInt               connection_handle
+    -- Connection_Handle (only the lower 12 bits are meaningful).
+    --   Range: 0x0000 to 0x0EFF
+    [requires: 0x0000 <= this <= 0x0EFF]
 
 # 7.1.25 Read LMP Handle command
 # HCI_Read_LMP_Handle
@@ -1145,8 +1151,34 @@ struct ExitSniffModeCommand:
     [requires: 0x0000 <= this <= 0x0EFF]
 
 
+struct SwitchRoleCommand:
+  -- 7.2.8 Switch Role command (v1.1) (BR/EDR)
+  -- HCI_Switch_Role
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0     [+hdr_size]                   hci.CommandHeader   header
+  $next [+hci.BdAddr.$size_in_bytes]  hci.BdAddr          bd_addr
+    -- BD_ADDR of the device for which a role switch is to be performed.
+
+  $next [+1]                          hci.ConnectionRole  role
+    -- New role for the local device (CENTRAL or PERIPHERAL).
+
+
+struct WriteLinkPolicySettingsCommand:
+  -- 7.2.10 Write Link Policy Settings command (v1.1) (BR/EDR)
+  -- HCI_Write_Link_Policy_Settings
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0     [+hdr_size]                            hci.CommandHeader   header
+  $next [+2]                                   UInt                connection_handle
+    -- Identifies an ACL connection (only the lower 12 bits are meaningful).
+    --   Range: 0x0000 to 0x0EFF
+    [requires: 0x0000 <= this <= 0x0EFF]
+
+  $next [+2]  bits:
+    0     [+LinkPolicySettings.$size_in_bits]  LinkPolicySettings  link_policy_settings
+
+
 struct WriteDefaultLinkPolicySettingsCommand:
-  -- 7.2.12 Write Default Link Policy Settings command (v1.1)
+  -- 7.2.12 Write Default Link Policy Settings command (v1.2)
   -- HCI_Write_Default_Link_Policy_Settings
   let hdr_size = hci.CommandHeader.$size_in_bytes
   0     [+hdr_size]                            hci.CommandHeader   header
@@ -1472,10 +1504,21 @@ struct HostBufferSizeCommand:
 # TODO: b/265052417 - Definition needs to be added
 
 
-# 7.3.42 Write Link Supervision Timeout command
-# HCI_Write_Link_Supervision_Timeout
-# TODO: b/265052417 - Definition needs to be added
+struct WriteLinkSupervisionTimeoutCommand:
+  -- 7.3.42 Write Link Supervision Timeout command (v1.1) (BR/EDR)
+  -- HCI_Write_Link_Supervision_Timeout
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0     [+hdr_size]  hci.CommandHeader  header
+  $next [+2]         UInt               handle
+    -- BR/EDR ACL Connection_Handle (only the lower 12 bits are meaningful).
+    --   Range: 0x0000 to 0x0EFF
+    [requires: 0x0000 <= this <= 0x0EFF]
 
+  $next [+2]         UInt               link_supervision_timeout
+    -- Measured in number of BR/EDR Baseband slots (Core Spec v7.0, Vol 4, Part E, Section 6.21).
+    -- 0x0000: No Link_Supervision_Timeout (disabled).
+    -- 0x0001 to 0xFFFF: Time = N * 0.625 ms (0.625 ms to 40.9 s).
+    -- Default: 0x7D00 (20 s).
 
 # 7.3.43 Read Number Of Supported IAC command
 # HCI_Read_Number_Of_Supported_IAC
@@ -1497,9 +1540,11 @@ struct HostBufferSizeCommand:
 # TODO: b/265052417 - Definition needs to be added
 
 
-# 7.3.47 Read Inquiry Scan Type command
-# HCI_Read_Inquiry_Scan_Type
-# TODO: b/265052417 - Definition needs to be added
+struct ReadInquiryScanTypeCommand:
+  -- 7.3.47 Read Inquiry Scan Type command (v1.2) (BR/EDR)
+  -- HCI_Read_Inquiry_Scan_Type
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header
 
 
 struct WriteInquiryScanTypeCommand:
@@ -1590,10 +1635,11 @@ struct WriteSimplePairingModeCommand:
 # TODO: b/265052417 - Definition needs to be added
 
 
-# 7.3.61 Read Inquiry Response Transmit Power Level command
-# HCI_Read_Inquiry_Response_Transmit_Power_Level
-# TODO: b/265052417 - Definition needs to be added
-
+struct ReadInquiryResponseTransmitPowerLevelCommand:
+  -- 7.3.61 Read Inquiry Response Transmit Power Level command (v2.1 + EDR) (BR/EDR)
+  -- HCI_Read_Inquiry_Response_Transmit_Power_Level
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header
 
 # 7.3.62 Write Inquiry Transmit Power Level command
 # HCI_Write_Inquiry_Transmit_Power_Level
@@ -1849,10 +1895,18 @@ struct ReadBdAddrCommand:
 # TODO: b/265052417 - Definition needs to be added
 
 
-# 7.4.8 Read Local Supported Codecs command
-# HCI_Read_Local_Supported_Codecs [v1][v2]
-# TODO: b/265052417 - Definition needs to be added
+struct ReadLocalSupportedCodecsCommandV1:
+  -- 7.4.8 Read Local Supported Codecs [v1] command (CSA2) (BR/EDR)
+  -- HCI_Read_Local_Supported_Codecs [v1]
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header
 
+
+struct ReadLocalSupportedCodecsCommandV2:
+  -- 7.4.8 Read Local Supported Codecs [v2] command (v5.2) (BR/EDR & LE)
+  -- HCI_Read_Local_Supported_Codecs [v2]
+  let hdr_size = hci.CommandHeader.$size_in_bytes
+  0 [+hdr_size]  hci.CommandHeader  header
 
 # 7.4.9 Read Local Simple Pairing Options command
 # HCI_Read_Local_Simple_Pairing_Options
@@ -2344,7 +2398,9 @@ struct LERemoteConnectionParameterRequestReplyCommand:
   [requires: interval_min <= interval_max && min_connection_event_length <= max_connection_event_length]
 
   let hdr_size = hci.CommandHeader.$size_in_bytes
+
   0     [+hdr_size]  hci.CommandHeader  header
+
   $next [+2]         UInt               connection_handle
     [requires: 0x0000 <= this <= 0x0EFF]
 
@@ -2386,7 +2442,6 @@ struct LERemoteConnectionParameterRequestNegativeReplyCommand:
 
   $next [+1]         hci.StatusCode     reason
     -- Reason that the connection parameter request was rejected.
-
 
 # 7.8.33 LE Set Data Length command
 # HCI_LE_Set_Data_Length

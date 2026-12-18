@@ -1010,5 +1010,157 @@ TEST(EmbossTest, LEConnectionCompleteErrorAllowsUnusedFields) {
       emboss::LEEnhancedConnectionCompleteSubeventV2Writer>();
 }
 
+// Verifies a Command Complete event whose zero-initialized return parameters
+// are valid on `SUCCESS` fails `Ok()` once `set_invalid` writes out-of-range
+// parameters, and passes `Ok()` again when the status is an error.
+template <typename WriterT, typename SetInvalidFn>
+void VerifyCommandCompleteErrorAllowsOutOfRange(SetInvalidFn set_invalid) {
+  std::array<uint8_t, WriterT::SizeInBytes()> buf{};
+  WriterT writer(buf.data(), buf.size());
+  writer.status().Write(emboss::StatusCode::SUCCESS);
+  EXPECT_TRUE(writer.Ok());
+
+  set_invalid(writer);
+  EXPECT_FALSE(writer.Ok());
+
+  writer.status().Write(emboss::StatusCode::UNSPECIFIED_ERROR);
+  EXPECT_TRUE(writer.Ok());
+}
+
+// Verifies BR/EDR Command Complete events enforce return-parameter ranges on
+// `SUCCESS` while still passing `Ok()` on error status.
+TEST(EmbossTest, BrEdrCommandCompleteErrorAllowsOutOfRangeFields) {
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::WriteLinkPolicySettingsCommandCompleteEventWriter>(
+      [](auto& w) { w.connection_handle().Write(0x0F00); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::WriteAutomaticFlushTimeoutCommandCompleteEventWriter>(
+      [](auto& w) { w.connection_handle().Write(0x0F00); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::WriteLinkSupervisionTimeoutCommandCompleteEventWriter>(
+      [](auto& w) { w.handle().Write(0x0F00); });
+  VerifyCommandCompleteErrorAllowsOutOfRange<
+      emboss::ReadInquiryResponseTransmitPowerLevelCommandCompleteEventWriter>(
+      [](auto& w) { w.tx_power().Write(-71); });
+}
+
+// Verifies the `WriteLinkPolicySettingsCommand` link policy bits are written
+// to the two octets after the connection handle.
+TEST(EmbossTest, WriteLinkPolicySettingsCommandBitLayout) {
+  std::array<uint8_t, emboss::WriteLinkPolicySettingsCommandView::SizeInBytes()>
+      buf{};
+  auto writer = emboss::MakeWriteLinkPolicySettingsCommandView(&buf);
+  writer.connection_handle().Write(0x0123);
+  writer.link_policy_settings().enable_role_switch().Write(true);
+  writer.link_policy_settings().enable_sniff_mode().Write(true);
+  ASSERT_TRUE(writer.Ok());
+
+  // Header is left zeroed; only the parameters are checked.
+  constexpr std::array<uint8_t, 7> kExpected{
+      0x00, 0x00, 0x00, 0x23, 0x01, 0x05, 0x00};
+  EXPECT_EQ(buf, kExpected);
+}
+
+// Command Complete event for HCI_Read_Local_Supported_Codecs [v1] with two
+// standard codecs (CVSD, mSBC) and one vendor-specific codec.
+// clang-format off
+constexpr std::array<uint8_t, 14> kReadLocalSupportedCodecsV1Event{
+    0x0E, 0x0C, 0x01, 0x0B, 0x10,  // Command Complete header
+    0x00,                          // status
+    0x02, 0x02, 0x05,              // standard codecs
+    0x01, 0xE0, 0x00, 0x34, 0x12,  // vendor-specific codecs
+};
+// clang-format on
+
+// Verifies `ReadLocalSupportedCodecsV1CommandCompleteEvent` reads the
+// variable-length standard and vendor-specific codec lists at the right
+// offsets.
+TEST(EmbossTest, ReadLocalSupportedCodecsV1CommandCompleteEvent) {
+  auto view = emboss::MakeReadLocalSupportedCodecsV1CommandCompleteEventView(
+      kReadLocalSupportedCodecsV1Event.data(),
+      kReadLocalSupportedCodecsV1Event.size());
+  ASSERT_TRUE(view.Ok());
+  EXPECT_EQ(static_cast<size_t>(view.IntrinsicSizeInBytes().Read()),
+            kReadLocalSupportedCodecsV1Event.size());
+  ASSERT_EQ(view.num_supported_standard_codecs().Read(), 2);
+  EXPECT_EQ(view.standard_codec_ids()[0].Read(), emboss::CodingFormat::CVSD);
+  EXPECT_EQ(view.standard_codec_ids()[1].Read(), emboss::CodingFormat::MSBC);
+  ASSERT_EQ(view.num_supported_vendor_specific_codecs().Read(), 1);
+  EXPECT_EQ(view.vendor_specific_codec_ids()[0].company_id().Read(), 0x00E0);
+  EXPECT_EQ(
+      view.vendor_specific_codec_ids()[0].vendor_defined_codec_id().Read(),
+      0x1234);
+}
+
+// Verifies `ReadLocalSupportedCodecsV1CommandCompleteEvent` fails `Ok()` when
+// the buffer is missing the last octet of the vendor-specific codec list.
+TEST(EmbossTest, ReadLocalSupportedCodecsV1CommandCompleteEventTruncated) {
+  auto view = emboss::MakeReadLocalSupportedCodecsV1CommandCompleteEventView(
+      kReadLocalSupportedCodecsV1Event.data(),
+      kReadLocalSupportedCodecsV1Event.size() - 1);
+  EXPECT_FALSE(view.Ok());
+}
+
+// Verifies `ReadLocalSupportedCodecsV1CommandCompleteEvent` handles empty
+// standard and vendor-specific codec lists.
+TEST(EmbossTest, ReadLocalSupportedCodecsV1CommandCompleteEventEmptyLists) {
+  // clang-format off
+  constexpr std::array<uint8_t, 8> kEvent{
+      0x0E, 0x06, 0x01, 0x0B, 0x10,  // Command Complete header
+      0x00,                          // status
+      0x00,                          // standard codecs
+      0x00,                          // vendor-specific codecs
+  };
+  // clang-format on
+  auto view = emboss::MakeReadLocalSupportedCodecsV1CommandCompleteEventView(
+      kEvent.data(), kEvent.size());
+  ASSERT_TRUE(view.Ok());
+  EXPECT_EQ(static_cast<size_t>(view.IntrinsicSizeInBytes().Read()),
+            kEvent.size());
+}
+
+// Verifies `ReadLocalSupportedCodecsV2CommandCompleteEvent` reads each codec
+// ID together with the transport bits that follow it.
+TEST(EmbossTest, ReadLocalSupportedCodecsV2CommandCompleteEvent) {
+  // clang-format off
+  constexpr std::array<uint8_t, 17> kEvent{
+      0x0E, 0x0F, 0x01, 0x0D, 0x10,  // Command Complete header
+      0x00,                          // status
+      0x02,                          // number of standard codecs
+      0x02, 0x03,                    // CVSD over BR/EDR ACL, SCO and eSCO
+      0x06, 0x0C,                    // LC3 over LE CIS and BIS
+      0x01,                          // number of vendor-specific codecs
+      0xE0, 0x00, 0x34, 0x12, 0x04,  // vendor codec over LE CIS
+  };
+  // clang-format on
+  auto view = emboss::MakeReadLocalSupportedCodecsV2CommandCompleteEventView(
+      kEvent.data(), kEvent.size());
+  ASSERT_TRUE(view.Ok());
+  EXPECT_EQ(static_cast<size_t>(view.IntrinsicSizeInBytes().Read()),
+            kEvent.size());
+
+  ASSERT_EQ(view.num_supported_standard_codecs().Read(), 2);
+  auto cvsd = view.standard_codecs()[0];
+  EXPECT_EQ(cvsd.codec_id().Read(), emboss::CodingFormat::CVSD);
+  EXPECT_TRUE(cvsd.transport().br_edr_acl().Read());
+  EXPECT_TRUE(cvsd.transport().br_edr_sco_and_esco().Read());
+  EXPECT_FALSE(cvsd.transport().le_cis().Read());
+  EXPECT_FALSE(cvsd.transport().le_bis().Read());
+  auto lc3 = view.standard_codecs()[1];
+  EXPECT_EQ(lc3.codec_id().Read(), emboss::CodingFormat::LC3);
+  EXPECT_FALSE(lc3.transport().br_edr_acl().Read());
+  EXPECT_FALSE(lc3.transport().br_edr_sco_and_esco().Read());
+  EXPECT_TRUE(lc3.transport().le_cis().Read());
+  EXPECT_TRUE(lc3.transport().le_bis().Read());
+
+  ASSERT_EQ(view.num_supported_vendor_specific_codecs().Read(), 1);
+  auto vendor = view.vendor_specific_codecs()[0];
+  EXPECT_EQ(vendor.codec_id().company_id().Read(), 0x00E0);
+  EXPECT_EQ(vendor.codec_id().vendor_defined_codec_id().Read(), 0x1234);
+  EXPECT_FALSE(vendor.transport().br_edr_acl().Read());
+  EXPECT_TRUE(vendor.transport().le_cis().Read());
+  EXPECT_FALSE(vendor.transport().le_bis().Read());
+}
+
 }  // namespace
 }  // namespace pw::bluetooth

@@ -102,14 +102,14 @@ enum StatusCode:
 
 
 enum OpCode:
-  -- HCI Command OpCodes. See Core Spec v5.0, Vol 2, Part E, Section 7 for definitions.
+  -- HCI Command OpCodes. See Core Spec v7.0, Vol 4, Part E, Section 7 for definitions.
 
   [maximum_bits: 16]
 
   UNSPECIFIED                                                  = 0x0000
     -- No OpCode set
 
-  ### Link Control Commands - Core Spec v5.0, Vol 2, Part E, Section 7.1 (OGF 0x01)
+  ### Link Control Commands - Core Spec v7.0, Vol 4, Part E, Section 7.1 (OGF 0x01)
 
   INQUIRY                                                      = 0x0401
     -- Inquiry Command (v1.1) (BR/EDR)
@@ -159,6 +159,12 @@ enum OpCode:
   READ_REMOTE_VERSION_INFO                                     = 0x041D
     -- Read Remote Version Information Command (v1.1) (BR/EDR & LE)
 
+  READ_CLOCK_OFFSET                                            = 0x041F
+    -- Read Clock Offset Command (v1.1) (BR/EDR)
+
+  REJECT_SYNCHRONOUS_CONNECTION_REQUEST                        = 0x042A
+    -- Reject Synchronous Connection Request Command (v1.2) (BR/EDR)
+
   IO_CAPABILITY_REQUEST_REPLY                                  = 0x042B
     -- IO Capability Request Reply Command (v2.1 + EDR) (BR/EDR)
 
@@ -204,7 +210,7 @@ enum OpCode:
   REMOTE_OOB_EXTENDED_DATA_REQUEST_REPLY                       = 0x0445
     -- Remote OOB Extended Data Request Reply Command (4.1) (BR/EDR)
 
-  ### Link Policy Commands - Core Spec v5.4, Vol 4, Part E, Section 7.2 (OGF 0x02)
+  ### Link Policy Commands - Core Spec v7.0, Vol 4, Part E, Section 7.2 (OGF 0x02)
 
   SNIFF_MODE                                                   = 0x0803
     -- Sniff Mode Command
@@ -212,16 +218,28 @@ enum OpCode:
   EXIT_SNIFF_MODE                                              = 0x0804
     -- Exit Sniff Mode Command
 
+  SWITCH_ROLE                                                  = 0x080B
+    -- Switch Role Command (v1.1) (BR/EDR)
+
+  WRITE_LINK_POLICY_SETTINGS                                   = 0x080D
+    -- Write Link Policy Settings Command (v1.1) (BR/EDR)
+
+  WRITE_DEFAULT_LINK_POLICY_SETTINGS                           = 0x080F
+    -- Write Default Link Policy Settings Command (v1.2) (BR/EDR)
+
   SNIFF_SUBRATING                                              = 0x0811
     -- Sniff Subrating Command
 
-  ### Controller & Baseband Commands - Core Spec v5.0, Vol 2, Part E, Section 7.3 (OGF 0x03)
+  ### Controller & Baseband Commands - Core Spec v7.0, Vol 4, Part E, Section 7.3 (OGF 0x03)
 
   SET_EVENT_MASK                                               = 0x0C01
     -- Set Event Mask Command (v1.1)
 
   RESET                                                        = 0x0C03
     -- Reset Command (v1.1)
+
+  WRITE_PIN_TYPE                                               = 0x0C0A
+    -- Write PIN Type Command (v1.1) (BR/EDR)
 
   WRITE_LOCAL_NAME                                             = 0x0C13
     -- Write Local Name Command (v1.1) (BR/EDR)
@@ -247,11 +265,17 @@ enum OpCode:
   READ_INQUIRY_SCAN_ACTIVITY                                   = 0x0C1D
     -- Read Inquiry Scan Activity Command (v1.1) (BR/EDR)
 
+  WRITE_INQUIRY_SCAN_ACTIVITY                                  = 0x0C1E
+    -- Write Inquiry Scan Activity Command (v1.1) (BR/EDR)
+
   READ_CLASS_OF_DEVICE                                         = 0x0C23
     -- Read Class of Device Command (v1.1) (BR/EDR)
 
   WRITE_CLASS_OF_DEVICE                                        = 0x0C24
     -- Write Class Of Device Command (v1.1) (BR/EDR)
+
+  WRITE_AUTOMATIC_FLUSH_TIMEOUT                                = 0x0C28
+    -- Write Automatic Flush Timeout Command (v1.1) (BR/EDR)
 
   READ_TRANSMIT_POWER_LEVEL                                    = 0x0C2D
     -- Read Transmit Power Level Command (v1.1) (BR/EDR & LE)
@@ -319,6 +343,9 @@ enum OpCode:
   WRITE_SIMPLE_PAIRING_MODE                                    = 0x0C56
     -- Write Simple Pairing Mode (v2.1 + EDR) (BR/EDR)
 
+  READ_INQUIRY_RESPONSE_TRANSMIT_POWER_LEVEL                   = 0x0C58
+    -- Read Inquiry Response Transmit Power Level Command (v2.1 + EDR) (BR/EDR)
+
   SET_EVENT_MASK_PAGE2                                         = 0x0C63
     -- Set Event Mask Page 2 Command (v3.0 + HS)
 
@@ -373,7 +400,7 @@ enum OpCode:
   WRITE_SECURE_CONNECTIONS_HOST_SUPPORT                        = 0x0C7A
     -- Write Secure Connections Host Support Command (v4.1) (BR/EDR)
 
-  ### Informational Parameters - Core Spec v5.0, Vol 2, Part E, Section 7.4 (OGF 0x04)
+  ### Informational Parameters - Core Spec v7.0, Vol 4, Part E, Section 7.4 (OGF 0x04)
 
   READ_LOCAL_VERSION_INFO                                      = 0x1001
     -- Read Local Version Information Command (v1.1)
@@ -411,7 +438,7 @@ enum OpCode:
   READ_LOCAL_SUPPORTED_CONTROLLER_DELAY                        = 0x100F
     -- Read Local Supported Controller Delay Command (v5.2)
 
-  ### Status Parameters - Core Spec v5.0, Vol 2, Part E, Section 7.5 (OGF 0x05)
+  ### Status Parameters - Core Spec v7.0, Vol 4, Part E, Section 7.5 (OGF 0x05)
 
   READ_RSSI                                                    = 0x1405
     -- Read RSSI Command (v1.1)
@@ -419,12 +446,12 @@ enum OpCode:
   READ_ENCRYPTION_KEY_SIZE                                     = 0x1408
     -- Read Encryption Key Size (v1.1) (BR/EDR)
 
-  ### Testing Commands - Core Spec v6.1, Vol 4, Part E, Section 7.6 (OGF 0x06)
+  ### Testing Commands - Core Spec v7.0, Vol 4, Part E, Section 7.6 (OGF 0x06)
 
   WRITE_SIMPLE_PAIRING_DEBUG_MODE                              = 0x1804
     -- Write Simple Pairing Debug Mode (v2.1 + EDR)
 
-  ### LE Controller Commands - Core Spec v5.0, Vol 2, Part E, Section 7.8 (OGF 0x08)
+  ### LE Controller Commands - Core Spec v7.0, Vol 4, Part E, Section 7.8 (OGF 0x08)
 
   LE_SET_EVENT_MASK                                            = 0x2001
     -- LE Set Event Mask Command (v4.0) (LE)
