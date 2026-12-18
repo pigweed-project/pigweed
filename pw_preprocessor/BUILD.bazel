@@ -60,6 +60,7 @@ pw_cc_test(
 pw_cc_test(
     name = "compiler_test",
     srcs = ["compiler_test.cc"],
+    has_nc_test = True,
     deps = [":pw_preprocessor"],
 )
 

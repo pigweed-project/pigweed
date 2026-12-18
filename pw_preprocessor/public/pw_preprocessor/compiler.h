@@ -247,6 +247,65 @@
 /// single string literal; this can be used to construct a `_Pragma` argument.
 #define PW_PRAGMA(contents) _Pragma(#contents)
 
+/// `PW_UNSAFE_BUFFERS` suppresses Clang's `-Wunsafe-buffer-usage` warning for
+/// a single expression or statement. Expands to its arguments unchanged on
+/// compilers that do not support `#pragma clang unsafe_buffer_usage`.
+///
+/// Prefer bounds-safe types such as `pw::span` or `std::array` when possible.
+///
+/// @code{.cpp}
+///   uint8_t ReadByte(const uint8_t* data, size_t size, size_t index) {
+///     PW_ASSERT(index < size);
+///     return PW_UNSAFE_BUFFERS(data[index]);
+///   }
+/// @endcode
+///
+/// See the upstream documentation:
+/// https://clang.llvm.org/docs/SafeBuffers.html
+#if defined(__clang__) && PW_HAVE_ATTRIBUTE(unsafe_buffer_usage)
+#define PW_UNSAFE_BUFFERS(...)               \
+  _Pragma("clang unsafe_buffer_usage begin") \
+      __VA_ARGS__ _Pragma("clang unsafe_buffer_usage end")
+#else
+#define PW_UNSAFE_BUFFERS(...) __VA_ARGS__
+#endif  // PW_UNSAFE_BUFFERS
+
+/// `PW_UNSAFE_BUFFERS_BEGIN` begins a region where Clang's
+/// `-Wunsafe-buffer-usage` warning is suppressed. Must be matched by
+/// `PW_UNSAFE_BUFFERS_END` in the same file and cannot be nested. Expands to
+/// nothing on compilers that do not support `#pragma clang
+/// unsafe_buffer_usage`.
+///
+/// @code{.cpp}
+///   void ZeroRange(uint8_t* data, size_t length) {
+///     PW_UNSAFE_BUFFERS_BEGIN
+///     for (size_t i = 0; i < length; ++i) {
+///       data[i] = 0;
+///     }
+///     PW_UNSAFE_BUFFERS_END
+///   }
+/// @endcode
+///
+/// See the upstream documentation:
+/// https://clang.llvm.org/docs/SafeBuffers.html
+#if defined(__clang__) && PW_HAVE_ATTRIBUTE(unsafe_buffer_usage)
+#define PW_UNSAFE_BUFFERS_BEGIN _Pragma("clang unsafe_buffer_usage begin")
+#else
+#define PW_UNSAFE_BUFFERS_BEGIN
+#endif  // PW_UNSAFE_BUFFERS_BEGIN
+
+/// `PW_UNSAFE_BUFFERS_END` ends a region started by `PW_UNSAFE_BUFFERS_BEGIN`.
+/// Expands to nothing on compilers that do not support
+/// `#pragma clang unsafe_buffer_usage`.
+///
+/// See the upstream documentation:
+/// https://clang.llvm.org/docs/SafeBuffers.html
+#if defined(__clang__) && PW_HAVE_ATTRIBUTE(unsafe_buffer_usage)
+#define PW_UNSAFE_BUFFERS_END _Pragma("clang unsafe_buffer_usage end")
+#else
+#define PW_UNSAFE_BUFFERS_END
+#endif  // PW_UNSAFE_BUFFERS_END
+
 /// Marks a function or object as weak, allowing the definition to be overriden.
 ///
 /// This can be useful when supporting third-party SDKs which may conditionally

@@ -14,8 +14,10 @@
 
 #include "pw_preprocessor/compiler.h"
 
+#include <array>
 #include <cstdint>
 
+#include "pw_compilation_testing/negative_compilation.h"
 #include "pw_unit_test/framework.h"
 
 namespace pw::preprocessor {
@@ -131,5 +133,81 @@ TEST(CompilerMacros, HasBuiltin) {
   static_assert(PW_HAS_BUILTIN(__builtin_unreachable) == 0);
 #endif  // __has_builtin
 }
+
+#if defined(__clang__) && PW_HAVE_ATTRIBUTE(unsafe_buffer_usage)
+PW_MODIFY_DIAGNOSTICS_PUSH();
+PW_MODIFY_DIAGNOSTIC_CLANG(error, "-Wunsafe-buffer-usage");
+#endif  // defined(__clang__) && PW_HAVE_ATTRIBUTE(unsafe_buffer_usage)
+
+int ReadAtIndex(const int* ptr, int index) {
+  // SAFETY: Callers pass a pointer to `kValues` and a valid index.
+  return PW_UNSAFE_BUFFERS(ptr[index]);
+}
+
+int ReadWithPointerArithmetic(const int* ptr, int offset) {
+  // SAFETY: Callers pass a pointer to `kValues` and a valid offset.
+  return PW_UNSAFE_BUFFERS(*(ptr + offset));
+}
+
+TEST(CompilerMacros, UnsafeBuffersExpression) {
+  constexpr std::array<int, 3> kValues = {10, 20, 30};
+  EXPECT_EQ(ReadAtIndex(kValues.data(), 2), 30);
+  EXPECT_EQ(ReadWithPointerArithmetic(kValues.data(), 1), 20);
+}
+
+TEST(CompilerMacros, UnsafeBuffersStatements) {
+  constexpr std::array<int, 3> kValues = {10, 20, 30};
+  const int* ptr = kValues.data();
+  // SAFETY: `ptr` points to 3 elements; advancing by 1 stays in bounds.
+  PW_UNSAFE_BUFFERS(ptr += 1;)
+  // SAFETY: `ptr` points to the last 2 elements of `kValues`.
+  PW_UNSAFE_BUFFERS(int first = ptr[0], second = ptr[1];)
+  EXPECT_EQ(first, 20);
+  EXPECT_EQ(second, 30);
+}
+
+TEST(CompilerMacros, UnsafeBuffersRegion) {
+  constexpr std::array<int, 3> kValues = {10, 20, 30};
+  const int* base = kValues.data();
+  // SAFETY: Offsets 1 and 2 are within `kValues` (size 3).
+  PW_UNSAFE_BUFFERS_BEGIN
+  const int* shifted = base + 1;
+  int sum = shifted[0] + shifted[1];
+  PW_UNSAFE_BUFFERS_END
+  EXPECT_EQ(sum, 50);
+}
+
+#if defined(__clang__) && PW_HAVE_ATTRIBUTE(unsafe_buffer_usage)
+
+#if PW_NC_TEST(UnsafeBuffersUnsuppressedFails)
+PW_NC_EXPECT_CLANG("Wunsafe-buffer-usage");
+[[maybe_unused]] int UnsuppressedPointerSubscript(const int* ptr) {
+  return ptr[1];
+}
+#elif PW_NC_TEST(UnsafeBuffersRestoresChecking)
+PW_NC_EXPECT_CLANG("Wunsafe-buffer-usage");
+[[maybe_unused]] int UnsuppressedAfterMacro(const int* ptr) {
+  return PW_UNSAFE_BUFFERS(ptr[0]) + ptr[1];
+}
+#elif PW_NC_TEST(UnsafeBuffersEndRestoresChecking)
+PW_NC_EXPECT_CLANG("Wunsafe-buffer-usage");
+[[maybe_unused]] int UnsuppressedAfterEnd(const int* ptr) {
+  PW_UNSAFE_BUFFERS_BEGIN
+  int a = ptr[0];
+  PW_UNSAFE_BUFFERS_END
+  return a + ptr[1];
+}
+#elif PW_NC_TEST(UnsafeBuffersNestedRegionFails)
+PW_NC_EXPECT_CLANG("unsafe_buffer_usage");
+[[maybe_unused]] int NestedUnsafeBuffers(const int* ptr) {
+  PW_UNSAFE_BUFFERS_BEGIN
+  return PW_UNSAFE_BUFFERS(ptr[0]);
+  PW_UNSAFE_BUFFERS_END
+}
+#endif  // PW_NC_TEST
+
+PW_MODIFY_DIAGNOSTICS_POP();
+#endif  // defined(__clang__) && PW_HAVE_ATTRIBUTE(unsafe_buffer_usage)
+
 }  // namespace
 }  // namespace pw::preprocessor

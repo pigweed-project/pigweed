@@ -246,7 +246,9 @@ PREDEFINED            += PW_MODIFY_DIAGNOSTIC(...)= \
                          PW_MODIFY_DIAGNOSTIC_CLANG(...)= \
                          PW_MODIFY_DIAGNOSTIC_GCC(...)= \
                          PW_MODIFY_DIAGNOSTICS_POP()= \
-                         PW_MODIFY_DIAGNOSTICS_PUSH()=
+                         PW_MODIFY_DIAGNOSTICS_PUSH()= \
+                         PW_UNSAFE_BUFFERS_BEGIN= \
+                         PW_UNSAFE_BUFFERS_END=
 
 # https://www.doxygen.nl/manual/config.html#cfg_project_brief
 PROJECT_BRIEF          = "C/C++ API Reference"

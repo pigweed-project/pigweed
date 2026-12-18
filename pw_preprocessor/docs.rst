@@ -108,6 +108,34 @@ code. Use :cc:`PW_MODIFY_DIAGNOSTICS_PUSH`, use
   Whenever possible, fix the underlying issues about which the compiler is
   warning, rather than silencing the diagnostics.
 
+Suppressing unsafe buffer usage warnings
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+``pw_preprocessor/compiler.h`` provides :cc:`PW_UNSAFE_BUFFERS`,
+:cc:`PW_UNSAFE_BUFFERS_BEGIN`, and :cc:`PW_UNSAFE_BUFFERS_END` to suppress
+Clang's ``-Wunsafe-buffer-usage`` warning (see Clang's
+`Safe Buffers documentation <https://clang.llvm.org/docs/SafeBuffers.html>`_)
+when raw pointer indexing or arithmetic cannot be avoided.
+
+.. code-block:: c++
+
+   uint8_t ReadByte(const uint8_t* data, size_t size, size_t index) {
+     PW_ASSERT(index < size);
+     return PW_UNSAFE_BUFFERS(data[index]);
+   }
+
+   void ZeroRange(uint8_t* data, size_t length) {
+     PW_UNSAFE_BUFFERS_BEGIN
+     for (size_t i = 0; i < length; ++i) {
+       data[i] = 0;
+     }
+     PW_UNSAFE_BUFFERS_END
+   }
+
+.. tip::
+
+   Prefer bounds-safe types such as ``pw::span`` or ``std::array`` over
+   suppressing ``-Wunsafe-buffer-usage``.
+
 .. _module-pw_preprocessor-integer-overflow:
 
 pw_preprocessor/concat.h

@@ -85,6 +85,7 @@ pw_test("boolean_test") {
 pw_test("compiler_test") {
   deps = [ ":pw_preprocessor" ]
   sources = [ "compiler_test.cc" ]
+  negative_compilation_tests = true
 }
 
 pw_test("concat_test") {
