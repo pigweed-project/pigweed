@@ -70,6 +70,7 @@ pw_python_group("core_pigweed_python_packages") {
     "$dir_pw_presubmit/py:pigweed_format",
     "$dir_pw_protobuf/py",
     "$dir_pw_protobuf_compiler/py",
+    "$dir_pw_review/py",
     "$dir_pw_rpc/py",
     "$dir_pw_rpc2/py",
     "$dir_pw_sensor/py",

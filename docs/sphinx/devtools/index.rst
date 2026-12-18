@@ -35,6 +35,7 @@ The following table lists all modules related to Developer tools.
    ":ref:`module-pw_emu`", ":bdg-warning:`experimental`", "Flexible emulators frontend", "Python, CLI"
    ":ref:`module-pw_ghish`", ":bdg-warning:`experimental`", "GitHub CLI-like interface for Gerrit code reviews and CI checks", "Go"
    ":ref:`module-pw_package`", ":bdg-primary:`stable`", "", ""
+   ":ref:`module-pw_review`", ":bdg-warning:`experimental`", "Code review suites and change risk assessment", "Python"
 
 .. Do not edit this toctree. To add non-module docs to this category,
 .. create a separate toctree outside the categories-start /
@@ -58,6 +59,7 @@ The following table lists all modules related to Developer tools.
    Emulators <../pw_emu/docs>
    Gerrit & CI CLI <../pw_ghish/docs>
    Package manager <../pw_package/docs>
+   Code review <../pw_review/docs>
 
 .. +----------------------------------------------------------+
 .. | END OF AUTO-GENERATED SECTION                            |

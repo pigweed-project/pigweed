@@ -623,6 +623,7 @@ Learn more: :doc:`devtools/index`
    ":ref:`module-pw_emu`", ":bdg-warning:`experimental`", "Flexible emulators frontend", "Python, CLI"
    ":ref:`module-pw_ghish`", ":bdg-warning:`experimental`", "GitHub CLI-like interface for Gerrit code reviews and CI checks", "Go"
    ":ref:`module-pw_package`", ":bdg-primary:`stable`", "", ""
+   ":ref:`module-pw_review`", ":bdg-warning:`experimental`", "Code review suites and change risk assessment", "Python"
 
 -----------------------
 Cryptography & security

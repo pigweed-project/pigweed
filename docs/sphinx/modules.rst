@@ -149,6 +149,7 @@ Module index
    ":ref:`module-pw_random`", ":bdg-primary:`stable`", "", ""
    ":ref:`module-pw_random_fuchsia`", ":bdg-warning:`experimental`", "Fuchsia implementation of pw_random", ""
    ":ref:`module-pw_result`", ":bdg-primary:`stable`", "Error propagation primitives: value-or-error", "C++"
+   ":ref:`module-pw_review`", ":bdg-warning:`experimental`", "Code review suites and change risk assessment", "Python"
    ":ref:`module-pw_ring_buffer`", ":bdg-primary:`stable`", "", ""
    ":ref:`module-pw_router`", ":bdg-warning:`experimental`", "Transport-agnostic packet routing", "C++"
    ":ref:`module-pw_rpc`", ":bdg-primary:`stable`", "Efficient, low-code-size RPC system for embedded devices", "C++, Java, JavaScript, Python, TypeScript"
