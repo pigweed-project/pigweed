@@ -1,0 +1,259 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-cpp-core
+title: Pigweed Embedded C++ & Universal Code Review Suite
+category: bug
+scope:
+  - '**/*.c'
+  - '**/*.cc'
+  - '**/*.cpp'
+  - '**/*.h'
+  - '**/*.hpp'
+  - '**/*.inc'
+overview: |
+  Pigweed targets resource-constrained 32-bit microcontrollers where heap
+  allocation may be disabled, thread stacks are small (1-4 KB), C++ exceptions and
+  RTTI are disabled (`-fno-exceptions -fno-rtti`), and code may execute inside
+  interrupt service routines (ISRs). When Pigweed C++ style rules conflict with
+  the Google C++ Style Guide, Pigweed C++ style takes precedence.
+
+sections:
+  - title: Error Handling, Preconditions & Silent Failures
+    category: bug
+    severity: blocking
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-language
+    overview: |
+      Every fallible operation in Pigweed must surface status explicitly or crash on
+      violated programmer preconditions. Never allow broken contracts or runtime
+      errors to pass silently.
+    rules:
+      - id: no-silent-failures
+        title: Enforce preconditions with asserts and never silently tolerate contract violations or drop errors
+        subtractive: true
+        doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+        quote: >-
+          No silent failures. Code does not tolerate failure silently or return a benign
+          default when a contract is violated. Preconditions are enforced with PW_ASSERT or PW_DASSERT,
+          not with an early return that hides a caller bug; every Status, Result, error code,
+          and boolean return is propagated, handled, or explicitly ignored with a comment explaining
+          why.
+        guidance: |
+          When a function's contract requires a precondition (such as `index < Size()`,
+          non-null pointer, or initialized state), enforce it with `PW_ASSERT` or
+          `PW_DASSERT` (or `PW_CHECK` in `.cc` files) rather than returning `nullptr`,
+          `0`, `""`, `std::nullopt`, or an empty container that hides caller bugs or
+          cannot be distinguished from a legitimate empty result.
+          Trace every call returning `pw::Status`, `pw::Result<T>`, or `[[nodiscard]]`
+          bool in the diff and ensure errors are propagated via `PW_TRY` /
+          `PW_TRY_ASSIGN`, logged, or explicitly documented as benignly ignored; flag
+          uncommented `.IgnoreError()`, `(void)status`, empty `catch` blocks, and
+          `default:` branches that quietly do nothing.
+          Do **not** flag latched-status encoders or builders (`pw::protobuf::*Encoder`,
+          `pw::StringBuilder`) whose accumulated `.status()` is checked before commit
+          or return, nor best-effort teardown/RPC `Finish()`/`Close()` paths whose
+          ignored status is clearly intentional.
+
+      - id: lifetime-and-threads
+        title: Verify object lifetimes, reference storage, and ISR/lock discipline
+        guidance: |
+          Check any stored raw pointer, reference, `pw::span`, `std::string_view`, or
+          `pw::Function` to confirm the referent outlives the holder.
+          Ensure `pw::sync::InterruptSpinLock` (not `Mutex`) is used if reachable from
+          an ISR, and verify locks are released before invoking external callbacks or
+          `pw_async2` yield points.
+
+      - id: integer-and-bounds-safety
+        title: Guard against integer overflow, signed/unsigned mismatch, and unchecked indexing
+        doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+        guidance: |
+          Check size calculations (`offset + length`), ring buffer index wrapping
+          (e.g. `capacity - 1` masking without requiring power-of-two capacity), and
+          narrowing casts (`uint16_t` truncation of `size_t`).
+
+  - title: Embedded Memory & Code Size Discipline
+    category: size
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-language
+    exclude:
+      - '**/*_test.cc'
+      - '**/*_unittest.cc'
+      - '**/*_fuzztest.cc'
+    overview: |
+      Core Pigweed modules must operate deterministically without hidden heap
+      allocation, unbounded stack usage, or unnecessary code-size bloat.
+    rules:
+      - id: no-dynamic-allocation
+        title: Disallow unapproved heap allocations and allocating STL containers in core modules
+        severity: blocking
+        exclude:
+          - '**/*_test.h'
+          - '**/test_utils*'
+          - '**/*_fuzzer*'
+          - '**/integration_test/**'
+          - '**/size_report/**'
+          - '**/*_linux/**'
+          - '**/*_stl/**'
+          - 'pw_grpc/**'
+        doc: https://pigweed.dev/style/cpp.html#docs-pw-style-cpp-memory-allocation
+        triggers:
+          - std::vector
+          - std::string
+          - std::map
+          - std::unordered_map
+          - std::set
+          - std::unordered_set
+          - std::function
+          - std::shared_ptr
+          - std::make_shared
+          - std::make_unique
+          - \bnew\b
+          - \bmalloc\b
+          - \bcalloc\b
+          - \brealloc\b
+        quote: >-
+          Dynamic memory allocation can be problematic. Heap allocations and deallocations
+          occupy valuable CPU cycles, and naive usage can result in memory fragmentation or out-of-memory
+          conditions. Never automatically allocate heap memory in upstream Pigweed modules.
+        guidance: |
+          Use fixed-capacity Pigweed containers (`pw::Vector<T, N>`,
+          `pw::InlineString<N>`, `pw::Function`) or accept an explicit
+          `pw::Allocator&` parameter.
+          Do **not** flag non-allocating placement `new (storage) T(...)`,
+          host-only targets (`incompatible_with_mcu()`), or `pw_allocator`
+          backend implementations (`pw_allocator/libc_allocator`, etc.) whose
+          explicit job is wrapping a system allocator.
+
+      - id: bounded-stack-and-bloat
+        title: Prevent large MCU stack frames (>256B), recursion, and stream/template bloat
+        guidance: |
+          Avoid local stack arrays exceeding ~256 bytes on MCU threads, disallow
+          `<iostream>` / `<sstream>` in library code, and factor type-independent
+          logic out of templates into non-templated base classes or helpers.
+
+  - title: Classes, Ownership & Public C++17 API Hygiene
+    category: api
+    overview: |
+      Public headers (`public/**`) define long-lived contracts across Pigweed and
+      downstream projects. They must compile cleanly with `-std=c++17` and express
+      ownership and special member semantics explicitly.
+    rules:
+      - id: rule-of-five
+        title: Explicitly declare, default, or delete all five special member functions when any is declared
+        doc: https://pigweed.dev/style/cpp.html#docs-pw-style-cpp-special-member-functions
+        triggers:
+          - '~\w+\s*\('
+          - 'operator=\s*\('
+        quote: >-
+          A class that declares any of the destructor, copy constructor, copy assignment
+          operator, move constructor, or move assignment operator must deliberately declare, default,
+          or = delete all five.
+        guidance: |
+          If a class defines `~Foo()`, it must not leave copy/move constructors and
+          assignment operators implicitly generated. Declare, `= default`, or
+          `= delete` all five. Types referenced by address after construction (e.g.
+          intrusive list items) must `= delete` copy and move operations.
+          Do **not** flag pure abstract interface destructors
+          (`virtual ~Interface() = default;` / `= 0;`), overriding derived
+          destructors (`~Derived() override`) whose base class already controls
+          copy/move semantics, non-copyable/non-movable RAII classes that
+          explicitly `= delete` both copy operations (which suppresses implicit
+          move operations in C++17), or move-only classes with defaulted move
+          operations and no custom destructor (which implicitly deletes copy
+          operations in C++17).
+
+      - id: pointer-ownership-and-references
+        title: Prefer references over non-null pointers and document pointer/span lifetime
+        doc: https://pigweed.dev/style/cpp.html#docs-pw-style-cpp-ownership
+        quote: >-
+          An API that accepts or returns a raw pointer must document who owns the pointee.
+          An API that stores a reference, pointer, or pw::span beyond the duration of the call
+          must document how long the caller must keep the referent alive.
+        guidance: |
+          Prefer `T&` / `const T&` over `T*` when `nullptr` is not a valid argument,
+          and prefer `pw::ByteSpan` / `pw::ConstByteSpan` over raw `(std::byte*, size_t)`
+          pointer+length pairs where appropriate.
+          Do **not** flag nullable optional parameters, Google-style mutable
+          out-parameters (`T* out`), C-ABI (`extern "C"`) boundaries, or stored
+          non-owning pointers whose lifetime contract is documented.
+
+      - id: header-hygiene-and-cxx17
+        title: Enforce `#pragma once`, `pw` namespace, explicit single-arg constructors, and C++17 compatibility
+        scope:
+          - '**/*.h'
+          - '**/*.hpp'
+          - '**/*.inc'
+        doc: https://pigweed.dev/style/cpp.html#docs-pw-style-cpp
+        quote: >-
+          Most Pigweed code must compile with -std=c++17, though Pigweed provides minimal
+          support for C++14 as well. In Pigweed, C++20 and later features may be used provided
+          that the code still compiles unmodified with C++17.
+        guidance: |
+          Check that headers use `#pragma once`, all symbols reside under `pw::`,
+          single-argument constructors are `explicit` (`#docs-pw-style-cpp-conversions`),
+          and C++20 features in public headers are guarded by `PW_CXX_STANDARD_IS_SUPPORTED(20)`.
+
+  - title: Doxygen API Documentation (`docs/sphinx/style/doxygen.rst`)
+    category: api
+    doc: https://pigweed.dev/style/doxygen.html#style-doxygen-coverage
+    overview: |
+      Every public symbol in a public header must have caller-focused Doxygen
+      documentation using `///` and `@` commands.
+    rules:
+      - id: doxygen-caller-contract
+        title: Document caller behavior, preconditions, and lifetimes in Doxygen—never internal implementation details
+        scope:
+          - '**/public/**/*.h'
+        exclude:
+          - '**/*_test.h'
+          - '**/*_unittest.h'
+          - '**/*_fuzztest.h'
+        quote: >-
+          Write the comment for the caller. Describe what the symbol does, including partial-success
+          cases, its preconditions, and anything the caller must know to use it correctly: whether
+          it blocks, allocates, is thread or ISR safe, is reentrant, and how long any returned
+          reference stays valid. Algorithm and design detail belongs in the module's docs.rst;
+          link to it from the comment where it helps the caller. Notes that only a maintainer
+          needs belong in implementation comments.
+        guidance: |
+          Flag public-header Doxygen comments that describe private member types or
+          internal implementation mechanics instead of caller-visible behavior,
+          preconditions, partial-success/error semantics, mutability, blocking or
+          allocation behavior, thread/ISR safety, and buffer lifetimes.
+
+  - title: Testing
+    category: test
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    overview: |
+      Pigweed C++ unit tests should use diagnostic `pw_unit_test` assertion macros.
+    rules:
+      - id: unit-test-rigor
+        title: Use diagnostic `pw_unit_test` assertions (`PW_TEST_EXPECT_OK` / `PW_TEST_ASSERT_OK`, `EXPECT_EQ`)
+        scope:
+          - '**/*_test.cc'
+          - '**/*_unittest.cc'
+          - '**/*_fuzztest.cc'
+        doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-tests
+        quote: >-
+          Tests. New behavior and bug fixes come with tests that fail without the change
+          and pass with it. Tests cover the unhappy paths and boundary conditions, not just the
+          happy path, and test behavior through the public interface rather than internal implementation
+          details.
+        guidance: |
+          In `*_test.cc` files, prefer `PW_TEST_EXPECT_OK` and `PW_TEST_ASSERT_OK` over
+          `EXPECT_EQ(status, pw::OkStatus())` or `EXPECT_TRUE(status.ok())`, and prefer
+          specific matchers (`EXPECT_EQ`, `EXPECT_NE`, `EXPECT_LT`) over opaque
+          `EXPECT_TRUE(a == b)` so failures print actual vs. expected values.
+

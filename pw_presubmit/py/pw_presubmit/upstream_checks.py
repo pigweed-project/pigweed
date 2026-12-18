@@ -92,6 +92,7 @@ SOURCE_FILES_FILTER_GN_EXCLUDE = FileFilter(
         r'\bpw_hal/',
         r'\bpw_ide/bazel/',
         r'\bpw_kernel/',
+        r'\bpw_review/py/catalog_test\.py$',
         r'\bpw_tokenizer/performance_test/',
         r'\bsize_report/',
         r'\btargets/pw_rp2350/',

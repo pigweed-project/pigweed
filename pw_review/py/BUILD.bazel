@@ -12,7 +12,7 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
-load("//pw_build:python.bzl", "pw_py_library")
+load("//pw_build:python.bzl", "pw_py_library", "pw_py_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -26,6 +26,53 @@ pw_py_library(
 )
 
 pw_py_library(
-    name = "pw_review",
+    name = "errors",
+    srcs = ["pw_review/errors.py"],
     deps = [":_pkg"],
+)
+
+pw_py_library(
+    name = "validation",
+    srcs = ["pw_review/validation.py"],
+    deps = [
+        ":_pkg",
+        "@pigweed_python_packages//jsonschema",
+        "@pigweed_python_packages//pyyaml",
+    ],
+)
+
+pw_py_library(
+    name = "suite",
+    srcs = ["pw_review/suite.py"],
+    deps = [
+        ":validation",
+        "@pigweed_python_packages//jsonschema",
+        "@pigweed_python_packages//pathspec",
+    ],
+)
+
+pw_py_library(
+    name = "pw_review",
+    deps = [
+        ":errors",
+        ":suite",
+        ":validation",
+    ],
+)
+
+pw_py_test(
+    name = "catalog_test",
+    srcs = ["catalog_test.py"],
+    data = ["//pw_review:suites"],
+    deps = [":suite"],
+)
+
+pw_py_test(
+    name = "suite_test",
+    srcs = ["suite_test.py"],
+    deps = [
+        ":suite",
+        ":validation",
+        "@pigweed_python_packages//jsonschema",
+    ],
 )

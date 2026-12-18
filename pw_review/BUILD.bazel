@@ -17,6 +17,11 @@ load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
 
 package(default_visibility = ["//visibility:public"])
 
+filegroup(
+    name = "suites",
+    srcs = ["suites/pw_cpp_core.yaml"],
+)
+
 sphinx_docs_library(
     name = "docs",
     srcs = [
