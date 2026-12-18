@@ -40,6 +40,18 @@ namespace pw::protobuf {
 
 using internal::VarintType;
 
+namespace {
+
+// Fills all of `out` from `reader`, which may return fewer bytes than
+// requested per read. Reaching the end of the stream before `out` is full
+// means the field is truncated, so it is reported as DATA_LOSS.
+Status ReadFieldPayload(stream::Reader& reader, ByteSpan out) {
+  const Status status = reader.ReadExact(out).status();
+  return status.IsOutOfRange() ? Status::DataLoss() : status;
+}
+
+}  // namespace
+
 Status StreamDecoder::BytesReader::DoSeek(ptrdiff_t offset, Whence origin) {
   PW_TRY(status_);
   if (!decoder_.reader_.seekable()) {
@@ -397,7 +409,12 @@ Status StreamDecoder::ReadFixedField(span<std::byte> out) {
     return status_;
   }
 
-  PW_TRY(reader_.Read(out));
+  if (Status status = ReadFieldPayload(reader_, out); !status.ok()) {
+    // Part of the field may have been consumed, so the stream position is no
+    // longer known.
+    status_ = status;
+    return status_;
+  }
   position_ += out.size();
   field_consumed_ = true;
 
@@ -433,14 +450,18 @@ StatusWithSize StreamDecoder::ReadDelimitedField(span<std::byte> out) {
     return StatusWithSize::ResourceExhausted();
   }
 
-  Result<ByteSpan> result = reader_.Read(out.first(delimited_field_size_));
-  if (!result.ok()) {
-    return StatusWithSize(result.status(), 0);
+  if (Status status =
+          ReadFieldPayload(reader_, out.first(delimited_field_size_));
+      !status.ok()) {
+    // Part of the field may have been consumed, so the stream position is no
+    // longer known.
+    status_ = status;
+    return StatusWithSize(status_, 0);
   }
 
-  position_ += result.value().size();
+  position_ += delimited_field_size_;
   field_consumed_ = true;
-  return StatusWithSize(result.value().size());
+  return StatusWithSize(delimited_field_size_);
 }
 
 StatusWithSize StreamDecoder::ReadPackedFixedField(span<std::byte> out,
@@ -469,12 +490,16 @@ StatusWithSize StreamDecoder::ReadPackedFixedField(span<std::byte> out,
     return StatusWithSize::ResourceExhausted();
   }
 
-  Result<ByteSpan> result = reader_.Read(out.first(delimited_field_size_));
-  if (!result.ok()) {
-    return StatusWithSize(result.status(), 0);
+  if (Status status =
+          ReadFieldPayload(reader_, out.first(delimited_field_size_));
+      !status.ok()) {
+    // Part of the field may have been consumed, so the stream position is no
+    // longer known.
+    status_ = status;
+    return StatusWithSize(status_, 0);
   }
 
-  position_ += result.value().size();
+  position_ += delimited_field_size_;
   field_consumed_ = true;
 
   // Decode little-endian serialized packed fields.
@@ -487,7 +512,7 @@ StatusWithSize StreamDecoder::ReadPackedFixedField(span<std::byte> out,
     }
   }
 
-  return StatusWithSize(result.value().size() / elem_size);
+  return StatusWithSize(delimited_field_size_ / elem_size);
 }
 
 StatusWithSize StreamDecoder::ReadPackedVarintField(span<std::byte> out,

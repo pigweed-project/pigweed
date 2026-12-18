@@ -2011,5 +2011,126 @@ TEST(StreamDecoder, ReadDelimitedField_EmptyDoesNotReadStream) {
   EXPECT_EQ(reader.reads, reads_before);
 }
 
+// Forwards to a MemoryReader, but returns at most one byte per read.
+class OneByteReader final : public stream::NonSeekableReader {
+ public:
+  explicit OneByteReader(ConstByteSpan data) : reader_(data) {}
+
+ private:
+  size_t ConservativeLimit(LimitType type) const final {
+    return type == LimitType::kRead ? reader_.ConservativeReadLimit() : 0;
+  }
+  StatusWithSize DoRead(ByteSpan destination) final {
+    Result<ByteSpan> result = reader_.Read(destination.first(1));
+    if (!result.ok()) {
+      return StatusWithSize(result.status(), 0);
+    }
+    return StatusWithSize(result.value().size());
+  }
+
+  stream::MemoryReader reader_;
+};
+
+// clang-format off
+constexpr uint8_t kShortReadProto[] = {
+  // type=fixed32, k=1, v=0xdeadbeef
+  0x0d, 0xef, 0xbe, 0xad, 0xde,
+  // type=bytes, k=2, v=b"\x01\x02\x03\x04"
+  0x12, 0x04, 0x01, 0x02, 0x03, 0x04,
+  // type=packed fixed32, k=3, v=[1, 2]
+  0x1a, 0x08, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
+  // type=int32, k=4, v=42
+  0x20, 0x2a,
+};
+// clang-format on
+
+TEST(StreamDecoder, ShortReads_ReadFixedField) {
+  OneByteReader reader(as_bytes(span(kShortReadProto)));
+  StreamDecoder decoder(reader);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  Result<uint32_t> fixed = decoder.ReadFixed32();
+  ASSERT_EQ(fixed.status(), OkStatus());
+  EXPECT_EQ(fixed.value(), 0xdeadbeefu);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  EXPECT_EQ(decoder.FieldNumber().value(), 2u);
+}
+
+TEST(StreamDecoder, ShortReads_ReadBytes) {
+  OneByteReader reader(as_bytes(span(kShortReadProto)));
+  StreamDecoder decoder(reader);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  ASSERT_EQ(decoder.FieldNumber().value(), 2u);
+  std::array<std::byte, 8> buffer{};
+  StatusWithSize sws = decoder.ReadBytes(buffer);
+  ASSERT_EQ(sws.status(), OkStatus());
+  ASSERT_EQ(sws.size(), 4u);
+  EXPECT_EQ(buffer[0], std::byte{0x01});
+  EXPECT_EQ(buffer[3], std::byte{0x04});
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  EXPECT_EQ(decoder.FieldNumber().value(), 3u);
+}
+
+TEST(StreamDecoder, ShortReads_ReadPackedFixed32) {
+  OneByteReader reader(as_bytes(span(kShortReadProto)));
+  StreamDecoder decoder(reader);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  ASSERT_EQ(decoder.FieldNumber().value(), 3u);
+  std::array<uint32_t, 2> values{};
+  StatusWithSize sws = decoder.ReadPackedFixed32(values);
+  ASSERT_EQ(sws.status(), OkStatus());
+  ASSERT_EQ(sws.size(), 2u);
+  EXPECT_EQ(values[0], 1u);
+  EXPECT_EQ(values[1], 2u);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  EXPECT_EQ(decoder.FieldNumber().value(), 4u);
+}
+
+TEST(StreamDecoder, Truncated_ReadFixedField_NonSeekable) {
+  // type=fixed32, k=1, with only 2 of 4 value bytes present.
+  constexpr uint8_t kInput[] = {0x0d, 0xef, 0xbe};
+  stream::MemoryReader memory_reader(as_bytes(span(kInput)));
+  NonSeekableMemoryReader reader(memory_reader);
+  StreamDecoder decoder(reader);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  EXPECT_EQ(decoder.ReadFixed32().status(), Status::DataLoss());
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
+TEST(StreamDecoder, Truncated_ReadBytes_NonSeekable) {
+  // type=bytes, k=1, length 4, with only 2 bytes present.
+  constexpr uint8_t kInput[] = {0x0a, 0x04, 0x01, 0x02};
+  stream::MemoryReader memory_reader(as_bytes(span(kInput)));
+  NonSeekableMemoryReader reader(memory_reader);
+  StreamDecoder decoder(reader);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  std::array<std::byte, 8> buffer{};
+  EXPECT_EQ(decoder.ReadBytes(buffer).status(), Status::DataLoss());
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
+TEST(StreamDecoder, Truncated_ReadPackedFixed32_NonSeekable) {
+  // type=packed fixed32, k=1, length 8, with only 5 bytes present.
+  constexpr uint8_t kInput[] = {0x0a, 0x08, 0x01, 0x00, 0x00, 0x00, 0x02};
+  stream::MemoryReader memory_reader(as_bytes(span(kInput)));
+  NonSeekableMemoryReader reader(memory_reader);
+  StreamDecoder decoder(reader);
+
+  ASSERT_EQ(decoder.Next(), OkStatus());
+  std::array<uint32_t, 2> values{};
+  EXPECT_EQ(decoder.ReadPackedFixed32(values).status(), Status::DataLoss());
+  EXPECT_EQ(decoder.Next(), Status::DataLoss());
+}
+
 }  // namespace
 }  // namespace pw::protobuf
