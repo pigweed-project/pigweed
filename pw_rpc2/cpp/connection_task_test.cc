@@ -40,6 +40,16 @@
 #include "pw_unit_test/framework.h"
 
 namespace pw::rpc2::internal {
+
+struct ConnectionTaskTestPeer {
+  static bool HasPendingRead(const ConnectionTask& task) {
+    return task.read_future_.is_pendable();
+  }
+  static bool HasPendingSendControl(const ConnectionTask& task) {
+    return task.send_control_future_.is_pendable();
+  }
+};
+
 namespace {
 
 namespace flags = ::pw::rpc2::internal::flags;
@@ -899,6 +909,77 @@ TEST(ClientConnectionTaskTest, AllocatesSequentialCallIds) {
   EXPECT_EQ(task.NewCallId(), 1u);
   EXPECT_EQ(task.NewCallId(), 2u);
   EXPECT_EQ(task.NewCallId(), 3u);
+}
+
+// Verifies that CloseConnection() immediately transitions Client::is_open() to
+// false before the next DoPend() turn and releases stashed ingress packet and
+// active I/O future buffers immediately.
+TEST(ConnectionTaskTest,
+     CloseConnectionImmediatelyUpdatesIsOpenAndReleasesStashedPacket) {
+  allocator::test::AllocatorForTest<16384> allocator;
+  async2::DispatcherForTest dispatcher;
+  auto [conn, raw_conn] = test::MakeMockConnection(allocator);
+
+  ClientConnectionTask task(EstablishedConnection{conn}, allocator);
+  dispatcher.Post(task);
+
+  auto call = ClientCall::Create(task, 42u);
+  ASSERT_NE(call, nullptr);
+
+  std::byte msg1[4] = {std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+  auto pkt1 = PacketFramer::FrameServerMessagePacket(allocator, 42u, msg1);
+  ASSERT_NE(pkt1, nullptr);
+  raw_conn->SetNextRead(std::move(pkt1));
+  task.Wake();
+  dispatcher.RunUntilStalled();
+  ASSERT_TRUE(call->has_buffered_message());
+
+  std::byte msg2[256] = {};
+  auto pkt2 = PacketFramer::FrameServerMessagePacket(allocator, 42u, msg2);
+  ASSERT_NE(pkt2, nullptr);
+  raw_conn->SetNextRead(std::move(pkt2));
+  task.Wake();
+  dispatcher.RunUntilStalled();
+
+  const size_t allocated_with_stashed_pkt =
+      allocator.metrics().allocated_bytes.value();
+  ASSERT_TRUE(task.is_open());
+
+  task.CloseConnection(RpcStatus::Disconnected());
+  EXPECT_FALSE(task.is_open());
+  EXPECT_LT(allocator.metrics().allocated_bytes.value(),
+            allocated_with_stashed_pkt);
+
+  // Also verify that CloseConnection() eagerly resets both an actively armed
+  // read_future_ and an actively pending send_control_future_ before task
+  // destruction.
+  {
+    auto [io_conn, io_raw_conn] = test::MakeMockConnection(allocator);
+    ClientConnectionTask io_task(EstablishedConnection{std::move(io_conn)},
+                                 allocator);
+    EXPECT_FALSE(ConnectionTaskTestPeer::HasPendingRead(io_task));
+    EXPECT_FALSE(ConnectionTaskTestPeer::HasPendingSendControl(io_task));
+    dispatcher.Post(io_task);
+    dispatcher.RunUntilStalled();
+    EXPECT_TRUE(ConnectionTaskTestPeer::HasPendingRead(io_task));
+    EXPECT_FALSE(ConnectionTaskTestPeer::HasPendingSendControl(io_task));
+
+    io_raw_conn->SetBlockReserveWrite(true);
+    io_task.QueueError(99u, ProtocolError::kCancelled);
+    io_task.QueueError(100u, ProtocolError::kCancelled);
+    dispatcher.RunUntilStalled();
+    EXPECT_TRUE(ConnectionTaskTestPeer::HasPendingRead(io_task));
+    EXPECT_TRUE(ConnectionTaskTestPeer::HasPendingSendControl(io_task));
+
+    io_task.CloseConnection(RpcStatus::Disconnected());
+    EXPECT_FALSE(io_task.is_open());
+    EXPECT_FALSE(ConnectionTaskTestPeer::HasPendingRead(io_task));
+    EXPECT_FALSE(ConnectionTaskTestPeer::HasPendingSendControl(io_task));
+    io_task.Deregister();
+  }
+
+  dispatcher.RunUntilStalled();
+  task.Deregister();
 }
 
 }  // namespace

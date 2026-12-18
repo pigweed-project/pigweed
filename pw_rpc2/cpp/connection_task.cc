@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 #include "pw_assert/check.h"
@@ -41,7 +42,7 @@ void EncodeAndCommitHeader(transport::WriteReservation& reservation,
   std::optional<size_t> encoded_size =
       packet.EncodeHeader(ByteSpan(reservation.data(), reservation.size()));
   PW_DCHECK(encoded_size.has_value());
-  static_cast<void>(reservation.Commit(*encoded_size));
+  std::ignore = reservation.Commit(*encoded_size);
 }
 
 // LINT.IfChange(cpp_rpc2_peer_error_mapping)
@@ -127,7 +128,7 @@ ConnectionTask::ConnectionTask(transport::ReliableSocket connection,
       state_(State::kHandshaking),
       role_(role),
       pending_control_packets_(allocator) {
-  PW_DCHECK(connection_);
+  PW_DCHECK(connection_ != nullptr);
 }
 
 ConnectionTask::ConnectionTask(EstablishedConnection established_connection,
@@ -139,11 +140,11 @@ ConnectionTask::ConnectionTask(EstablishedConnection established_connection,
       role_(role),
       handshake_info_(established_connection.info),
       pending_control_packets_(allocator) {
-  PW_DCHECK(connection_);
+  PW_DCHECK(connection_ != nullptr);
 }
 
 ConnectionTask::~ConnectionTask() {
-  PW_DASSERT(is_closed());
+  PW_DASSERT(state_ == State::kClosed);
   while (!calls_.empty()) {
     Call& call = calls_.front();
     calls_.pop_front();
@@ -155,7 +156,7 @@ void ConnectionTask::QueueControlPacket(const OutboundPacket& packet) {
   if (state_ == State::kClosed) {
     return;
   }
-  PW_DASSERT(connection_);
+  PW_DASSERT(connection_ != nullptr);
 
   // 1. Fast path: an immediate synchronous reservation, but only when nothing
   //    is already queued. Writing directly while the queue is non-empty would
@@ -196,12 +197,16 @@ void ConnectionTask::CloseConnection(RpcStatus reason) {
   if (state_ == State::kClosed) {
     return;
   }
-  PW_DASSERT(connection_);
+  PW_DASSERT(connection_ != nullptr);
   PW_LOG_DEBUG("Closing %s connection: %s",
                role_ == EndpointRole::kServer ? "server" : "client",
                reason.str());
   set_state(State::kClosed);
   close_status_ = reason;
+  OnClosing();
+  pending_dispatch_packet_ = nullptr;
+  read_future_ = transport::ReadFuture();
+  send_control_future_ = SendControlPacketFuture();
   pending_control_packets_.reset();
   connection_.Close();
 
@@ -261,12 +266,12 @@ bool ConnectionTask::PendPackets(async2::Context& cx) {
 }
 
 void ConnectionTask::StoreWaker(async2::Context& cx) {
-  PW_DASSERT(!is_closed());
+  PW_DASSERT(state_ != State::kClosed);
   PW_ASYNC_STORE_WAKER(cx, waker_, "waiting for connection activity");
 }
 
 bool ConnectionTask::PendPacket(async2::Context& cx) {
-  PW_DASSERT(state() == State::kActive);
+  PW_DASSERT(state_ == State::kActive);
 
   // Stage 1: Outgoing control-packet egress.
   bool progressed = ProcessOutgoingControlPackets(cx);
@@ -292,8 +297,8 @@ void ConnectionTask::FinishHandshake(HandshakeInfo info) {
 }
 
 bool ConnectionTask::ProcessOutgoingControlPackets(async2::Context& cx) {
-  PW_DASSERT(state() == State::kActive);
-  PW_DASSERT(connection_);
+  PW_DASSERT(state_ == State::kActive);
+  PW_DASSERT(connection_ != nullptr);
 
   if (!send_control_future_.is_pendable()) {
     if (pending_control_packets_.empty()) {
@@ -339,8 +344,8 @@ bool ConnectionTask::DispatchPendingIngressPacket() {
 }
 
 bool ConnectionTask::ReadPacketFromConnection(async2::Context& cx) {
-  PW_DASSERT(state() == State::kActive);
-  PW_DASSERT(connection_);
+  PW_DASSERT(state_ == State::kActive);
+  PW_DASSERT(connection_ != nullptr);
 
   if (pending_dispatch_packet_ != nullptr) {
     return false;

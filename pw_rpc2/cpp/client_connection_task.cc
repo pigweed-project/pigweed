@@ -93,6 +93,17 @@ void ClientConnectionTask::ReleaseUserHandle() {
   RequestClose(/*future=*/nullptr);
 }
 
+void ClientConnectionTask::OnClosing() {
+  CloseState expected = CloseState::kOpen;
+  // Release: publishes state_ and close_status_ updates from
+  // CloseConnection() before marking close_state_ kClosing; pairs with the
+  // acquire loads in is_open() and PollOpenConnection().
+  close_state_.compare_exchange_strong(expected,
+                                       CloseState::kClosing,
+                                       std::memory_order_release,
+                                       std::memory_order_relaxed);
+}
+
 void ClientConnectionTask::OnClosed() {
   std::lock_guard lock(ControlLock());
   if (close_state_.exchange(CloseState::kClosed, std::memory_order_acq_rel) ==
@@ -107,6 +118,9 @@ void ClientConnectionTask::OnClosed() {
 bool ClientConnectionTask::PollOpenConnection(async2::Context& cx) {
   // Checked every poll rather than latched, because the close may be requested
   // by any thread at any point.
+  // Acquire: pairs with the release CAS in RequestClose() and OnClosing() so
+  // caller or close state preceding kClosing is visible on the dispatcher
+  // thread before CloseConnection() runs.
   if (close_state_.load(std::memory_order_acquire) == CloseState::kClosing) {
     CloseConnection(RpcStatus::Closed());
     return false;

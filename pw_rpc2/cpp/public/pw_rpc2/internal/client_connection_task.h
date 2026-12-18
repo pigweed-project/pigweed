@@ -80,6 +80,9 @@ class ClientConnectionTask final : public ConnectionTask {
   /// Thread-safe check returning true if `Close()` / `CloseBlocking()` has not
   /// been initiated and the task has not finished.
   [[nodiscard]] bool is_open() const {
+    // Acquire: pairs with the release CAS/stores in RequestClose(),
+    // OnClosing(), and OnClosed() so connection close initiation or teardown
+    // writes are visible once non-kOpen is observed.
     return close_state_.load(std::memory_order_acquire) == CloseState::kOpen;
   }
 
@@ -108,6 +111,7 @@ class ClientConnectionTask final : public ConnectionTask {
 
   bool PollOpenConnection(async2::Context& cx) override;
   void HandleIncomingRequest(InboundPacket&& packet) override;
+  void OnClosing() override;
 
   /// Publishes the closed state and resolves every pending `Close()`.
   ///
@@ -128,7 +132,8 @@ class ClientConnectionTask final : public ConnectionTask {
   // Number of live `Client` handles. See `AddUserHandle()`.
   std::atomic<uint16_t> user_handles_{0};
 
-  // Written under `ControlLock()`; read without it by the dispatcher thread.
+  // kOpen -> kClosing via CAS (lock-free in OnClosing(), under ControlLock()
+  // in RequestClose()); kClosed is stored under ControlLock() in OnClosed().
   std::atomic<CloseState> close_state_{CloseState::kOpen};
 
   // Resolved once the connection is closed.

@@ -201,6 +201,8 @@ class ConnectionTask : public async2::Task {
   bool PendPackets(async2::Context& cx);
 
  private:
+  friend struct ConnectionTaskTestPeer;
+
   async2::Poll<> DoPend(async2::Context& cx) final;
 
   /// Polls an open connection. Returns true if more work may be ready.
@@ -208,6 +210,11 @@ class ConnectionTask : public async2::Task {
 
   /// Handles a request to start a new call.
   virtual void HandleIncomingRequest(InboundPacket&& packet) = 0;
+
+  /// Notifies derived tasks immediately when `CloseConnection()` transitions
+  /// the connection to `State::kClosed`, before `OnClosed()` runs on the next
+  /// poll or destruction.
+  virtual void OnClosing() {}
 
   /// Cleans up after the connection closes. Derived destructors also call
   /// this, so it must be idempotent.
