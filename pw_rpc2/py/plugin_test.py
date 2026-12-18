@@ -19,6 +19,7 @@ import unittest
 from google.protobuf import descriptor_pb2
 from google.protobuf.compiler import plugin_pb2
 
+from pw_protobuf import edition_constants
 from pw_rpc2 import codegen_pwpb, codegen_raw, plugin
 
 
@@ -105,13 +106,22 @@ class ProcessRequestTest(unittest.TestCase):
             response.file[0].content,
         )
 
-    def test_supports_proto3_optional(self) -> None:
+    def test_supports_proto3_optional_and_editions(self) -> None:
         response = plugin.process_request(
             codegen_raw.process_proto_file, _request([_SERVICE], ['svc.proto'])
         )
         self.assertEqual(
             response.supported_features,
-            plugin_pb2.CodeGeneratorResponse.FEATURE_PROTO3_OPTIONAL,
+            plugin_pb2.CodeGeneratorResponse.FEATURE_PROTO3_OPTIONAL
+            | plugin_pb2.CodeGeneratorResponse.FEATURE_SUPPORTS_EDITIONS,
+        )
+        self.assertEqual(
+            response.minimum_edition,
+            edition_constants.Edition.EDITION_PROTO2.value,
+        )
+        self.assertEqual(
+            response.maximum_edition,
+            edition_constants.Edition.EDITION_2026.value,
         )
 
     def test_reports_invalid_file(self) -> None:

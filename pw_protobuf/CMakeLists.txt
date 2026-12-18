@@ -157,6 +157,21 @@ pw_add_test(pw_protobuf.codegen_message_test
     pw_protobuf
 )
 
+pw_add_test(pw_protobuf.codegen_editions_test
+  SOURCES
+    codegen_editions_test.cc
+  PRIVATE_DEPS
+    pw_bytes
+    pw_protobuf
+    pw_protobuf.codegen_test_protos.pwpb
+    pw_status
+    pw_stream
+    pw_string
+  GROUPS
+    modules
+    pw_protobuf
+)
+
 pw_add_test(pw_protobuf.serialized_size_test
   SOURCES
     serialized_size_test.cc
@@ -252,6 +267,9 @@ pw_proto_library(pw_protobuf.codegen_test_deps_protos_prefix
 
 pw_proto_library(pw_protobuf.codegen_test_protos
   SOURCES
+    pw_protobuf_test_protos/edition.proto
+    pw_protobuf_test_protos/edition_2026.proto
+    pw_protobuf_test_protos/edition_file_options.proto
     pw_protobuf_test_protos/full_test.proto
     pw_protobuf_test_protos/imported.proto
     pw_protobuf_test_protos/importer.proto
@@ -260,6 +278,8 @@ pw_proto_library(pw_protobuf.codegen_test_protos
     pw_protobuf_test_protos/proto2.proto
     pw_protobuf_test_protos/repeated.proto
   INPUTS
+    pw_protobuf_test_protos/edition.pwpb_options
+    pw_protobuf_test_protos/edition_file_options.pwpb_options
     pw_protobuf_test_protos/full_test.pwpb_options
     pw_protobuf_test_protos/imported.pwpb_options
     pw_protobuf_test_protos/optional.pwpb_options

@@ -153,20 +153,7 @@ def main() -> int:
     request = plugin_pb2.CodeGeneratorRequest.FromString(data)
     response = plugin_pb2.CodeGeneratorResponse()
 
-    # Declare that this plugin supports optional fields in proto3.
-    response.supported_features |= (  # type: ignore[attr-defined]
-        response.FEATURE_PROTO3_OPTIONAL
-    )  # type: ignore[attr-defined]
-
-    response.supported_features |= edition_constants.FEATURE_SUPPORTS_EDITIONS
-
-    if hasattr(response, 'minimum_edition'):
-        response.minimum_edition = (  # type: ignore[attr-defined]
-            edition_constants.Edition.EDITION_PROTO2.value
-        )
-        response.maximum_edition = (  # type: ignore[attr-defined]
-            edition_constants.Edition.EDITION_2024.value
-        )
+    edition_constants.set_supported_features(response)
 
     if not process_proto_request(request, response):
         print('pwpb failed to generate protobuf code', file=sys.stderr)

@@ -18,6 +18,7 @@ import sys
 
 from google.protobuf.compiler import plugin_pb2
 
+from pw_protobuf import edition_constants
 from pw_rpc import codegen_nanopb
 from pw_rpc import codegen_pwpb
 from pw_rpc import codegen_raw
@@ -70,11 +71,9 @@ def main(codegen: Codegen) -> int:
     response = plugin_pb2.CodeGeneratorResponse()
     process_proto_request(codegen, request, response)
 
-    # Declare that this plugin supports optional fields in proto3. No proto
-    # message code is generated, so optional in proto3 is supported trivially.
-    response.supported_features |= (  # type: ignore[attr-defined]
-        response.FEATURE_PROTO3_OPTIONAL
-    )  # type: ignore[attr-defined]
+    # No proto message code is generated, so proto3 optional fields and
+    # editions are supported trivially.
+    edition_constants.set_supported_features(response)
 
     sys.stdout.buffer.write(response.SerializeToString())
     return 0

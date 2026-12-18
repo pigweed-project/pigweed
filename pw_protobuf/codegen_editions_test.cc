@@ -15,6 +15,7 @@
 
 #include "pw_bytes/span.h"
 #include "pw_protobuf_test_protos/edition.pwpb.h"
+#include "pw_protobuf_test_protos/edition_2026.pwpb.h"
 #include "pw_protobuf_test_protos/edition_file_options.pwpb.h"
 #include "pw_status/status.h"
 #include "pw_stream/memory_stream.h"
@@ -45,6 +46,48 @@ TEST(EditionsFileOptionsMessage, GeneratesCorrectTypes) {
   static_assert(
       std::is_same_v<decltype(EditionsFileOptionsTest::Message::count),
                      std::optional<int32_t>>);
+}
+
+TEST(Edition2026Message, GeneratesCorrectTypes) {
+  using CallbackType =
+      Callback<Edition2026Test::StreamEncoder, Edition2026Test::StreamDecoder>;
+  static_assert(std::is_same_v<decltype(Edition2026Test::Message::setting_type),
+                               std::optional<Edition2026Settings::Type>>);
+  static_assert(
+      std::is_same_v<decltype(Edition2026Test::Message::numeric_value),
+                     std::optional<double>>);
+  static_assert(
+      std::is_same_v<decltype(Edition2026Test::Message::implicit_uint),
+                     uint32_t>);
+  static_assert(std::is_same_v<decltype(Edition2026Test::Message::payload),
+                               CallbackType>);
+  static_assert(std::is_same_v<decltype(Edition2026Test::Message::raw_text),
+                               CallbackType>);
+}
+
+TEST(Edition2026Message, Write) {
+  const Edition2026Test::Message message{
+      .setting_type = Edition2026Settings::Type::VOLUME,
+      .numeric_value = std::nullopt,
+      .implicit_uint = 0,
+      .payload = {},
+      .raw_text = {},
+  };
+
+  // setting_type = 3 (field 1, varint); numeric_value and implicit_uint
+  // omitted.
+  constexpr uint8_t expected_proto[] = {0x08, 0x03};
+
+  std::byte encode_buffer[16];
+  stream::MemoryWriter writer(encode_buffer);
+  Edition2026Test::StreamEncoder encoder(writer, ByteSpan());
+
+  PW_TEST_ASSERT_OK(encoder.Write(message));
+
+  ConstByteSpan result = writer.WrittenData();
+  ASSERT_EQ(result.size(), sizeof(expected_proto));
+  EXPECT_EQ(std::memcmp(result.data(), expected_proto, sizeof(expected_proto)),
+            0);
 }
 
 TEST(EditionsMessage, Write) {

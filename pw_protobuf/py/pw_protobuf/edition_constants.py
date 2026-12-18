@@ -13,7 +13,13 @@
 # the License.
 """Temporary constant definitions."""
 
+from __future__ import annotations
+
 import enum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from google.protobuf.compiler import plugin_pb2
 
 # TODO: pwbug.dev/366316523 - These constants should all come from the generated
 # FileDescriptorProto, which requires upgrading our Protobuf libraries.
@@ -44,3 +50,16 @@ class Edition(enum.Enum):
     EDITION_PROTO3 = 999
     EDITION_2023 = 1000
     EDITION_2024 = 1001
+    EDITION_2026 = 1002
+
+
+def set_supported_features(
+    response: plugin_pb2.CodeGeneratorResponse,
+) -> None:
+    """Advertises proto3 optional and supported Protobuf editions."""
+    response.supported_features |= (
+        response.FEATURE_PROTO3_OPTIONAL | FEATURE_SUPPORTS_EDITIONS
+    )
+    if hasattr(response, 'minimum_edition'):
+        response.minimum_edition = Edition.EDITION_PROTO2.value
+        response.maximum_edition = Edition.EDITION_2026.value

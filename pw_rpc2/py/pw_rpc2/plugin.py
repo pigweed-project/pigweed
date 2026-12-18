@@ -20,6 +20,7 @@ from google.protobuf import descriptor_pb2
 from google.protobuf.compiler import plugin_pb2
 
 from pw_codegen import OutputFile
+from pw_protobuf import edition_constants
 
 ProcessProtoFile = Callable[
     [
@@ -41,11 +42,9 @@ def process_request(
     """
     response = plugin_pb2.CodeGeneratorResponse()
 
-    # No message code is generated, so proto3 optional fields are supported
-    # trivially.
-    response.supported_features = (
-        plugin_pb2.CodeGeneratorResponse.FEATURE_PROTO3_OPTIONAL
-    )
+    # No message code is generated, so proto3 optional fields and editions are
+    # supported trivially.
+    edition_constants.set_supported_features(response)
 
     files_to_generate = set(request.file_to_generate)
 

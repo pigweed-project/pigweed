@@ -108,6 +108,7 @@ pw_py_test(
     deps = [
         ":pw_rpc2_codegen",
         "//pw_build:python_protobuf_runtime",
+        "//pw_protobuf/py:plugin_library",
     ],
 )
 

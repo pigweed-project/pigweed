@@ -377,6 +377,7 @@ pw_proto_filegroup(
     name = "codegen_test_proto_and_options",
     srcs = [
         "pw_protobuf_test_protos/edition.proto",
+        "pw_protobuf_test_protos/edition_2026.proto",
         "pw_protobuf_test_protos/edition_file_options.proto",
         "pw_protobuf_test_protos/full_test.proto",
         "pw_protobuf_test_protos/imported.proto",
