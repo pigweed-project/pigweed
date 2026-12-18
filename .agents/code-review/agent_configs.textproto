@@ -72,7 +72,7 @@ configs: {
 configs: {
   id: "pigweed-bluetooth"
   display_name: "Pigweed Bluetooth"
-  description: "pw_bluetooth_* modules and Bluetooth Core Specification conventions."
+  description: "pw_bluetooth_* module conventions."
   tags: "code-review-agent"
   skills: "bluetooth"
   include_filters: {
