@@ -69,10 +69,10 @@ open them, and do not call web search or other services.
 Record your evaluation into `<prompt_id>.response.json` by running the
 `respond` command shown in the prompt's `## Output Format` section:
 
-- Pass `--pass` when all assigned rules pass; unflagged rules default to
-  `PASS`.
-- Pipe YAML via `--input -` when reporting findings (`findings:`; use
-  `suggestion: |` for multi-line fixes).
+- Pass `--pass` when all assigned rules pass (for non-risk prompts); unflagged
+  rules default to `PASS`.
+- Pipe YAML via `--input -` when evaluating `RISK.yaml` rubrics (`risk:`) or
+  reporting findings (`findings:`; use `suggestion: |` for multi-line fixes).
 
 Do not write `.response.json` files manually and do not draft duplicate
 rehearsal blocks in your thinking trace. Once the `respond` command exits 0, end

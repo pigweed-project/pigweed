@@ -61,6 +61,37 @@ class Category(str, Enum):
     STYLE = "style"
 
 
+class RiskLevel(str, Enum):
+    """Risk level for a change or rule."""
+
+    NOT_APPLICABLE = "na"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+    @property
+    def rank(self) -> int:
+        """Ordering key used when aggregating risk levels across rules."""
+        return {
+            RiskLevel.NOT_APPLICABLE: 0,
+            RiskLevel.LOW: 1,
+            RiskLevel.MEDIUM: 2,
+            RiskLevel.HIGH: 3,
+        }[self]
+
+
+class RiskClass(str, Enum):
+    """Engineering risk category for a rule."""
+
+    SEC = "sec"
+    DATA = "data"
+    EMB = "emb"
+    API = "api"
+    OPS = "ops"
+    REL = "rel"
+    GOV = "gov"
+
+
 # Matches kebab-case identifiers such as "pw-cpp-core" or "no-silent-failures".
 _SLUG_RE = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 SLUG_RE = re.compile(_SLUG_RE)
@@ -79,6 +110,7 @@ _STR_LIST_SCHEMA: dict[str, Any] = {
 _INHERITED_ATTR_PROPERTIES: dict[str, Any] = {
     "severity": {"type": "string", "enum": [s.value for s in Severity]},
     "category": {"type": "string", "enum": [c.value for c in Category]},
+    "risk_class": {"type": "string", "enum": [c.value for c in RiskClass]},
     "subtractive": {"type": "boolean"},
     "doc": {"type": "string", "pattern": r"^https?://"},
     "scope": _STR_LIST_SCHEMA,
@@ -95,6 +127,18 @@ _RULE_JSON_SCHEMA: dict[str, Any] = {
         "title": {"type": "string", "minLength": 5},
         "guidance": {"type": "string", "minLength": 20},
         "quote": {"type": "string", "minLength": 15},
+        "invariant": {"type": "string", "minLength": 15},
+        "rubric": {
+            "type": "object",
+            "required": ["na", "high"],
+            "additionalProperties": False,
+            "properties": {
+                "na": {"type": "string", "minLength": 15},
+                "low": {"type": "string", "minLength": 15},
+                "medium": {"type": "string", "minLength": 15},
+                "high": {"type": "string", "minLength": 15},
+            },
+        },
         "triggers": _STR_LIST_SCHEMA,
         "overrides": {
             "type": "array",
@@ -130,6 +174,22 @@ _SUITE_JSON_SCHEMA: dict[str, Any] = {
         "suite_id": {"type": "string", "pattern": _SLUG_RE},
         "title": {"type": "string", "minLength": 1},
         "overview": {"type": "string"},
+        "risk": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "min_risk": {
+                    "type": "string",
+                    "enum": [
+                        RiskLevel.LOW.value,
+                        RiskLevel.MEDIUM.value,
+                        RiskLevel.HIGH.value,
+                    ],
+                },
+                "hard_block_globs": _STR_LIST_SCHEMA,
+                "owners": _STR_LIST_SCHEMA,
+            },
+        },
         "sections": {
             "type": "array",
             "minItems": 1,
@@ -185,6 +245,53 @@ def compile_trigger_pattern(triggers: tuple[str, ...]) -> re.Pattern[str]:
         raise ValueError(f"Invalid trigger regex: {err}") from err
 
 
+@dataclass(frozen=True)
+class RiskPolicy:
+    """Suite-level risk policy (`risk:` block in `RISK.yaml`)."""
+
+    min_risk: RiskLevel = RiskLevel.LOW
+    hard_block_globs: tuple[str, ...] = ()
+    owners: tuple[str, ...] = ()
+    scope: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> RiskPolicy:
+        """Constructs a `RiskPolicy` from a raw YAML or JSON mapping."""
+        return cls(
+            min_risk=RiskLevel(data.get("min_risk", RiskLevel.LOW.value)),
+            hard_block_globs=tuple(data.get("hard_block_globs", ())),
+            owners=tuple(data.get("owners", ())),
+            scope=tuple(data.get("scope", ())),
+            exclude=tuple(data.get("exclude", ())),
+        )
+
+
+@dataclass(frozen=True)
+class RiskRubric:
+    """Rule-level risk grading criteria (`rubric:` block in `RISK.yaml`)."""
+
+    na: str
+    high: str
+    low: str = ""
+    medium: str = ""
+
+    @property
+    def is_binary(self) -> bool:
+        """True when only `na` and `high` are defined (non-NA -> HIGH)."""
+        return not self.low and not self.medium
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> RiskRubric:
+        """Constructs a `RiskRubric` from a raw YAML or JSON mapping."""
+        return cls(
+            na=data["na"].strip(),
+            high=data["high"].strip(),
+            low=data.get("low", "").strip(),
+            medium=data.get("medium", "").strip(),
+        )
+
+
 # Why: flat domain dataclass representing a resolved review rule with
 # inherited attributes.
 # pylint: disable=too-many-instance-attributes
@@ -208,11 +315,19 @@ class Rule:
     triggers: tuple[str, ...] = ()
     overrides: tuple[str, ...] = ()
     suite_scope: tuple[str, ...] = ()
+    risk_class: RiskClass | None = None
+    invariant: str = ""
+    rubric: RiskRubric | None = None
 
     @property
     def rule_id(self) -> str:
         """Returns the qualified `<suite_id>/<id>` rule identifier."""
         return f"{self.suite_id}/{self.id}" if self.suite_id else self.id
+
+    @property
+    def is_risk_rule(self) -> bool:
+        """Returns True if this rule carries a risk rubric or risk class."""
+        return self.rubric is not None or self.risk_class is not None
 
     def matches_path(self, rel_path: str) -> bool:
         """Returns True if rel_path is within suite_scope and matches scope."""
@@ -255,6 +370,17 @@ class Rule:
             overrides=_require_str_tuple(
                 data.get("overrides", ()), "overrides"
             ),
+            risk_class=(
+                RiskClass(data["risk_class"])
+                if data.get("risk_class") is not None
+                else None
+            ),
+            invariant=data.get("invariant", ""),
+            rubric=(
+                RiskRubric.from_dict(data["rubric"])
+                if data.get("rubric") is not None
+                else None
+            ),
         )
 
 
@@ -293,6 +419,7 @@ class Suite:
     scope: tuple[str, ...] = ()
     exclude: tuple[str, ...] = ()
     sections: tuple[Section, ...] = ()
+    risk: RiskPolicy | None = None
 
     @property
     def rules(self) -> tuple[Rule, ...]:
@@ -358,6 +485,7 @@ def _build_rule(
             "guidance": str(rule_raw["guidance"]).strip(),
             "doc": str(merged.get("doc", "")).strip(),
             "quote": str(rule_raw.get("quote", "")).strip(),
+            "invariant": str(rule_raw.get("invariant", "")).strip(),
             "scope": r_scope,
             "exclude": r_exclude,
             "suite_scope": suite_scope,
@@ -384,6 +512,21 @@ def load_suite_from_text(
         )
     suite_scope = _root_globs(raw["scope"], rel_dir)
     suite_exclude = _root_globs(raw.get("exclude", ()), rel_dir)
+    risk_raw = raw.get("risk")
+    risk_policy = (
+        RiskPolicy.from_dict(
+            {
+                **risk_raw,
+                "hard_block_globs": _root_globs(
+                    risk_raw.get("hard_block_globs", ()), rel_dir
+                ),
+                "scope": suite_scope,
+                "exclude": suite_exclude,
+            }
+        )
+        if risk_raw is not None
+        else None
+    )
 
     seen_rule_ids: set[str] = set()
     sections: list[Section] = []
@@ -429,6 +572,7 @@ def load_suite_from_text(
         scope=suite_scope,
         exclude=suite_exclude,
         sections=tuple(sections),
+        risk=risk_policy,
     )
 
 

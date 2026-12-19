@@ -1,0 +1,224 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: root-risk
+title: Pigweed Repository Baseline Risk & Threat Model
+scope:
+  - '**/*'
+risk:
+  min_risk: low
+  hard_block_globs:
+    - PIGWEED_MODULES
+    - WORKSPACE
+    - MODULE.bazel
+overview: |
+  Pigweed is an embedded systems platform used across bare-metal
+  microcontrollers, RTOS targets, and host developer tooling. Changes across
+  the repository are evaluated against seven orthogonal risk classes (`SEC`,
+  `DATA`, `EMB`, `API`, `OPS`, `REL`, `GOV`) to accelerate low-risk landings
+  while requiring domain-owner verification on high-risk surfaces.
+
+sections:
+  - title: Downstream Consumer & Public API Compatibility
+    risk_class: api
+    doc: https://pigweed.dev/code_reviews.html
+    overview: |
+      Downstream projects depend on Pigweed public C++/Rust headers (`public/`),
+      Protobuf wire schemas (`*.proto`), and public build targets (`BUILD.bazel`,
+      `BUILD.gn`, `CMakeLists.txt`). Uncoordinated signature or wire-format
+      breakage halts downstream rollers.
+    rules:
+      - id: public-api-and-wire-compatibility
+        title: Preserve source and wire compatibility across public headers and .proto schemas
+        scope:
+          - '**/public/**/*.h'
+          - '**/*.proto'
+        invariant: >
+          API-INV-1: Public C++ headers and Protobuf schemas must preserve
+          backward source and wire compatibility or provide an explicit
+          deprecation/migration path.
+        rubric:
+          na: >
+            Changes confined to internal implementation files (.cc, .py,
+            internal/ headers), unit tests, or documentation comments that do
+            not alter public types, signatures, or proto field numbers.
+          low: >
+            Adding Doxygen comments, non-breaking constexpr constants, or
+            small additive internal helper aliases inside public headers with
+            no change to class data members, object layout, or core method
+            logic.
+          medium: >
+            Adding new non-virtual methods or public classes/functions,
+            modifying inline method/template implementations or class data
+            member layouts in public headers while preserving caller source
+            compatibility, or adding optional proto fields with unused tags.
+          high: >
+            Removing or renaming public functions/classes/types, changing
+            function parameter or return types, modifying virtual method
+            tables, or reusing/renumbering protobuf field tags.
+        guidance: |
+          Inspect all modified declarations under `public/` and `.proto` files
+          to confirm existing downstream callers compile and wire peers decode
+          messages without behavioral regression.
+
+  - title: Embedded Memory, Stack & Interrupt Safety
+    risk_class: emb
+    doc: https://pigweed.dev/embedded_cpp_guide.html
+    overview: |
+      Pigweed target modules execute under strict RAM/ROM budgets and hardware
+      interrupt (`ISR`) constraints where unbounded stack allocations, heap
+      calls, or blocking locks inside interrupt context cause hard faults or
+      system deadlocks.
+    rules:
+      - id: embedded-isr-and-stack-bounds
+        title: Prevent blocking locks in ISR paths and unbounded stack/heap allocations in target code
+        scope:
+          - '**/*.c'
+          - '**/*.cc'
+          - '**/*.cpp'
+          - '**/*.h'
+        exclude:
+          - '**/*_test.cc'
+          - '**/*_unittest.cc'
+        invariant: >
+          EMB-INV-1: Target embedded code must never acquire thread-blocking
+          locks (Mutex) from interrupt context or perform unbounded
+          dynamic/stack allocations.
+        rubric:
+          na: >
+            Host-only tooling scripts, build files, documentation, unit tests,
+            or C++ diffs that do not touch synchronization primitives or memory
+            allocation.
+          low: >
+            Constexpr compile-time sizing adjustments or comment/assertion
+            updates with no change to runtime lock acquisition or allocation
+            behavior.
+          medium: >
+            Using bounded pw::Allocator interfaces, InterruptSpinLock, or
+            thread-safety lock annotations/handoffs in thread/ISR-safe helpers
+            with explicit error handling and unit tests.
+          high: >
+            Acquiring pw::sync::Mutex on an ISR-reachable path, holding an
+            InterruptSpinLock across external callbacks, or introducing raw
+            heap allocation (new/malloc) in target firmware modules.
+        triggers:
+          - '\bInterruptSpinLock\b'
+          - '\bMutex\b'
+          - '\bPW_LOCKS_EXCLUDED\b'
+          - '\bPW_EXCLUSIVE_LOCKS_REQUIRED\b'
+          - '\bPW_UNLOCK_FUNCTION\b'
+          - '\block_guard\b'
+          - '\bmalloc\b'
+          - '\bcalloc\b'
+          - '\brealloc\b'
+          - '\balloca\b'
+          - '\bnew\b'
+        guidance: |
+          Trace callers of modified lock or allocation sites to confirm
+          interrupt safety and bounded stack/heap footprints.
+
+  - title: Subprocess, Credential & Path Containment Threat Model
+    risk_class: sec
+    doc: https://pigweed.dev/style/python.html
+    overview: |
+      Host tools, CLI scripts, and RPC/file handlers process developer inputs,
+      Git revisions, and external payloads where shell interpolation, path
+      traversal, or credential leakage creates security vulnerabilities.
+    rules:
+      - id: subprocess-and-path-containment
+        title: Enforce argument-list subprocess execution without shell interpolation and validate untrusted paths
+        scope:
+          - '**/*.py'
+          - '**/*.go'
+          - '**/*.rs'
+          - '**/*.sh'
+        invariant: >
+          SEC-INV-1: Subprocesses must be invoked with explicit argument lists
+          (never shell=True or sh -c interpolation of untrusted strings) and
+          temporary/output files must use restricted permissions and path
+          containment.
+        rubric:
+          na: >
+            Changes that do not invoke subprocesses, construct shell commands,
+            handle credentials, or open user-supplied file paths.
+          low: >
+            Hardcoded constant argument lists in test fixtures or read-only
+            status queries with no external input interpolation.
+          medium: >
+            Subprocess invocations passing validated argument lists with
+            explicit --end-of-options guards, check=False/True handling, and
+            unit tests.
+          high: >
+            Using shell=True, os.system, sh -c with interpolated variables,
+            passing unvalidated git revisions/flags that allow option
+            injection, or writing sensitive tokens to world-readable temp
+            files.
+        triggers:
+          - '\bsubprocess\b'
+          - 'shell\s*=\s*True'
+          - 'os\.system'
+          - 'exec\.Command'
+          - '\bCommand::new\b'
+          - '\bCreateTemp\b'
+          - '\bmktemp\b'
+        guidance: |
+          Verify that git/tool flags cannot be injected via leading `-`
+          arguments (use `--end-of-options` or `--` separators) and
+          `shell=True` is never used.
+
+  - title: Review & CI Governance Integrity
+    risk_class: ops
+    doc: https://pigweed.dev/code_reviews.html
+    overview: |
+      Weakening repository review gates, `RISK.yaml` rubrics, `REVIEW.yaml`
+      invariants, or presubmit configurations can silently disable safety
+      checks across future CLs.
+    rules:
+      - id: governance-and-gate-integrity
+        title: Preserve review gate coverage and RISK.yaml / REVIEW.yaml safety floors
+        scope:
+          - 'RISK.yaml'
+          - '**/RISK.yaml'
+          - 'REVIEW.yaml'
+          - '**/REVIEW.yaml'
+          - '.agents/skills/review/**'
+          - '.agents/agents/suite_reviewer.md'
+          - '.agents/agents/finding_verifier.md'
+          - 'pw_review/suites/**'
+          - 'pw_review/agents/**'
+        invariant: >
+          OPS-INV-1: Changes to RISK.yaml, REVIEW.yaml, or review suites must
+          pass strict schema validation and must not silently weaken min_risk
+          floors, hard_block_globs, or security/data invariants without
+          explicit justification.
+        rubric:
+          na: >
+            Changes that do not modify RISK.yaml, REVIEW.yaml,
+            pw_review/suites/**, pw_review/agents/**, or
+            .agents/skills/review/**.
+          low: >
+            Fixing typos or clarifying guidance prose in RISK.yaml or
+            REVIEW.yaml without removing rules, lowering severity, or relaxing
+            globs.
+          medium: >
+            Adding new RISK.yaml or REVIEW.yaml rules, tightening triggers, or
+            adding new unit-tested risk rubrics.
+          high: >
+            Lowering min_risk floors, removing hard_block_globs, deleting
+            active RISK.yaml/REVIEW.yaml invariants, or disabling review gates.
+        guidance: |
+          Confirm that any modified `RISK.yaml`, `REVIEW.yaml`, or review suite
+          file passes `suite.load_suite_catalog()` validation and does
+          not weaken existing safety floors.

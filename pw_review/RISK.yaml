@@ -1,0 +1,117 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-review-risk
+title: pw_review Risk & Threat Model
+scope:
+  - 'py/pw_review/**/*.py'
+risk:
+  min_risk: low
+  owners:
+    - pw-reviewers@google.com
+overview: |
+  `pw_review` loads YAML review suites, per-directory `REVIEW.yaml` files,
+  and `RISK.yaml` risk policies into review prompts and generates calibrated
+  review reports and risk assessments.
+
+sections:
+  - title: Diff Path & YAML Schema Containment Security
+    risk_class: sec
+    doc: https://pigweed.dev/style/python.html
+    overview: |
+      `pw_review` parses unified diffs and subagent YAML/JSON responses from
+      external patches and model outputs where path traversal or unsafe YAML
+      tags could escape the repository root or execute arbitrary objects.
+    rules:
+      - id: path-and-schema-containment
+        title: Enforce safe repository-relative diff paths and strict JSON Schema validation
+        invariant: >
+          SEC-INV-1: All diff file paths must be validated via
+          is_safe_repo_path to reject absolute paths and '..' traversal
+          components, and all YAML inputs must be parsed via yaml.safe_load
+          and validated against Draft202012Validator schemas with
+          additionalProperties: False.
+        rubric:
+          na: >
+            Changes to Markdown rendering, comments, or unit tests that do not
+            touch diff path validation or YAML schema loading.
+          low: >
+            Adding unit tests for path validation or updating docstrings
+            around schema validators with no change to validation logic.
+          medium: >
+            Adding new schema-validated fields while preserving yaml.safe_load,
+            additionalProperties: False, and is_safe_repo_path guards with
+            unit tests.
+          high: >
+            Relaxing is_safe_repo_path checks, enabling additionalProperties on
+            suite/response/verifier schemas, or replacing yaml.safe_load.
+        triggers:
+          - '\bis_safe_repo_path\b'
+          - '\bparse_unified_diff\b'
+          - '\bsafe_load\b'
+          - '\bDraft202012Validator\b'
+          - '\badditionalProperties\b'
+          - '\b_?[A-Z_]*SCHEMA\b'
+        guidance: |
+          When the diff modifies path validation, YAML loading, or JSON
+          schemas, verify that `is_safe_repo_path` rejects absolute paths and
+          `..` segments, and `load_yaml_from_text` enforces `yaml.safe_load`
+          and strict JSON Schema validation (do not read untouched files if
+          these functions are not in the diff).
+
+  - title: Deterministic Checklist & Risk Escalation Integrity
+    risk_class: rel
+    doc: https://pigweed.dev/code_reviews.html
+    overview: |
+      If `suite.py`, `risk.py`, or `report.py` silently drops
+      failed checklist items or misgrades `FAIL` risk invariants as `low`,
+      broken or high-risk code could receive a `PASS` verdict or `LOW` risk.
+    rules:
+      - id: deterministic-checklist-and-risk-escalation
+        title: Escalate failed or missing RISK.yaml invariants to HIGH and never emit PASS on incomplete checklists
+        invariant: >
+          REL-INV-1: Any missing or failed RISK.yaml rule (or verified FIX_NOW
+          finding on a risk rule) must deterministically escalate that risk
+          class and overall_risk to HIGH, and any incomplete checklist must
+          return INCOMPLETE_CHECKLIST.
+        rubric:
+          na: >
+            Documentation-only edits or CLI help text changes that do not touch
+            schema validation, checklist auditing, or risk evaluation logic.
+          low: >
+            Adding new unit test cases in py/*_test.py or formatting report
+            tables without changing verdict or risk-level calculation logic.
+          medium: >
+            Extending schema metadata fields, contextual suite discovery, or
+            risk scorecard rendering while preserving monotonically safe risk
+            ratcheting and unit test coverage.
+          high: >
+            Modifying checklist completeness gates, changing core verdict or
+            risk-escalation rules in risk/report evaluation, or removing risk
+            invariant test coverage.
+        triggers:
+          - '\bevaluate_risk\b'
+          - '\bcompute_base_risk\b'
+          - '\baudit_checklist\b'
+          - '\b_compute_verdict\b'
+          - '\bINCOMPLETE_CHECKLIST\b'
+        guidance: |
+          When the diff modifies risk evaluation or verdict calculation, verify
+          that `evaluate_risk` takes the maximum of `base_risk` and all
+          evaluated class levels, escalates binary rubrics (`is_binary`) and
+          missing/failed risk rules to `HIGH`, and `_compute_verdict` never
+          returns `PASS` when checklist items are incomplete (do not read
+          untouched files or functions if their bodies are not modified in the
+          diff).

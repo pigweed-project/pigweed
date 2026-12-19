@@ -28,6 +28,7 @@ from pw_review import diff, validation
 from pw_review.errors import ReviewerError
 from pw_review.suite import (
     Category,
+    RiskLevel,
     Rule,
     Severity,
 )
@@ -75,6 +76,17 @@ _RESPOND_INPUT_SCHEMA: dict[str, Any] = {
     "minProperties": 1,
     "additionalProperties": False,
     "properties": {
+        "risk": validation.string_map_schema(
+            {
+                "type": "object",
+                "required": ["level"],
+                "additionalProperties": False,
+                "properties": {
+                    "level": validation.NON_EMPTY_STR,
+                    "evidence": {"type": "string"},
+                },
+            }
+        ),
         "findings": {
             "type": "array",
             "items": {
@@ -115,6 +127,10 @@ _RESPONSE_JSON_SCHEMA: dict[str, Any] = {
                     "status": {
                         "type": "string",
                         "enum": [s.value for s in RuleStatus],
+                    },
+                    "risk_level": {
+                        "type": "string",
+                        "enum": [lvl.value for lvl in RiskLevel],
                     },
                     "evidence": validation.NON_EMPTY_STR,
                     "findings": {
@@ -169,6 +185,7 @@ class RuleEvaluation:
     status: RuleStatus
     evidence: str
     findings: tuple[RawFinding, ...] = ()
+    risk_level: RiskLevel | None = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +218,15 @@ class Finding:
     disposition: Disposition = Disposition.FIX_NOW
     reason: str = ""
     scope: FindingScope = FindingScope.IN_DIFF
+
+
+@dataclass(frozen=True)
+class RiskEntry:
+    """Validated risk evaluation entry for a single rule."""
+
+    rule_id: str
+    level: RiskLevel
+    evidence: str
 
 
 def require_line_in_diff(
@@ -257,6 +283,26 @@ def resolve_rule_id(
         f"Unknown rule '{cleaned}' for prompt '{prompt_id}'.",
         code="unknown_rule",
         hint=f"use one of: {valid}",
+    )
+
+
+def _parse_risk_entry(
+    rule_id: str,
+    raw_level: str,
+    raw_evidence: str,
+) -> RiskEntry:
+    norm_level = raw_level.strip().lower().replace("n/a", "na")
+    level = validation.parse_enum(
+        RiskLevel,
+        norm_level,
+        message=f"Invalid risk level '{raw_level}' for rule '{rule_id}'.",
+        code="invalid_risk_level",
+        hint="use one of: na, low, medium, high",
+    )
+    return RiskEntry(
+        rule_id=rule_id,
+        level=level,
+        evidence=raw_evidence.strip() or "Evaluated in diff.",
     )
 
 
@@ -334,9 +380,20 @@ def parse_respond_input(
     rule_ids: Sequence[str],
     pruned_rule_ids: Sequence[str],
     files_by_path: Mapping[str, diff.FileDiff],
-) -> dict[str, list[RawFinding]]:
+) -> tuple[dict[str, RiskEntry], dict[str, list[RawFinding]]]:
     """Parses and validates a `respond --input` YAML/JSON payload."""
     raw = validation.load_yaml_text(text, _RESPOND_INPUT_VALIDATOR)
+    risk_by_rule = validation.parse_unique_keyed_map(
+        raw.get("risk") or {},
+        normalize_key=lambda raw_rule: resolve_rule_id(
+            raw_rule, rule_ids, pruned_rule_ids, prompt_id=prompt_id
+        ),
+        parse_value=lambda rule_id, raw_val: _parse_risk_entry(
+            rule_id, raw_val["level"], raw_val.get("evidence", "")
+        ),
+        duplicate_code="duplicate_risk",
+        duplicate_hint="include each risk rule ID at most once",
+    )
     findings_by_rule: dict[str, list[RawFinding]] = {}
     for item in raw.get("findings") or ():
         rid, raw_finding = _parse_finding_dict(
@@ -347,30 +404,55 @@ def parse_respond_input(
             files_by_path=files_by_path,
         )
         findings_by_rule.setdefault(rid, []).append(raw_finding)
-    return findings_by_rule
+    return risk_by_rule, findings_by_rule
 
 
 def build_rule_evaluations(
     rule_ids: Sequence[str],
+    rules_by_id: Mapping[str, Rule],
+    risk_by_rule: Mapping[str, RiskEntry],
     findings_by_rule: Mapping[str, Sequence[RawFinding]],
 ) -> dict[str, RuleEvaluation]:
     """Builds validated per-rule evaluations with implicit `PASS` defaults."""
-    ordered_ids = list(dict.fromkeys((*rule_ids, *findings_by_rule)))
+    ordered_ids = list(
+        dict.fromkeys((*rule_ids, *findings_by_rule, *risk_by_rule))
+    )
     evaluations: dict[str, RuleEvaluation] = {}
     for rid in ordered_ids:
+        rule_obj = rules_by_id.get(rid)
         rule_findings = tuple(findings_by_rule.get(rid, ()))
+        risk_entry = risk_by_rule.get(rid)
         if rule_findings:
             has_non_nit = any(f.severity != Severity.NIT for f in rule_findings)
             status = RuleStatus.FAIL if has_non_nit else RuleStatus.CONCERNS
-            evidence = rule_findings[0].issue
+            evidence = (
+                risk_entry.evidence if risk_entry else rule_findings[0].issue
+            )
         else:
             status = RuleStatus.PASS
-            evidence = "Verified in diff."
+            evidence = (
+                risk_entry.evidence if risk_entry else "Verified in diff."
+            )
+
+        risk_level = risk_entry.level if risk_entry else None
+        if rule_obj and rule_obj.is_risk_rule and risk_level is None:
+            raise ReviewerError(
+                f"Risk rule '{rid}' requires a `risk:` entry via --input -.",
+                code="missing_risk_evaluation",
+                hint="pass --input - with `risk:` (`level` and `evidence`)",
+            )
+        if rule_obj and not rule_obj.is_risk_rule and risk_entry is not None:
+            raise ReviewerError(
+                f"Non-risk rule '{rid}' does not accept a `risk:` entry.",
+                code="unexpected_risk_evaluation",
+                hint="only risk rules accept `risk:` entries",
+            )
 
         evaluations[rid] = RuleEvaluation(
             status=status,
             evidence=evidence,
             findings=rule_findings,
+            risk_level=risk_level,
         )
     return evaluations
 
@@ -417,6 +499,11 @@ def parse_response_from_text(text: str) -> dict[str, RuleEvaluation]:
             status=status,
             evidence=entry["evidence"].strip(),
             findings=parsed_findings,
+            risk_level=(
+                RiskLevel(entry["risk_level"])
+                if "risk_level" in entry
+                else None
+            ),
         )
     return evaluations
 
@@ -440,6 +527,8 @@ def _serialize_evaluation(evaluation: RuleEvaluation) -> dict[str, Any]:
         "status": evaluation.status.value,
         "evidence": evaluation.evidence,
     }
+    if evaluation.risk_level is not None:
+        out["risk_level"] = evaluation.risk_level.value
     if evaluation.findings:
         out["findings"] = [
             _serialize_raw_finding(f) for f in evaluation.findings

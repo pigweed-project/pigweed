@@ -1,0 +1,131 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-kvs-risk
+title: pw_kvs Risk & Threat Model
+scope:
+  - '**/*.cc'
+  - '**/*.h'
+exclude:
+  - '**/*_test.cc'
+risk:
+  min_risk: low
+  hard_block_globs:
+    - public/pw_kvs/format.h
+    - entry.cc
+  owners:
+    - pw-storage-reviewers@
+overview: |
+  `pw_kvs` manages persistent key-value entries across raw NOR/NAND flash
+  sectors on embedded devices.
+  - **Critical Assets**: Device calibration data, factory provisioning keys,
+    crash telemetry.
+  - **Hazard Environment**: Bare-metal/RTOS targets (`<= 512B` stack budget)
+    subject to asynchronous brownout/power loss mid-write and corrupted flash
+    bytes on boot.
+
+sections:
+  - title: Data Integrity & Power-Loss Atomicity
+    risk_class: data
+    doc: https://pigweed.dev/pw_kvs/
+    overview: |
+      Flash erase and write operations are non-atomic across brownouts. Any
+      violation of write-before-invalidate ordering or on-disk header layout
+      can brick field devices across OTA updates or power cycles.
+    rules:
+      - id: power-loss-write-atomicity
+        title: Preserve write-before-invalidate flash ordering and on-disk EntryHeader compatibility
+        invariant: >
+          DATA-INV-1: New key entries and checksums must be completely written
+          and verified on flash before any previous entry or sector is marked
+          stale or erased, and EntryHeader binary layout must remain
+          backward-compatible.
+        rubric:
+          na: >
+            Documentation changes, comments, build target metadata, or
+            read-only inspection helpers that do not touch flash write, erase,
+            garbage collection, or header serialization paths.
+          low: >
+            Adding new unit or fuzz tests for flash persistence, or updating
+            log/diagnostic messages inside pw_kvs without altering control flow
+            or flash I/O calls.
+          medium: >
+            Internal refactoring or error-propagation fixes in .cc files that
+            preserve exact FlashPartition::Write before Erase ordering, keep
+            EntryHeader layout unchanged, and include unit test coverage.
+          high: >
+            Modifying GarbageCollect state transitions, altering
+            FlashPartition::Write/Erase sequencing, changing EntryHeader struct
+            fields/endianness/alignment/CRC math, or deleting
+            brownout/corruption test cases.
+        triggers:
+          - '\bKeyValueStore\b'
+          - '\bGarbageCollect\b'
+          - '\bFlashPartition\b'
+          - '\bErase\b'
+          - '\bWrite\b'
+          - '\bEntryHeader\b'
+          - '\bEntry\b'
+          - '\bcrc\b'
+          - '\bchecksum\b'
+          - '\balignment\b'
+        guidance: |
+          Verify that if power is lost immediately after any
+          `FlashPartition::Write` or `FlashPartition::Erase` call in the diff,
+          `KeyValueStore::Init()` will still recover either the old valid value
+          or the new valid value.
+
+  - title: Untrusted Flash Media Security Threat Model
+    risk_class: sec
+    doc: https://pigweed.dev/pw_kvs/
+    overview: |
+      An attacker with physical/debug flash access or a corrupted flash sector
+      can supply arbitrary bytes during `KeyValueStore::Init()` and
+      `Entry::Read()`.
+    rules:
+      - id: untrusted-flash-bounds
+        title: Validate all flash-sourced lengths, offsets, and sector indices before buffer indexing
+        invariant: >
+          SEC-INV-1: All key lengths, value sizes, and sector offsets read from
+          raw flash media are untrusted and MUST be bounds-checked against
+          partition geometry before pointer arithmetic, span construction, or
+          RAM copies.
+        rubric:
+          na: >
+            Changes that do not parse, slice, index, or copy metadata/payloads
+            read from FlashPartition.
+          low: >
+            Adding bounds assertions, fuzzers, or negative unit tests for
+            corrupted flash headers without relaxing existing checks.
+          medium: >
+            Touching Entry::Read or sector descriptor helpers where all
+            length/offset calculations remain guarded by explicit
+            partition/sector bounds checks and unit tests.
+          high: >
+            Modifying key_length/value_size arithmetic, introducing unchecked
+            memcpy/span slicing from flash headers, or altering sector table
+            indexing bounds.
+        triggers:
+          - '\bkey_length\b'
+          - '\bvalue_size\b'
+          - '\bsector_size\b'
+          - '\bsector_index\b'
+          - '\bRead\b'
+          - '\bmemcpy\b'
+          - 'pw::span'
+          - 'Entry::'
+        guidance: |
+          Check for integer overflow when computing
+          `sizeof(EntryHeader) + key_length + value_size`.

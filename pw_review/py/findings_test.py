@@ -51,6 +51,7 @@ class FindingsTest(unittest.TestCase):
                 },
                 "pw-cpp-core/error-handling-status-and-assert": {
                     "status": "PASS",
+                    "risk_level": "medium",
                     "evidence": "Returns pw::OkStatus().",
                 },
             }
@@ -60,6 +61,7 @@ class FindingsTest(unittest.TestCase):
         self.assertEqual(len(evals), 2)
         alloc_eval = evals["pw-cpp-core/no-dynamic-allocation"]
         self.assertEqual(alloc_eval.status, findings.RuleStatus.FAIL)
+        self.assertIsNone(alloc_eval.risk_level)
         self.assertEqual(len(alloc_eval.findings), 2)
         self.assertEqual(
             alloc_eval.findings[0].severity, suite.Severity.BLOCKING
@@ -69,6 +71,10 @@ class FindingsTest(unittest.TestCase):
         )
         self.assertEqual(
             alloc_eval.findings[1].scope, findings.FindingScope.OUT_OF_DIFF
+        )
+        self.assertEqual(
+            evals["pw-cpp-core/error-handling-status-and-assert"].risk_level,
+            suite.RiskLevel.MEDIUM,
         )
 
         serialized = findings.serialize_response_text(evals)
@@ -479,6 +485,47 @@ class FindingsTest(unittest.TestCase):
             )
         self.assertEqual(ctx.exception.code, "unknown_rule")
 
+        na_risks, _ = findings.parse_respond_input(
+            "risk:\n  r1:\n    level: n/a\n",
+            prompt_id="s",
+            rule_ids=rule_ids,
+            pruned_rule_ids=pruned_ids,
+            files_by_path={},
+        )
+        self.assertEqual(na_risks["s/r1"].level, suite.RiskLevel.NOT_APPLICABLE)
+        self.assertEqual(na_risks["s/r1"].evidence, "Evaluated in diff.")
+
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            findings.parse_respond_input(
+                "risk:\n  r1:\n    level: 'low:typo'\n    evidence: ev\n",
+                prompt_id="s",
+                rule_ids=rule_ids,
+                pruned_rule_ids=pruned_ids,
+                files_by_path={},
+            )
+        self.assertEqual(ctx.exception.code, "invalid_risk_level")
+
+        # Non-string YAML keys under `risk:` are rejected by schema.
+        with self.assertRaisesRegex(ValueError, "Schema validation failed"):
+            findings.parse_respond_input(
+                "risk:\n  1:\n    level: low\n",
+                prompt_id="s",
+                rule_ids=rule_ids,
+                pruned_rule_ids=pruned_ids,
+                files_by_path={},
+            )
+
+        # Duplicate normalized risk rule IDs (short + qualified) are rejected.
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            findings.parse_respond_input(
+                "risk:\n  r1:\n    level: high\n  s/r1:\n    level: low\n",
+                prompt_id="s",
+                rule_ids=rule_ids,
+                pruned_rule_ids=pruned_ids,
+                files_by_path={},
+            )
+        self.assertEqual(ctx.exception.code, "duplicate_risk")
+
         del_diff = diff.FileDiff(
             path="a.cc",
             added_lines=(),
@@ -511,7 +558,7 @@ class FindingsTest(unittest.TestCase):
             "COMMIT_EDITMSG",
         ):
             with self.subTest(prefixed=prefixed):
-                by_rule = findings.parse_respond_input(
+                _, by_rule = findings.parse_respond_input(
                     f"findings:\n  - rule: r1\n    file: {prefixed}\n"
                     "    line: 2\n    severity: nit\n    issue: Issue\n",
                     prompt_id="s",
@@ -564,10 +611,50 @@ class FindingsTest(unittest.TestCase):
                 files_by_path=files_map,
             )
 
-        # `build_rule_evaluations` edge cases: nit-only CONCERNS & pruned rule.
+        # `build_rule_evaluations` edge cases: nit-only CONCERNS, pruned rule,
+        # and risk rules always requiring an explicit `risk:` entry (even when
+        # reporting findings).
         r_nit = suite.Rule("nit-rule", "s")
+        r_risk_cls = suite.Rule("risk-cls", "s", risk_class=suite.RiskClass.API)
+        r_rubric = suite.Rule(
+            "rubric-rule",
+            "s",
+            rubric=suite.RiskRubric("na", "low", "med", "high"),
+        )
+        rules_map = {r.rule_id: r for r in (r_nit, r_risk_cls, r_rubric)}
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            findings.build_rule_evaluations(
+                (r_risk_cls.rule_id,), rules_map, {}, {}
+            )
+        self.assertEqual(ctx.exception.code, "missing_risk_evaluation")
+
+        rubric_finding = (
+            findings.RawFinding(
+                file="pw/x.cc",
+                line=2,
+                severity=suite.Severity.BLOCKING,
+                issue="Risky",
+            ),
+        )
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            findings.build_rule_evaluations(
+                (r_rubric.rule_id,),
+                rules_map,
+                {},
+                {r_rubric.rule_id: rubric_finding},
+            )
+        self.assertEqual(ctx.exception.code, "missing_risk_evaluation")
+
         evals = findings.build_rule_evaluations(
-            (r_nit.rule_id,),
+            (r_nit.rule_id, r_rubric.rule_id),
+            rules_map,
+            {
+                r_rubric.rule_id: findings.RiskEntry(
+                    rule_id=r_rubric.rule_id,
+                    level=suite.RiskLevel.LOW,
+                    evidence="Low-risk code path.",
+                )
+            },
             {
                 r_nit.rule_id: (
                     findings.RawFinding(
@@ -585,6 +672,7 @@ class FindingsTest(unittest.TestCase):
                         issue="Pruned rule finding.",
                     ),
                 ),
+                r_rubric.rule_id: rubric_finding,
             },
         )
         self.assertEqual(
@@ -592,6 +680,29 @@ class FindingsTest(unittest.TestCase):
         )
         self.assertEqual(evals["s/pruned"].status, findings.RuleStatus.FAIL)
         self.assertEqual(len(evals["s/pruned"].findings), 1)
+        self.assertEqual(
+            evals[r_rubric.rule_id].risk_level, suite.RiskLevel.LOW
+        )
+
+        # Submitting a `risk:` entry on a non-risk rule fails closed.
+        with self.assertRaises(errors.ReviewerError) as ctx:
+            findings.build_rule_evaluations(
+                (r_nit.rule_id,),
+                {r_nit.rule_id: r_nit},
+                {
+                    r_nit.rule_id: findings.RiskEntry(
+                        rule_id=r_nit.rule_id,
+                        level=suite.RiskLevel.LOW,
+                        evidence="Unexpected.",
+                    )
+                },
+                {},
+            )
+        self.assertEqual(ctx.exception.code, "unexpected_risk_evaluation")
+
+        # Empty string risk_class must fail rather than silently default None.
+        with self.assertRaises(ValueError):
+            suite.Rule.from_dict({"id": "bad-risk", "risk_class": ""})
 
         # Invalid evaluations must fail validation before serialization returns.
         with self.assertRaisesRegex(ValueError, "no findings"):

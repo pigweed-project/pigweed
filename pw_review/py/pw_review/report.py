@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-from pw_review import plan, verifier
+from pw_review import plan, risk, suite, verifier
 from pw_review.findings import (
     ChecklistItem,
     ChecklistState,
@@ -62,6 +62,7 @@ class ReviewReport:
     checklist_items: tuple[ChecklistItem, ...] = ()
     findings: tuple[Finding, ...] = ()
     pending_verifier_prompt: Path | None = None
+    risk_assessment: risk.RiskAssessment | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,42 @@ def _format_finding_block(finding: Finding) -> list[str]:
     return lines
 
 
+def render_risk_scorecard(assessment: risk.RiskAssessment) -> list[str]:
+    """Renders the Markdown Risk Scorecard section for `report.md`."""
+    lines = [
+        "## Risk Scorecard",
+        "",
+        f"> {plan.DATA_BOUNDARY_NOTICE}",
+        "",
+        f"- **Overall Risk:** `{assessment.overall_risk.value.upper()}`",
+        f"- **Base Risk:** `{assessment.base_risk.value.upper()}`",
+    ]
+    if assessment.owners:
+        owners_str = ", ".join(f"`{o}`" for o in assessment.owners)
+        lines.append(f"- **Owners:** {owners_str}")
+    if assessment.reasons:
+        lines.append("- **Risk Reasons:**")
+        for reason in assessment.reasons:
+            lines.append(f"  - {reason}")
+    lines.append("")
+    if assessment.rule_risks:
+        lines.extend(
+            [
+                "| Rule ID | Risk Class | Grade | Evidence |",
+                "| :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for rule_risk in assessment.rule_risks:
+            lines.append(
+                f"| `{plan.escape_markdown_table_cell(rule_risk.rule_id)}` | "
+                f"`{rule_risk.risk_class.value.upper()}` | "
+                f"`{rule_risk.level.value.upper()}` | "
+                f"{plan.escape_markdown_table_cell(rule_risk.evidence)} |"
+            )
+        lines.append("")
+    return lines
+
+
 def render_report_markdown(
     review_report: ReviewReport, *, show_all: bool = False
 ) -> str:
@@ -160,6 +197,14 @@ def render_report_markdown(
         "# Code Review Report",
         "",
         f"- **Verdict:** `{review_report.verdict.value}`",
+        *(
+            [
+                "- **Overall Risk:** "
+                f"`{review_report.risk_assessment.overall_risk.value.upper()}`"
+            ]
+            if review_report.risk_assessment is not None
+            else []
+        ),
         f"- **Actionable Findings (`FIX_NOW`):** {len(buckets.fix_now)}",
         "- **Needs Human Decision (`HUMAN_DECISION`):** "
         f"{len(buckets.human_decision)}",
@@ -169,6 +214,8 @@ def render_report_markdown(
         f"{len(review_report.checklist_items)} complete",
         "",
     ]
+    if review_report.risk_assessment is not None:
+        lines.extend(render_risk_scorecard(review_report.risk_assessment))
     for heading, group in (
         ("## Actionable Findings (`FIX_NOW`)", buckets.fix_now),
         ("## Needs Human Decision (`HUMAN_DECISION`)", buckets.human_decision),
@@ -248,6 +295,19 @@ def render_report_markdown(
     return "\n".join(lines)
 
 
+def _risk_rules_for_prompt(
+    prompt: plan.ReviewPrompt,
+    rules_by_id: Mapping[str, suite.Rule],
+    prompt_responses: Mapping[str, RuleEvaluation],
+) -> list[suite.Rule]:
+    # Include pruned risk rules only when the reviewer explicitly reported them:
+    # omitting them would ignore FAILs on pruned rules, while adding all
+    # pruned_rule_ids would fail-closed omitted rules to HIGH as missing.
+    extra_ids = (rid for rid in prompt_responses if rid in rules_by_id)
+    all_ids = dict.fromkeys((*prompt.rule_ids, *extra_ids))
+    return [rules_by_id[rid] for rid in all_ids]
+
+
 def create_review_report(
     review_plan: plan.ReviewPlan,
     responses_by_prompt: Mapping[str, Mapping[str, RuleEvaluation]],
@@ -267,8 +327,24 @@ def create_review_report(
         triaged = verifier.apply_verifier_verdicts(triaged, verifier_verdicts)
     budgeted = apply_nit_budget(triaged)
     verdict = _compute_verdict(checklist_items, budgeted)
+    risk_rules_by_prompt = {
+        prompt.prompt_id: _risk_rules_for_prompt(
+            prompt,
+            review_plan.rules_by_id,
+            responses_by_prompt.get(prompt.prompt_id, {}),
+        )
+        for prompt in review_plan.prompts
+    }
+    risk_assessment = risk.evaluate_risk(
+        review_plan.risk_policies,
+        review_plan.files_by_path,
+        risk_rules_by_prompt,
+        responses_by_prompt,
+        budgeted,
+    )
     return ReviewReport(
         verdict=verdict,
         checklist_items=tuple(checklist_items),
         findings=tuple(budgeted),
+        risk_assessment=risk_assessment,
     )

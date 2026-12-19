@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import operator
+from pathlib import Path
 import unittest
 
 from pw_review import suite
@@ -43,6 +44,28 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(len(suite_ids), 15)
         self.assertIn("pw-ai-artifacts", suite_ids)
         self.assertIn("pw-cpp-core", suite_ids)
+
+    def test_load_checked_in_risk_yaml_files(self) -> None:
+        """Validates checked-in root and module `RISK.yaml` files."""
+        risk_paths = [
+            Path("RISK.yaml"),
+            Path("pw_kvs/RISK.yaml"),
+            Path("pw_review/RISK.yaml"),
+        ]
+        catalog = suite.load_suite_catalog(risk_paths, repo_root=Path("."))
+        self.assertEqual(
+            [s.suite_id for s in catalog],
+            ["root-risk", "pw-kvs-risk", "pw-review-risk"],
+        )
+        reviewer_risk = catalog[2]
+        schema_rule = reviewer_risk.rules[0]
+        self.assertTrue(
+            schema_rule.matches_path("pw_review/py/pw_review/cli/commands.py")
+        )
+        self.assertFalse(schema_rule.matches_path("pw_review/docs.rst"))
+        self.assertTrue(
+            schema_rule.matches_changed_text("_RESPOND_INPUT_SCHEMA = {}")
+        )
 
 
 if __name__ == "__main__":

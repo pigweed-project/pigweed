@@ -93,11 +93,23 @@ pw_py_library(
 )
 
 pw_py_library(
+    name = "risk",
+    srcs = ["pw_review/risk.py"],
+    deps = [
+        ":_pkg",
+        ":diff",
+        ":findings",
+        ":suite",
+    ],
+)
+
+pw_py_library(
     name = "report",
     srcs = ["pw_review/report.py"],
     deps = [
         ":findings",
         ":plan",
+        ":risk",
         ":suite",
         ":verifier",
     ],
@@ -131,6 +143,7 @@ pw_py_library(
         ":findings",
         ":plan",
         ":report",
+        ":risk",
         ":run",
         ":suite",
         ":verifier",
@@ -148,6 +161,7 @@ pw_py_library(
         ":findings",
         ":plan",
         ":report",
+        ":risk",
         ":run",
         ":suite",
         ":validation",
@@ -165,7 +179,12 @@ pw_py_binary(
 pw_py_test(
     name = "catalog_test",
     srcs = ["catalog_test.py"],
-    data = ["//pw_review:suites"],
+    data = [
+        "//:RISK.yaml",
+        "//pw_kvs:RISK.yaml",
+        "//pw_review:RISK.yaml",
+        "//pw_review:suites",
+    ],
     deps = [":suite"],
 )
 
@@ -202,6 +221,12 @@ pw_py_test(
 pw_py_test(
     name = "report_test",
     srcs = ["report_test.py"],
+    deps = [":pw_review"],
+)
+
+pw_py_test(
+    name = "risk_test",
+    srcs = ["risk_test.py"],
     deps = [":pw_review"],
 )
 

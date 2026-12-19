@@ -236,6 +236,7 @@ def cmd_respond(args: argparse.Namespace) -> RespondResult:
     manifest.require_planned()
     prompt = manifest.require_prompt(args.prompt_id)
 
+    risk_by_rule: dict[str, findings.RiskEntry] = {}
     findings_by_rule: dict[str, list[findings.RawFinding]] = {}
     if args.input is not None:
         if args.pass_all:
@@ -244,7 +245,7 @@ def cmd_respond(args: argparse.Namespace) -> RespondResult:
                 code="conflicting_flags",
                 hint="pass either --input <path|-> or --pass",
             )
-        findings_by_rule = _read_structured_input(
+        risk_by_rule, findings_by_rule = _read_structured_input(
             args.input,
             functools.partial(
                 findings.parse_respond_input,
@@ -263,6 +264,8 @@ def cmd_respond(args: argparse.Namespace) -> RespondResult:
 
     evaluations = findings.build_rule_evaluations(
         prompt.rule_ids,
+        manifest.plan.rules_by_id,
+        risk_by_rule,
         findings_by_rule,
     )
     run_dir.record_response(prompt.prompt_id, evaluations)

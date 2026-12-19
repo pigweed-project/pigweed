@@ -125,6 +125,11 @@ def _format_candidate_finding(finding: Finding, rule: Rule | None) -> list[str]:
             if rule is not None and rule.section_overview
             else []
         ),
+        *(
+            [f"- **Rule Invariant:** {rule.invariant}"]
+            if rule is not None and rule.invariant
+            else []
+        ),
         f"- **Rule Guidance:** {guidance}",
         *_fenced_field("Reported Issue", finding.issue),
         *_fenced_field("Proposed Fix", finding.suggestion),

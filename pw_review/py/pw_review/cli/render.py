@@ -23,7 +23,7 @@ from pathlib import Path
 import shlex
 from typing import NoReturn
 
-from pw_review import plan, report, verifier
+from pw_review import plan, report, risk, suite, verifier
 from pw_review.cli import commands
 from pw_review.findings import (
     ChecklistItem,
@@ -92,6 +92,9 @@ def _render_plan_agent(result: commands.PlanResult, *, show_all: bool) -> str:
         path for path in review_plan.files_by_path if path not in covered
     ]
     uncovered_str = ", ".join(uncovered) if uncovered else "none"
+    base_risk = risk.compute_base_risk(
+        review_plan.risk_policies, review_plan.files_by_path.values()
+    )
     report_cmd = _report_cmd(run_dir.root)
     next_str = (
         f"dispatch suite-reviewer on each prompt path below, then run: "
@@ -108,6 +111,7 @@ def _render_plan_agent(result: commands.PlanResult, *, show_all: bool) -> str:
         f"files: {len(review_plan.files_by_path)}",
         f"prompts: {len(review_plan.prompts)}",
         f"uncovered_files: {uncovered_str}",
+        f"base_risk: {base_risk.level.value}",
         *_agent_trailer(result.warnings, next_str),
         "",
         f"## prompts ({len(review_plan.prompts)})",
@@ -132,6 +136,9 @@ def _render_plan_human(result: commands.PlanResult, *, show_all: bool) -> str:
     review_plan = result.plan
     run_dir = result.run_dir
     file_count = len(review_plan.files_by_path)
+    base_risk = risk.compute_base_risk(
+        review_plan.risk_policies, review_plan.files_by_path.values()
+    )
     covered = set(
         itertools.chain.from_iterable(p.file_paths for p in review_plan.prompts)
     )
@@ -140,7 +147,8 @@ def _render_plan_human(result: commands.PlanResult, *, show_all: bool) -> str:
     ]
     lines = [
         f"Planned {len(review_plan.prompts)} review prompt(s) in "
-        f"{run_dir.root} ({file_count} files):"
+        f"{run_dir.root} ({file_count} files, "
+        f"base risk: {base_risk.level.value.upper()}):"
     ]
     for prompt in review_plan.prompts:
         prompt_path = run_dir.prompt_path(prompt.prompt_id)
@@ -337,6 +345,33 @@ def _agent_report_next_step(
     return "none"
 
 
+def _render_agent_risk_scorecard(
+    assessment: risk.RiskAssessment, fix_now_count: int
+) -> list[str]:
+    high_rules = sum(
+        1 for r in assessment.rule_risks if r.level == suite.RiskLevel.HIGH
+    )
+    lines = [
+        "",
+        f"## risk scorecard ({_DATA_BOUNDARY})",
+        f"- overall: {assessment.overall_risk.value.upper()} "
+        f"(base: {assessment.base_risk.value.upper()}, "
+        f"reasons: {len(assessment.reasons)}, "
+        f"high_risk_rules: {high_rules}, fix_now: {fix_now_count})",
+    ]
+    if assessment.owners:
+        lines.append(f"- owners: {', '.join(assessment.owners)}")
+    for reason in assessment.reasons:
+        lines.append(f"- reason: {reason}")
+    for rule_risk in assessment.rule_risks:
+        lines.append(
+            f"- rule: `{rule_risk.rule_id}` "
+            f"({rule_risk.risk_class.value.upper()}, "
+            f"{rule_risk.level.value}) — {rule_risk.evidence}"
+        )
+    return lines
+
+
 def _render_report_agent(
     result: commands.ReportResult, *, show_all: bool
 ) -> str:
@@ -369,6 +404,11 @@ def _render_report_agent(
     next_str = _agent_report_next_step(
         review_report, incomplete_items, verifier_prompt_str, report_cmd
     )
+    overall_risk_str = (
+        review_report.risk_assessment.overall_risk.value
+        if review_report.risk_assessment is not None
+        else "none"
+    )
     if is_pending:
         report_json_val = "skipped (pending verification)"
         report_md_val = "skipped (pending verification)"
@@ -383,6 +423,7 @@ def _render_report_agent(
         "command: report",
         f"out_dir: {run_dir.root}",
         f"verdict: {review_report.verdict.value}",
+        f"overall_risk: {overall_risk_str}",
         f"fix_now: {len(buckets.fix_now)}",
         f"human_decision: {len(buckets.human_decision)}",
         f"nit: {len(buckets.nits)}",
@@ -395,6 +436,13 @@ def _render_report_agent(
     ]
     if is_pending:
         return "\n".join(lines)
+
+    if review_report.risk_assessment is not None:
+        lines.extend(
+            _render_agent_risk_scorecard(
+                review_report.risk_assessment, len(buckets.fix_now)
+            )
+        )
 
     for label, group in (
         ("fix_now", buckets.fix_now),

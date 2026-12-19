@@ -594,7 +594,7 @@ class PlanTest(unittest.TestCase):
             ],
         )
 
-        # Escaping local REVIEW.yaml symlink fails closed.
+        # Escaping local REVIEW.yaml / RISK.yaml symlinks fail closed.
         outside_tmp = tempfile.TemporaryDirectory()
         self.addCleanup(outside_tmp.cleanup)
         outside = Path(outside_tmp.name) / "evil.yaml"
@@ -604,6 +604,81 @@ class PlanTest(unittest.TestCase):
         (esc_repo / "pw_kvs/REVIEW.yaml").symlink_to(outside)
         with self.assertRaisesRegex(ValueError, "escapes repository root"):
             plan.discover_suite_paths(esc_repo, file_diffs)
+        (esc_repo / "pw_kvs/REVIEW.yaml").unlink()
+        (esc_repo / "pw_kvs/RISK.yaml").symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "escapes repository root"):
+            plan.discover_suite_paths(esc_repo, file_diffs)
+
+    def test_discover_suite_paths_includes_risk_yaml(self) -> None:
+        """Verifies root and module `RISK.yaml` discovery and plan policies."""
+
+        def write_risk_suite(path: Path, suite_id: str, min_risk: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                textwrap.dedent(
+                    f"""\
+                    schema_version: 1
+                    suite_id: {suite_id}
+                    title: {suite_id} Risk
+                    scope: ['**/*.cc']
+                    risk:
+                      min_risk: {min_risk}
+                      owners: ['{suite_id}-owners@']
+                    sections:
+                      - title: Risk Checks
+                        risk_class: data
+                        rules:
+                          - id: invariant-check
+                            title: Preserve risk invariant for {suite_id}
+                            guidance: Confirm invariant holds in matched files.
+                    """
+                ),
+                encoding="utf-8",
+            )
+
+        root_risk = self.tmp_dir / "RISK.yaml"
+        kvs_risk = self.tmp_dir / "pw_kvs/RISK.yaml"
+        del_risk = self.tmp_dir / "pw_del/RISK.yaml"
+        write_risk_suite(root_risk, "root-risk", "low")
+        write_risk_suite(kvs_risk, "pw-kvs-risk", "medium")
+        write_risk_suite(del_risk, "pw-del-risk", "high")
+
+        combined_diff = _CPP_SAMPLE_DIFF + textwrap.dedent(
+            """\
+            diff --git a/pw_del/gone.cc b/pw_del/gone.cc
+            deleted file mode 100644
+            --- a/pw_del/gone.cc
+            +++ /dev/null
+            @@ -1,1 +0,0 @@
+            -int gone = 1;
+            """
+        )
+        file_diffs = diff.parse_unified_diff(combined_diff)
+        discovered = plan.discover_suite_paths(self.tmp_dir, file_diffs)
+        self.assertEqual(
+            discovered,
+            [
+                root_risk.resolve(),
+                del_risk.resolve(),
+                kvs_risk.resolve(),
+            ],
+        )
+
+        suites = suite.load_suite_catalog(discovered, repo_root=self.tmp_dir)
+        review_plan = plan.create_review_plan(
+            suites=suites,
+            diff_text=combined_diff,
+            repo_root=self.tmp_dir,
+            patch_path=self.tmp_dir / "target.patch",
+        )
+        self.assertEqual(
+            sorted(review_plan.risk_policies),
+            ["pw-del-risk", "pw-kvs-risk", "root-risk"],
+        )
+        self.assertEqual(
+            review_plan.risk_policies["pw-kvs-risk"].min_risk,
+            suite.RiskLevel.MEDIUM,
+        )
 
 
 if __name__ == "__main__":

@@ -732,6 +732,19 @@ class CliTest(unittest.TestCase):
             guidance="Return pw::Status.",
             doc="https://pigweed.dev/style/",
         )
+        r_risk = suite.Rule(
+            id="api-risk",
+            suite_id="test-suite",
+            section_title="Risk",
+            title="Public API blast radius",
+            guidance="Evaluate public API risk.",
+            rubric=suite.RiskRubric(
+                na="No API changes.",
+                low="Additive internal helper.",
+                medium="New public method.",
+                high="Breaking public header change.",
+            ),
+        )
         file_diffs = diff.parse_unified_diff(
             "diff --git a/pw_kvs/flash_memory.cc b/pw_kvs/flash_memory.cc\n"
             "--- a/pw_kvs/flash_memory.cc\n"
@@ -758,10 +771,11 @@ class CliTest(unittest.TestCase):
                     rule_ids=(
                         r_alloc.rule_id,
                         r_status.rule_id,
+                        r_risk.rule_id,
                     ),
                 ),
             ),
-            rules_by_id={r.rule_id: r for r in (r_alloc, r_status)},
+            rules_by_id={r.rule_id: r for r in (r_alloc, r_status, r_risk)},
             files_by_path={f.path: f for f in file_diffs},
         )
         run_dir, _ = run.RunDir.create(out_dir, review_plan)
@@ -800,6 +814,8 @@ class CliTest(unittest.TestCase):
             f"respond --out-dir {ver_dir} --prompt-id pw-cpp-core --input -",
             stdin_text=textwrap.dedent(
                 """\
+                risk:
+                  api-risk: {level: low, evidence: Ok.}
                 findings:
                   - rule: no-dynamic-allocation
                     file: pw_kvs/flash_memory.cc
@@ -822,6 +838,7 @@ class CliTest(unittest.TestCase):
 
         def _resp_yaml(path: str, line: int, extra: str = "") -> str:
             return (
+                "risk:\n  api-risk: {level: low, evidence: Ok.}\n"
                 "findings:\n"
                 "  - rule: no-dynamic-allocation\n"
                 f"    file: {path}\n"
@@ -837,6 +854,12 @@ class CliTest(unittest.TestCase):
                 None,
                 "unknown_prompt_id",
                 "pw-cpp-core",
+            ),
+            (
+                f"{rp} --pass",
+                None,
+                "missing_risk_evaluation",
+                "requires a `risk:` entry",
             ),
             (rp, None, "missing_arguments", "respond requires --pass"),
             (
@@ -966,8 +989,27 @@ class CliTest(unittest.TestCase):
             "Recorded pw-clean (1 rule(s), 0 finding(s))", clean_human
         )
 
+        # `risk:`-only file input satisfies risk rules with implicit PASS.
+        risk_file = self.tmp_dir / "risk_only.yaml"
+        risk_file.write_text(
+            "risk:\n  api-risk:\n    level: low\n"
+            "    evidence: Internal helper.\n",
+            encoding="utf-8",
+        )
+        file_resp = self._run_cli_text(
+            f"respond --out-dir {out_dir} --prompt-id pw-cpp-core "
+            f"--input {risk_file}"
+        )
+        self.assertIn(
+            "Recorded pw-cpp-core (3 rule(s), 0 finding(s))", file_resp
+        )
+
         respond_yaml = textwrap.dedent(
             """\
+            risk:
+              api-risk:
+                level: medium
+                evidence: Adds public FlashMemory::Write overload.
             findings:
               - rule: no-dynamic-allocation
                 file: pw_kvs/flash_memory.cc
@@ -985,7 +1027,7 @@ class CliTest(unittest.TestCase):
             stdin_text=respond_yaml,
         )
         self.assertIn("receipt: respond\n", resp_out)
-        self.assertIn("rules_evaluated: 2\n", resp_out)
+        self.assertIn("rules_evaluated: 3\n", resp_out)
         self.assertIn("findings: 1\n", resp_out)
 
         saved_resp = json.loads(
@@ -993,6 +1035,9 @@ class CliTest(unittest.TestCase):
         )
         self.assertEqual(
             saved_resp["rules"]["test-suite/error-handling"]["status"], "PASS"
+        )
+        self.assertEqual(
+            saved_resp["rules"]["test-suite/api-risk"]["risk_level"], "medium"
         )
         self.assertEqual(
             saved_resp["rules"]["test-suite/no-dynamic-allocation"]["findings"][

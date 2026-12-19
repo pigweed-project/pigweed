@@ -26,6 +26,8 @@ package(
 
 licenses(["notice"])
 
+exports_files(["RISK.yaml"])
+
 cc_library(
     name = "pw_kvs",
     srcs = [
