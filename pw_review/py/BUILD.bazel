@@ -126,6 +126,7 @@ pw_py_library(
         "pw_review/cli/render.py",
     ],
     deps = [
+        ":diff",
         ":errors",
         ":findings",
         ":plan",

@@ -197,12 +197,10 @@ class CliTest(unittest.TestCase):
                 ["lint", "--agent", str(suite_path), str(extra_suite_path)]
             )
             self.assertIn("command: lint\nsuites: 2\nrules: 2\n", lint_agent)
-            mock_git.assert_not_called()
             plan_agent = self._run_cli_text(
                 f"plan --agent --patch-file {patch_path} "
                 f"--commit-message-file {msg_path} --out-dir {out_dir}"
             )
-            self.assertEqual(cli_git.find_repo_root(), self.tmp_dir)
             mock_git.assert_called_once()
 
         self.assertIn("command: plan\n", plan_agent)
@@ -497,7 +495,9 @@ class CliTest(unittest.TestCase):
         """Verifies explicit `cli lint <path>` and 3-line error output."""
         suite_path = self.tmp_dir / "custom_suite.yaml"
         _write_minimal_suite(suite_path, "custom-suite")
-        lint_out = self._run_cli_text(f"lint --agent {suite_path}")
+        lint_out = self._run_cli_text(
+            f"lint --agent --repo-root {self.tmp_dir} {suite_path}"
+        )
         self.assertIn("suites: 1\nrules: 1\n", lint_out)
 
         err_msg = self._run_cli_error(
@@ -555,7 +555,9 @@ class CliTest(unittest.TestCase):
 
         bad_suite = self.tmp_dir / "bad_suite.yaml"
         bad_suite.write_text("schema_version: 1\n", encoding="utf-8")
-        bad_lint = self._run_cli_error(["lint", str(bad_suite)])
+        bad_lint = self._run_cli_error(
+            ["lint", "--repo-root", str(self.tmp_dir), str(bad_suite)]
+        )
         self.assertIn("code: invalid_input", bad_lint)
 
         with mock.patch.object(
@@ -1157,6 +1159,30 @@ class CliTest(unittest.TestCase):
         )
         self.assertIn("code: invalid_input", err)
         self.assertIn("no unified diff headers", err)
+
+    def test_cli_plan_and_lint_local_review_yaml(self) -> None:
+        """Verifies CLI `plan` discovers and `lint` roots local REVIEW.yaml."""
+        local_suite = self.tmp_dir / "pw_kvs/REVIEW.yaml"
+        _write_minimal_suite(local_suite, "pw-kvs")
+        lint_out = self._run_cli_text(
+            f"lint --agent --repo-root {self.tmp_dir} {local_suite}"
+        )
+        self.assertIn("suites: 1\nrules: 1\n", lint_out)
+
+        patch_path = self.tmp_dir / "local.patch"
+        patch_path.write_text(
+            "diff --git a/pw_kvs/flash.cc b/pw_kvs/flash.cc\n"
+            "--- a/pw_kvs/flash.cc\n+++ b/pw_kvs/flash.cc\n"
+            "@@ -1,1 +1,2 @@\n int x = 0;\n+int y = 1;\n",
+            encoding="utf-8",
+        )
+        out_dir = self.tmp_dir / "local_out"
+        plan_out = self._run_cli_text(
+            f"plan --agent --repo-root {self.tmp_dir} "
+            f"--patch-file {patch_path} --out-dir {out_dir}"
+        )
+        self.assertIn("prompts: 1\n", plan_out)
+        self.assertIn("- pw-kvs |", plan_out)
 
 
 if __name__ == "__main__":

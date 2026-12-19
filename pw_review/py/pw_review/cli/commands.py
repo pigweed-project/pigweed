@@ -27,7 +27,7 @@ from typing import TypeVar
 
 import yaml
 
-from pw_review import findings, plan, report, run, suite, verifier
+from pw_review import diff, findings, plan, report, run, suite, verifier
 from pw_review.cli import git
 from pw_review.errors import ReviewerError
 
@@ -184,11 +184,12 @@ def cmd_plan(args: argparse.Namespace) -> PlanResult:
     else:
         commit_message = ""
 
-    suite_paths = plan.discover_suite_paths(repo_root)
+    file_diffs = diff.parse_unified_diff(diff_text)
+    suite_paths = plan.discover_suite_paths(repo_root, file_diffs)
     if not suite_paths:
         suites_dir = repo_root / suite.GLOBAL_SUITES_REL_DIR
         warnings.append(f"no review suites found under {suites_dir}")
-    suites = suite.load_suite_catalog(suite_paths)
+    suites = suite.load_suite_catalog(suite_paths, repo_root=repo_root)
 
     created_tmp = args.out_dir is None
     out_dir = (
@@ -210,6 +211,7 @@ def cmd_plan(args: argparse.Namespace) -> PlanResult:
             repo_root=repo_root,
             base_ref=resolved_base_ref,
             patch_path=run_dir.target_patch_path,
+            file_diffs=file_diffs,
         )
         run_dir, _ = run.RunDir.create(
             out_dir,
@@ -297,7 +299,8 @@ def cmd_report(args: argparse.Namespace) -> ReportResult:
 
 def cmd_lint(args: argparse.Namespace) -> LintResult:
     """Validates one or more review suite YAML files."""
-    suites = suite.load_suite_catalog(args.paths)
+    repo_root = _resolve_repo_root(args.repo_root)
+    suites = suite.load_suite_catalog(args.paths, repo_root=repo_root)
     return LintResult(
         suites=tuple(s.suite_id for s in suites),
         suite_count=len(suites),

@@ -506,6 +506,118 @@ class SuiteTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "triggers"):
             suite.Rule.from_dict({"id": "r1", "triggers": [123]})
 
+    def test_load_suite_roots_relative_globs_for_subdir(self) -> None:
+        """Verifies `load_suite` roots relative, `./`, and pre-rooted globs."""
+        local_path = self._write_yaml(
+            "pw_kvs/REVIEW.yaml",
+            _suite_yaml(
+                "pw-kvs-review",
+                """
+                - id: flash-check
+                  title: Check flash sector alignment
+                  scope:
+                    - './entry.cc'
+                    - 'pw_kvs/already_rooted.cc'
+                    - 'pw_kvs'
+                  exclude:
+                    - '*_test.cc'
+                  guidance: Verify flash alignment before writing entry headers.
+                """,
+                scope="'**/*.cc'",
+            ),
+        )
+        loaded_suite = suite.load_suite(local_path, repo_root=self.tmp_dir)
+        self.assertEqual(loaded_suite.scope, ("pw_kvs/**/*.cc",))
+        rule = loaded_suite.rules[0]
+        self.assertEqual(
+            rule.scope,
+            ("pw_kvs/entry.cc", "pw_kvs/already_rooted.cc", "pw_kvs"),
+        )
+        self.assertEqual(rule.exclude, ("pw_kvs/*_test.cc",))
+        self.assertTrue(rule.matches_path("pw_kvs/entry.cc"))
+        self.assertTrue(rule.matches_path("pw_kvs/already_rooted.cc"))
+        self.assertFalse(rule.matches_path("entry.cc"))
+
+    def test_load_suite_catalog_roots_non_global_agents_and_handles_symlinks(
+        self,
+    ) -> None:
+        """Roots `.agents_custom`/skill suites and handles leaf symlinks."""
+        rule_yaml = """
+            - id: sample-rule
+              title: Sample rule title
+              guidance: Verify relative glob rooting for local suites.
+            """
+        custom_path = self._write_yaml(
+            ".agents_custom/REVIEW.yaml",
+            _suite_yaml("agents-custom", rule_yaml, scope="'**/*.py'"),
+        )
+        skill_path = self._write_yaml(
+            ".agents/skills/demo/REVIEW.yaml",
+            _suite_yaml("skill-demo", rule_yaml, scope="'**/*.py'"),
+        )
+        global_path = self._write_yaml(
+            "pw_review/suites/global.yaml",
+            _suite_yaml("global-suite", rule_yaml, scope="'**/*.py'"),
+        )
+        # Simulate a Bazel runfiles leaf symlink pointing outside `repo_root`.
+        with tempfile.TemporaryDirectory() as ext_dir:
+            ext_target = Path(ext_dir) / "ext.yaml"
+            ext_target.write_text(
+                _suite_yaml("symlink-local", rule_yaml, scope="'**/*.cc'"),
+                encoding="utf-8",
+            )
+            symlink_path = self.tmp_dir / "pw_foo" / "REVIEW.yaml"
+            symlink_path.parent.mkdir(parents=True, exist_ok=True)
+            symlink_path.symlink_to(ext_target)
+
+            catalog = {
+                s.suite_id: s
+                for s in suite.load_suite_catalog(
+                    [custom_path, skill_path, global_path, symlink_path],
+                    repo_root=self.tmp_dir,
+                )
+            }
+        self.assertEqual(
+            catalog["agents-custom"].scope, (".agents_custom/**/*.py",)
+        )
+        self.assertEqual(
+            catalog["skill-demo"].scope, (".agents/skills/demo/**/*.py",)
+        )
+        self.assertEqual(catalog["global-suite"].scope, ("**/*.py",))
+        self.assertEqual(catalog["symlink-local"].scope, ("pw_foo/**/*.cc",))
+
+        unrooted = suite.load_suite(
+            global_path, repo_root=self.tmp_dir, root_globs=False
+        )
+        self.assertEqual(unrooted.scope, ("**/*.py",))
+
+    def test_load_suite_rejects_invalid_local_globs_and_outside_repo(
+        self,
+    ) -> None:
+        """Verifies leading '/', '!', '..' globs and out-of-repo paths fail."""
+        rule_yaml = """
+            - id: check-item
+              title: Check local glob validation
+              guidance: Reject invalid local suite globs cleanly.
+            """
+        for bad_glob in ("/pw_kvs/**", "!generated.cc", "../other/**"):
+            with self.subTest(bad_glob=bad_glob):
+                bad_path = self._write_yaml(
+                    "pw_kvs/REVIEW.yaml",
+                    _suite_yaml("pw-bad", rule_yaml, scope=f"'{bad_glob}'"),
+                )
+                with self.assertRaisesRegex(ValueError, "Invalid local suite"):
+                    suite.load_suite(bad_path, repo_root=self.tmp_dir)
+
+        with tempfile.TemporaryDirectory() as other_dir:
+            outside = Path(other_dir) / "REVIEW.yaml"
+            outside.write_text(
+                _suite_yaml("pw-out", rule_yaml, scope="'**/*.cc'"),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "outside repo_root"):
+                suite.load_suite(outside, repo_root=self.tmp_dir)
+
 
 if __name__ == "__main__":
     unittest.main()

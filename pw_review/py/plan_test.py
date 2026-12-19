@@ -509,6 +509,102 @@ class PlanTest(unittest.TestCase):
                 patch_path=self.tmp_dir / "target.patch",
             )
 
+    def test_discover_local_suite_paths(self) -> None:
+        """Verifies local REVIEW.yaml discovery across modified/renamed/del."""
+
+        def write_mini_suite(path: Path, suite_id: str, scope: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                textwrap.dedent(
+                    f"""\
+                    schema_version: 1
+                    suite_id: {suite_id}
+                    title: {suite_id} Suite
+                    scope:
+                      - '{scope}'
+                    sections:
+                      - title: Checks
+                        rules:
+                          - id: check-item
+                            title: Verify invariant for {suite_id}
+                            guidance: Confirm invariant holds in matched files.
+                    """
+                ),
+                encoding="utf-8",
+            )
+
+        global_suite = self.tmp_dir / "pw_review/suites/pw_cpp_core.yaml"
+        root_review = self.tmp_dir / "REVIEW.yaml"
+        kvs_review = self.tmp_dir / "pw_kvs/REVIEW.yaml"
+        old_review = self.tmp_dir / "pw_old/REVIEW.yaml"
+        new_review = self.tmp_dir / "pw_new/REVIEW.yaml"
+        del_review = self.tmp_dir / "pw_del/REVIEW.yaml"
+        write_mini_suite(global_suite, "pw-cpp-core", "**/*.cc")
+        write_mini_suite(root_review, "root-review", "**/*")
+        write_mini_suite(kvs_review, "pw-kvs-review", "**/*.cc")
+        write_mini_suite(old_review, "pw-old-review", "**/*.cc")
+        write_mini_suite(new_review, "pw-new-review", "**/*.cc")
+        write_mini_suite(del_review, "pw-del-review", "**/*.cc")
+
+        combined_diff = _CPP_SAMPLE_DIFF + textwrap.dedent(
+            """\
+            diff --git a/pw_old/moved.cc b/pw_new/moved.cc
+            similarity index 100%
+            rename from pw_old/moved.cc
+            rename to pw_new/moved.cc
+            diff --git a/pw_del/gone.cc b/pw_del/gone.cc
+            deleted file mode 100644
+            --- a/pw_del/gone.cc
+            +++ /dev/null
+            @@ -1,1 +0,0 @@
+            -int gone = 1;
+            """
+        )
+        file_diffs = diff.parse_unified_diff(combined_diff)
+        discovered = plan.discover_suite_paths(self.tmp_dir, file_diffs)
+        self.assertEqual(
+            discovered,
+            [
+                global_suite.resolve(),
+                root_review.resolve(),
+                del_review.resolve(),
+                kvs_review.resolve(),
+                new_review.resolve(),
+                old_review.resolve(),
+            ],
+        )
+
+        suites = suite.load_suite_catalog(discovered, repo_root=self.tmp_dir)
+        review_plan = plan.create_review_plan(
+            suites=suites,
+            diff_text="ignored when file_diffs passed",
+            file_diffs=file_diffs,
+            repo_root=self.tmp_dir,
+            patch_path=self.tmp_dir / "target.patch",
+        )
+        self.assertEqual(
+            [p.prompt_id for p in review_plan.prompts],
+            [
+                "pw-cpp-core",
+                "pw-del-review",
+                "pw-kvs-review",
+                "pw-new-review",
+                "pw-old-review",
+                "root-review",
+            ],
+        )
+
+        # Escaping local REVIEW.yaml symlink fails closed.
+        outside_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_tmp.cleanup)
+        outside = Path(outside_tmp.name) / "evil.yaml"
+        outside.write_text("schema_version: 1\n", encoding="utf-8")
+        esc_repo = self.tmp_dir / "esc_repo"
+        (esc_repo / "pw_kvs").mkdir(parents=True)
+        (esc_repo / "pw_kvs/REVIEW.yaml").symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "escapes repository root"):
+            plan.discover_suite_paths(esc_repo, file_diffs)
+
 
 if __name__ == "__main__":
     unittest.main()

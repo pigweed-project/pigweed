@@ -172,7 +172,13 @@ def build_parser() -> _ArgumentParser:
         "paths",
         nargs="+",
         type=Path,
-        help="Suite YAML file path(s) to validate.",
+        help="Suite or policy YAML file path(s) to validate.",
+    )
+    p_lint.add_argument(
+        "--repo-root",
+        type=Path,
+        default=None,
+        help="Repository root directory for resolving local suite scopes.",
     )
 
     return parser

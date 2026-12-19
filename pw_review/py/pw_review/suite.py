@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 import functools
 import itertools
+import os
 from pathlib import Path
 import re
 from typing import Any
@@ -307,6 +308,28 @@ def _merge_excludes(
     return tuple(dict.fromkeys((*parent_exclude, *child_exclude)))
 
 
+def _root_glob(glob: str, rel_dir: str) -> str:
+    cleaned = glob.strip().removeprefix("./")
+    if (
+        not cleaned
+        or cleaned.startswith(("/", "!"))
+        or ".." in Path(cleaned).parts
+    ):
+        raise ValueError(
+            f"Invalid local suite glob {glob!r} under '{rel_dir}': "
+            "must be a relative path without leading '/', '!', or '..'"
+        )
+    if cleaned == rel_dir or cleaned.startswith(f"{rel_dir}/"):
+        return cleaned
+    return f"{rel_dir}/{cleaned}"
+
+
+def _root_globs(globs: Sequence[str], rel_dir: str) -> tuple[str, ...]:
+    if not rel_dir:
+        return tuple(globs)
+    return tuple(_root_glob(g, rel_dir) for g in globs)
+
+
 def _build_rule(
     *,
     raw: Mapping[str, Any],
@@ -315,9 +338,16 @@ def _build_rule(
     sec_scope: tuple[str, ...],
     sec_exclude: tuple[str, ...],
     suite_scope: tuple[str, ...],
+    rel_dir: str,
 ) -> Rule:
-    r_scope = tuple(rule_raw["scope"]) if "scope" in rule_raw else sec_scope
-    r_exclude = _merge_excludes(sec_exclude, rule_raw.get("exclude", ()))
+    r_scope = (
+        _root_globs(rule_raw["scope"], rel_dir)
+        if "scope" in rule_raw
+        else sec_scope
+    )
+    r_exclude = _merge_excludes(
+        sec_exclude, _root_globs(rule_raw.get("exclude", ()), rel_dir)
+    )
     merged = {**raw, **sec_raw, **rule_raw}
     rule = Rule.from_dict(
         {
@@ -340,7 +370,11 @@ def _build_rule(
     return rule
 
 
-def load_suite_from_text(text: str) -> Suite:
+def load_suite_from_text(
+    text: str,
+    *,
+    rel_dir: str = "",
+) -> Suite:
     """Parses and validates a review suite from a YAML string."""
     raw = validation.load_yaml_text(text, _SUITE_VALIDATOR)
     suite_id = str(raw["suite_id"])
@@ -348,16 +382,20 @@ def load_suite_from_text(text: str) -> Suite:
         raise ValueError(
             f"Suite ID '{suite_id}' is reserved for internal run artifacts"
         )
-    suite_scope = tuple(raw["scope"])
-    suite_exclude = tuple(raw.get("exclude", ()))
+    suite_scope = _root_globs(raw["scope"], rel_dir)
+    suite_exclude = _root_globs(raw.get("exclude", ()), rel_dir)
 
     seen_rule_ids: set[str] = set()
     sections: list[Section] = []
     for sec_raw in raw["sections"]:
         sec_scope = (
-            tuple(sec_raw["scope"]) if "scope" in sec_raw else suite_scope
+            _root_globs(sec_raw["scope"], rel_dir)
+            if "scope" in sec_raw
+            else suite_scope
         )
-        sec_exclude = _merge_excludes(suite_exclude, sec_raw.get("exclude", ()))
+        sec_exclude = _merge_excludes(
+            suite_exclude, _root_globs(sec_raw.get("exclude", ()), rel_dir)
+        )
 
         rules: list[Rule] = []
         for rule_raw in sec_raw["rules"]:
@@ -368,6 +406,7 @@ def load_suite_from_text(text: str) -> Suite:
                 sec_scope=sec_scope,
                 sec_exclude=sec_exclude,
                 suite_scope=suite_scope,
+                rel_dir=rel_dir,
             )
             if rule.rule_id in seen_rule_ids:
                 raise ValueError(f"Duplicate rule_id: {rule.rule_id}")
@@ -393,10 +432,54 @@ def load_suite_from_text(text: str) -> Suite:
     )
 
 
-def load_suite(path: Path) -> Suite:
-    """Loads and validates a review suite from a YAML file."""
+def _relative_suite_dir(path: Path, repo_root: Path) -> Path | None:
+    """Returns `path.parent` relative to `repo_root`, or None if outside."""
+    parent_resolved = path.parent.resolve()
+    root_resolved = repo_root.resolve()
+    if parent_resolved.is_relative_to(root_resolved):
+        return parent_resolved.relative_to(root_resolved)
+    # Fall back to unresolved paths so Bazel runfiles leaf symlinks pointing
+    # outside `repo_root` still root relative to their logical runfiles path.
+    parent_abs = Path(os.path.abspath(path)).parent
+    root_abs = Path(os.path.abspath(repo_root))
+    if parent_abs.is_relative_to(root_abs):
+        return parent_abs.relative_to(root_abs)
+    return None
+
+
+def _is_in_global_suites_dir(path: Path, repo_root: Path) -> bool:
+    return _relative_suite_dir(path, repo_root) == GLOBAL_SUITES_REL_DIR
+
+
+def load_suite(
+    path: Path,
+    *,
+    repo_root: Path | None = None,
+    root_globs: bool = True,
+) -> Suite:
+    """Loads and validates a review suite from a YAML file.
+
+    Args:
+        path: Path to the review suite YAML file.
+        repo_root: Optional repository root for rooting local suite globs.
+        root_globs: When True and `repo_root` is provided, roots relative
+            scope and exclude globs to `path.parent` relative to `repo_root`.
+    """
+    rel_dir = ""
+    if root_globs and repo_root is not None:
+        rel_path = _relative_suite_dir(path, repo_root)
+        if rel_path is None:
+            raise ValueError(
+                f"Suite path {path} is outside repo_root {repo_root}"
+            )
+        rel = rel_path.as_posix()
+        if rel != ".":
+            rel_dir = rel
     try:
-        return load_suite_from_text(path.read_text(encoding="utf-8"))
+        return load_suite_from_text(
+            path.read_text(encoding="utf-8"),
+            rel_dir=rel_dir,
+        )
     except ValueError as err:
         raise ValueError(f"{path}: {err}") from err
 
@@ -409,12 +492,23 @@ def _is_unrestricted_rule(rule: Rule) -> bool:
     )
 
 
-def load_suite_catalog(suite_paths: Sequence[Path]) -> list[Suite]:
+def load_suite_catalog(
+    suite_paths: Sequence[Path],
+    *,
+    repo_root: Path | None = None,
+) -> list[Suite]:
     """Loads suites, validates overrides, and prunes global overrides."""
     suites: list[Suite] = []
     seen_suite_ids: set[str] = set()
     for path in suite_paths:
-        suite = load_suite(path)
+        suite = load_suite(
+            path,
+            repo_root=repo_root,
+            root_globs=(
+                repo_root is not None
+                and not _is_in_global_suites_dir(path, repo_root)
+            ),
+        )
         if suite.suite_id in seen_suite_ids:
             raise ValueError(f"Duplicate suite_id: {suite.suite_id}")
         seen_suite_ids.add(suite.suite_id)
