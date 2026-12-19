@@ -390,7 +390,7 @@
     "@@pigweed+//pw_toolchain/rust:extensions.bzl%pw_rust": {
       "general": {
         "bzlTransitiveDigest": "pL8k5T8hs1ddcMuwfK9QWwDtMarui9CO8gGRcRWJboc=",
-        "usagesDigest": "l/5Qf4LpFXufJb99Obuvi8+KIdEFwDRt+ifOCt98vrM=",
+        "usagesDigest": "9ONVxb+07Kg2Yd2Wc5GdHC1QBDotGQ7saztdFNaM7nE=",
         "recordedInputs": [
           "REPO_MAPPING:pigweed+,bazel_tools bazel_tools"
         ],
@@ -416,7 +416,7 @@
             "attributes": {
               "build_file": "@@pigweed+//pw_toolchain/rust:rust_analyzer.BUILD",
               "path": "fuchsia/third_party/rust-analyzer/linux-arm64",
-              "tag": "git_revision:271bcc0ad9d89541511fbd9288e8a613b53bafc5"
+              "tag": "git_revision:5964147a21552c9ac2d67144e90ec8af8c068829"
             }
           },
           "rust_bindgen_linux_aarch64": {
@@ -448,7 +448,7 @@
             "attributes": {
               "build_file": "@@pigweed+//pw_toolchain/rust:rust_analyzer.BUILD",
               "path": "fuchsia/third_party/rust-analyzer/linux-amd64",
-              "tag": "git_revision:271bcc0ad9d89541511fbd9288e8a613b53bafc5"
+              "tag": "git_revision:5964147a21552c9ac2d67144e90ec8af8c068829"
             }
           },
           "rust_bindgen_linux_x86_64": {
@@ -480,7 +480,7 @@
             "attributes": {
               "build_file": "@@pigweed+//pw_toolchain/rust:rust_analyzer.BUILD",
               "path": "fuchsia/third_party/rust-analyzer/mac-arm64",
-              "tag": "git_revision:271bcc0ad9d89541511fbd9288e8a613b53bafc5"
+              "tag": "git_revision:5964147a21552c9ac2d67144e90ec8af8c068829"
             }
           },
           "rust_bindgen_macos_aarch64": {
@@ -512,7 +512,7 @@
             "attributes": {
               "build_file": "@@pigweed+//pw_toolchain/rust:rust_analyzer.BUILD",
               "path": "fuchsia/third_party/rust-analyzer/mac-amd64",
-              "tag": "git_revision:271bcc0ad9d89541511fbd9288e8a613b53bafc5"
+              "tag": "git_revision:5964147a21552c9ac2d67144e90ec8af8c068829"
             }
           },
           "rust_bindgen_macos_x86_64": {
