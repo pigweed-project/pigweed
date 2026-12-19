@@ -1,0 +1,353 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-deslop
+title: AI Code Slop Removal & Subtractive Deslop Suite
+scope:
+- '**/*.c'
+- '**/*.cc'
+- '**/*.cpp'
+- '**/*.h'
+- '**/*.hpp'
+- '**/*.py'
+- '**/*.pyi'
+- '**/*.go'
+- '**/*.rs'
+- '**/*.ts'
+- '**/*.js'
+overview: |-
+  AI coding agents introduce a distinct class of **AI Code Slop** that passes
+  compilers, formatters, and static linters cleanly because it is syntactically
+  valid—yet degrades codebase health through **additive bloat** (empirical studies
+  show low-quality AI CLs add `+66%` more lines while deleting `-80%` fewer
+  lines), paranoid defensive guards against impossible states, speculative
+  abstractions for a single caller, compatibility shims for brand-new internal
+  code, and chat/tutorial narration comments.
+  Evaluate the diff through a strictly **subtractive deslop lens**: hunt for
+  LLM-generated defensive slop, shallow indirection, fabricated fallback cascades,
+  wrong-altitude symptom patches, and session archaeology that should be
+  **deleted or collapsed**.
+sections:
+- title: Paranoid Defensive Slop, Fake Reflection & Fallback Cascades
+  overview: |-
+    LLMs generate functions in defensive isolation without trusting the type system,
+    class invariants, or build hermeticity—often masking programmer bugs or broken
+    test mocks with silent fallback paths.
+  rules:
+  - id: no-defensive-guards-on-statically-known-types
+    title: Delete `getattr(..., None)`, `hasattr()`, and redundant runtime type/null
+      checks on statically typed objects
+    category: bug
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    triggers:
+    - (\bgetattr\([^,]+,\s*['"][a-zA-Z0-9_]+['"]\s*,\s*None\)|\bhasattr\(|if\s*\(\s*&\w+\s*==\s*nullptr\s*\))
+    quote: No silent failures. Code does not tolerate failure silently or return a
+      benign default when a contract is violated. Preconditions are enforced with
+      PW_ASSERT or PW_DASSERT, not with an early return that hides a caller bug.
+    guidance: |-
+      Flag `getattr(cfg, "host", None)`, `hasattr(obj, "field")`, or redundant
+      `isinstance(x, str)` checks when `cfg` / `obj` / `x` is already a
+      statically typed dataclass, protobuf, or class whose type annotation
+      guarantees the attribute or type exists.
+      Do **not** flag legitimate runtime narrowing on `Union` / `Any` / `object`
+      values or unstructured JSON/YAML/AST boundary inputs (for example,
+      validating decoded JSON payloads or dispatching AST node types).
+      **The Bare-Mock Appeasement Trap**: LLMs frequently add
+      `getattr(obj, "field", None)` in production code only because a unit test
+      passed an untyped `MagicMock()` or `{}` missing `"field"`. Fix the test
+      double (`autospec=True` or real dataclass) and delete the production
+      `getattr` guard.
+  - id: no-redundant-boundary-revalidation
+    title: Do not re-validate conditions in private helpers that are already guaranteed
+      by types or caller entry points
+    category: size
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-language
+    guidance: |-
+      Once an input is validated at the public entry point or constrained by its
+      domain type (`pw::InlineString`, `enum class`, validated dataclass), delete
+      duplicate `if not x:` / `Status::InvalidArgument()` checks inside internal
+      1:1 helpers.
+  - id: no-speculative-fallback-cascades-or-fake-defaults
+    title: Ban multi-tier key-guessing fallback chains (`a.get('x') or a.get('y')
+      or a.get('z')`) and fabricated fallback metrics
+    category: bug
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    triggers:
+    - (\.get\([^)]+\)\s+or\s+\w+\.get\([^)]+\)|\.get\([^,]+,\s*['"][+-]?\d+(?:\.\d+)?%?['"]\))
+    quote: No silent failures. Code does not tolerate failure silently or return a
+      benign default when a contract is violated.
+    guidance: |-
+      Flag **LLM schema-guessing chains** such as
+      `payload.get("user_id") or payload.get("userId") or payload.get("id") or "default_user"`
+      when only one schema key is canonical—guessing across 3–4 undocumented keys
+      hides upstream contract breakages.
+      Flag **fabricated / optimistic fallback defaults** (e.g.
+      `metrics.get("score", "95.0%")` or `if not results: return {"status": "ok"}`)
+      that spoof healthy output when data extraction fails.
+  - id: no-dead-import-or-tool-fallbacks-in-hermetic-builds
+    title: 'Delete `try: import ... except ImportError:` fallbacks for dependencies
+      guaranteed by the repo build'
+    category: build
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - \bImportError\b
+    - \bModuleNotFoundError\b
+    - \bshutil\.which\b
+    guidance: |-
+      In a hermetic Bazel/GN repository, do not wrap internal modules or declared
+      dependencies in `try: import foo except ImportError: foo = None` fallback
+      branches unless optional third-party plugin discovery is an explicit
+      requirement of the module.
+      Do **not** flag dual Bazel-vs-GN `runfiles` import shims (e.g.
+      `python.runfiles`, `rules_python.python.runfiles`,
+      `pw_build.runfiles_manager`) or external host binary probes via
+      `shutil.which(...)`.
+  - id: no-error-string-substring-matching
+    title: Never branch on error behavior by substring-matching human-readable error
+      messages
+    category: bug
+    subtractive: true
+    exclude:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.test.*'
+    - '**/test/**'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    triggers:
+    - (strings\.Contains\(\s*\w*err\.Error\(\)|in\s+str\(\s*\w*err\b|in\s+repr\(\s*\w*err\b|\.message\.includes\()
+    quote: Every Status, Result, error code, and boolean return is propagated, handled,
+      or explicitly ignored with a comment explaining why.
+    guidance: |-
+      LLMs frequently pattern-match terminal log text (`if "not found" in str(err).lower():`
+      or `strings.Contains(err.Error(), "404")`) instead of checking the typed
+      error contract (`errors.Is(err, ErrNotFound)`, `resp.StatusCode == http.StatusNotFound`,
+      `except FileNotFoundError:`, or `status.IsNotFound()`). Substring matching
+      silently breaks whenever error wording changes.
+- title: Compat-Obsession, Paper-Thin Wrappers & Speculative Generality
+  overview: |-
+    LLMs fear breaking imaginary external callers and equate extra layers with
+    "clean architecture." Apply the **Rule of Three** and **Ousterhout's Deep
+    Module Test** before accepting new wrapper layers or compatibility shims.
+  rules:
+  - id: no-unrequested-backwards-compat-shims-or-aliases
+    title: Delete compatibility aliases (`old_fn = new_fn`), deprecated forwarding
+      shims, and dual-type branches on internal or brand-new code
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - (?i:backwards?\s+compatibility|legacy\s+(?:alias|fallback|shim)|deprecated\s+alias)
+    - '(?m:^[A-Za-z_]\w*\s*=\s*[A-Za-z_]\w*\s*$)'
+    guidance: |-
+      When renaming or refactoring an internal function, class, or config key
+      within the repository, update all in-repo callers directly and delete the
+      old symbol. Do not leave `old_func = new_func` aliases, redundant forwarding
+      overloads, or `isinstance(arg, (OldType, NewType))` shims unless required by
+      a documented cross-repo deprecation migration.
+  - id: delete-single-use-wrappers-and-shallow-interfaces
+    title: Inline single-use pass-through helpers and delete single-implementation
+      interfaces
+    category: size
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-well-factored
+    quote: Well-factored, modular, DRY. Abstractions earn their keep; shared logic
+      lives in one place.
+    guidance: |-
+      Apply the **Two-Altitude Removal Test**:
+      1. **Pass-through functions**: If a newly added private helper is 1–4 lines,
+      called only once, and its signature + call site is just as long as its
+      body, inline it at the call site.
+      2. **Shallow interfaces / factories**: Delete `FooInterface` / `Protocol`
+      abstractions that have only a single production implementation and are
+      not used as an active hermetic test seam.
+  - id: no-speculative-parameters-knobs-or-dead-variants
+    title: Strip optional default parameters, config knobs, and enum variants that
+      no production caller varies
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    guidance: |-
+      Check all call sites of newly added or modified functions in the diff: if a
+      function adds default parameters (`*, dry_run: bool = False, max_retries: int = 3`)
+      or a struct adds configuration fields that **no production caller ever
+      passes or varies**, delete the dead parameter/field and hardcode the single
+      needed behavior (YAGNI).
+  - id: no-transient-call-state-on-self
+    title: Do not store transient per-call variables as object member fields (`self._scratch`
+      / `this->temp_`)
+    category: bug
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-well-factored
+    quote: Each function should do one thing at one level of abstraction. ... Flag
+      classes whose public surface exposes implementation choices callers do not need.
+    guidance: |-
+      When decomposing a method into smaller helper methods, LLMs often avoid
+      passing parameters by storing call-local temporaries on `self._current_item`
+      or `this->scratch_buffer_`. This bloats object footprint, breaks
+      reentrancy/thread-safety, and leaves stale state across calls. Pass
+      call-local data explicitly via parameters and return values.
+  - id: no-inlined-or-duplicated-magic-constants
+    title: Ban inlined and duplicated magic constants (extract named constants with
+      units/rationale so lockstep vs. coincidental values are never ambiguous)
+    category: bug
+    subtractive: true
+    exclude:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.test.*'
+    - '**/test/**'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-magic-constants
+    quote: Numeric and string literals in logic must be named constexpr values (or
+      enum members) whose name explains the meaning, not the value. Units belong in
+      the name or the type (kTimeoutMs, chrono::milliseconds). The definition carries
+      a comment explaining why this value (a hardware limit, a protocol field width,
+      a measured budget), not merely where it came from.
+    guidance: |-
+      Focus on **duplicated coupled literals** and **unit-bearing thresholds or
+      timeouts** (e.g., repeating `56`/`53`, `1000`, `0.25`, `sleep(15)`, or a
+      shared config key across multiple functions/branches):
+      1. **Opaque domain budgets & units**: Raw literals for timeouts, retry
+      limits, buffer sizes, or coupled offsets (`if len(s) > 56: s[:53] + "..."`,
+      `sleep(15)`) hide units and coupling (`53 == 56 - len("...")`).
+      2. **Lockstep vs. coincidence ambiguity**: When the same domain literal is
+      duplicated in multiple sites, extract a named constant with units in its
+      name (e.g., `_TIMEOUT_SECONDS` / `kTimeoutMs`) so future edits stay in
+      lockstep.
+      **Do NOT flag**: self-evident identity/index/arithmetic literals (`0`, `1`,
+      `-1`, `2`, `""`), standard bit-width/radix/HTTP/exit-code constants (`8`,
+      `10`, `16`, `32`, `64`, `100`, `200`, `404`), single-use CLI/table
+      formatting widths, or non-duplicated literals whose meaning is obvious in
+      context.
+- title: AI Comment, Narration & Archaeology Slop
+  overview: |-
+    LLMs treat code files as a conversational scratchpad or beginner tutorial.
+    Comments must state timeless *why* constraints at `HEAD`, never edit history or
+    line-by-line narration.
+  rules:
+  - id: no-edit-history-or-session-archaeology-comments
+    title: Delete edit-history ("diff-in-code") comments, prompt phase labels, and
+      review-round breadcrumbs
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-comments
+    triggers:
+    - (?i:(?://|#|\*)\s*(?:updated\s+(?:per|to|from)|previously\b|formerly\b|removed\s+old\b|changed\s+from\b|new\s+implementation\b|refactored\s+to\b|phase\s+\d+\b|step\s+\d+\s*:|fix(?:ed)?\s+(?:for|per)\s+review))
+    quote: Comments explain why, not what. Flag comments that paraphrase the code,
+      stale comments that no longer match it, and non-obvious decisions (ordering
+      constraints, hardware quirks, workarounds) that have no comment at all.
+    guidance: |-
+      Delete **archaeology comments** that explain what the code *used* to do before
+      this CL or reference the agent/review session (`// Updated per review to use InlineString`,
+      `# Previously called reset()`, `# Phase 2: add retry logic`, `// (R3) fix`).
+      Git `blame` and `log` own the history; source files describe `HEAD`.
+  - id: calm-professional-language
+    title: Use calm, matter-of-fact engineering prose; ban "Zero-XXX" slogans and
+      AI marketing superlatives
+    category: api
+    severity: nit
+    subtractive: true
+    doc: https://pigweed.dev/style/writing.html
+    triggers:
+    - (?i:\b(zero[- ](?:token|config|friction|touch|effort|dependency|dependencies|bloat|diff)|0[-
+      ]tokens?\b|blazingly|seamlessly|supercharge|secret\s+sauce|effortlessly)\b)
+    quote: Write in a clear, direct, and professional tone. Avoid marketing hype,
+      buzzwords, and exaggerated claims.
+    guidance: |-
+      LLMs habitually invent breathless compound slogans—especially **"Zero-XXX"
+      constructions** (`"zero-token pruning"`, `"at 0 tokens"`, `"zero-config"`,
+      `"zero-friction"`, `"zero code changes"`, `"zero runtime dependencies"`) and
+      marketing superlatives (`"seamlessly"`, `"blazingly fast"`, `"effortlessly"`,
+      `"secret sauce"`). (Standard embedded technical terms such as "zero-cost
+      abstraction" or "zero-overhead wrapper" are fine.)
+      Replace marketing phrasing with calm, literal descriptions of what the
+      system does:
+      Instead of *"zero-token trigger pruning"*, write *"regex trigger
+      filtering"* or *"filtering rules before calling the model"*.
+      Instead of *"with zero code changes"*, write *"through configuration"*.
+      Instead of *"zero third-party runtime dependencies"*, write *"uses only the
+      Python standard library"*.
+  - id: no-stale-or-contradicted-symbol-claims
+    title: Verify every symbol name and invariant claimed in a comment/docstring matches
+      the actual code
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-comments
+    quote: Flag comments that paraphrase the code, stale comments that no longer match
+      it, and non-obvious decisions (ordering constraints, hardware quirks, workarounds)
+      that have no comment at all.
+    guidance: |-
+      During multi-turn edits, LLMs frequently rename a function/parameter or
+      invert a return condition while leaving the comment above it referencing the
+      old symbol name or stating the opposite contract (e.g. `// Returns None on error`
+      above a function that now raises `ValueError`). Verify every comment claim
+      against the implementation (`VERIFIED` vs `CONTRADICTED`).
+- title: Fix Altitude, Hallucinated Bounds & Leftover Scaffolds
+  overview: |-
+    LLMs optimize for minimal local token edits around a stack trace or prompt,
+    often fixing symptoms at the wrong architectural layer or inventing plausible
+    excuses for missing checks.
+  rules:
+  - id: fix-at-root-boundary-not-symptom-callsites
+    title: Fix data normalization and invariants once at the boundary rather than
+      scattering symptom patches across callers
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-well-factored
+    quote: Well-factored, modular, DRY. Abstractions earn their keep; shared logic
+      lives in one place.
+    guidance: |-
+      Check for **scattered symptom patches**: if the diff adds the same
+      `.strip()`, path normalization, or defensive fallback check at 3+ leaf
+      call sites, collapse it into the single constructor or boundary parser
+      instead of patching callers piecemeal.
+  - id: verify-plausible-upstream-bound-claims
+    title: Empirically verify comments or commit messages claiming "guaranteed / bounded
+      / already validated upstream"
+    category: bug
+    severity: blocking
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - (?i:(?://|#|\*).*?\b(guaranteed\s+by|bounded\s+(?:by|upstream)|already\s+validated|cannot\s+happen\s+because|always\s+non-null|safe\s+because\s+caller))
+    guidance: |-
+      **Plausible AI Hallucination Cloak**: LLMs frequently write authoritative
+      comments (`// Safe because items is bounded to <=16 by the caller` or
+      `# Already validated in parse_args`) to justify skipping bounds or error
+      checks. Never take such claims at face value—read the caller/schema to
+      confirm the bound actually exists.
+  - id: no-abandoned-scaffolds-or-debug-artifacts
+    title: Remove dead exploration helpers, unused imports/includes, and leftover
+      debug prints
+    category: bug
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - (\bconsole\.log\(|\bprint\(f?['"](?:DEBUG|T[O]DO|HERE)\b|PW_LOG_\w+\(['"](?:DEBUG|T[O]DO|HERE)\b|fmt\.Println\(['"](?:DEBUG|debug|T[O]DO)\b)
+    guidance: |-
+      Multi-step agent problem solving often leaves behind unused helper
+      functions, orphan dataclasses/structs, unused `#include` / `import` lines
+      from an abandoned first attempt, or temporary debug logging. Verify every
+      newly added symbol in the diff has a live caller.

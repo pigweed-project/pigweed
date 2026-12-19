@@ -1,0 +1,451 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-docs-rst
+title: Pigweed Documentation, reST, Doxygen & Module Metadata Review Suite
+scope:
+- '**/*.rst'
+- '**/module.toml'
+- '**/categories.toml'
+- '**/*.h'
+- '**/BUILD.bazel'
+- docs/doxygen/**
+- pw_rust/rust/pigweed/src/lib.rs
+overview: |-
+  Pigweed documentation on `pigweed.dev` combines three unified documentation
+  subsites—Sphinx (`*.rst`), Doxygen C/C++ API reference (`**/*.h`), and
+  `rustdoc`—governed by declarative module metadata (`//<module>/module.toml` and
+  `//docs/common/metadata/categories.toml`). Documentation reviews enforce both
+  **customer-first information architecture** (teaching embedded developers how to
+  adopt, configure, and use a module before discussing internal design mechanics)
+  and **strict structural hygiene** across reStructuredText, Doxygen, and module
+  metadata files.
+sections:
+- title: Customer-First Documentation Architecture & Content
+  overview: |-
+    Pigweed module documentation is written for **embedded engineers adopting and
+    integrating the module into their product**, not for upstream Pigweed
+    maintainers reading an internal design diary. Every module landing page and
+    guide must lead with what the module solves for the user, how to use its API,
+    and how to set it up in a downstream project.
+  rules:
+  - id: docs-customer-perspective-first
+    title: Lead with customer usage and project integration; keep internal mechanics
+      incidental
+    category: api
+    scope:
+    - '**/*.rst'
+    doc: https://pigweed.dev/contributing/docs/modules.html#docs-contrib-docs-modules-theory-sales
+    quote: Assume that the reader is an embedded developer. Clearly explain how the
+      reader's work as an embedded developer will improve if they adopt the module.
+      Provide a code sample demonstrating one of the most important problems the module
+      solves.
+    guidance: |-
+      **Write from the downstream customer's perspective**:
+      1. Open `docs.rst` and user guides by explaining **what problem the module
+      solves**, **how to invoke the API**, and **how to integrate it into a
+      project** (headers, build targets, required backends, and runtime
+      setup).
+      2. Treat internal implementation mechanics (private classes, lock-free state
+      transitions, wire-encoding internals, or intrusive container bookkeeping)
+      as **incidental**: mention them in user-facing guides only insofar as
+      they affect caller-visible behavior, memory sizing, thread/ISR safety, or
+      configuration tuning, and place deep theory-of-operation narratives in a
+      dedicated `design.rst` section or page.
+      3. Clearly distinguish between **what Pigweed provides** and **what the
+      customer / platform integrator must implement** (e.g., transport framing,
+      `ChannelOutput::Send`, backend targets, or RTOS dispatch tasks, as
+      exemplified in `pw_rpc/setup.rst`).
+  - id: docs-landing-page-progressive-disclosure
+    title: Structure `docs.rst` landing pages with module directives, runnable quickstarts,
+      and CTA grids
+    category: api
+    severity: nit
+    scope:
+    - '**/docs.rst'
+    doc: https://pigweed.dev/contributing/docs/modules.html#docs-contrib-docs-modules-metadata
+    quote: Add a pigweed-module directive right after the title in your module's docs.rst
+      page. If your module provides an API, provide a code example after your module
+      metadata that demonstrates basic usage of your API.
+    guidance: |-
+      Applies strictly to **newly added** multi-page module landing pages (never
+      flag incremental edits to existing `docs.rst` files). Follow the
+      progressive-disclosure architecture modeled by `pw_rpc/docs.rst` and
+      `docs/sphinx/contributing/docs/modules.rst`:
+      1. **Module anchor & metadata directive**: start `//<module>/docs.rst` with
+      `.. _module-<module_name>:`, the H1 `===` module title, and
+      `.. pigweed-module::` with `:name: <module_name>` immediately below the
+      H1 (with zero blank lines between the H1 underline and the directive).
+      Every subpage in a multi-page module must include
+      `.. pigweed-module-subpage::` with `:name: <module_name>` immediately
+      below its H1 title.
+      2. **Concise value proposition & polyglot quickstart**: follow the module
+      directive with a 1-2 paragraph value proposition and a `.. tab-set::`
+      (or `.. tab-set-code::`) showcasing a realistic, tested code example and
+      build target wiring (Bazel first, followed by GN and CMake when
+      applicable, preferably via `.. literalinclude::` from compiled test/example
+      targets).
+      3. **Call-to-action navigation cards (`.. grid::`)**: on multi-page modules,
+      guide different reader personas (e.g., platform integrators vs.
+      application developers) using `.. grid::` and `.. grid-item-card::`
+      directives with `:octicon:` icons, `:link-type: ref`, and
+      `:class-item: sales-pitch-cta-primary` on the primary entry card(s) and
+      `sales-pitch-cta-secondary` on secondary cards.
+  - id: docs-actionable-setup-and-integration-guides
+    title: Provide step-by-step setup guides, configuration tables, and deployment
+      checklists
+    category: api
+    scope:
+    - '**/*setup*.rst'
+    - '**/*get_started*.rst'
+    - '**/*guide*.rst'
+    - '**/*guides*.rst'
+    doc: https://pigweed.dev/contributing/docs/modules.html#docs-contrib-docs-modules-theory-quickstart
+    quote: 'The quickstart instructions should: Show how to get set up in Bazel, GN,
+      and CMake. Present Bazel instructions first. Clearly state when a build system
+      isn''t supported. Format the instructions with the .. tab-set:: directive.'
+    guidance: |-
+      Applies strictly to **newly added** or **full-rewrite** module setup and
+      integration guides (never demand full setup checklists or tables on small
+      incremental edits to existing pages). Model new guides after
+      `pw_rpc/setup.rst`:
+      1. **Setup at a glance**: open with an ordered summary or `.. list-table::`
+      mapping each integration step to what the user provides or configures
+      (prerequisites, facades/backends, ingress/egress plumbing, thread/ISR
+      execution contexts).
+      2. **Tested code includes (`.. literalinclude::`)**: prefer pulling code and
+      build snippets from real, compiled source files via `.. literalinclude::`
+      with `:start-after:` and `:end-before:` delimiters rather than inline
+      `.. code-block::` snippets that silently rot.
+      3. **Configuration & memory tuning table**: document compile-time configuration
+      macros/options in a `.. list-table::` with columns for the option name
+      (linked via `:cc:`), its default value, and concrete RAM/ROM or
+      concurrency tuning advice.
+      4. **Operational warnings & deployment checklist**: call out critical
+      embedded hazards (such as never invoking blocking or non-ISR-safe APIs
+      from an ISR, or buffer lifetime requirements) and close complex setup
+      guides with a concrete verification checklist.
+- title: reStructuredText (reST) Structural & Formatting Rules
+  overview: |-
+    All `.rst` files published to `pigweed.dev` must strictly obey
+    `docs/sphinx/style/rest.rst`, `docs/agents/rst/AGENTS.md`, and
+    `docs/sphinx/style/writing.rst` so Sphinx renders consistent HTML hierarchies
+    and `pw format` / `bazelisk build //docs` succeed cleanly.
+  rules:
+  - id: rst-heading-adornments-and-hierarchy
+    title: Enforce Pigweed H1-H6 section adornment characters, exact lengths, and
+      sentence case
+    category: build
+    scope:
+    - '**/*.rst'
+    doc: https://pigweed.dev/style/rest.html#docs-style-rest-headings
+    quote: Headings must be used in hierarchical order. No level can be skipped. For
+      example, you can't use an H1 heading followed by an H3.
+    guidance: |-
+      Enforce Pigweed's exact 6-level heading adornment hierarchy in every `.rst`
+      file:
+      **H1 (Document title — exactly one per page)**: `===` overline **and**
+      underline.
+      **H2 (Sections)**: `---` overline **and** underline.
+      **H3 (Subsections)**: `===` underline only.
+      **H4 (Subsubsections)**: `---` underline only.
+      **H5 (Subsubsubsections)**: `^^^` underline only.
+      **H6 (Subsubsubsubsections)**: `...` underline only (H7+ is forbidden).
+      **Adornment length**: flag only clearly mismatched heading overlines or
+      underlines (do not manually count characters line-by-line when an
+      adornment looks aligned; Sphinx catches exact off-by-one lengths).
+      **Hierarchical order & sentence case**: never skip heading levels (e.g. H1
+      directly to H3), and format all document titles and section headings in
+      **sentence case** per `docs/sphinx/style/writing.rst` (capitalizing only the
+      first word and proper nouns/identifiers).
+  - id: rst-heading-and-directive-whitespace
+    title: Enforce 0 blank lines after headings, 1 blank line before headings, and
+      3-space directive indentation
+    category: build
+    scope:
+    - '**/*.rst'
+    doc: https://pigweed.dev/style/rest.html#docs-style-rest-directives
+    quote: Indent directive content and attributes 3 spaces so that they align with
+      the directive name. Put a blank line between the directive and its content.
+      Don't put space between a directive name and its attributes.
+    guidance: |-
+      Check section and directive whitespace across all modified `.rst` blocks:
+      1. **No blank line after a heading**: the paragraph, list, or directive
+      immediately following a section heading must start on the very next line
+      after the heading underline (`0` blank lines), unless it is immediately
+      followed by a child subheading or `.. _anchor:` target.
+      2. **One blank line before a heading**: place exactly `1` blank line between
+      the end of a section's content and the next heading (or its preceding
+      `.. _anchor:` label).
+      3. **3-space directive indentation**: indent all directive `:attributes:`
+      and body lines by **exactly 3 spaces** (never 2 or 4 spaces) so they
+      align vertically with the directive name after `.. `. Place `0` blank
+      lines between `.. directive::` and its `:attributes:`, and `1` blank
+      line before the directive body.
+  - id: rst-list-tables-no-ascii-art-tables
+    title: Ban ASCII grid tables (`+---+---+`) and simple tables (`=== ===`); require
+      `.. list-table::` or `.. csv-table::`
+    category: api
+    subtractive: true
+    scope:
+    - '**/*.rst'
+    doc: https://pigweed.dev/style/rest.html#docs-style-rest-tables
+    triggers:
+    - '(\+-[+-]+\+|(?m:^[ \t]*={3,}[ \t]+={3,}))'
+    quote: Prefer list-table and csv-table. Avoid table. list-table and csv-table
+      are easier to maintain.
+    guidance: |-
+      Reject reST ASCII grid tables (`+---+---+` / `| cell |`) and simple tables
+      (`===== =====`); convert them to `.. list-table::` (with `:header-rows: 1`)
+      or `.. csv-table::` so adding or editing cells never requires reflowing
+      multi-column ASCII borders.
+  - id: rst-code-blocks-and-canonical-lexers
+    title: 'Require `.. code-block:: <lexer>` with canonical Pygments short names'
+    category: api
+    scope:
+    - '**/*.rst'
+    doc: https://pigweed.dev/style/rest.html#docs-style-rest-code-blocks
+    triggers:
+    - '\.\.\s+(code|sourcecode|code-block)::'
+    quote: Use code-block. See Languages for the list of valid language keywords.
+      If Google has a style guide for the programming language in your code block,
+      your code should match Google's style guide.
+    guidance: |-
+      Enforce Pigweed's code-block and formatting conventions from
+      `docs/agents/rst/AGENTS.md`:
+      1. **Ban aliases**: always use `.. code-block:: <lexer>`; never use
+      `.. code::` or `.. sourcecode::`.
+      2. **Canonical Pygments lexer short names**:
+      Bazel files: `bazel` for `*.bazel` (`BUILD.bazel`, `MODULE.bazel`) and
+      `starlark` for `*.bzl`.
+      C/C++: `c++` (or `cpp`).
+      Interactive CLI sessions with prompts (`$` / `#` on Unix, `>` on
+      Windows) and command output: `console` (Unix) or `doscon` (Windows).
+      Continuation lines in `console` blocks must start with `>`.
+      Copy-pasteable shell scripts without `$` prompts: `bash` (or `shell`)
+      and `fish`.
+      Python: `py` for scripts, `pycon` for interactive sessions; GN: `py`;
+      Rust: `rs`; CMake: `cmake`; unformatted logs/diagrams: `output` (or
+      `none` / `text`).
+      3. **Obvious prose wrapping & tabs**: reject tab indentation and
+      obviously unwrapped multi-sentence walls of prose (do not manually count
+      characters to 80 columns on wrapped lines).
+  - id: rst-no-nested-inline-markup
+    title: Never nest inline code (````...````) inside bold (``**...**``) or italics
+      (``*...*``) in reST
+    category: build
+    severity: blocking
+    scope:
+    - '**/*.rst'
+    doc: https://pigweed.dev/style/rest.html
+    triggers:
+    - '(?:^|[^*])\*\*(?:[^*\s][^*\n]*)?``[^*\n`]+``(?:[^*\n]*[^*\s])?\*\*(?:$|[^*])'
+    quote: reStructuredText does not support nested inline markup; inline literals
+      cannot be placed inside bold or italic spans.
+    guidance: |-
+      Unlike Markdown, Docutils / Sphinx reStructuredText **cannot parse nested
+      inline markup**. Writing ``**Plan (``pw review-pack``)**`` or
+      ``**Dropped ``pw::Status``**`` leaves literal unparsed backticks in the
+      rendered HTML.
+      Close the bold or italic span **before** opening inline code:
+      **Bad:** ``- **Accelerate low-risk changes (``Risk: +1 Low``)**:``
+      **Good:** ``- **Accelerate low-risk changes** (``Risk: +1 Low``):``
+      **Good:** ``- **Dropped** ``pw::Status`` **return value**:``
+  - id: rst-xref-doxylink-and-toctree-hygiene
+    title: Enforce `:cc:` Doxylink namespace rules, `:cs:`/`:ref:` cross-references,
+      `pw://` toctrees, and flat callouts
+    category: api
+    scope:
+    - '**/*.rst'
+    doc: https://pigweed.dev/style/rest.html#docs-style-rest-doxylink
+    quote: 'Direct links to unqualified names are never allowed: :cc:`PendRead`. For
+      symbols in the pw namespace (e.g. pw::Status) always use the fully qualified
+      name. When referring to a symbol within the same namespace, display the unqualified
+      name. The underlying link to the symbol must always be fully namespaced.'
+    guidance: |-
+      Check all links, `toctree` entries, and admonitions in `.rst` files:
+      1. **Sphinx-to-Doxygen (`:cc:`) qualification**:
+      Never write unqualified `:cc:`Symbol`` (Doxylink guesses ambiguously).
+      For top-level `pw::` symbols, write `:cc:`pw::Status`` (do not alias
+      display text as `:cc:`Status <pw::Status>``).
+      For symbols with 2+ namespace levels, the target inside `<...>` must
+      **always** be fully qualified (`pw::...`), while the display text
+      should be unqualified within the same module
+      (`:cc:`PendRead <pw::channel::AnyChannel::PendRead>``) and minimally
+      qualified from another module
+      (`:cc:`channel::AnyChannel::PendRead <pw::channel::AnyChannel::PendRead>``).
+      2. **Use `:ref:`, `:doc:`, and `:cs:` instead of hardcoded URLs**: never
+      hardcode `https://pigweed.dev/...` (which breaks staging and local
+      preview URL rewriting) or raw `https://cs.opensource.google/pigweed/pigweed/...`
+      links; use `:ref:` / `:doc:` for Sphinx pages and `:cs:`<path>`` (or
+      `:cs:`<text> <commit:path;l=N>``) for Code Search links.
+      3. **Single canonical `.. toctree::` & `pw://` cross-references**: a document
+      may appear directly in only **one** canonical `.. toctree::` across the
+      entire site; to cross-reference a doc in another section's `.. toctree::`,
+      use `Title <pw://pw_foo/docs.html>`. Use `pw://cc-api-ref`,
+      `pw://rust-api-ref`, `pw://source-code`, and `pw://issues` placeholders
+      when explicitly ordering auto-generated module links.
+      4. **Restrained, non-nested callouts & CDN images**: use admonitions
+      (`.. note::`, `.. tip::`, `.. warning::`, `.. important::`) sparingly so
+      they do not visually fatigue readers, **never nest a callout inside
+      another callout**, and host permanent binary images on
+      `https://www.gstatic.com/pigweed/` rather than checking them into the
+      Git repository.
+- title: Module Metadata (`module.toml` & `categories.toml`) & Doxygen Rules
+  overview: |-
+    Module categorization (`//<module>/module.toml` and
+    `//docs/common/metadata/categories.toml`) and C/C++ Doxygen headers (`**/*.h`)
+    drive automated generation of Pigweed's navigation trees, category landing
+    pages, and API reference subsite.
+  rules:
+  - id: metadata-module-toml-and-categories-sync
+    title: Keep `module.toml`, `categories.toml`, `BUILD.bazel`, and `//docs/common/metadata:sync`
+      regions consistent
+    category: build
+    severity: blocking
+    scope:
+    - '**/module.toml'
+    - '**/categories.toml'
+    - '**/*.rst'
+    - '**/BUILD.bazel'
+    - docs/doxygen/modules.h
+    - pw_rust/rust/pigweed/src/lib.rs
+    doc: https://pigweed.dev/contributing/docs/website.html#contrib-docs-website-categories
+    triggers:
+    - 'pigweed-module|categories-(start|end)|module\.toml|categories\.toml|PIGWEED_MODULES|\bsphinx_docs_library\b|(?m:^\s*\[(?:category|facade)\]|^\s*(?:status|tagline|languages|toctree|id)\s*=)'
+    quote: Generated content lives between categories-start and categories-end marker
+      comments and is labeled AUTO-GENERATED. Don't edit it by hand. The docs build
+      (bazelisk build //docs) fails if any generated content is out of date or if
+      any module.toml file is missing or invalid.
+    guidance: |-
+      Verify all module metadata and categorization invariants from
+      `docs/agents/metadata/AGENTS.md`:
+      1. **`//<module>/module.toml` completeness**: every module in
+      `//PIGWEED_MODULES` must have a valid `//<module>/module.toml` with
+      `status`, `tagline`, `languages`, and at least one of `[category]`
+      (`id` matching `categories.toml` and short human-readable `toctree`
+      title without `pw_` prefix) or `[facade]` (`module = "<facade_module>"`
+      and `toctree = "<short_title>"`). Target-specific backends (e.g. Zephyr,
+      FreeRTOS, RP2040) set **both** `[category]` and `[facade]`;
+      target-agnostic backends (e.g. `pw_assert_basic`, `pw_log_tokenized`)
+      set only `[facade]`.
+      2. **Bazel `sphinx_docs_library` registration**: `"module.toml"` must be
+      listed in `srcs` of the module's `sphinx_docs_library` target in
+      `//<module>/BUILD.bazel`.
+      3. **Never hand-edit `categories-start` / `categories-end` regions**: all
+      content between `.. categories-start` / `.. categories-end`,
+      `# categories-start` / `# categories-end`, `// categories-start` /
+      `// categories-end`, and `//! <!-- categories-start -->` /
+      `//! <!-- categories-end -->` is auto-generated by
+      `bazelisk run //docs/common/metadata:sync`. To add custom pages to a
+      category landing page's sidebar, place a separate `.. toctree::`
+      **before** `.. categories-start` (starting with `self`) or **after**
+      `.. categories-end` (omitting `self`).
+  - id: doxygen-comment-syntax-and-commands
+    title: Enforce `///` Doxygen comments, `@` commands, `@param[in|out|in,out]`,
+      `@returns`, and status aliases
+    category: api
+    scope:
+    - '**/*.h'
+    exclude:
+    - '**/*_test.h'
+    - '**/*_unittest.h'
+    - '**/*_fuzztest.h'
+    - '**/testdata/**'
+    doc: https://pigweed.dev/style/doxygen.html#style-doxygen-comments
+    triggers:
+    - /\*\*
+    - //!
+    - '///[^\n]*\s[@\\][a-zA-Z]'
+    - '[@\\](?:param|return|returns|tparam|retval|brief|embed|rst|important|attention|warning|pre|post|Result\b|OK\b)'
+    quote: 'Always use the /// style. No other comment style is allowed. Always use
+      the @ style for special commands. The \ style is not allowed. Always use @returns,
+      never @return. Always provide the parameter''s direction annotation. Bidirectional
+      values: Always use in,out.'
+    guidance: |-
+      Enforce Pigweed's Doxygen syntax and command rules (`docs/sphinx/style/doxygen.rst`):
+      1. **Comment block & command prefix**: always use triple-slash `///` blocks
+      (never `/** ... */` or `//!`) and `@` commands (never backslash `\param`
+      or `\return`). Do not use unsupported commands like `@important` (use
+      `@attention` or `@warning` instead).
+      2. **Parameter direction & template parameters**: every `@param` must
+      include a direction annotation—`@param[in]`, `@param[out]`, or
+      `@param[in,out]` (exact comma, no spaces, never `[out,in]` or
+      `[inout]`)—and its name must match the function declaration parameter
+      exactly. Use `@tparam` (without direction brackets) for template
+      parameters, and `@p <name>` or `` `<name>` `` when referencing parameters
+      in prose (never `@<name>`).
+      3. **`@returns`, `pw::Status` aliases, and `pw::Result`**:
+      Always write `@returns`, never `@return`, and never put `@returns` on
+      `void` functions, constructors, or destructors.
+      For functions returning `pw::Status`, list return codes as a tight
+      bullet list under `@returns` using Pigweed's status aliases (`@OK`,
+      `@INVALID_ARGUMENT`, `@RESOURCE_EXHAUSTED`, `@NOT_FOUND`, etc.) with
+      **zero blank lines** between bullets (a blank line prematurely
+      terminates the `@returns` block in Doxygen).
+      For functions returning `pw::Result<T>`, use `@returns @Result{<value>}`
+      followed immediately by `* @<STATUS_ALIAS>: <description>` bullets.
+  - id: doxygen-grouping-examples-and-rst-embeds
+    title: Balance `@module`/`@submodule` groups, prefer `@example` test snippets,
+      and escape XML/reST constructs in headers
+    category: api
+    severity: nit
+    scope:
+    - '**/*.h'
+    - '**/BUILD.bazel'
+    - docs/doxygen/**
+    exclude:
+    - '**/*_test.h'
+    - '**/*_unittest.h'
+    - '**/*_fuzztest.h'
+    - '**/testdata/**'
+    doc: https://pigweed.dev/contributing/docs/doxygen.html#contrib-doxygen-quickstart
+    triggers:
+    - '@module\b'
+    - '@submodule\b'
+    - '@endmodule\b'
+    - '@endsubmodule\b'
+    - '@defgroup\b'
+    - '@example\b'
+    - '@embed\b'
+    - '@rst\b'
+    - '@code\b'
+    - '@cond\b'
+    - 'name\s*=\s*"doxygen"'
+    - '//docs/doxygen\b'
+    quote: In each of the headers that you've listed in your module's doxygen target,
+      add @module or @submodule annotations. Always explicitly close with @endmodule
+      or @endsubmodule.
+    guidance: |-
+      Check Doxygen grouping, embedded examples, and parser edge cases in headers:
+      1. **Hermetic `doxygen` filegroup & balanced grouping**: public headers
+      documented by Doxygen must be listed in `filegroup(name = "doxygen")` in
+      the module's `BUILD.bazel` (and referenced by `//docs/doxygen:srcs`),
+      annotated with `/// @module{pw_foo}` or `/// @submodule{pw_foo,sub}` (with
+      **no whitespace** after the comma), and explicitly closed with
+      `/// @endmodule` or `/// @endsubmodule`. Do not nest `@cond` blocks
+      across `@module`/`@submodule` boundaries without closing and reopening
+      the group.
+      2. **Testable code examples (`@example` vs `@code`)**: prefer importing
+      compiled unit-test snippets via `/// @example{<path>,<tag-name>}` (paired
+      with `// DOCSTAG: [<tag-name>]` in the test file and adding the test file
+      to `filegroup(name = "doxygen")`). When inline `@code{.cpp} ... @endcode`
+      blocks are used, never place C-style `/* ... */` comments inside them
+      (which prematurely close or corrupt Doxygen comment parsing).
+      3. **Angle brackets & embedded reST (`@rst` / `@embed`)**: wrap angle-bracket
+      tokens in prose (such as `` `<algorithm>` `` or `` `span<const std::byte>` ``)
+      in backticks so Doxygen does not reject them as unknown XML/HTML tags,
+      and ensure any embedded reST or `@embed{...}` / `@security ... @endsecurity` /
+      `@badge{...}` directives in headers close their end markers cleanly.

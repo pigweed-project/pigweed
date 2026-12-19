@@ -1,0 +1,180 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-ai-artifacts
+title: Pigweed AI Artifacts & Agent Configuration
+scope:
+  - '.agents/**'
+  - '**/AGENTS.md'
+  - '**/GEMINI.md'
+  - '**/CLAUDE.md'
+overview: |
+  Pigweed AI artifacts—skills (`.agents/skills/<name>/SKILL.md`), subagents
+  (`.agents/agents/<name>.md`), always-on rule files (`AGENTS.md`, `GEMINI.md`,
+  `CLAUDE.md`), and skill helper scripts—are loaded directly into agent context
+  windows across multiple coding harnesses. Treat them like public APIs:
+  portable, open-source safe, brief, and deterministic (`docs/sphinx/style/ai_artifacts.rst`).
+
+sections:
+  - title: Portability, Open-Source Hygiene & Cross-References
+    overview: |
+      AI artifacts run across developer workstations, `./gh wt` worktrees, CI
+      sandboxes, downstream Pigweed projects, and diverse agent harnesses.
+    rules:
+      - id: no-hardcoded-checkout-paths
+        title: Use repository-relative paths instead of hardcoded checkout or home-directory paths
+        category: build
+        severity: blocking
+        doc: https://pigweed.dev/style/ai_artifacts.html#docs-pw-style-ai-artifacts-no-checkout-assumptions
+        quote: >-
+          Reference files and tools relative to the Pigweed root (./gh, ./pw,
+          .agents/skills/ghish/SKILL.md), never via absolute home-directory paths.
+        guidance: |
+          Verify all paths, scripts, and CLI invocations in skills, subagents,
+          `AGENTS.md`, and helper scripts are relative to the Pigweed repository
+          root (`./gh`, `./pw`, `.agents/skills/<name>/SKILL.md`,
+          `.agents/skills/<name>/scripts/<tool>.py`).
+          Reject hardcoded workstation or home-directory paths (such as
+          `/home/<user>/...`, `/Users/<user>/...`, `~/...`, or
+          machine-specific worktree directories) that fail in worktrees, CI, or
+          external contributor checkouts.
+
+      - id: open-source-and-harness-portability
+        title: Keep artifacts open-source safe and free of harness-specific built-in tool names
+        category: docs
+        severity: blocking
+        doc: https://pigweed.dev/style/ai_artifacts.html#docs-pw-style-ai-artifacts-portable
+        quote: >-
+          They must work for contributors outside Google: no go/ links, no internal
+          bug or document links, and no Google-only tools. Do not name a harness's
+          built-in tools either.
+        guidance: |
+          Reject internal `go/` shortlinks, Google-internal bug or document links
+          in shared artifacts, and Google-only internal tools.
+          Reject harness-specific built-in tool names in skill, subagent, and
+          rule prose (outside a subagent frontmatter `tools:` allowlist). Describe
+          actions in harness-neutral terms instead (for example, "read the file",
+          "search with `git grep`", or "spawn a background subagent").
+
+      - id: file-path-cross-references
+        title: Reference sibling skills and agents by file path outside coordinator dispatch tables
+        category: docs
+        severity: should-fix
+        doc: https://pigweed.dev/style/ai_artifacts.html#docs-pw-style-ai-artifacts-no-dependencies
+        quote: >-
+          A skill or subagent may be loaded in a harness where the other artifact
+          does not exist or has a different name. Reference the underlying file
+          instead, so the agent can read it directly.
+        guidance: |
+          Reference sibling skills and subagent instructions by repository-relative
+          file path (`.agents/skills/<name>/SKILL.md`, `.agents/agents/<name>.md`)
+          rather than bare skill or agent names so any harness can read them directly.
+          The sole exception is a coordinator skill's dispatch table, which must
+          list subagent `name`s in one table, state that each comes from
+          `.agents/agents/<name>.md`, and specify fallback behavior when a named
+          subagent is absent or disabled.
+
+  - title: Frontmatter Contracts, Determinism & Context Economy
+    overview: |
+      Every skill and subagent must bound when it activates, offload parsing and
+      validation to tested scripts, and avoid duplicating canonical documentation.
+    rules:
+      - id: explicit-triggers-guards-autonomy
+        title: Declare explicit triggers, non-trigger guards, and autonomy restrictions in frontmatter
+        category: docs
+        severity: should-fix
+        scope:
+          - '.agents/skills/**/SKILL.md'
+          - '.agents/agents/*.md'
+          - '.agents/agents/*/agent.md'
+        doc: https://pigweed.dev/style/ai_artifacts.html#docs-pw-style-ai-artifacts-usage-guidelines
+        quote: >-
+          Every skill description and every subagent description must state:
+          Triggers: the tasks, file types, or user phrases that should load it.
+          Guards: nearby tasks for which it must not be loaded.
+        guidance: |
+          Verify YAML frontmatter `name` uses `kebab-case` (matching the
+          `snake_case` directory or file name) and `description` explicitly states
+          both **Triggers** (when to load) and **Guards** (nearby tasks for which
+          it must not load); exempt `Triggers:`/`Guards:` when
+          `disable-model-invocation: true` disables automatic model invocation.
+          When autonomy is restricted (manual `/slash-command` invocation,
+          coordinator-only subagent with `mainAgent: false`, or user approval
+          required before external writes), verify `description` states that
+          restriction explicitly. For newly scaffolded unverified subagents,
+          verify a minimal `tools:` allowlist and `disabled: true` until
+          `TEST.md` scenarios pass.
+
+      - id: deterministic-scripts-over-prompts
+        title: Use deterministic Python helpers or `./gh`/`./pw` subcommands instead of prompt parsing
+        category: api
+        severity: should-fix
+        doc: https://pigweed.dev/style/ai_artifacts.html#docs-pw-style-ai-artifacts-deterministic
+        quote: >-
+          When a step can be made deterministic -- parsing output, validating
+          inputs, checking preconditions -- implement it as a Python script (not
+          a shell script with branching or parsing) under the skill's scripts/
+          directory
+        guidance: |
+          Replace multi-step shell branching/parsing or "carefully check /
+          manually format" prompt instructions with Python scripts under
+          `.agents/skills/<name>/scripts/` (registered in the repo's build
+          system, e.g., `BUILD.bazel`, with unit tests; GN is optional for
+          `.agents/` helpers) or `./gh` / `./pw` subcommands.
+          Verify helper scripts that mutate state or make network writes accept
+          `--dry-run` (printing planned actions and exiting `0` without mutating
+          state) and exit non-zero with actionable errors on failure. Workflows
+          acting on external state must define explicit hard stops and require
+          tool-based verification before claiming success.
+
+      - id: brief-and-dry-context
+        title: Prefer numbered workflows and canonical doc links over duplicated prose
+        category: style
+        severity: nit
+        subtractive: true
+        doc: https://pigweed.dev/style/ai_artifacts.html#docs-pw-style-ai-artifacts-brief
+        quote: >-
+          Every word carries context cost. Prefer a numbered workflow and a short
+          list of hard rules over prose. Omit background that the agent does not
+          need.
+        guidance: |
+          Keep skills, subagents, and `AGENTS.md` concise: prefer numbered
+          workflows and compact tables over narrative prose, and reserve
+          `AGENTS.md` for non-negotiable guardrails and command quick references.
+          Link to canonical docs (`docs/sphinx/style/...`) and instruct the agent
+          to read them at use time rather than restating rules that drift out of
+          date, and update `.agents/skills/<name>/TEST.md` when behavior changes.
+
+      - id: read-only-reviewer-tools
+        title: Restrict reviewer subagents to read-only tools and scoped result recording
+        category: sec
+        severity: should-fix
+        scope:
+          - '.agents/agents/*.md'
+          - '.agents/agents/*/agent.md'
+        doc: https://pigweed.dev/style/ai_artifacts.html#docs-pw-style-ai-artifacts-review-time
+        quote: >-
+          Declare a read-only tools: allowlist on reviewer subagents. Reviewers
+          never edit files or post to Gerrit; the coordinator that invokes them
+          posts, and only when the user asks for that.
+        guidance: |
+          Verify code-review and verifier subagents declare a minimal `tools:`
+          allowlist without file-editing tools (`edit_file`, `write_file`, etc.)
+          and forbid modifying repository files or posting to Gerrit directly.
+          Including a command-execution tool alongside read-only tools is
+          permitted when the subagent prompt strictly restricts shell invocations
+          to read-only inspection (such as `git grep`) and scoped CLI
+          result-recording commands (`pw_review respond`/`verify`) that never
+          edit repository files or post externally.

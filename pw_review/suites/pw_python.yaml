@@ -1,0 +1,613 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-python
+title: Pigweed & PEP 8 Python Code Review Suite
+scope:
+- '**/*.py'
+- '**/*.pyi'
+exclude:
+- '**/testdata/**'
+overview: |-
+  Pigweed Python code follows **PEP 8** (`https://peps.python.org/pep-0008/`),
+  `docs/sphinx/style/python.rst`, Pigweed's `.pylintrc`, the universal review
+  checklist in `docs/sphinx/code_reviews.rst`, and the engineering rules of the
+  Google Python Style Guide (`https://google.github.io/styleguide/pyguide.html`,
+  which also enforces PEP 8 `snake_case` naming). All Pigweed Python code is
+  formatted with `pw format` (`black`).
+  > **Reviewer Anti-Nag Guardrails (Do NOT Flag):**
+  > 1. **Never suggest converting a nested `for` loop into a complex multi-`for` comprehension**, and do not nag on short, clear single-line comprehensions or trivial two-clause flattens unless readability suffers.
+  > 2. **Never require type annotations on `self`, `cls`, or `-> None` on `__init__`**.
+  > 3. **Never flag `from typing import ...` or `from collections.abc import ...`** as violating module import rules.
+  > 4. **Never demand `Returns:` in a generator function's docstring**—generators use `Yields:` describing each yielded item.
+sections:
+- title: Exception Handling, Preconditions & Fault Isolation
+  overview: |-
+    Python functions must fail loudly and narrowly when operations fail—never
+    swallowing exceptions, masking failures with `None` returns, dropping causal
+    exception chains, or using `assert` for runtime validation.
+  rules:
+  - id: no-silent-failures
+    title: 'Never swallow exceptions (`except Exception: pass`) or return benign placeholders
+      (`None`, `0`, `""`, `[]`, `{}`) to mask errors'
+    category: bug
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    overrides:
+    - pw-general-eng/no-silent-failures
+    quote: 'A precondition violation is a programmer error and must halt, not degrade:
+      Use PW_ASSERT / PW_CHECK (or the language''s equivalent) when a caller breaks
+      a documented contract. Do not return nullptr, 0, std::nullopt, or an empty value
+      in place of a crash. ... Flag .IgnoreError(), (void)status, empty catch blocks,
+      and default: branches that quietly do nothing.'
+    guidance: |-
+      Do not catch broad exceptions, use `contextlib.suppress(...)`, or log a warning
+      and `pass` / `return` / return placeholder values (`None`, `False`, `0`, `""`,
+      `[]`, `{}`) when the caller cannot distinguish a legitimate empty result from a
+      failure (for example, loading files, parsing JSON, or running subprocesses),
+      unless the function's explicitly documented name and contract (`try_load_*`)
+      require it. Keep broad `try:` blocks tight around the raising call so
+      unrelated post-processing bugs (`KeyError`, `TypeError`) are not silently
+      caught alongside expected I/O errors. Also flag ignored error/boolean returns
+      and `case _:` fallback branches that quietly do nothing. Let the exception
+      propagate or raise a specific domain exception.
+  - id: narrow-try-and-specific-exceptions
+    title: Keep `try:` blocks minimal (using `else:`) and catch only specific exception
+      classes
+    category: bug
+    subtractive: true
+    doc: https://pigweed.dev/style/python.html#docs-style-python
+    triggers:
+    - '\btry:'
+    - \bexcept\b
+    quote: 'Pigweed uses the standard Python style: PEP8. All Pigweed Python code
+      should pass pw format, which invokes black with a couple options.'
+    guidance: |-
+      Limit the `try:` body to the single statement that can raise the expected
+      exception and place non-throwing follow-on logic in `else:` (or after
+      `try/except` when `except` returns/raises), so bugs in post-processing
+      (`KeyError`, `TypeError`) are not falsely caught.
+      Catch specific classes (`OSError`, `json.JSONDecodeError`, `ValueError`)
+      rather than bare `except:` (which catches `SystemExit` and
+      `KeyboardInterrupt`) or `except Exception:` (allowed only at top-level
+      plugin/thread/CLI boundaries or when logging and immediately re-raising).
+  - id: chain-reraised-exceptions
+    title: Always chain translated exceptions with `raise CustomError(...) from err`
+    category: bug
+    doc: https://google.github.io/styleguide/pyguide.html#s2.4-exceptions
+    triggers:
+    - \bexcept\b[\s\S]{1,300}?\braise\s+[A-Z]
+    quote: When raising a new exception while handling another exception, use raise
+      NewError(...) from original_err to preserve the traceback context.
+    guidance: |-
+      Raising a new exception inside an `except` block without `from err` hides
+      the original stack trace and root cause. Always write
+      `raise ConfigError(f"Failed to parse {path}") from err`.
+  - id: no-assert-for-preconditions
+    title: Raise `ValueError` or `TypeError` for preconditions and runtime validation—never
+      `assert`
+    category: bug
+    exclude:
+    - '**/*_test.py'
+    - '**/*_unittest.py'
+    - '**/test_*.py'
+    - '**/tests/**'
+    doc: https://google.github.io/styleguide/pyguide.html#s2.4-exceptions
+    triggers:
+    - ^\s*assert\s+
+    quote: Do not use assert statements for validating argument values of a public
+      API. assert is used to ensure internal correctness, not to enforce correct usage
+      nor to indicate that some unexpected event occurred. If an exception is desired
+      in the latter cases, use a raise statement.
+    guidance: |-
+      `assert` statements are skipped under `python -O` and must never enforce
+      argument preconditions, config syntax, or I/O outcomes. Raise `ValueError`
+      or `TypeError` instead.
+- title: Default Arguments, `None` Sentinels & Truthiness Traps
+  overview: |-
+    Default argument binding and implicit boolean evaluation in Python harbor four
+    distinct bugs that pass static type checks.
+  rules:
+  - id: no-mutable-or-import-time-defaults
+    title: Never use mutable objects (`[]`, `{}`, `set()`) or import-time dynamic
+      calls (`datetime.now()`) as default parameter values
+    category: bug
+    severity: blocking
+    doc: https://google.github.io/styleguide/pyguide.html#s2.12-default-argument-values
+    triggers:
+    - (?:def\s+\w+\s*\([^)]*=\s*(?:\[\s*\]|\{\s*\}|set\(|dict\(|list\(|defaultdict\(|Counter\(|datetime\.|time\.|os\.environ|Path\.cwd)|^\s*\w+\s*(?::\s*[^\n=]+)?=\s*(?:\[\s*\]|\{\s*\}|(?:set|dict|list|defaultdict|Counter)\([^)]*\)|(?:datetime|time|os\.environ|Path)\.[a-zA-Z0-9_]+\([^)]*\))\s*[,)])
+    quote: Do not use mutable objects as default values in the function or method
+      definition.
+    guidance: |-
+      Default parameter values are evaluated **once at module import time**. Using
+      `def foo(items: list[str] = []):` shares the same mutated list across all
+      calls, and `def foo(now=datetime.now()):` freezes the import timestamp. Use
+      `items: Sequence[str] = ()` for read-only sequences, `None` sentinel with
+      `if items is None: items = []` for mutable lists, and
+      `dataclasses.field(default_factory=list)` on dataclasses.
+  - id: none-sentinel-or-trap
+    title: Check `None`-defaulted parameters with `if x is None:`—never `x = x or
+      default` or `if not x:`
+    category: bug
+    severity: blocking
+    doc: https://google.github.io/styleguide/pyguide.html#s2.14-truefalse-evaluations
+    triggers:
+    - \b(\w+\s*=\s*\w+\s+or\s+|if\s+not\s+\w+\s*:\s*\n\s*\w+\s*=)
+    quote: 'Always use if foo is None: (or is not None) to check for a None value.
+      E.g., when testing whether a variable or argument that defaults to None was
+      set to some other value. The other value might be a value that''s false in a
+      boolean context!'
+    guidance: |-
+      Writing `timeout = timeout or 30` or `out = out or []` when `timeout: int | None = None`
+      or `out: list[str] | None = None` is a classic bug: passing `timeout=0`
+      evaluates `0` as falsy and silently overrides it with `30`, and passing an
+      empty list `out=[]` for in-place population allocates a new list and
+      discards the caller's reference! Always write `if timeout is None:`.
+      Do **not** flag `str | None`, `Path | None`, or read-only
+      `Sequence | None` parameters where empty-vs-`None` equivalence is clearly
+      intentional.
+  - id: container-and-numeric-truthiness
+    title: Use implicit truthiness (`if not seq:`) for containers/strings, but explicit
+      `== 0` for numeric zero checks
+    category: api
+    subtractive: true
+    doc: https://google.github.io/styleguide/pyguide.html#s2.14-truefalse-evaluations
+    triggers:
+    - \b(len\([^)]+\)\s*(?:==|!=|>|<)\s*0|if\s+\w+\s*(?:==|!=)\s*(?:\[\s*\]|\{\s*\}|""|'')|if\s+not\s+\w+\s*%)
+    quote: 'Use the ''implicit'' false if at all possible, e.g., if foo: rather than
+      if foo != []:. ... When handling integers, implicit false may involve more risk
+      than benefit (i.e., accidentally handling None as 0). You may compare a value
+      which is known to be an integer (and is not the result of len()) against the
+      integer 0.'
+    guidance: |-
+      Write `if not items:` and `if items:` for sequences, mappings, sets, and
+      strings (never `if len(items) == 0:` or `if items == []:`).
+      Conversely, when checking whether an `int` or `float` variable equals zero,
+      write `if count == 0:` or `if idx % 10 == 0:` (never `if not count:`).
+  - id: protobuf-hasfield-truthiness
+    title: Use `msg.HasField("sub")` for singular Protobuf submessages—never `if msg.sub:`
+    category: bug
+    severity: blocking
+    doc: https://google.github.io/styleguide/pyguide.html#s2.14-truefalse-evaluations
+    triggers:
+    - _pb2\b
+    - \bproto\b
+    - \bHasField\b
+    - \bCopyFrom\b
+    - \bMergeFrom\b
+    quote: Note that In Protobuf, msg.sub_message is always truthy even if unset;
+      use msg.HasField('sub_message').
+    guidance: |-
+      In Python Protobuf, accessing a singular submessage (`msg.header`) lazily
+      returns a default submessage object that **always evaluates to `True`** in a
+      boolean context even when the field was never set on the wire! Always call
+      `if msg.HasField("header"):`.
+- title: Data Modeling, Domain Types & String/Time Pitfalls
+  overview: |-
+    Replace untyped `dict[str, Any]` bags, `os.path` strings, `.seconds` on
+    `timedelta`, and `.strip("chars")` substring bugs with safe Python idioms.
+  rules:
+  - id: dataclasses-and-enums-over-untyped-dicts
+    title: Prefer `@dataclass(frozen=True)` and `enum.Enum` over untyped `dict[str,
+      Any]` or 3+ element positional tuples
+    category: api
+    subtractive: true
+    doc: https://google.github.io/styleguide/pyguide.html#s3.19-type-annotations
+    overrides:
+    - pw-general-eng/parse-dont-validate
+    triggers:
+    - \b(dict\[\s*str\s*,\s*(?:Any|object)\s*\]|Mapping\[\s*str\s*,\s*(?:Any|object)\s*\]|tuple\[[^]]+,[^]]+,[^]]+\])
+    quote: You can annotate Python code with type hints according to PEP-484, and
+      type-check the code at build time with a type checking tool like pytype.
+    guidance: |-
+      Passing `dict[str, Any]` across internal functions or returning 3+ element
+      positional tuples (`tuple[str, int, bool]`) bypasses type checking and
+      scatters string key literals across the file. Define a `@dataclass` (or
+      `NamedTuple` when lightweight tuple unpacking is specifically desired).
+      Use `enum.Enum` for finite sets of modes or states instead of raw
+      string/int constants.
+  - id: pathlib-over-os-path
+    title: Use `pathlib.Path` over `str` paths and `os.path` string manipulation
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/style/python.html#docs-style-python
+    triggers:
+    - \bos\.path\.(?:join|dirname|basename|splitext|exists|isfile|isdir|abspath|realpath)\(
+    quote: 'Pigweed uses the standard Python style: PEP8.'
+    guidance: |-
+      Represent filesystem paths as `pathlib.Path` objects (`base_dir / "sub" / "f.txt"`,
+      `path.read_text(encoding="utf-8")`, `path.stem`, `path.suffix`) instead of
+      `str` and `os.path.join` / `os.path.dirname` / `os.path.splitext`.
+  - id: timedelta-total-seconds-and-tz-datetime
+    title: Use `timedelta.total_seconds()` (never `.seconds`) and timezone-aware `datetime.now(timezone.utc)`
+    category: bug
+    severity: blocking
+    doc: https://docs.python.org/3/library/datetime.html#datetime.timedelta.total_seconds
+    triggers:
+    - '(?:\b(?:timedelta|datetime\.(?:datetime\.)?(?:now\(\s*\)|utcnow\())|\.seconds\b)'
+    quote: 'timedelta.total_seconds(): Return the total number of seconds contained
+      in the duration. Note that for very large time intervals (greater than 270 years
+      on most platforms) this method will lose microsecond accuracy.'
+    guidance: |-
+      **Critical `timedelta.seconds` Bug**: `td.seconds` returns only the
+      `0..86399` seconds component within a single day, silently discarding
+      `td.days` and `td.microseconds`! Always call `td.total_seconds()`.
+      Never call naive `datetime.now()` or deprecated `datetime.utcnow()`; use
+      `datetime.now(datetime.timezone.utc)`.
+  - id: str-removeprefix-over-strip-charset-bug
+    title: Use `str.removeprefix()` / `str.removesuffix()` instead of `.lstrip()`
+      / `.rstrip()` when stripping substrings
+    category: bug
+    severity: blocking
+    doc: https://docs.python.org/3/library/stdtypes.html#str.removeprefix
+    triggers:
+    - \.(?:strip|lstrip|rstrip)\(\s*['"][^'"]{2,}['"]\s*\)
+    quote: 'str.lstrip([chars]): The chars argument is not a prefix; rather, all combinations
+      of its values are stripped.'
+    guidance: |-
+      **Classic Python Bug**: `s.lstrip("--foo")` or `filename.rstrip("_test.py")`
+      does **not** strip a prefix or suffix substring—it strips *every character
+      in that character set* from the end of the string (so
+      `"my_type_test.py".rstrip("_test.py")` corrupts `"my_type"` into `"my_"`!).
+      Always use `s.removeprefix(...)` and `s.removesuffix(...)`.
+- title: Resource Management, `subprocess` Safety & Deserialization Hygiene
+  overview: |-
+    External resources, child processes, and deserializers must be leak-free and
+    safe against command injection, silent non-zero exit codes, or code execution.
+  rules:
+  - id: context-managers-and-tempfiles
+    title: Manage files, sockets, locks, archives, and tempdirs with `with` context
+      managers and explicit `encoding="utf-8"`
+    category: bug
+    severity: blocking
+    doc: https://google.github.io/styleguide/pyguide.html#s3.11-files-and-sockets
+    triggers:
+    - '(?:\b(?:open\(|tempfile\.mkd?temp\(|ZipFile\(|TarFile\(|Popen\()|[''"]/tmp/)'
+    quote: Explicitly close files and sockets when done with them. ... The preferred
+      way to manage files and similar resources is using the with statement.
+    guidance: |-
+      Never write `f = open(...); ...; f.close()` (which leaks on exception) or
+      rely on garbage collection (`open(...).read()`); use `with open(..., encoding="utf-8"):`
+      or `Path.read_text(encoding="utf-8")`.
+      Never hardcode `/tmp/...` paths or call `tempfile.mkdtemp()` without
+      guaranteed `try/finally` cleanup; use `with tempfile.TemporaryDirectory() as tmp:`.
+      If a generator acquires a resource across `yield`, wrap it with
+      `@contextlib.contextmanager` so callers must use `with`.
+  - id: subprocess-check-and-no-shell
+    title: Use `subprocess.run([...], check=True)` without `shell=True`
+    category: bug
+    severity: blocking
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    triggers:
+    - \bsubprocess\.
+    - \bos\.system\b
+    - \bos\.popen\b
+    quote: Recoverable, environment-driven failures (I/O, timeouts, resource exhaustion)
+      must surface as pw::Status / pw::Result and be propagated or logged, never swallowed.
+    guidance: |-
+      **Silent `subprocess.run` Failure Trap**: `subprocess.run(cmd)` **silently
+      ignores non-zero exit codes** unless `check=True` is passed! Every
+      `subprocess.run` call must either pass `check=True` or explicitly check
+      `res.returncode`.
+      **No `shell=True` Injection**: Pass commands as a sequence of string
+      arguments (`["git", "diff", base_ref]`), never `shell=True` with
+      interpolated strings or `os.system()` / `os.popen()`.
+  - id: safe-deserialization-no-pickle-or-eval
+    title: Never use `pickle`, `shelve`, `eval`, `exec`, or `yaml.load` without `SafeLoader`
+    category: bug
+    severity: blocking
+    doc: https://google.github.io/styleguide/pyguide.html#s2.19-power-features
+    triggers:
+    - \b(pickle\.loads?|shelve\.|yaml\.load\(|eval\(|exec\()
+    quote: Avoid these features. ... Do not use pickle or eval on untrusted input.
+    guidance: |-
+      `pickle.loads()`, `eval()`, `exec()`, and `yaml.load()` (without
+      `SafeLoader`) execute arbitrary code. Use `json.loads()`, Protocol Buffers,
+      `ast.literal_eval()`, or `yaml.safe_load()`.
+- title: Comprehensions, Iteration, Closures, `@property` & Threading
+  overview: |-
+    Keep comprehensions single-level, avoid late-binding loop closures, keep
+    `@property` attributes `O(1)` and side-effect-free, and protect shared state
+    across threads.
+  rules:
+  - id: single-for-comprehension-and-generator-exprs
+    title: Keep comprehensions readable, use generator expressions in aggregations,
+      and build strings with `"".join()`
+    category: style
+    severity: nit
+    subtractive: true
+    doc: https://google.github.io/styleguide/pyguide.html#s2.7-comprehensions
+    triggers:
+    - (\b(?:any|all|sum|min|max|tuple)\(\s*\[|\bjoin\(\s*\[|[\[\(\{][^\]\)\}\n]*\bfor\b[^\]\)\}\n]*\bfor\b|\bfor\s+\w+(?:\s*,\s*\w+)*\s+in\s+[^\n:]+\n[
+      \t]+for\s+\w+(?:\s*,\s*\w+)*\s+in\s+[^\n:]+)
+    quote: 'Comprehensions are allowed, however multiple for clauses or filter expressions
+      are not permitted. Optimize for readability, not conciseness.'
+    guidance: |-
+      **Optimize for readability**: rewrite complex multi-`for`, deeply nested,
+      or walrus-heavy comprehensions as explicit `for` loops; do not nag on
+      short, clear single-line mappings or trivial two-clause flattens unless
+      readability suffers.
+      **Generator expressions in consumers**: write `any(p.ok for p in pkts)` and
+      `"\n".join(lines)`, never `any([p.ok for p in pkts])` or `s += line` inside
+      a loop.
+  - id: safe-iteration-and-zip-strict
+    title: Pass `strict=True` to equal-length `zip(...)` calls and never mutate
+      containers while iterating
+    category: bug
+    subtractive: true
+    doc: https://google.github.io/styleguide/pyguide.html#s2.8-default-iterators-and-operators
+    triggers:
+    - \bzip\(
+    - \.(?:pop|remove|discard|clear)\(
+    - \bdel\s+\w+\[
+    quote: Use default iterators and operators for types that support them, like lists,
+      dictionaries, and files.
+    guidance: |-
+      Pass `strict=True` to `zip(a, b, strict=True)` when parallel sequences must
+      have equal length so mismatches fail loudly instead of silently truncating.
+      Never add or delete elements on a `dict`/`list`/`set` while iterating over
+      it directly; iterate over a snapshot (`for k in list(d):`) or build a new
+      container instead.
+  - id: idiomatic-dict-lookup-and-iteration-style
+    title: Prefer direct iteration (`enumerate`, `.items()`) and single dict lookups
+      (`.get()`, `.setdefault()`)
+    category: style
+    severity: nit
+    subtractive: true
+    doc: https://google.github.io/styleguide/pyguide.html#s2.8-default-iterators-and-operators
+    triggers:
+    - (\bfor\s+\w+\s+in\s+range\(\s*len\(|\.keys\(\)|\.readlines\(\))
+    quote: Use default iterators and operators for types that support them, like lists,
+      dictionaries, and files.
+    guidance: |-
+      Use `for item in seq:`, `for i, item in enumerate(seq):`, and
+      `for k, v in d.items():` rather than `for i in range(len(seq)):`,
+      `for k in d.keys():`, or `for line in f.readlines():`.
+      Prefer `d.get(k, default)`, `d.setdefault(k, []).append(v)`, or
+      `defaultdict` over redundant `if k in d: d[k]` double lookups when it
+      improves clarity (skip when `sorted(d)` ordering or an explicit presence
+      check makes the code clearer).
+  - id: no-late-binding-loop-closures
+    title: Bind loop variables explicitly (`lambda x=item:`) when defining lambdas
+      or closures inside a loop
+    category: bug
+    severity: blocking
+    doc: https://google.github.io/styleguide/pyguide.html#s2.10-lambda-functions
+    triggers:
+    - \bfor\s+[^\n:]+:(?:\n[ \t]+[^\s#][^\n]*){0,6}\n[ \t]+(?:[^\s\n][^\n]*\blambda\b|def\s+\w+\s*\()
+    quote: 'Caution: Lambdas defined in a loop that reference the loop variable will
+      all bind to the final value of the loop variable.'
+    guidance: |-
+      In Python, closures capture variables **by name**, not by value. Defining
+      `callbacks.append(lambda: run(item))` inside `for item in items:` causes
+      every callback to run with the **last** `item` of the loop! Bind the value
+      at definition time via `lambda item=item: run(item)` or `functools.partial(run, item)`.
+  - id: property-and-decorator-discipline
+    title: Never put I/O, subprocesses, or heavy computation inside `@property`, avoid
+      trivial getters/setters, and prefer module functions over `@staticmethod`
+    category: api
+    subtractive: true
+    doc: https://google.github.io/styleguide/pyguide.html#s2.13-properties
+    triggers:
+    - '@(?:property|staticmethod)\b|def\s+(?:get|set)_\w+\(self'
+    quote: 'Properties may be used to control getting or setting attributes that require
+      trivial computations or logic. Property implementations must match the general
+      expectations of regular attribute access: that they are cheap, straightforward,
+      and unsurprising.'
+    guidance: |-
+      Attribute access (`obj.attr`) promises a cheap, non-throwing, side-effect-free
+      read. **Never** run `subprocess`, filesystem I/O, network calls, or `O(N)`
+      deep copies inside a `@property`—use an explicit method (`fetch_*()`,
+      `compute_*()`, `load_*()`) instead.
+      Do not write trivial `get_x()`/`set_x()` pairs when a public attribute
+      `self.x` (or frozen `@dataclass`) suffices. Do **not** flag read-only
+      `@property` accessors that protect mutable internal fields from accidental
+      reassignment, nor polymorphic or namespaced `@staticmethod` overrides
+      (flag `@staticmethod` only when an unrelated helper belongs at module
+      scope). Always apply `@functools.wraps(fn)` on decorators.
+  - id: threading-and-concurrency-safety
+    title: Never rely on the GIL for atomicity of compound state updates; guard shared
+      mutable state with `threading.Lock` or `queue.Queue`
+    category: bug
+    severity: blocking
+    doc: https://google.github.io/styleguide/pyguide.html#s2.18-threading
+    triggers:
+    - \bthreading\.|\bThread\(|\bThreadPoolExecutor\b|\bconcurrent\.futures\b|\basyncio\.|\bLock\(
+    quote: Do not rely on the atomicity of built-in types. While Python's built-in
+      data types such as dictionaries appear to have atomic operations, there are
+      corner cases where they aren't atomic (e.g., if __hash__ or __eq__ are implemented
+      as Python methods) and their atomicity should not be relied upon.
+    guidance: |-
+      Compound operations (`self.count += 1`, `if k not in d: d[k] = v`) are not
+      atomic across threads. Protect shared mutable state with `with self._lock:`
+      or communicate via `queue.Queue`, and never hold a `threading.Lock` while
+      waiting on subprocesses or network I/O.
+- title: Type Annotations, Logging, Imports, PEP 8 Naming & Docstrings
+  overview: |-
+    Surface hygiene ensures complete modern type annotations, abstract
+    input types, lazy structured logging, clean imports, and caller-focused
+    docstrings.
+  rules:
+  - id: type-annotations-and-hygiene
+    title: Annotate all function parameters and return types (`X | None`), and use
+      `_LOG` instead of `print()` in library code
+    category: api
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-api-docs
+    triggers:
+    - (\b(?:def|async\s+def)\s+\w+|\b(?:Optional|Union|print)\s*[\[\(])
+    quote: Function and class documentation (Doxygen, docstrings, rustdoc) is written
+      for callers; maintainer-facing detail belongs in implementation comments.
+    guidance: |-
+      Annotate all function and method parameters and return types (`-> RetType`),
+      omitting annotations on `self`, `cls`, and `-> None` on `__init__`.
+      Always use `X | None` and `A | B` instead of `Optional[X]`, `Union[A, B]`,
+      or implicit `def foo(x: str = None):`.
+      Library modules must use `_LOG = logging.getLogger(__name__)` rather than
+      `print()`.
+  - id: abstract-inputs-and-parameterized-generics
+    title: Accept `collections.abc` (`Sequence`, `Mapping`) for inputs, parameterize
+      all generics, and avoid `Any`
+    category: api
+    doc: https://google.github.io/styleguide/pyguide.html#s3.19-type-annotations
+    triggers:
+    - '\b(?:from\s+typing\s+import|import\s+typing)\b'
+    - '(?:->|:)\s*(?:list|dict|set|tuple|Sequence|Mapping|Iterable|Callable|Any)\b'
+    quote: Annotate code with the most specific type possible. ... For container types,
+      prefer abstract types from collections.abc (such as Sequence, Mapping, Iterable)
+      for function arguments, and concrete types (list, dict, tuple, set) for return
+      values.
+    guidance: |-
+      On public APIs, accept abstract `collections.abc` types (`Sequence[T]`,
+      `Mapping[K, V]`, `Iterable[T]`) for read-only parameters rather than
+      forcing callers to pass `list` or `dict`, and use built-in generics
+      (`list[T]`, `dict[K, V]`) instead of `typing.List`/`Dict` or bare
+      unparameterized `list`/`dict`. Do **not** flag private `_helper()`
+      functions or parameters that intentionally mutate the passed container in
+      place.
+      Avoid `Any` when `object`, a Union, a `TypeVar`, a `Protocol`, or
+      `typing.NewType` (for distinct `str`/`int` IDs) can express the contract.
+  - id: lazy-logging-and-exception-tracebacks
+    title: Use lazy `%s` pattern strings in `logging.*` calls (never f-strings) and
+      `_LOG.exception()` inside `except` blocks
+    category: api
+    doc: https://google.github.io/styleguide/pyguide.html#s3.10.1-logging
+    triggers:
+    - \b(logging|_LOG|logger)\.(?:debug|info|warning|warn|error|critical|exception|fatal)\(
+    quote: 'For logging functions that expect a pattern-string (with %-placeholders)
+      as their first argument: Always call them with a string literal (not an f-string!)
+      as their first argument with pattern-parameters as subsequent arguments.'
+    guidance: |-
+      Pass a constant format string with `%s`/`%d` placeholders
+      (`_LOG.info("Packed %d packets for %s", count, path)`), never an f-string
+      (`_LOG.info(f"...")`), and use `_LOG.exception(...)` (or `exc_info=True`)
+      when logging unexpected, broad (`except Exception:`), or internal
+      invariant errors inside `except` blocks so the stack trace is preserved.
+      Do **not** flag concise user-facing error logs for expected
+      CLI/operational failures (`FileNotFoundError`, `CalledProcessError`,
+      `JSONDecodeError`, or `OSError` on user-supplied paths).
+  - id: pep8-naming-and-identifiers
+    title: Enforce PEP 8 `snake_case` / `PascalCase` / `UPPER_CASE` naming (`docs/sphinx/style/python.rst`,
+      `.pylintrc`) and avoid type-encoded names
+    category: api
+    doc: https://google.github.io/styleguide/pyguide.html#s3.16-naming
+    quote: module_name, package_name, ClassName, method_name, ExceptionName, function_name,
+      GLOBAL_CONSTANT_NAME, global_var_name, instance_var_name, function_parameter_name,
+      local_var_name.
+    guidance: |-
+      Enforce PEP 8 & Pigweed `.pylintrc` naming:
+      1. `snake_case` for functions, methods, arguments, attributes, variables,
+      and module filenames (no `camelCase`, no dashes in module names).
+      2. `PascalCase` for classes, `TypeAlias` names, and exceptions (ending in
+      `Error`; capitalize acronyms as `HTTPServerError`).
+      3. `UPPER_CASE` (or `_UPPER_CASE`) for module/class constants.
+      4. Single leading underscore (`_helper`) for internal symbols; avoid
+      double-underscore (`__mangled`) attributes.
+      5. Never encode container types in variable names (`user_list` ->
+      `users`, `id_to_name_dict` -> `id_to_name`).
+  - id: imports-and-thin-main
+    title: Use sorted one-per-line absolute imports, avoid import-time side effects,
+      and keep `main()` thin behind `if __name__ == "__main__":`
+    category: api
+    doc: https://pigweed.dev/style/python.html#docs-style-python-extend-generated-import-paths
+    triggers:
+    - (^\s*(?:import|from)\s+|\b(?:__main__|sys\.path|sys\.argv|extend_path)\b|def\s+main\s*\()
+    quote: 'Python packages that include generated files should extend their import
+      path using the following snippet at the beginning of their __init__.py: __path__
+      = __import__(''pkgutil'').extend_path(__path__, __name__)'
+    guidance: |-
+      Never use wildcard imports (`from foo import *`), relative imports
+      (`from . import bar`), multiple imports on one line (`import os, sys`), or
+      `sys.path.append(...)` hacks.
+      Never execute I/O, subprocesses, or heavy work at module import time.
+      Keep `main()` thin: parse CLI flags inside `main()` and pass explicit typed
+      arguments into library functions (never read `sys.argv` deep inside library
+      functions).
+  - id: docstrings-yields-and-raises
+    title: Document public modules, classes, functions (`Args:`, `Returns:` /
+      `Yields:`), and operational `Raises:`
+    category: api
+    severity: nit
+    exclude:
+    - '**/*_test.py'
+    - '**/*_unittest.py'
+    - '**/test_*.py'
+    - '**/tests/**/*.py'
+    doc: https://google.github.io/styleguide/pyguide.html#s3.8-comments-and-docstrings
+    triggers:
+    - ("""|'''|(?m:^\s*(?:def|async\s+def|class)\s+[a-zA-Z]))
+    quote: 'A docstring is mandatory for every function that has one or more of the
+      following properties: being part of the public API, nontrivial size, non-obvious
+      logic.'
+    guidance: |-
+      Open docstrings with a concise one-line summary followed by a blank line.
+      Use `Yields:` (never `Returns:`) for generator functions, document
+      non-obvious class attributes under `Attributes:` (do **not** demand
+      redundant `Attributes:` sections on self-explanatory typed `@dataclass`
+      definitions), and prefer listing operational exceptions under `Raises:`
+      while skipping obvious precondition checks unless highlighting them helps
+      callers.
+- title: Python `unittest` & Mock Discipline
+  overview: |-
+    Python test files must use real objects/tempdirs where possible, enforce
+    `autospec=True` on mocks, and use specific `unittest.TestCase` assertions.
+  rules:
+  - id: unittest-real-fakes-and-autospec-mocks
+    title: Prefer real `TemporaryDirectory`/dataclasses over filesystem/value mocks,
+      and require `autospec=True` and `patch.object` on all mocks
+    category: test
+    scope:
+    - '**/*_test.py'
+    - '**/*_unittest.py'
+    - '**/test_*.py'
+    - '**/tests/**/*.py'
+    doc: https://google.github.io/styleguide/pyguide.html#s3.16.4-guidelines-derived-from-guidos-recommendations
+    triggers:
+    - \bmock\.
+    - '\bfrom\s+unittest\.mock\s+import\b'
+    - '\b(?:MagicMock|Mock|AsyncMock|patch)\b'
+    guidance: |-
+      Never mock `open`, `os.path`, `pathlib.Path`, or `@dataclass` value objects;
+      use `with tempfile.TemporaryDirectory() as tmp:` and real instances.
+      When mocking an external collaborator is required, always use
+      `mock.create_autospec(SpecClass, instance=True)` or
+      `mock.patch.object(module, "Collaborator", autospec=True)`. Bare
+      `mock.Mock()` / `mock.MagicMock()` silently accepts nonexistent method names
+      and misspelled assertions!
+  - id: unittest-specific-assertions-and-subtest
+    title: Use specific `TestCase` assertions (`assertEqual`, `assertIsNone`, `assertIn`,
+      `assertRaisesRegex`) and `with self.subTest(...):` in loops
+    category: test
+    scope:
+    - '**/*_test.py'
+    - '**/*_unittest.py'
+    - '**/test_*.py'
+    - '**/tests/**/*.py'
+    doc: https://google.github.io/styleguide/pyguide.html#s3.16.4-guidelines-derived-from-guidos-recommendations
+    overrides:
+    - pw-testing/negative-and-error-path-assertions
+    guidance: |-
+      Use `self.assertEqual(a, b)`, `self.assertIsNone(x)`, `self.assertIn(k, d)`,
+      and `with self.assertRaisesRegex(ValueError, r"pattern"):` instead of
+      generic `self.assertTrue(a == b)` or bare `self.assertRaises(ValueError)`
+      when testing generic exceptions (`ValueError`, `RuntimeError`, `TypeError`,
+      `OSError`) with multiple possible failure modes. Do **not** flag bare
+      `assertRaises(CustomDomainError)` when the exception type itself uniquely
+      identifies the failure mode, and never allow bare `assertRaises(Exception)`
+      which can pass on unrelated errors.
+      Wrap table-driven input/output test loops in `with self.subTest(case=name):`
+      so failures report which case failed without aborting remaining cases; do
+      **not** flag short loops asserting an invariant over every element of a
+      SUT output collection.

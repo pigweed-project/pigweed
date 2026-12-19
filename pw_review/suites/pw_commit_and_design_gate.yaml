@@ -1,0 +1,100 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-gates
+title: Pigweed Coarse-to-Fine Pre-Flight & Architecture Gates
+scope:
+- '**/*'
+overview: |-
+  Before investing subagent compute and human reviewer attention in line-by-line
+  code, security, and style checks, evaluate whether the change is well-framed and
+  whether its high-level architectural placement and approach are sound.
+sections:
+- title: Zero-Diff Commit Message Audit
+  overview: |-
+    Evaluate **only** the literal commit message text and changed file list in
+    isolation (without reading the code diff to excuse missing context).
+  rules:
+  - id: commit-message-clarity
+    title: Verify the commit message explains why the change is needed
+    category: api
+    doc: https://pigweed.dev/style/commit_message.html#docs-pw-style-commit-message
+    quote: It is important to include a 'why' component in most commits. Sometimes,
+      why is evident - for example, reducing memory usage, optimizing, or fixing a
+      bug.
+    guidance: |-
+      Fail only when a reader cannot tell why the change is needed: the body
+      restates the diff and the reason is not evident from the subject (as it
+      is for fixing a bug, reducing memory, or optimizing), or the message
+      refers to ephemeral context such as "Phase 2" or a chat conversation.
+      Do not report missing `Bug:`, `Fixed:`, or other trailers; they are
+      optional. Do not report subject length or module prefix; presubmit
+      checks enforce them. When reporting a finding on the commit message, set
+      `file: COMMIT_EDITMSG` and `line` to the 1-based line number in the
+      commit message (or `1`).
+- title: Module Placement & Approach Verdict Gate
+  overview: |-
+    Step back before any line-level audit and ask: **Does this change belong in this
+    module/layer, and is this the right architectural approach?**
+  rules:
+  - id: design-approach-verdict
+    title: Evaluate module placement, layer boundaries, and architectural approach
+    category: api
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    guidance: |-
+      Question the framing and layer: Is this change solving the problem in the
+      right Pigweed module, or is it patching a symptom in the wrong layer (e.g.
+      hardcoding project policy inside core transport/library code)?
+      **Guardrail Against False Vetoes:** For routine bug fixes, test additions,
+      and within-module extensions that follow existing module patterns, pass
+      with no finding. Only report a `blocking` finding when the change is in
+      the wrong layer, module, or abstraction and a materially cleaner
+      architecture or existing module in the codebase should be used instead;
+      in `issue` and `suggestion`, explain the concrete alternative, its
+      trade-off, and what evidence would change the verdict.
+      **Bugs are not design vetoes:** A localized defect in the changed lines
+      (a wrong argument, a missing member, a broken loop condition) is handled
+      by correctness suites, not an architectural veto here—pass unless the
+      approach itself is in the wrong layer or abstraction (or flag a localized
+      design mismatch at `should-fix` only when it reflects a genuine API or
+      layer mistake).
+  - id: require-unit-tests
+    title: Require unit tests for new or modified production behavior
+    category: test
+    severity: blocking
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-tests
+    quote: New behavior has a test; a bug fix has a regression test; a contract has
+      a negative-compilation or death test where practical. Tests should assert on
+      behavior, not on implementation details that a refactor would change.
+    guidance: |-
+      Judge test coverage primarily from the diff and changed file list:
+      1. **Tests Present in Diff:** If the diff already adds or updates relevant
+      unit or regression tests for the changed behavior, pass without scanning
+      unrelated test files.
+      2. **Missing Tests on Behavior Changes:** Only when a non-trivial new
+      production behavior or bug fix has no accompanying unit or regression test
+      in the diff, report a `blocking` finding identifying the untested behavior
+      and concrete test seam (run at most one `git grep` or test-file lookup if
+      needed to confirm whether an existing test already covers the changed
+      path).
+      3. **New Modules Without Dedicated Tests:** If a change adds new
+      production modules or subsystems without unit tests exercising their core
+      behavior and error paths, require targeted tests (favoring concise
+      behavioral or table-driven tests over line-count targets).
+      4. **Exemptions:** Pass directly from the diff (no extra test-file reads)
+      for pure documentation changes, build/config-only changes, comment-only
+      cleanups, or small mechanical/formatting cleanups.

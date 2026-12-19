@@ -19,7 +19,23 @@ package(default_visibility = ["//visibility:public"])
 
 filegroup(
     name = "suites",
-    srcs = ["suites/pw_cpp_core.yaml"],
+    srcs = [
+        "suites/pw_ai_artifacts.yaml",
+        "suites/pw_build_and_bazel.yaml",
+        "suites/pw_cli.yaml",
+        "suites/pw_comments_and_docs.yaml",
+        "suites/pw_commit_and_design_gate.yaml",
+        "suites/pw_cpp_core.yaml",
+        "suites/pw_deslop.yaml",
+        "suites/pw_docs_and_rst.yaml",
+        "suites/pw_embedded_idioms.yaml",
+        "suites/pw_general_engineering.yaml",
+        "suites/pw_ghish_go.yaml",
+        "suites/pw_pm_direction.yaml",
+        "suites/pw_protobuf_and_rpc.yaml",
+        "suites/pw_python.yaml",
+        "suites/pw_testing.yaml",
+    ],
 )
 
 sphinx_docs_library(

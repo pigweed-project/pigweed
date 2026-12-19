@@ -1,0 +1,349 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-testing
+title: Testing Quality, Test Skepticism & Behavioral Verification Suite
+scope:
+- '**/*.c'
+- '**/*.cc'
+- '**/*.cpp'
+- '**/*.h'
+- '**/*.hpp'
+- '**/*.py'
+- '**/*.go'
+- '**/*.rs'
+- '**/*.ts'
+exclude:
+- '**/testdata/**'
+overview: |-
+  Unit and integration tests are executable specifications of a module's contract.
+  Every test change is audited through the lens of **The Test Skeptic**
+  (`docs/sphinx/code_reviews.rst` and
+  `https://google.github.io/eng-practices/review/reviewer/looking-for.html#tests`):
+  *If the production code under test were broken or reverted, would this test
+  deterministically fail with a clear diagnostic, and if internal implementation
+  details were refactored, would this test remain green?*
+sections:
+- title: Coverage Completeness & Behavioral Regression Tests
+  overview: |-
+    Non-trivial behavior changes and bug fixes should have proportional
+    behavioral tests covering their core happy and error contracts.
+  rules:
+  - id: missing-or-unexercised-regression-coverage
+    title: Require regression and behavioral tests for new or modified production
+      behavior
+    category: test
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-tests
+    quote: New behavior has a test; a bug fix has a regression test; a contract has
+      a negative-compilation or death test where practical. Tests should assert on
+      behavior, not on implementation details that a refactor would change.
+    guidance: |-
+      Flag new user-visible behavior, public contracts, or bug fixes that lack
+      a behavioral test (or existing assertions weakened/deleted to make a
+      change pass). On mixed diffs, inspect companion production files listed
+      under `Other Changed Files in CL` (production-only CLs with no test files
+      are covered by `pw-gates/require-unit-tests`). Test behaviors, not 100%
+      branch coverage: only flag a gap when breaking that behavior causes a real
+      regression and a concise test can exercise it through the public API
+      without mocks or fault injection. Skip trivial delegation,
+      boilerplate/derived fields, mechanical refactors, and defensive OS/I/O
+      error paths.
+  - id: boundary-and-off-by-one-matrix
+    title: Test boundary values (`0`, `1`, `max - 1`, `max`, `max + 1`) and use non-default
+      test inputs
+    category: test
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#tests
+    quote: 'Ask yourself: Are the tests correct, sensible, and useful? Will the tests
+      actually fail when the code is broken?'
+    guidance: |-
+      Check that tests exercise:
+      1. **Empty, zero, and singleton inputs** (`""`, `[]`, `0`, 1-element slice).
+      2. **Capacity & off-by-one boundaries** (`capacity - 1`, `capacity`,
+      `capacity + 1`, wrap-around).
+      3. **Non-default test values**: use distinct non-zero values (`42`,
+      `"custom-id"`, `true` when default is `false`) so a test cannot pass by
+      accident when a field is left zero-initialized or untouched.
+  - id: negative-and-error-path-assertions
+    title: Assert specific error statuses/exceptions on malformed inputs and contract
+      violations
+    category: test
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-tests
+    quote: Tests. New behavior and bug fixes come with tests that fail without the
+      change and pass with it. Tests cover the unhappy paths and boundary conditions,
+      not just the happy path, and test behavior through the public interface rather
+      than internal implementation details.
+    guidance: |-
+      Unhappy-path tests must assert the **specific** error condition (e.g.
+      `EXPECT_EQ(status, pw::Status::ResourceExhausted())`,
+      `assertRaisesRegex(ValueError, "invalid header")`, or `errors.Is(err, ErrNotFound)`),
+      never merely `EXPECT_FALSE(status.ok())` or `assertRaises(Exception)` which
+      can pass when the code fails for the wrong reason (such as a typo or
+      `AttributeError`).
+  - id: partial-failure-and-cleanup-invariants
+    title: Verify state rollback and resource cleanup when multi-step operations fail
+      mid-way
+    category: test
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#tests
+    quote: Will the tests actually fail when the code is broken? If the code changes
+      beneath them, will they produce false positives? Does each test make simple
+      and useful assertions?
+    guidance: |-
+      When testing a failed operation on a stateful object, file writer, or
+      transaction, do not stop after asserting that an error was returned—also
+      assert that the object's state was not half-mutated (`size()` unchanged,
+      partial temp files removed, locks released, and subsequent valid calls still
+      succeed).
+- title: 'The Test Skeptic: Vacuous Assertions, Mock Traps & Literal Oracles'
+  overview: |-
+    Guard against tests that provide the illusion of coverage while proving nothing
+    about the System Under Test (SUT).
+  rules:
+  - id: no-tautological-or-sut-self-mocking
+    title: Ban vacuous/tautological tests, SUT self-mocking, and weak existence-only
+      assertions
+    category: test
+    severity: blocking
+    subtractive: true
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-tests
+    quote: New behavior has a test; a bug fix has a regression test; a contract has
+      a negative-compilation or death test where practical. Tests should assert on
+      behavior, not on implementation details that a refactor would change.
+    guidance: |-
+      Flag **tautological / vacuous tests**:
+      1. **Mocking the SUT itself**: patching a method on the class/module under
+      test and asserting that the patched method returned its canned value.
+      2. **Testing the mock instead of the SUT**: configuring
+      `mock_dep.return_value = X` and asserting `sut.call() == X` when the
+      test never verifies the parsing, filtering, or contract the SUT performs.
+      3. **No-op state transitions**: calling `clear()` or `reset()` on a freshly
+      constructed empty object and asserting that it is empty.
+      4. **Existence-only assertions**: asserting `assertIsNotNone(res)` or
+      `assertTrue(len(res) > 0)` instead of asserting the actual expected
+      contents of `res`.
+  - id: behavior-over-interaction-choreography
+    title: Assert observable contracts rather than brittle mock choreography or
+      prose fragments
+    category: test
+    subtractive: true
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-tests
+    quote: Tests cover the unhappy paths and boundary conditions, not just the happy
+      path, and test behavior through the public interface rather than internal implementation
+      details.
+    guidance: |-
+      Flag **change-detector tests** that lock in implementation details instead
+      of contracts: asserting exact call counts/sequences on mocks
+      (`assert_called_once_with`) when final state/output can be checked, or
+      asserting brittle human prose/formatting fragments when structured fields,
+      exit codes, or error codes (`code`) capture the behavior. Never widen
+      production visibility (`private` -> `pub`) solely for unit tests.
+  - id: literal-oracles-no-copied-production-logic
+    title: Use concrete literal expected values in assertions—never copy production
+      formulas or string formatting into the test
+    category: test
+    subtractive: true
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#tests
+    quote: Will the tests actually fail when the code is broken? If the code changes
+      beneath them, will they produce false positives? Does each test make simple
+      and useful assertions?
+    guidance: |-
+      Expected values in `assertEqual` / `EXPECT_EQ` should be concrete literals
+      (`"https://pigweed-review.googlesource.com/c/12345"` or `1024`), never
+      computed by copying production arithmetic formulas or string-formatting
+      templates into the test (which duplicates any bug in the formula!).
+      *Carve-out*: referencing named protocol, enum, status, or capacity
+      constants (such as `kMaxSize`, `pw::Status::Ok()`, or `HTTPStatus.OK`) is
+      idiomatic and should not be flagged.
+  - id: async-and-callback-execution-proof
+    title: Prove callbacks, closures, and async futures actually executed before the
+      test finishes
+    category: test
+    severity: blocking
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#tests
+    quote: Will the tests actually fail when the code is broken? If the code changes
+      beneath them, will they produce false positives?
+    guidance: |-
+      When a test registers a callback or lambda containing `EXPECT_*` / `assert*`
+      assertions, if the SUT never invokes the callback, the test passes with
+      zero assertions executed! Always track `int call_count = 0` (or a completion
+      future) and assert `EXPECT_EQ(call_count, 1)` in the outer test body.
+- title: Test Structure, DAMP Readability & Failure Diagnostics
+  overview: |-
+    A failing test should read like a self-contained bug report: an engineer should
+    understand the scenario and failure cause from the test method and assertion
+    message alone without debugging test helpers.
+  rules:
+  - id: zero-control-flow-and-single-scenario
+    title: Keep test bodies flat Arrange-Act-Assert without branching or `try/except`
+      logic
+    category: test
+    severity: nit
+    subtractive: true
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#tests
+    quote: Does each test make simple and useful assertions? Are the tests separated
+      appropriately between different test methods?
+    guidance: |-
+      Avoid `if/else` branching, boolean computation, or `try/except` blocks
+      inside a test method body (*"No Logic in Tests"*; flag as `should-fix`
+      when control flow can silently skip assertions or cleanup).
+      *Carve-outs*: `try/finally` blocks used solely for resource cleanup
+      (without `except` handlers) and simple `for` loops asserting uniform
+      invariants across an output collection from the SUT are acceptable.
+      As a `nit`, consider splitting sprawling multi-scenario "mega-tests" into
+      focused single-behavior test methods named
+      `test_<unit>_<scenario>_<expected_outcome>`, or use table-driven `subTest`
+      / parameterized cases so a failure in case 1 does not skip cases 2..N.
+  - id: damp-self-contained-setup-over-opaque-fixtures
+    title: Prefer DAMP in-test setup with helper builders over opaque shared `setUp()`
+      fixtures
+    category: test
+    severity: nit
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#tests
+    quote: 'Are the tests separated appropriately between different test methods?
+      Ask yourself: Are the tests correct, sensible, and useful?'
+    guidance: |-
+      Flag only when a shared `setUp()` fixture hides specific input values
+      critical to understanding why an assertion passes or fails (do not flag
+      routine shared tempdirs, loggers, or default collaborators). Keep
+      outcome-determining values visible directly in the **Arrange** step of the
+      test method (**DAMP** — Descriptive And Meaningful Phrases) while
+      delegating irrelevant boilerplate fields to helper builders with sensible
+      defaults (`make_packet(weight=9)`).
+  - id: diagnostic-assertion-matchers
+    title: Use specific equality/status matchers instead of opaque boolean `assertTrue(a
+      == b)` assertions
+    category: test
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-tests
+    quote: Tests. New behavior and bug fixes come with tests that fail without the
+      change and pass with it.
+    guidance: |-
+      Replace `assertTrue(a == b)`, `assertTrue(x in y)`, or
+      `EXPECT_TRUE(status.ok())` with `assertEqual(a, b)`, `assertIn(x, y)`, or
+      `PW_TEST_EXPECT_OK(status)` so test failures print the actual vs. expected
+      values instead of `False is not true`.
+- title: Hermeticity, Determinism & Isolation
+  overview: |-
+    Tests must pass 1000 out of 1000 times in any execution order and under heavy
+    parallel CI load.
+  rules:
+  - id: hermeticity-no-sleep-network-or-shared-tmp
+    title: Keep tests 100% hermetic and deterministic (no wall-clock `sleep`, live
+      network, unseeded randomness, or shared `/tmp` paths)
+    category: test
+    severity: blocking
+    scope:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/*.rs'
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#tests
+    triggers:
+    - '(?i:\.?sleep\s*\()'
+    - '\bstd::this_thread::sleep_for\b'
+    - '[''"]/tmp/'
+    - '\b(?:requests\.|urllib\.|urlopen|httpx|http\.|socket\.|net\.Dial|random\.|rand\(|std::rand|mt19937|os\.environ|putenv|unsetenv|Setenv|subprocess\.|shutil\.which|check_output|Popen|ExecCommand|os\.system|chdir)'
+    quote: Will the tests actually fail when the code is broken? If the code changes
+      beneath them, will they produce false positives?
+    guidance: |-
+      Flag non-hermetic or flaky test patterns:
+      1. **Wall-clock sleeps (`sleep()`)** used to wait for threads or async tasks
+      (use fake clocks, countdown latches, queues, or explicit dispatcher
+      stepping).
+      2. **Live network / RPC / Gerrit / SSO calls** in unit tests.
+      3. **Hardcoded `/tmp/foo` paths** that collide when tests run in parallel
+      (always use `tempfile.TemporaryDirectory()` or `t.TempDir()`).
+      4. **Global state / environment variable mutations** (`os.environ[...]`)
+      without restoring state in `addCleanup()` / `tearDown()` / `t.Setenv()`.
+      5. **Unmocked external host binaries or subprocesses** (`subprocess.*`,
+      `shutil.which`, host toolchain binaries) that make unit tests depend on
+      host `PATH` or environment.

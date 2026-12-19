@@ -1,0 +1,208 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-protobuf-rpc
+title: Pigweed Protobuf Schema, Embedded Options & `pw_rpc` Review Suite
+scope:
+- '**/*.proto'
+- '**/*.options'
+- '**/*.pwpb_options'
+overview: |-
+  Protocol Buffers in Pigweed (`pw_protobuf` / `pwpb`, `Nanopb`, and `pw_rpc`)
+  compile directly into embedded C++ structures and wire encoders/decoders running
+  on microcontrollers without heap allocation. Every `.proto`, `.options`, and
+  `.pwpb_options` change must uphold Pigweed's Protobuf style guide, bound
+  variable-length fields for static memory allocation, and preserve wire
+  compatibility across device firmware and host tools.
+sections:
+- title: Syntax, Package Naming, Enum Scoping & Service Naming (`docs/sphinx/style/protobuf.rst`)
+  overview: |-
+    Pigweed `.proto` files follow Google's Protobuf Style Guide with Pigweed-specific
+    rules for `proto3` syntax, package suffixes, enum scoping, and `pw_rpc` service
+    names so generated C++ types never collide with native module namespaces.
+  rules:
+  - id: syntax-package-and-path-conventions
+    title: Require `syntax = "proto3";`, `<module>/proto/` layout, and `package pw.<module>.proto;`
+      namespace suffixes
+    category: api
+    severity: blocking
+    scope:
+    - '**/*.proto'
+    doc: https://pigweed.dev/style/protobuf.html#docs-pw-style-protobuf
+    triggers:
+    - \bsyntax\b
+    - \bedition\b
+    - \bpackage\b
+    quote: Pigweed only allows proto3 (i.e. syntax = \"proto3\";) at this time. proto2
+      is not supported, and the edition versions (e.g. edition = \"2023\";) will be
+      considered when sufficient motivation arises. ... All protobuf files should
+      live in a proto subdirectory within their respective modules. ... Protobuf library
+      packages should append a proto suffix to package namespaces.
+    guidance: |-
+      Enforce `syntax = "proto3";` (never `syntax = "proto2";` or `edition`).
+      Place `.proto` files in `<module>/proto/<name>.proto` (or
+      `<module>/<group>_proto/<name>.proto`) and ensure the `package` declaration
+      ends with `.proto` or `.<group>_proto` (e.g. `package pw.file.proto;`) so
+      generated C++ namespaces do not collide with native C++ classes in
+      `pw::<module>`.
+  - id: naming-enums-and-rpc-services
+    title: Use `CamelCase` messages/services (without `*Service` suffix), `snake_case`
+      fields, and message-scoped or prefixed enums with a safe `0` default
+    category: api
+    scope:
+    - '**/*.proto'
+    doc: https://pigweed.dev/style/protobuf.html#rpc-service-names
+    triggers:
+    - \bmessage\b
+    - \benum\b
+    - \bservice\b
+    - \brpc\b
+    quote: Services should strive for simple, intuitive, globally unique names, and
+      should not be suffixed with *Service. ... All enums must have a safe default
+      zero value. Usually this is UNKNOWN or NONE, but may be any other semantically
+      similar default. ... Prefer to place enum definitions within a message to namespace
+      the generated names for the values.
+    guidance: |-
+      **Service names**: Name `pw_rpc` services with concise `CamelCase` nouns
+      (`service FileSystem`, `service PwEcho`), never `service FileSystemService`
+      (since Pigweed codegen already nests services under `::Service`).
+      **Message & field casing**: Use `CamelCase` for `message`, `enum`, `oneof`
+      type names and `rpc` method names; use `snake_case` for all field and
+      `oneof` member names.
+      **Enum zero value & scoping**: Every `enum` must define a safe `0` value
+      (`UNKNOWN = 0;` or `<ENUM_NAME>_UNSPECIFIED = 0;`) because `proto3`
+      default-initializes unset enums to `0`. Either nest the `enum` inside a
+      wrapping `message` (`message EpochType { enum Enum { UNKNOWN = 0; ... } }`)
+      or prefix every enumerator with `ENUM_NAME_` in `UPPER_SNAKE_CASE` so C
+      / Nanopb enum constants do not collide at package scope.
+  - id: optional-presence-and-no-required
+    title: Use `optional` only when presence vs. default zero is semantically meaningful
+      and never use `required`
+    category: api
+    subtractive: true
+    scope:
+    - '**/*.proto'
+    doc: https://pigweed.dev/style/protobuf.html#using-optional
+    triggers:
+    - \boptional\b
+    - \brequired\b
+    quote: When presence or absence of a field's value has a semantic meaning, the
+      field should be marked as optional to signal the distinction. Otherwise, optional
+      should be omitted. ... required fields are strictly forbidden within Pigweed.
+    guidance: |-
+      Mark scalar fields `optional` when callers or firmware must distinguish
+      "field was not set" from "field was explicitly set to `0` / `false` / `""`"
+      (generating `std::optional<T>` or `has_<field>()` in C++); omit `optional`
+      when `0` and unset are equivalent so generated structs avoid extra presence
+      bitfields/wrappers.
+- title: Embedded Field Bounding (`.options` / `.pwpb_options`) & Static Footprint
+    (`pw_protobuf/docs.rst`)
+  overview: |-
+    In embedded firmware using `pw_protobuf` (`pwpb`) or `Nanopb`, unbounded
+    `string`, `bytes`, and `repeated` fields cannot be stored inline in generated
+    `Message` structs—they fall back to streaming callbacks (`pw::protobuf::Callback`)
+    or dynamic allocation and suppress compile-time `kMaxEncodedSizeBytes`
+    constants.
+  rules:
+  - id: embedded-max-size-and-max-count-bounds
+    title: Bound `string`, `bytes`, and `repeated` fields in `.options` / `.pwpb_options`
+      (`max_size` / `max_count`) for embedded messages
+    category: size
+    severity: blocking
+    doc: https://pigweed.dev/pw_protobuf/docs.html#buffer-sizes
+    triggers:
+    - \bstring\b
+    - \bbytes\b
+    - \brepeated\b
+    - \bmax_size\b
+    - \bmax_count\b
+    - \bfixed_length\b
+    - \bfixed_count\b
+    - \buse_callback\b
+    quote: 'kMaxEncodedSizeBytes: In messages where the size of every field is known,
+      either due to them being scalar fields or having size/count limits specified
+      through an options file, this constant defines the maximum size of the message
+      if every field is set to its largest possible value. If the size of the message
+      cannot be statically determined, typically due to callback fields within the
+      message, this constant will not be generated.'
+    guidance: |-
+      When adding or modifying `string`, `bytes`, or `repeated` fields in a
+      `.proto` file compiled into inline embedded C++ `Message` structs (`pwpb`
+      or `Nanopb`):
+      1. Check that the companion `.options` or `.pwpb_options` file specifies
+      tight, realistic `max_size:<N>` (for `string` / `bytes`) or
+      `max_count:<N>` (for `repeated`) bounds so `pw_protobuf` / `Nanopb`
+      generates inline fixed-capacity storage (`pw::InlineString<N>`,
+      `pw::Vector<T, N>`) and `kMaxEncodedSizeBytes`.
+      2. Flag overly large `max_size` / `max_count` values in `.options` /
+      `.pwpb_options` that inflate `sizeof(Message::Message)` on MCU thread
+      stacks (>256 bytes); large payloads should use streaming encoders/decoders
+      or explicit `use_callback:true` rather than multi-kilobyte inline arrays.
+      3. Remember that `operator==` on `pwpb` `Message` structs ignores callback
+      fields (`!IsTriviallyComparable<Message>()`).
+      *Carve-outs*: Do not flag host/tooling/codegen/test-only `.proto` schemas
+      (e.g., `pw_build/proto/`, `pw_target_runner/`, `*_test.proto`), or
+      embedded `.proto` schemas intentionally consumed exclusively through
+      `pw_protobuf` streaming `MemoryEncoder`/`StreamDecoder` APIs without
+      generated `Message` structs.
+- title: Wire Compatibility, Schema Evolution & `pw_rpc` Framing Safety
+  overview: |-
+    Protobuf schemas define persistent storage layouts and over-the-wire `pw_rpc`
+    contracts between devices and hosts that may run skewed software versions.
+  rules:
+  - id: wire-compatibility-and-reserved-tags
+    title: Never reuse or renumber field tags and always `reserved` deleted field
+      numbers and names
+    category: bug
+    severity: blocking
+    subtractive: true
+    scope:
+    - '**/*.proto'
+    doc: https://protobuf.dev/programming-guides/proto3/#updating
+    triggers:
+    - \b(reserved)\b|=\s*\d+\s*;
+    quote: If you update a message type by entirely Deleting a field, or commenting
+      it out, future users can reuse the field number when making their own updates
+      to the type. This can cause severe issues if they later load old versions of
+      the same .proto, including data corruption, privacy bugs, and so on. One way
+      to make sure this doesn't happen is to specify that the field number (and/or
+      name, which can also cause issues for JSON serialization) of your deleted field
+      is reserved.
+    guidance: |-
+      When a field or enum value is removed from a `.proto` file, require both
+      `reserved <field_number>;` and `reserved "<field_name>";` in the enclosing
+      `message` or `enum`.
+      Never change an existing field's tag number or change its type to a
+      wire-incompatible type (e.g., `int32` to `fixed32` or `string` to `Message`).
+  - id: rpc-payload-sizing-and-streaming
+    title: Size `pw_rpc` request/response messages for constrained MTU buffers and
+      use streaming RPCs for unbounded or bulk data
+    category: size
+    doc: https://pigweed.dev/pw_rpc/docs.html#module-pw-rpc
+    triggers:
+    - \bservice\b
+    - \brpc\b
+    - \bstream\b
+    - \brepeated\b
+    quote: pw_rpc is a system for defining and invoking remote procedure calls (RPCs)
+      on a device. It is designed for resource-constrained embedded systems, with
+      static memory allocation, small code size, and flexible transport integration.
+    guidance: |-
+      Unary `pw_rpc` calls must fit entirely inside the target's static RPC
+      encoding buffer / transport MTU in a single frame. When an RPC returns a
+      variable-length list of entries (such as log entries, file directory
+      listings, crash snapshots, or metric dumps), prefer `rpc ListFoo(Request) returns (stream Entry)`
+      over a unary response with a large `repeated Entry` array that can overflow
+      the RPC payload buffer with `ResourceExhausted`.

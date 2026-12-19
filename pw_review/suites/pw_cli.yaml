@@ -1,0 +1,312 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-cli
+title: CLI Ergonomics, Output Hygiene & State Integrity Suite
+scope:
+- '**/*.py'
+- '**/*.go'
+- '**/*.cc'
+- '**/*.cpp'
+- '**/*.rs'
+- '**/*.ts'
+- gh
+exclude:
+- '**/*_test.*'
+- '**/*_unittest.*'
+- '**/*_fuzztest.*'
+- '**/test_*.*'
+- '**/tests/**'
+- '**/testdata/**'
+overview: |-
+  Command-Line Interfaces (CLIs) in Pigweed (`./pw`, `./gh`, and Python/Go
+  developer tools) are used by both human engineers and AI workflows (`/crank`,
+  `/freshen`, `/review`). Keep CLI output predictable for pipelines, errors
+  actionable, and default output concise.
+sections:
+- title: Stream Separation, Exit Codes & Flag Ergonomics (`docs/sphinx/style/cli.rst`)
+  overview: |-
+    A CLI must behave predictably in pipelines (`cmd | ...`), scripts, and
+    non-interactive CI/agent environments.
+  rules:
+  - id: stdout-stderr-and-exit-code-contract
+    title: Keep `stdout` strictly for primary output (e.g., piped text or `--json`),
+      send errors/logs to `stderr`, and return valid exit codes (`0` vs `1..125`)
+    category: api
+    severity: blocking
+    doc: https://pigweed.dev/style/cli.html#docs-pw-style-cli
+    triggers:
+    - \bargparse\b
+    - \bArgumentParser\b
+    - \badd_argument\b
+    - \bsys\.(?:exit|argv|stdout|stderr)\b
+    - \bclick\.(?:command|group|option|argument|echo|Choice|Path)\b
+    - \btyper\.
+    - \bcobra\.Command\b
+    - \bos\.Exit\b
+    - \bflag\.(?:Parse|Bool|String|Int)\b
+    - \bgetopt(?:_long)?\b
+    - '\babsl::ParseCommandLine\b'
+    - '\bstd::(?:cout|cerr)\b'
+    - '\bclap::'
+    - \bprocess\.(?:exit\s*\(|argv\b)
+    quote: Programs must exit with a zero exit code on success and nonzero on failure.
+      ... In no case should a program return -1 from main(). ... The main output of
+      a program should be written to standard out (stdout). ... Debug logs, error
+      messages, etc. should be written to standard error (stderr).
+    guidance: |-
+      **Stream separation**: never print debug logs, warnings, or progress banners
+      to `stdout` when machine-readable or piped output is emitted (for example,
+      `cmd --json | jq .` must never be corrupted by human log lines).
+      **Exit code discipline**: return `0` on success and `1..125` on failure;
+      never return `-1` from `main()` (which wraps to `255`), avoid `>= 126`
+      (reserved by shells), and never print an `"Error: ..."` message and exit `0`.
+  - id: flags-subcommands-and-help-ergonomics
+    title: Prefer named flags over positional argument lists, subcommands over mutually-exclusive
+      action flags, and guard interactive prompts with `isatty()`
+    category: api
+    doc: https://pigweed.dev/style/cli.html#arguments-and-flags
+    triggers:
+    - \bargparse\b
+    - \bArgumentParser\b
+    - \badd_argument\b
+    - \badd_subparsers\b
+    - '(?m:(?:^\s*|=\s*)input\s*\()'
+    - \bisatty\s*\(
+    - \bclick\.(?:command|group|option|argument|echo|Choice|Path)\b
+    - \btyper\.
+    - \bcobra\.Command\b
+    - '\.(?:Persistent)?Flags\(\)\.'
+    - \b(?:Bool|String|Int)VarP?\b
+    - \bflag\.(?:Parse|Bool|String|Int)\b
+    - \bgetopt(?:_long)?\b
+    - '\babsl::ParseCommandLine\b'
+    - '\bclap::'
+    quote: Prefer flags over (positional) arguments. This leads to a more verbose,
+      but much more extensible interface. ... Prefer subcommands (which are naturally
+      mutually exclusive) over mutually exclusive flags. ... Show usage or help text
+      when no subcommand or arguments are provided.
+    guidance: |-
+      Prefer named flags (`--config=foo.json`) over 3+ positional arguments,
+      prefer subcommands (`pw_foo get` / `pw_foo set`) over mutually-exclusive
+      action flags (`--get` vs `--set`), and display usage/help when required
+      subcommands are omitted.
+      Never call blocking `input()` / `stdin` reads without checking
+      `sys.stdin.isatty()` or honoring a `--yes` / `--non-interactive` flag so CI
+      and autonomous agent runs cannot hang forever.
+- title: Actionable Errors & Next-Command Guidance
+  overview: |-
+    When a CLI fails with a bare error string or finishes a step in a multi-step
+    workflow without indicating how to proceed, callers must burn extra commands
+    running `--help`, `git status`, or exploratory queries. Errors should state
+    how to recover, and multi-step workflow commands should suggest concrete next
+    steps when appropriate.
+  rules:
+  - id: errors-suggest-remediation-and-discovery
+    title: Make every user/environment error self-recovering by stating what failed,
+      why, the copy-pasteable fix command, and a discovery fallback
+    category: api
+    doc: https://pigweed.dev/style/cli.html#docs-pw-style-cli
+    triggers:
+    - \bargparse\b
+    - \bArgumentParser\b
+    - \badd_argument\b
+    - \bclick\.(?:command|group|option|argument|echo|Choice|Path)\b
+    - \btyper\.
+    - \bcobra\.Command\b
+    - \bsys\.(?:exit|stderr)\b
+    - \bos\.Exit\b
+    - \bparser\.error\b
+    - \braise\s+SystemExit\b
+    - \bflag\.Usage\b
+    - \bPrintErr(?:f|ln)?\b
+    - \bgetopt(?:_long)?\b
+    - '\babsl::ParseCommandLine\b'
+    - \bprocess\.exit\s*\(
+    - '["''](?:\\n|\s)*(?:To fix|Fix|Hint|Why):'
+    quote: The Pigweed CLI style guide is based on the Command Line Interface Guidelines
+      (CLIG), and mostly defers to it. ... Show usage or help text when no subcommand
+      or arguments are provided.
+    guidance: |-
+      Expected user, workspace, or server-state errors must print to `stderr`
+      without dumping an uncaught stack trace. For interactive developer CLIs,
+      make errors self-recovering by providing:
+      1. **What Happened**: Clear description of the failure (never a bare
+      `HTTP 403`, `exit status 1`, or `invalid argument`).
+      2. **Precondition / Why**: The specific state that blocked execution (e.g.,
+      *"worktree `pw-04` has 2 uncommitted files: `foo.py`, `bar.py`"*, or
+      *"change `pwrev/500317` is already `MERGED`"*).
+      3. **Copy-Pasteable Next Action (`Hint:` / `Fix:`)**: The exact command or
+      flag to resolve the issue, with resolved IDs/paths interpolated (e.g.,
+      `Fix: Run './gh pr push --force' to overwrite, or 'git stash' first`; for
+      invalid enum/field flags, list the exact valid choices inline:
+      `Valid --depth values: fast, standard, deep`).
+      4. **Discovery Fallback**: When the right fix depends on state the CLI does
+      not yet know, suggest the exact read-only discovery command (e.g.,
+      `Run './gh wt list' to inspect active slots` or
+      `Run './gh pr checks 500317' to view failing builders`).
+      *Carve-out*: Non-interactive build, codegen, and compiler-wrapper scripts
+      (such as `pw_build`, `pw_protobuf`, or `protoc` plugins) do not need the
+      4-part `Fix:`/`Hint:`/discovery template—require only a clear `stderr`
+      diagnostic without an uncaught stack trace.
+  - id: workflow-next-command-guidance
+    title: Emit state-aware, interpolated `Next:` command suggestions where workflow
+      continuation makes sense, guarded against terminal or duplicate states
+    category: api
+    severity: nit
+    scope:
+    - 'pw_ghish/**'
+    - 'pw_change/**'
+    - 'pw_review/**'
+    doc: https://pigweed.dev/style/cli.html#docs-pw-style-cli
+    triggers:
+    - \bargparse\b
+    - \bArgumentParser\b
+    - \badd_subparsers\b
+    - \bclick\.group\b
+    - \btyper\.Typer\b
+    - \bcobra\.Command\b
+    - '["''](?:\\n|\s)*(?:Next|Hint):'
+    quote: The Pigweed CLI style guide is based on the Command Line Interface Guidelines
+      (CLIG), and mostly defers to it.
+    guidance: |-
+      In multi-step workflow CLIs (e.g., `sense`, `status`, `wt use`, `pr create`,
+      `pr push`, `roll-pair`, or diagnostic/lint tools), emit concise `Next:`
+      command suggestions when a natural follow-up action exists:
+      1. **Interpolate Concrete Arguments**: Always plug in the actual resolved
+      CL number, bug ID, branch slug, or file path from the current execution
+      (e.g., `Next: ./gh pr checks 500317 --watch --fail-fast`, not a generic
+      placeholder like `gh pr checks <cl>`).
+      2. **Branch on Actual Sensed State (No Static Footer Boilerplate)**: Never
+      print canned footer hints that contradict the current state:
+      Check whether a target issue/CL is already `CLOSED`, `MERGED`,
+      `ABANDONED`, or `404` before suggesting mutating commands.
+      Check whether an `OPEN` bug *already* has a linked open CL (recommend
+      adopting/checking out the existing CL rather than creating a duplicate
+      CL from scratch).
+      After a mutating step (`--prepare`, `checkout`, `create`), suggest the
+      immediate next workflow phase rather than re-suggesting the mutation
+      that just completed.
+- title: Bounded Output & Signal-to-Noise Defaults
+  overview: |-
+    Unbounded output floods terminal and agent transcripts, while cliff-edge
+    truncation (`Showing 10 of 11 items`) forces extra invocations just to see
+    1–2 omitted lines.
+  rules:
+  - id: content-output-hysteresis-and-truncation
+    title: Avoid cliff-edge truncation when clamping variable-length output and
+      suppress unchanged `--watch` polling snapshots
+    category: api
+    severity: nit
+    doc: https://pigweed.dev/style/cli.html#docs-pw-style-cli
+    triggers:
+    - '["'']--(?:watch|full|verbose)\b'
+    - '(?i:omitted|truncat)'
+    quote: The Pigweed CLI style guide is based on the Command Line Interface Guidelines
+      (CLIG), and mostly defers to it.
+    guidance: |-
+      When clamping variable-length lists, log snippets, compiler diagnostics, or
+      search hits:
+      1. **Use a Small Grace Buffer**: Avoid a hard cutoff where 1–2 extra items
+      trigger truncation. Never emit a banner like
+      `"... (2 more lines omitted; run --full to view)"` when printing the
+      remaining lines inline is shorter than the banner and avoids an extra
+      command invocation.
+      2. **Actionable Expansion Command**: Whenever output *is* truncated, state
+      the exact omitted count and the copy-pasteable command/flag to fetch the
+      rest (e.g.,
+      `... [184 lines omitted; run 'gh run view 89123 --full-log' to inspect all 204 lines]`).
+      3. **Watch-Loop Deduplication**: In `--watch` or polling commands, never
+      re-print the full unchanged status table on every poll tick. Emit updates
+      only when state actually transitions (e.g., a builder moves from `STARTED`
+      to `FAILURE`/`SUCCESS`, or on a sparse heartbeat interval).
+  - id: agent-token-diet-and-high-signal-defaults
+    title: Keep default output quiet on passing items, pack high-leverage context
+      inline, and strip non-TTY or bot noise
+    category: api
+    severity: nit
+    subtractive: true
+    doc: https://pigweed.dev/style/cli.html#docs-pw-style-cli
+    triggers:
+    - '["'']--json\b'
+    - '\\x1b\['
+    - '\\033\['
+    - \bpw_cli\.(?:arguments|argument_types|plugins|pw_command_plugins|interactive_prompts|status_reporter|color)\b
+    quote: The Pigweed CLI style guide is based on the Command Line Interface Guidelines
+      (CLIG), and mostly defers to it.
+    guidance: |-
+      **Quiet-on-Success / Exception Reporting**: For batch checks, linters,
+      formatters, test runners, and multi-repo syncs, do not print 100 `[OK]` or
+      `UNCHANGED` rows by default. Collapse passing items into a single summary
+      line (`10 suites (42 rules) passed`) and expand full per-item output
+      **only for failures, warnings, or mutated items** (gate exhaustive per-item
+      pass tables behind `-v` / `--verbose` or `--all`).
+      **High-Leverage Micro-Context (Prevent Follow-Up Calls)**: Compact does not
+      mean cryptic—include small, high-entropy details that save callers from a
+      follow-up command:
+      Print dirty file names inline (`dirty: foo.py, bar.py (+1 more)`) instead
+      of bare `dirty: true (3 files)`.
+      Print owner/status badges (`pwrev/500317 [NEW, owner=alice, CQ+2]`) inline
+      so the caller immediately knows whether to adopt, review, or skip.
+      **Strip Non-TTY & Bot Bloat**: Suppress spinners, ANSI cursor-movement
+      sequences, and decorative ASCII banners when `!isatty()`. Strip automated
+      bot HTML noise (`&nbsp;`, `<details>`, auto-assigner boilerplate) and order
+      comment/event streams chronologically (oldest-to-newest).
+- title: '"Taste-It" End-to-End State Integrity (`manual-cli-test/SKILL.md`)'
+  overview: |-
+    Unit tests on synthetic fixtures miss state-bleed, silent flag no-ops, and
+    contradictory output lines. Audit CLI state and rendering logic against the
+    classic "Taste-It" failure modes from `.agents/skills/manual-cli-test/SKILL.md`.
+  rules:
+  - id: taste-it-end-to-end-verification
+    title: Audit CLI state logic for the "Taste-It" traps (silent flag no-ops, contradictory
+      adjacent lines, local-vs-remote state shadowing, and post-mutation clobbering)
+    category: test
+    doc: https://pigweed.dev/style/cli.html#docs-pw-style-cli
+    triggers:
+    - \bargparse\b
+    - \bArgumentParser\b
+    - \badd_argument\b
+    - \badd_subparsers\b
+    - \bclick\.(?:command|group|option|argument|echo|Choice|Path)\b
+    - \btyper\.
+    - \bcobra\.Command\b
+    - '\.(?:Persistent)?Flags\(\)\.'
+    - \b(?:Bool|String|Int)VarP?\b
+    - \bpw_cli\.(?:arguments|argument_types|plugins|pw_command_plugins|interactive_prompts|status_reporter)\b
+    - \bgetopt(?:_long)?\b
+    - '\babsl::ParseCommandLine\b'
+    quote: The Pigweed CLI style guide is based on the Command Line Interface Guidelines
+      (CLIG), and mostly defers to it. The CLIG applies to Pigweed except as noted.
+    guidance: |-
+      Trace these failure modes that unit tests on mocked structs miss
+      (`.agents/skills/manual-cli-test/SKILL.md`):
+      1. **Silent Flag No-Ops & Mode Divergence**: Is every newly registered flag
+      (`--foo`) wired through to *both* human-text and `--json` / `--status`
+      output renderers rather than populating a field that one formatter ignores?
+      Items #2–#4 apply specifically to stateful VCS, worktree, and multi-step
+      workflow CLIs (do not demand them for stateless filter/build scripts):
+      2. **Contradictory Adjacent Output Lines**: Can edge states (such as a
+      mid-rebase detached `HEAD` where `behind == 0`, or `ahead == 0` with
+      dirty files reading `origin/main`'s last `Change-Id`) cause two lines of
+      the output to contradict each other?
+      3. **Local Worktree State Bleeding into Remote Target Inspection**: When a
+      user passes an explicit remote target (`cmd <cl-or-bug-id>`) from inside
+      an active local worktree, does local worktree state shadow the target or
+      read files from the wrong local branch?
+      4. **Post-Mutation State Clobbering & Idempotency**: After a mutating flag
+      (`--prepare`, `checkout`, `init`, `install`) runs, does the tool re-sense
+      state accurately, refuse to clobber dirty worktrees without `--force`,
+      and behave idempotently when run a second consecutive time?

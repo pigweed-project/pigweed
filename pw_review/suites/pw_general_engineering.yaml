@@ -1,0 +1,504 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-general-eng
+title: General Software Engineering, Architecture & Code Health Suite
+scope:
+- '**/*.c'
+- '**/*.cc'
+- '**/*.cpp'
+- '**/*.h'
+- '**/*.hpp'
+- '**/*.py'
+- '**/*.pyi'
+- '**/*.go'
+- '**/*.rs'
+- '**/*.ts'
+- '**/*.java'
+overview: |-
+  Every code change is evaluated against core software engineering principles from
+  `docs/sphinx/code_reviews.rst` and Google's Engineering Practices
+  (`https://google.github.io/eng-practices/review/reviewer/looking-for.html`).
+  Each aspect targets a single cohesive engineering dimension: architectural
+  placement, cross-file symmetry, error handling, interface contracts, control
+  flow, boundary math, state invariants, or semantic DRY.
+sections:
+- title: Architectural Placement, Cross-File Symmetry & Refactoring Integrity
+  overview: |-
+    Before auditing line-level mechanics, verify that code lives in the right
+    module/layer, updates cross-file tables in lockstep, and does not silently drop
+    existing edge-case handling.
+  rules:
+  - id: cross-file-lockstep-symmetry
+    title: Update all dispatch tables, schemas, serializers, and sibling files in
+      lockstep when adding variants or fields
+    category: bug
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-dry
+    quote: Flag copied-and-pasted blocks, parallel switch ladders that must be kept
+      in sync, and helpers reimplemented locally when a Pigweed module already provides
+      them.
+    guidance: |-
+      When a diff adds or modifies an enum value, stage, config key, or struct/class
+      field, trace across the file and sibling files to ensure all `switch`/`match`
+      tables, JSON/proto serializers, equality/hash methods, and help texts are
+      updated in lockstep.
+  - id: no-silent-removed-behavior
+    title: Do not silently drop handled edge cases, flags, or validation checks during
+      refactors
+    category: bug
+    severity: blocking
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#functionality
+    quote: Does the code do what the author intended? Is what the author intended
+      good for the users of this code?
+    guidance: |-
+      When code is refactored, moved, or simplified, compare the deleted (`-`)
+      lines against the added (`+`) lines. Flag any previously handled edge case,
+      fallback path, error check, or CLI option that disappeared without an
+      explicit rationale or caller migration.
+  - id: file-length-and-module-decomposition
+    title: Keep newly added production files cohesive instead of bundling unrelated
+      concerns into a single monolith
+    category: api
+    subtractive: true
+    exclude:
+    - '**/*_test.*'
+    - '**/*_unittest.*'
+    - '**/*_fuzztest.*'
+    - '**/test_*.*'
+    - '**/tests/**'
+    - '**/testdata/**'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-well-factored
+    quote: Each function should do one thing at one level of abstraction. Flag functions
+      that mix parsing with I/O, policy with mechanism, or that exceed a screen without
+      a clear reason. Flag classes whose public surface exposes implementation choices
+      callers do not need.
+    guidance: |-
+      When a newly added production file grows large by combining genuinely
+      unrelated responsibilities (such as schema/data-model parsing, planning
+      logic, and CLI formatting in one file), suggest splitting it along clear
+      dependency boundaries. Do not flag existing large files on incremental
+      edits, and do not flag cohesive declarative tables, protocol state
+      machines, or test files on line count alone.
+  - id: long-function-and-abstraction-levels
+    title: Keep functions focused on a single level of abstraction instead of mixing
+      orchestration with low-level mechanics
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-well-factored
+    quote: Each function should do one thing at one level of abstraction. Flag functions
+      that mix parsing with I/O, policy with mechanism, or that exceed a screen without
+      a clear reason.
+    guidance: |-
+      Flag long or multi-phase functions when they mix distinct levels of
+      abstraction (such as interleaving parsing, policy decisions, and I/O in
+      one body) without a clear reason. Do not flag pure declarative dispatch
+      or data tables simply for length.
+      **Suggest Structural Abstractions, Not Mechanical Chopping:** Do not
+      recommend splitting a long function into `_part1()` and `_part2()`
+      helpers that pass local variables back and forth. Instead, ask:
+      *Was a data structure or domain abstraction missed?* (e.g., parsing raw
+      inputs into a typed struct/dataclass first, or replacing repetitive
+      imperative branches with a declarative table/spec).
+      *Does the function mix orchestration with low-level mechanics?* (e.g.,
+      interleaving regex/string parsing, pure policy/decision logic, and
+      side-effecting filesystem/network/subprocess I/O in one body instead of
+      separating pure, independently testable transformation helpers from the
+      imperative I/O shell).
+      *Would DRYing up repeated blocks help?* (e.g., extracting a pure,
+      independently testable helper for a repeated calculation or validation
+      pattern).
+- title: Error Handling, Preconditions, Fallbacks & Finite Deadlines
+  overview: |-
+    Precondition violations are programmer bugs that must fail fast; operational and
+    environment errors must be propagated with context and bounded by finite
+    timeouts.
+  rules:
+  - id: no-silent-failures
+    title: Never swallow errors or return benign fallback values (`nullptr`, `None`,
+      `0`, `""`, `[]`, `{}`) that mask failures or broken invariants
+    category: bug
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    quote: 'A precondition violation is a programmer error and must halt, not degrade:
+      Use PW_ASSERT / PW_CHECK (or the language''s equivalent) when a caller breaks
+      a documented contract. Do not return nullptr, 0, std::nullopt, or an empty value
+      in place of a crash.'
+    guidance: |-
+      Flag any catch block, status check, error branch, or defensive early return
+      (`if (ptr == nullptr) return nullptr;`, `if x is None: return []`,
+      `if s.client == nil { return nil }`) that hides a violated internal
+      invariant or returns a benign placeholder value (`None`, `nullptr`, `""`,
+      `0`, `[]`, `{}`) when the caller cannot distinguish "legitimate empty
+      result" from "operation failed" or "caller bug".
+      Flag `.IgnoreError()`, `(void)status`, `_ = err`, empty `catch`/`except`
+      blocks, and `default:` branches that quietly do nothing.
+      Do **not** flag latched-status encoders/builders (`pw::protobuf::*Encoder`,
+      `pw::StringBuilder`) whose `.status()` is checked before commit or return,
+      nor best-effort teardown/RPC `Finish()`/`Close()` paths whose ignored
+      status is clearly intentional.
+  - id: preconditions-vs-recoverable-errors
+    title: Enforce caller preconditions at function entry and propagate operational
+      errors with context
+    category: bug
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    quote: Recoverable, environment-driven failures (I/O, timeouts, resource exhaustion)
+      must surface as pw::Status / pw::Result and be propagated or logged, never swallowed.
+    guidance: |-
+      Distinguish **programmer precondition errors** (null pointer passed to a
+      non-null parameter, out-of-bounds index, uninitialized constructor-owned
+      member—which must halt via `PW_ASSERT`/`PW_DASSERT`/`PW_CHECK`, non-null
+      references `T&`, or `ValueError`/`TypeError` rather than returning a
+      defensive fallback) from **recoverable operational errors** (missing file,
+      network timeout, malformed external input, resource exhaustion—which must
+      surface as `Status`/`Result`, `error`, or a chained domain exception).
+  - id: no-silent-degradation-or-partial-batch-drop
+    title: Do not silently degrade security/correctness in fallbacks or drop partial
+      failures in batch loops
+    category: bug
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    triggers:
+    - '\b(?:for|while)\s+'
+    - '\b(?:fallback|degrade|retry|parallel|gather|WaitGroup)\b'
+    quote: Recoverable, environment-driven failures (I/O, timeouts, resource exhaustion)
+      must surface as pw::Status / pw::Result and be propagated or logged, never swallowed.
+    guidance: |-
+      Flag fallback paths that silently degrade correctness or security (e.g.,
+      catching a schema validation error and falling back to unvalidated raw data)
+      and batch loops that silently ignore per-item errors or abort on item 1
+      without cleaning up resources acquired for remaining items.
+  - id: finite-timeouts-and-bounded-retries
+    title: Require finite timeouts/deadlines on external I/O, subprocesses, and waits,
+      and bound retry loops
+    category: bug
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#functionality
+    triggers:
+    - \bsubprocess\.|\brequests\.|\burllib\.|\bhttp\.|\bsocket\.|\bwait\(|\bpoll\(|\bretry\b|\bbackoff\b|\bQueue\b|\bLock\b
+    quote: Does the code do what the author intended? Is what the author intended
+      good for the users of this code?
+    guidance: |-
+      Never block indefinitely on network calls, child processes, or queue/lock
+      waits without a finite timeout/deadline, and ensure every retry loop has a
+      bounded maximum attempt count and backoff.
+      Do **not** flag interactive or streaming CLI subprocesses, developer
+      build/test runners (`bazel`, `ninja`, `git`), or worker-queue loops
+      waiting on an explicit shutdown sentinel.
+- title: Interface Contracts, Liskov Substitution (LSP) & Boundary Design
+  overview: |-
+    Interfaces, base classes, wrappers, and module boundaries must uphold clear,
+    substitutable contracts, parse unstructured data at the boundary, and avoid
+    pass-through parameter trampolining or positional boolean traps.
+  rules:
+  - id: liskov-substitution-and-contracts
+    title: Uphold the Liskov Substitution Principle (LSP) across subclasses and interface
+      implementations
+    category: api
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#design
+    triggers:
+    - \b(override|virtual|Protocol|ABC|NotImplementedError|UNIMPLEMENTED)\b|\b(class|struct)\s+\w+(\s+final)?\s*:[^:]|^\s*class\s+\w+\(\w|\bimpl\b.*\bfor\b
+    quote: Do the interactions of various pieces of code in the CL make sense? Does
+      this change belong in your codebase, or in a library? Does it integrate well
+      with the rest of your system?
+    guidance: |-
+      **Preconditions cannot be strengthened** by a subtype: an implementation
+      must accept every input permitted by the base interface contract without
+      requiring extra mandatory arguments or narrower value ranges.
+      **Postconditions cannot be weakened**: an implementation must not return
+      `None`/`nullptr` when the base interface promises a valid object, or throw
+      unlisted exception/status types that break polymorphic callers.
+      **No stub traps**: do not implement an interface by raising
+      `NotImplementedError` or returning `Status::Unimplemented()` on methods
+      that callers of the base interface actively invoke; split the interface
+      instead (Interface Segregation).
+  - id: wrapper-and-decorator-transparency
+    title: Preserve lifecycle forwarding (`close`, `__exit__`, `Flush`) and metadata
+      (`@wraps`) in wrappers and proxies
+    category: bug
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#design
+    triggers:
+    - \bwrap\b
+    - \bwraps\b
+    - \bdecorator\b
+    - \bProxy\b
+    - \bWrapper\b
+    - \bBuffered\b
+    - \bRetrying\b
+    - \b__enter__\b
+    - \b__exit__\b
+    - \bclose\b
+    - \bFlush\b
+    quote: Do the interactions of various pieces of code in the CL make sense?
+    guidance: |-
+      When a class or function wraps an underlying stream, client, or callable,
+      verify that it forwards `close()`, `Flush()`, and context-manager
+      `__enter__`/`__exit__`, preserves function metadata via `@functools.wraps`,
+      and never swallows `KeyboardInterrupt` or cancellation signals.
+  - id: parse-dont-validate
+    title: Parse unstructured data once at system boundaries into typed domain objects
+      ("Parse, Don't Validate")
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-well-factored
+    triggers:
+    - '\b(?:dict|Mapping)\['
+    - '\b(?:json\.loads?|yaml\.(?:safe_)?load|toml|argparse|os\.environ)\b'
+    quote: Each function should do one thing at one level of abstraction. Flag functions
+      that mix parsing with I/O, policy with mechanism, or that exceed a screen without
+      a clear reason. Flag classes whose public surface exposes implementation choices
+      callers do not need.
+    guidance: |-
+      Instead of validating a raw `dict[str, Any]`, JSON blob, or CLI string with
+      a `validate_*(raw)` function that returns `None`/`bool` and then passing
+      `raw` into downstream functions that repeatedly index string keys (`raw["k"]`)
+      and re-cast types, parse the input **once at the boundary** into an
+      invariant-enforcing `@dataclass(frozen=True)`, `struct`, `enum`, or
+      `pathlib.Path`.
+  - id: construct-with-collaborators-no-trampolining
+    title: Pass long-lived dependencies at construction or in a context struct rather
+      than trampolining parameters through call chains
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-well-factored
+    quote: Each function should do one thing at one level of abstraction. Flag functions
+      that mix parsing with I/O, policy with mechanism, or that exceed a screen without
+      a clear reason.
+    guidance: |-
+      Flag **parameter trampolining**: threading a configuration flag or
+      collaborator through 3–5 intermediate function signatures that never use it
+      just so a leaf function can read it. Bind long-lived collaborators/configs
+      in the class constructor (`Construct with collaborators, call with work`) or
+      group cohesive options into a typed config/context struct.
+  - id: encapsulation-and-visibility-minimization
+    title: 'Minimize public API surface: make symbols private/internal unless external
+      callers require them, and place private helpers in the narrowest scope'
+    category: api
+    severity: nit
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-well-factored
+    quote: Each function should do one thing at one level of abstraction. Flag functions
+      that mix parsing with I/O, policy with mechanism, or that exceed a screen without
+      a clear reason. Flag classes whose public surface exposes implementation choices
+      callers do not need.
+    guidance: |-
+      Audit every newly added or modified class, struct, method, field, and
+      module-level function/constant for **encapsulation and visibility**:
+      1. **Does this need to be public at all?** If a function, method, constant,
+      or helper type is only used within its own class or file, make it private
+      or module-internal (`_helper` in Python, `private:` or `.cc` anonymous
+      namespace in C++, unexported lowercase identifier in Go, non-`pub` in
+      Rust). Every public symbol is a long-term maintenance commitment.
+      2. **Does a class expose internal representation?** Flag classes that expose
+      mutable internal containers, raw state fields, or implementation-detail
+      step methods (`_parse_step_1`) on their public surface instead of a
+      minimal, invariant-preserving interface.
+      3. **If it is private, is it in the right place?** If a `private` class
+      method does not read or mutate `self` / `this` state, demote it to a
+      module-private free function (or anonymous-namespace function in the
+      `.cc` implementation file in C++) so internal mechanics do not pollute the
+      class definition or public header.
+  - id: no-boolean-parameter-trap
+    title: Replace cryptic positional boolean arguments with keyword-only booleans
+      (`*`) or descriptive `Enum`s
+    category: api
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-api-docs
+    triggers:
+    - '\b(?:true,\s*false|false,\s*true|true,\s*true|false,\s*false|True,\s*False|False,\s*True|True,\s*True|False,\s*False|bool\s+\w+\s*=)'
+    quote: Function and class documentation (Doxygen, docstrings, rustdoc) is written
+      for callers; maintainer-facing detail belongs in implementation comments.
+    guidance: |-
+      Call sites like `build_plan(diff, True, False)` hide what the booleans mean
+      and invite transposed-argument bugs. Use keyword-only parameters in Python
+      (`*, enable_gates: bool = False`), a two-valued `Enum`, or descriptive
+      constant/struct options.
+      Do **not** flag keyword-only Python parameters, `@dataclass` fields, or
+      obvious single-boolean setters/predicates (`set_enabled(bool)`).
+- title: Control Flow, Boundary Math, Copy-Paste Bugs & Loop Complexity
+  overview: |-
+    Keep control flow flat and positively phrased, and audit boundary arithmetic,
+    parallel copy-pasted blocks, and loop bodies for subtle defects.
+  rules:
+  - id: early-exits-and-flat-control-flow
+    title: Use early `return`/`continue` guard clauses to flatten arrow nesting and
+      omit `else` after `return`
+    category: api
+    severity: nit
+    subtractive: true
+    doc: https://pigweed.dev/style/cpp.html#prefer-early-exit-with-return-and-continue
+    quote: Prefer to exit early from functions and loops to simplify code. ... Do
+      not put unnecessary } else { blocks after blocks that terminate with a return,
+      since this causes unnecessary rightward indentation creep.
+    guidance: |-
+      Flag avoidable arrow nesting of **4+ levels** where placing parameter or
+      edge-case guard clauses (`if (!valid) return ...;`, `if skip: continue`) at
+      the top of functions and loops keeps the main business logic flat, and
+      remove `else` blocks after branches that `return`, `raise`, `break`, or
+      `continue`. Do **not** flag balanced, symmetric state-machine `if`/`else`
+      branches.
+  - id: positive-booleans-and-named-predicates
+    title: Name boolean variables/flags positively and extract complex multi-clause
+      conditions into named predicates
+    category: api
+    severity: nit
+    subtractive: true
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#complexity
+    quote: Is the CL more complex than it needs to be? Check this at every level of
+      the CL—are individual lines too complex? Are functions too complex? Are classes
+      too complex? 'Too complex' usually means 'can't be understood quickly by code
+      readers.
+    guidance: |-
+      Avoid negated boolean names (`disable_cache`, `no_validation`, `is_not_ready`)
+      that produce confusing double negatives (`if not disable_cache:`). Name
+      booleans positively (`enable_cache`, `is_ready`) and extract compound
+      boolean expressions (`if (a and not b) or (c and d != e):`) into a
+      self-documenting boolean variable or helper function.
+      Do **not** flag variables or fields that directly mirror standard CLI flags
+      (`no_checkout`, `ignore_*`, `skip_*`).
+  - id: off-by-one-and-nan-boundary-math
+    title: Audit `<` vs `<=` fenceposts, `size - 1` underflow on empty inputs, chunking
+      remainders, and `NaN` comparisons
+    category: bug
+    severity: blocking
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#functionality
+    triggers:
+    - (<=|>=|\[:\s*\w+\s*-\s*1\]|\b\w+\s*-\s*1\b|\w\s+%\s+\w|\bfloat\(|\b(?:isnan|isNaN|is_nan)\b)
+    quote: Does the code do what the author intended? ... Look hardest at the most
+      important code in the change. Often this is the code that has the most logic
+      or edge cases.
+    guidance: |-
+      Trace boundary arithmetic at `0`, `1`, `N - 1`, and `N`:
+      1. Does `size - 1` or `capacity - 1` underflow or go out of bounds when
+      `size == 0`?
+      2. In chunking/pagination loops, is the final partial remainder chunk
+      processed or accidentally dropped?
+      3. For floating-point range checks, write `if not 0.0 <= p <= 1.0:` rather
+      than `if p < 0.0 or p > 1.0:` (which evaluates to `False` when `p` is
+      `NaN`, allowing `NaN` to slip past validation!).
+  - id: copy-paste-variable-and-branch-typo-scan
+    title: Scan parallel statements and `if`/`elif` chains for copy-paste variable
+      typos and duplicate branches
+    category: bug
+    severity: blocking
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-dry
+    quote: Flag copied-and-pasted blocks, parallel switch ladders that must be kept
+      in sync, and helpers reimplemented locally when a Pigweed module already provides
+      them.
+    guidance: |-
+      Carefully inspect adjacent parallel blocks (e.g. handling `stdout` then
+      `stderr`, `width` then `height`, `wave_1` then `wave_2`, `min` then `max`)
+      to confirm a copy-pasted line did not accidentally reference the first
+      block's variable, and verify `if`/`elif` ladders do not test the same
+      condition twice.
+  - id: no-hidden-quadratic-or-loop-invariant-io
+    title: Avoid `O(N^2)` linear membership scans, repeated regex compilation, or
+      repeated I/O inside loops
+    category: size
+    subtractive: true
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#complexity
+    triggers:
+    - \b(for\s+|while\s+)
+    quote: Is the CL more complex than it needs to be? Check this at every level of
+      the CL—are individual lines too complex? Are functions too complex?
+    guidance: |-
+      Convert lists/tuples searched repeatedly inside a loop (`if x in items:`)
+      into a `set` or `dict` before the loop, hoist `re.compile(...)` to module
+      scope, and avoid reading the same file or spawning redundant subprocesses
+      inside a loop.
+- title: Stateful Invariants, TOCTOU Races & Data Loss Aversion
+  overview: |-
+    Stateful classes, filesystem checks, and persistent storage operations must
+    never leave half-mutated state or race between check and use.
+  rules:
+  - id: state-invariants-and-atomic-updates
+    title: Construct objects in a valid state, keep multi-field mutations exception-safe,
+      and update reset/equality methods
+    category: bug
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#functionality
+    triggers:
+    - \b__init__\b
+    - \b__post_init__\b
+    - \breset\b
+    - \bclear\b
+    - \bclose\b
+    - \bself\._\w+
+    quote: Does the code do what the author intended? Is what the author intended
+      good for the users of this code?
+    guidance: |-
+      **No fragile two-phase initialization**: objects should be valid as soon as
+      construction completes.
+      **Multi-field atomicity**: when a method updates coupled fields (e.g.,
+      `self._items` and `self._total_bytes`), verify that an exception halfway
+      through does not leave the object in a half-updated state.
+      **Lifecycle completeness**: when adding a new field or cache to a class,
+      verify that `reset()`, `clear()`, `close()`, `__eq__()`, and serialization
+      methods are updated.
+  - id: no-check-then-act-toctou-races
+    title: Eliminate Check-Then-Act (TOCTOU) races on filesystems and shared state
+    category: bug
+    subtractive: true
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#functionality
+    triggers:
+    - '\b(?:exists\(|isfile\(|isdir\(|os\.access|in\s+self\._)'
+    - '\b(?:Lock|RLock|Mutex|Thread|ThreadPoolExecutor|asyncio|sync\.Mutex|sync\.RWMutex|std::mutex)\b'
+    quote: Pay special attention to parallel programming in the CL. Could two threads
+      access the same data in a way that causes a race condition or deadlock?
+    guidance: |-
+      Do not write `if path.exists(): path.unlink()`, `if not d.exists(): d.mkdir()`,
+      or `if os.access(p, os.R_OK): open(p)` where external processes or threads
+      can change state between the check and the action. Use atomic operations
+      (`path.unlink(missing_ok=True)`, `d.mkdir(parents=True, exist_ok=True)`,
+      `try: open(p) except OSError:`) or hold a lock across the entire check-and-act
+      sequence.
+  - id: data-loss-and-destructive-op-safety
+    title: Guard persistent writes against partial-write corruption and require opt-in
+      for destructive operations
+    category: bug
+    severity: blocking
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-data-loss
+    triggers:
+    - '\b(?:write_text|write_bytes|unlink|rmtree|remove|truncate|Erase|Reset)\b'
+    - '\bos\.Remove'
+    - '\bopen\('
+    - '\b(?:reset\s+--hard|checkout\s+--|branch\s+-D|worktree\s+remove)'
+    quote: 'Any code path that writes, erases, truncates, or overwrites persistent
+      state (flash, files, KVS entries, logs) deserves extra scrutiny: Is the operation
+      atomic, or is there a window where a reset leaves corrupted or half-written
+      data? ... Does developer tooling that deletes, resets, or overwrites files or
+      git state (rm, git reset --hard, git checkout --) require opt-in, confirm first,
+      and support --dry-run?'
+    guidance: |-
+      Verify whether overwriting a critical config/ledger/state file could leave
+      a truncated file on crash or interrupt, and verify that developer tools
+      never run destructive Git or filesystem commands (`git reset --hard`,
+      `git branch -D`, `rm -rf`) on dirty user state without safety gates.
+- title: Semantic DRY & Codebase Reuse
+  overview: Deduplicate shared domain knowledge while avoiding boolean-flag-coupled
+    helpers.
+  rules:
+  - id: semantic-dry-and-codebase-reuse
+    title: Eliminate true semantic duplication and reuse existing codebase/stdlib
+      utilities
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-dry
+    quote: Flag copied-and-pasted blocks, parallel switch ladders that must be kept
+      in sync, and helpers reimplemented locally when a Pigweed module already provides
+      them. Prefer extracting a function, a template, or a table over a second copy.
+    guidance: |-
+      Deduplicate when two blocks encode the **same domain rule or invariant** (so
+      modifying one without the other causes a bug), and reuse existing codebase
+      or standard library utilities instead of hand-rolling parsers or helpers.
+      **Balance against premature DRY**: do *not* force two independent workflows
+      that merely look superficially similar into a single helper controlled by a
+      boolean `mode` flag (`if is_foo: ... else: ...`).

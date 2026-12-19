@@ -1,0 +1,92 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-pm-direction
+title: Pigweed Public API & Platform Design Suite
+scope:
+- '**/public/**/*.h'
+- '**/*.proto'
+overview: |-
+  Evaluate newly added or modified public headers and protobuf schemas against
+  Pigweed platform expectations: caller-owned resources, minimal public API
+  surface, actionable diagnostics and host testability, and non-breaking
+  evolution. Apply these rules strictly to the changed surface in the diff; do
+  not ask targeted bugfixes to redesign preexisting module APIs.
+sections:
+- title: Caller Resource Control & Minimal API Surface
+  overview: |-
+    Pigweed modules should keep resource policy in the application's hands and
+    expose a small, hard-to-misuse public interface.
+  rules:
+  - id: zero-hidden-policy
+    title: Preserve caller control over memory, threads, and execution context
+    category: size
+    subtractive: true
+    scope:
+    - '**/public/**/*.h'
+    doc: https://pigweed.dev/style/cpp.html#docs-pw-style-cpp-memory-allocation
+    quote: Never automatically allocate heap memory in upstream Pigweed modules. If
+      a module requires dynamic allocation, its APIs must accept a pw::Allocator.
+    guidance: |-
+      Public APIs must accept caller-provided storage (`pw::ByteSpan`,
+      `pw::Allocator&`, template capacity) and dispatchers (`pw::async2::Dispatcher&`)
+      rather than hiding global state or threads.
+  - id: minimal-pit-of-success-api
+    title: Keep public API surface area small, obvious, and hard to misuse
+    category: api
+    subtractive: true
+    scope:
+    - '**/public/**/*.h'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-api-docs
+    quote: Flag classes whose public surface exposes implementation choices callers
+      do not need.
+    guidance: |-
+      Could this public header expose fewer classes, methods, or configuration
+      knobs? Avoid boolean trap parameters (`DoThing(true, false)`), unvalidated
+      two-phase `Init()` protocols, or exposing internal helper types in `public/`.
+      Classes, functions, and helpers inside `internal::` or `detail::`
+      namespaces or `*_private*` headers are internal implementation details,
+      not public API surface.
+- title: Diagnostics, Host Testability & API Evolution
+  overview: |-
+    Public APIs should be immediately usable, testable on host, and
+    non-breaking for downstream consumers.
+  rules:
+  - id: diagnosable-and-testable
+    title: Provide actionable compile/runtime diagnostics and deterministic host
+      testability
+    category: api
+    scope:
+    - '**/public/**/*.h'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-tests
+    quote: New behavior has a test; a bug fix has a regression test; a contract has
+      a negative-compilation or death test where practical. Tests should assert on
+      behavior, not on implementation details that a refactor would change.
+    guidance: |-
+      Template constraints should fail with descriptive `static_assert` messages,
+      and new hardware/OS/IPC abstractions should provide or work cleanly with
+      deterministic host fakes (`DispatcherForTest`, mock channels).
+  - id: non-breaking-evolution
+    title: Preserve wire/ABI stability and provide deprecation paths for breaking
+      API changes
+    category: api
+    scope:
+    - '**/public/**/*.h'
+    - '**/*.proto'
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    guidance: |-
+      When changing an existing public method signature or protobuf message used
+      by downstream consumers, keep a `[[deprecated("Use ...")]]` overload or
+      reserve removed protobuf field numbers/names.

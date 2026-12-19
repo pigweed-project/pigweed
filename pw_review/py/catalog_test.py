@@ -40,6 +40,8 @@ class CatalogTest(unittest.TestCase):
         all_paths = sorted(suites_dir.glob("*.yaml"))
         catalog = suite.load_suite_catalog(all_paths)
         suite_ids = list(map(operator.attrgetter("suite_id"), catalog))
+        self.assertEqual(len(suite_ids), 15)
+        self.assertIn("pw-ai-artifacts", suite_ids)
         self.assertIn("pw-cpp-core", suite_ids)
 
 

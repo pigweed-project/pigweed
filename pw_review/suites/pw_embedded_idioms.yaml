@@ -1,0 +1,357 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-embedded-idioms
+title: Pigweed Embedded C++ Module Idioms (`pw_async2`, `pw_status`, `pw_sync`, `pw_allocator`)
+  Suite
+scope:
+- '**/*.c'
+- '**/*.cc'
+- '**/*.cpp'
+- '**/*.h'
+- '**/*.hpp'
+- '**/*.rs'
+overview: |-
+  Pigweed provides foundational C++ modules designed for resource-constrained
+  microcontrollers: `pw_async2` for allocation-free cooperative concurrency,
+  `pw_status` and `pw_result` for exception-free error propagation, `pw_sync` for
+  thread and interrupt synchronization, and `pw_allocator` for explicit,
+  bounded dynamic memory management. Misusing these primitives—such as returning
+  `Pending()` without registering a `Waker`, acquiring a `pw::sync::Mutex` on an
+  ISR path, writing manual `if (!status.ok())` ladders, or ignoring `pw::Allocator`
+  null returns—causes deadlocks, silent task hangs, hard faults, or flash bloat.
+sections:
+- title: '`pw_async2` Cooperative Polling, Wakers & Future Lifecycle (`pw_async2/futures.rst`)'
+  scope:
+  - '**/*.c'
+  - '**/*.cc'
+  - '**/*.cpp'
+  - '**/*.h'
+  - '**/*.hpp'
+  overview: |-
+    `pw_async2` uses an **informed poll** model: a `Dispatcher` runs cooperative
+    `Task`s on a single stack, and each `Task` or `Future` advances until blocked,
+    registers a `Waker`, and yields `Pending()`. Any path that blocks the thread,
+    returns `Pending()` without registering a waker, or holds a lock across a
+    suspension point stalls or deadlocks the entire dispatcher. See the normative
+    behavioral contract for futures, providers, wakers, tasks, and dispatchers in
+    `pw_async2/contract.rst` (https://pigweed.dev/pw_async2/contract.html).
+  rules:
+  - id: async2-nonblocking-pend-and-waker-registration
+    title: Ensure `Pend()` / `DoPend()` is non-blocking, always registers a `Waker`
+      before returning `Pending()`, and never holds locks across yield points
+    category: bug
+    severity: blocking
+    doc: https://pigweed.dev/pw_async2/futures.html#waking-mechanism
+    triggers:
+    - \b(DoPend|Pend|Poll|Pending\s*\(|Ready\s*\(|PW_AWAIT|PW_ASYNC_STORE_WAKER|PW_ASYNC_CLONE_WAKER|PW_ASYNC_TRY_STORE_WAKER|FutureCore)\b
+    quote: When a task polls a future and it returns Pending, the future must store
+      the task's Waker from the provided Context. ... When a task signals to the dispatcher
+      that it can't make any more progress, the task must ensure that something will
+      eventually trigger it to be run again. This is accomplished via Wakers.
+    guidance: |-
+      **Every `Pending()` return must have a registered `Waker`**:
+      1. In leaf futures or manual poll methods, verify `PW_ASYNC_STORE_WAKER`,
+      `PW_ASYNC_CLONE_WAKER`, `PW_ASYNC_TRY_STORE_WAKER`, or
+      `FutureCore::DoPend` is executed on every branch that returns
+      `Pending()`.
+      2. In composite futures and state-machine `Task::DoPend` methods, loop state
+      transitions immediately (`while (true) { switch (state_) { ... } }`) so
+      that transitioning from State A to State B immediately polls State B's
+      subfuture in the same `Pend(cx)` invocation. Returning `Pending()` right
+      after constructing a new subfuture without polling it leaves zero wakers
+      registered and hangs the task forever.
+      **Strictly non-blocking & lock-free across yields**: Never call thread-blocking
+      OS primitives (`Mutex::lock()` across `PW_AWAIT`/`co_await`,
+      `ThreadNotification::acquire()`, `sleep_for`) inside `Pend()` / `DoPend()`,
+      and never hold a `Mutex` or `InterruptSpinLock` across a `PW_AWAIT` or
+      `co_await` suspension point.
+  - id: async2-future-composition-and-task-deregistration
+    title: Return concrete `Future` types by value (never `Result<Future>` or `Async*`
+      names), provision subfutures lazily, and call `Deregister()` before `Task` destruction
+    category: api
+    doc: https://pigweed.dev/pw_async2/futures.html#writing-functions-that-return-futures
+    triggers:
+    - \bpw::async2::Task\b
+    - \bFutureCore\b
+    - \bValueFuture\b
+    - \bBoxedFuture\b
+    - \bDeregister\b
+    - \bis_pendable\b
+    - \bis_complete\b
+    - \bFuture<
+    quote: When defining an asynchronous API, the function should always return a
+      Future directly --- not a Result<Future> or std::optional<Future>. If the operation
+      is fallible, that should be expressed by the future's output, e.g. Future<Result<T>>.
+      ... Futures are single-use and track their completion status. It is an error
+      to poll a future after it has already completed.
+    guidance: |-
+      Check `pw_async2` API and lifecycle invariants:
+      1. **Direct `Future` return & naming**: Return `MyOpFuture` by value with
+      fallibility inside `value_type` (`pw::Result<T>`), never
+      `pw::Result<MyOpFuture>` or `std::optional<MyOpFuture>`. Name functions
+      for the operation (`Read()`), never `AsyncRead()` or `GetReadFuture()`.
+      2. **Avoid ad-hoc pendable functions**: Do not expose public/module APIs taking
+      `Context&` and returning `Poll<T>`—wrap multi-step operations in a stack-allocated
+      composite `Future` and assert `static_assert(pw::async2::Future<MyFuture>);`.
+      3. **Lazy provisioning & single-use completion**: Provision child futures
+      lazily in `DoPend()` (`if (!future_.is_pendable()) { future_ = ...; }`),
+      never eagerly in `Task` constructors, and never call `Pend()` on a future
+      after it has returned `Ready()`.
+      4. **Task deregistration**: Every posted `pw::async2::Task` must call
+      `Deregister()` (or `BlockingJoin()`) before its destructor runs.
+- title: '`pw_status` & `pw_result` Error Propagation & Canonical Codes (`pw_status/docs.rst`,
+    `pw_result/docs.rst`)'
+  scope:
+  - '**/*.c'
+  - '**/*.cc'
+  - '**/*.cpp'
+  - '**/*.h'
+  - '**/*.hpp'
+  overview: |-
+    Pigweed replaces C++ exceptions with zero-overhead `pw::Status`,
+    `pw::Result<T>`, and `pw::StatusWithSize`. Error propagation must be concise,
+    checked before value access, and mapped to semantically accurate status codes.
+  rules:
+  - id: status-pw-try-and-try-assign-propagation
+    title: Use `PW_TRY` and `PW_TRY_ASSIGN` instead of verbose `if (!status.ok())
+      return status;` ladders and always check `.ok()` before dereferencing `pw::Result<T>`
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    triggers:
+    - \bpw::Status\b|\bpw::Result\b|\bStatusWithSize\b|\bPW_TRY\b|\bPW_TRY_ASSIGN\b|\bPW_CO_TRY\b|\.ok\(\)|\.status\(\)|\.value\(\)
+    quote: Recoverable, environment-driven failures (I/O, timeouts, resource exhaustion)
+      must surface as pw::Status / pw::Result and be propagated or logged, never swallowed.
+      Propagate with PW_TRY / PW_TRY_ASSIGN. Flag hand-written if (!status.ok()) return
+      status; ladders.
+    guidance: |-
+      Replace multi-line `if (Status s = Foo(); !s.ok()) { return s; }` or
+      `Result<T> r = Bar(); if (!r.ok()) { return r.status(); }` boilerplate with
+      `PW_TRY(Foo());` and `PW_TRY_ASSIGN(T val, Bar());` (or `PW_CO_TRY` /
+      `PW_CO_TRY_ASSIGN` inside `pw::async2::Coro`).
+      *Carve-outs (do NOT demand `PW_TRY`)*: functions whose return type is not
+      `pw::Status` / `pw::Result` / `pw::StatusWithSize` (such as `void`,
+      `Poll<T>`, or `Future`), branches that translate the status to a different
+      error code, branches that run cleanup or logging before returning, and
+      latched-status encoder/builder checks.
+      When accumulating the first error across a loop that continues executing,
+      use `overall_status.Update(step_status);` (`pw_status/guide.rst`) instead of
+      nested `if (!overall_status.ok())` branches.
+      Never dereference `pw::Result<T>` (`*result`, `result->...`, `result.value()`)
+      without first proving `result.ok()` is true, and avoid embedding oversized
+      structs by value inside `pw::Result<LargeStruct>` on small MCU stacks.
+  - id: status-canonical-error-code-semantics
+    title: Use canonical `pw::Status` codes (`InvalidArgument` vs `OutOfRange` vs
+      `FailedPrecondition` vs `ResourceExhausted`) and avoid `Status::Unknown()`
+    category: api
+    doc: https://pigweed.dev/pw_status/#quick-reference
+    triggers:
+    - Status::(Unknown|InvalidArgument|OutOfRange|FailedPrecondition|ResourceExhausted|Unavailable|Internal|NotFound|AlreadyExists|Aborted|DeadlineExceeded)\s*\(
+    quote: 'UNKNOWN (2): Unknown error occurred. Avoid this code when possible. INVALID_ARGUMENT
+      (3): Argument was malformed; e.g. invalid characters when parsing integer. ...
+      RESOURCE_EXHAUSTED (8): Insufficient resources to complete operation; e.g. supplied
+      buffer is too small. FAILED_PRECONDITION (9): System isn''t in the required
+      state; e.g. deleting a non-empty directory. ... OUT_OF_RANGE (11): Operation
+      attempted out of range; e.g. seeking past end of file.'
+    guidance: |-
+      Distinguish look-alike status codes accurately:
+      1. **`InvalidArgument()`**: Caller passed a malformed value (bad enum,
+      invalid format string, unaligned size) regardless of system state.
+      2. **`OutOfRange()`**: Caller passed an index, offset, or seek position
+      outside the valid range of the target buffer or file (`offset > size`).
+      3. **`FailedPrecondition()`**: The system/driver is not in the required state
+      to execute the operation (e.g., calling `Read()` before `Enable()`, or
+      closing a channel that is busy).
+      4. **`ResourceExhausted()`**: A fixed-capacity table, queue, allocator pool,
+      or caller-supplied output buffer is too small to hold the result.
+      5. **`Unavailable()`**: Transient hardware/bus/peer condition (e.g., I2C
+      NACK or device busy) that may succeed if retried later.
+- title: '`pw_sync` ISR Safety, Critical Sections & Thread Annotations (`pw_sync/docs.rst`,
+    `embedded_cpp_guide.rst`)'
+  scope:
+  - '**/*.c'
+  - '**/*.cc'
+  - '**/*.cpp'
+  - '**/*.h'
+  - '**/*.hpp'
+  overview: |-
+    Interrupt Service Routines (ISRs) can preempt any thread at any instruction on an
+    MCU. Calling a thread-only synchronization primitive from an ISR—or performing
+    slow/blocking work while holding an `InterruptSpinLock`—causes immediate RTOS
+    panics, priority inversion, or missed hardware deadlines.
+  rules:
+  - id: sync-no-blocking-mutex-or-wait-in-isr
+    title: Never acquire a `pw::sync::Mutex`, `TimedMutex`, `SharedMutex`, or blocking
+      `ThreadNotification` on an ISR path
+    category: bug
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/embedded_cpp_guide.html#docs-embedded-cpp-isr-safety
+    triggers:
+    - \b(pw::sync::(Mutex|TimedMutex|SharedMutex|InterruptSpinLock|ThreadNotification|TimedThreadNotification|BinarySemaphore|CountingSemaphore|ConditionVariable)|Mutex|TimedMutex|SharedMutex|BinarySemaphore|InterruptSpinLock|ThreadNotification)\b
+    - 'std::atomic<\s*(?:u?int64_t|long long)\s*>'
+    quote: A function that is intended to be called from an ISR must be documented
+      as ISR safe. Its implementation must not block, allocate memory, or acquire
+      a lock that is not interrupt safe (see pw_sync), and it must only log if the
+      logging backend is ISR safe.
+    guidance: |-
+      Check the `pw_sync` context-safety matrix (`pw_sync/docs.rst`) for any
+      function, callback, or virtual method reachable from an interrupt handler:
+      1. **Locks**: `pw::sync::Mutex`, `TimedMutex`, and `SharedMutex` are
+      **thread-only** (even `try_lock()` is NOT interrupt-safe!). Shared state
+      accessed from both threads and ISRs must use
+      `pw::sync::InterruptSpinLock` (note: neither `InterruptSpinLock` nor
+      standard critical sections are safe inside Non-Maskable Interrupts / NMIs).
+      2. **Notifications & Semaphores**: `ThreadNotification::release()`,
+      `TimedThreadNotification::release()`, `BinarySemaphore::release()`, and
+      `BinarySemaphore::try_acquire()` are ISR-safe, whereas `acquire()`,
+      `try_acquire_for()`, `try_acquire_until()`, and
+      `ThreadNotification::try_acquire()` are **thread-only** and must never be
+      called from an ISR.
+      3. **Portable atomics**: Do not use `std::atomic<uint64_t>` or
+      `std::atomic<int64_t>` in portable embedded code because 32-bit MCUs lack
+      lock-free 64-bit atomic instructions (`embedded_cpp_guide.rst#atomics`);
+      guard 64-bit counters with `pw::sync::InterruptSpinLock`.
+  - id: sync-spinlock-o1-critical-sections-and-lock-annotations
+    title: Keep `InterruptSpinLock` critical sections `O(1)` without logging, I/O,
+      or callbacks, and apply `PW_GUARDED_BY` annotations
+    category: bug
+    severity: blocking
+    doc: https://pigweed.dev/pw_sync/#interruptspinlock
+    triggers:
+    - \bInterruptSpinLock\b
+    - \bVirtualInterruptSpinLock\b
+    - \bPW_GUARDED_BY\b
+    - \bPW_PT_GUARDED_BY\b
+    - \bPW_EXCLUSIVE_LOCKS_REQUIRED\b
+    - \bPW_LOCKS_EXCLUDED\b
+    - \bstd::lock_guard\b
+    - '\b(?:unique_lock|scoped_lock)\b'
+    quote: InterruptSpinLock is a synchronization primitive that can be used to protect
+      shared data from being simultaneously accessed by multiple threads and/or interrupts
+      as a targeted global lock, with the exception of Non-Maskable Interrupts (NMIs).
+      It offers exclusive, non-recursive ownership semantics where IRQs up to a backend
+      defined level of 'NMIs' will be masked to solve priority-inversion.
+    guidance: |-
+      Because `pw::sync::InterruptSpinLock` masks hardware interrupts on the local
+      core and spins other SMP cores:
+      1. **Keep critical sections strictly `O(1)` (`blocking`)**: Copy data or
+      unlink an intrusive node under `std::lock_guard lock(spin_lock_)`, release
+      the lock, and perform `PW_LOG_*`, formatting, I/O, or user callbacks
+      *outside* the lock. Invoking a user callback while holding a lock risks
+      recursive deadlock and unbounded interrupt latency.
+      2. **Clang thread-safety annotations (`should-fix`)**: Annotate every
+      mutex- or spinlock-guarded member variable with `PW_GUARDED_BY(lock_)` (or
+      `PW_PT_GUARDED_BY(lock_)`) and annotate public/private methods with
+      `PW_LOCKS_EXCLUDED(lock_)` or `PW_EXCLUSIVE_LOCKS_REQUIRED(lock_)`
+      (`pw_sync/lock_annotations.h`); report missing annotations at `should-fix`
+      rather than `blocking`.
+- title: '`pw_allocator` Dependency Injection, Null Checks & Layout Bounds (`pw_allocator/docs.rst`,
+    `pw_allocator/guide.rst`)'
+  scope:
+  - '**/*.c'
+  - '**/*.cc'
+  - '**/*.cpp'
+  - '**/*.h'
+  - '**/*.hpp'
+  overview: |-
+    Core Pigweed code never calls `new` or `malloc` directly. Modules that support
+    dynamic allocation accept an explicit `pw::Allocator&` and must handle
+    allocation failures deterministically under `-fno-exceptions`.
+  rules:
+  - id: allocator-explicit-injection-and-null-check
+    title: Inject `pw::Allocator&`, always check `UniquePtr<T>` / `Allocate()` results
+      for `nullptr`, and guard `Layout` arithmetic
+    category: bug
+    severity: blocking
+    doc: https://pigweed.dev/style/cpp.html#docs-pw-style-cpp-memory-allocation
+    triggers:
+    - '\b(?:pw::Allocator|MakeUnique|MakeShared|Layout::Of|PmrAllocator)\b'
+    - '\bpw::allocator::'
+    - '\b(?:Allocate|Reallocate|Resize)\s*\('
+    quote: Pigweed modules may offer optional functionality that requires dynamic
+      memory. Such code must take the allocator as a parameter, typically a pw::Allocator&
+      from pw_allocator, rather than calling new or malloc or using an allocating
+      standard library container.
+    guidance: |-
+      When reviewing code that uses `pw::Allocator` (`pw_allocator`):
+      1. **Always check for `nullptr` on allocation**: Under `-fno-exceptions`,
+      `allocator.MakeUnique<T>(...)`, `allocator.New<T>(...)`,
+      `allocator.Allocate(layout)`, and `allocator.Reallocate(...)` return
+      `nullptr` when the backing pool is exhausted. Check `if (ptr == nullptr)`
+      and return `Status::ResourceExhausted()` before dereferencing.
+      2. **Use `Layout::Of<T>()` for type-safe size and alignment**: Construct
+      layouts with `pw::allocator::Layout::Of<T>()` or
+      ` pw::allocator::Layout::Of<T[]>(count)` rather than manual
+      `Layout(sizeof(T) * count, alignof(T))` expressions that can overflow
+      `size_t` or under-align storage.
+      3. **Beware `PmrAllocator` assertions**: Remember that STL containers wrapped
+      with `pw::allocator::PmrAllocator` (`std::pmr::vector`, etc.) **assert and
+      crash** on allocation failure when exceptions are disabled
+      (`pw_allocator/guide.rst`); never use `PmrAllocator` on untrusted or
+      fallible payload sizes where graceful `ResourceExhausted` recovery is
+      required.
+- title: Embedded Rust & pw_kernel
+  category: bug
+  severity: blocking
+  scope:
+  - '**/*.rs'
+  doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-language
+  overview: Embedded Rust and `pw_kernel` target crates operate under `#![no_std]`
+    constraints where panics halt the system and `unsafe` blocks must uphold strict
+    hardware and memory safety invariants.
+  rules:
+  - id: rust-no-std-and-panic-free-errors
+    title: Enforce no_std compliance and panic-free Result error propagation without
+      unwrap() or expect() in target code
+    subtractive: true
+    exclude:
+    - '**/*_test.rs'
+    - '**/tests/**'
+    - 'pw_build/**'
+    - 'pw_cli/rust/**'
+    - 'pw_doctor/rust/**'
+    - 'pw_format/**'
+    - 'pw_ide/**'
+    - 'pw_kernel/tooling/**'
+    - 'pw_presubmit/rust/**'
+    - 'pw_review/rust/**'
+    triggers:
+    - \.unwrap\s*\(
+    - \.expect\s*\(
+    - \bpanic!\s*\(
+    - \btodo!\s*\(
+    - \bunimplemented!\s*\(
+    quote: 'no unwrap() / expect() / panic! outside tests and documented-infallible
+      paths; a // SAFETY: comment on every unsafe block; #[must_use] on fallible return
+      types; never hold a MutexGuard across an .await.'
+    guidance: In embedded Rust and `pw_kernel` target crates (`#![no_std]`), propagate
+      fallible operations via `Result` and `?`, annotate custom error/result types
+      with `#[must_use]`, and avoid `.unwrap()`, `.expect()`, `panic!`, `todo!`, or
+      `unimplemented!` outside unit tests or explicitly documented infallible invariants.
+      Never hold a `MutexGuard` or spinlock guard across an `.await` suspension point.
+  - id: rust-unsafe-safety-invariants
+    title: 'Require explicit // SAFETY: comments justifying every unsafe block and
+      minimize unsafe scope'
+    triggers:
+    - \bunsafe\b
+    quote: 'no unwrap() / expect() / panic! outside tests and documented-infallible
+      paths; a // SAFETY: comment on every unsafe block; #[must_use] on fallible return
+      types; never hold a MutexGuard across an .await.'
+    guidance: Every `unsafe` block or `unsafe impl` must be preceded by a `// SAFETY:`
+      comment explaining why the concrete preconditions of the unsafe operation hold
+      at that call site, and `unsafe fn` declarations must include a `# Safety` rustdoc
+      section documenting caller obligations. Keep `unsafe` blocks as narrow as possible.

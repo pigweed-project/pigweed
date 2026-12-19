@@ -1,0 +1,148 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-comments
+title: Commenting Style, Block Narratives & Caller-Centric API Docs Suite
+scope:
+- '**/*.c'
+- '**/*.cc'
+- '**/*.cpp'
+- '**/*.h'
+- '**/*.hpp'
+- '**/*.py'
+- '**/*.pyi'
+- '**/*.go'
+- '**/*.rs'
+- '**/*.ts'
+- '**/*.js'
+- '**/*.java'
+overview: |-
+  Comments and API docstrings must maximize signal per line: implementation
+  comments explain **why** (design rationale, trade-offs, hardware/protocol
+  constraints, Chesterton's fences) or clarify a **surprising / non-obvious how**
+  via structured block comments, while never restating **what** the code visibly
+  does. Public API documentation is written strictly for the **caller**, never as
+  a diary of internal implementation details.
+sections:
+- title: 'Implementation Comments: Explain *Why* and Surprising *How*, Never Obvious
+    *What*'
+  overview: |-
+    Every implementation comment must justify its existence by providing context
+    that cannot be expressed directly in identifier names or type signatures.
+  rules:
+  - id: why-not-what
+    title: Comments must explain *Why* (and state rationale inline rather than bare
+      links), never paraphrase *What* the code does
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-comments
+    triggers:
+    - '(//|/\*|"""|''''''|(?m:^\s*(?:\*|#(?:\s|={3,}|-{3,})))|\s+#(?:\s|={3,}|-{3,}))'
+    quote: 'Comments explain why, not what. Flag comments that paraphrase the code,
+      stale comments that no longer match it, and non-obvious decisions (ordering
+      constraints, hardware quirks, workarounds) that have no comment at all. Flag
+      comments whose only rationale is a link (an internal bug, design doc, or specification
+      URL): the behavioral reason must be stated inline so the comment stays correct
+      if the link moves; links are supplementary.'
+    guidance: |-
+      **Delete redundant "What" comments & AI narration**: remove comments that
+      paraphrase the next line (`# Increment retry count` above `retries += 1`,
+      `# Initialize results list`, `// Return error if not ok`), gratuitous
+      ASCII banners or end markers (`} // end if`, emoji section headers),
+      marketing filler adjectives (`"robust, seamless, comprehensive"`), and
+      signature echoes (`@param count The count`). (Do **not** flag clean
+      structured section dividers that orient readers inside large multi-section
+      files >200 lines.)
+      **Extract self-explanatory code first**: if a comment is needed only
+      because a boolean expression or 25-line block is hard to parse, prefer
+      extracting a well-named helper function or boolean variable so the code
+      speaks for itself.
+      **State rationale inline alongside links**: never write `// See b/123456`
+      or `# Per RFC 9110` as the sole explanation; state the actual invariant or
+      workaround inline (`// Gerrit prefixes JSON responses with )]}' to prevent
+      XSSI; strip it before parsing.`).
+  - id: surprising-how-and-block-narratives
+    title: Provide block/section comments for non-obvious algorithms, tricky *How*
+      mechanics, and complex state flows
+    category: api
+    doc: https://google.github.io/eng-practices/review/reviewer/looking-for.html#comments
+    quote: Are all of the comments actually necessary? Usually comments are useful
+      when they explain why some code exists, as opposed to what the code is doing.
+      If the code isn't clear enough to explain itself, then the code should be made
+      simpler. There are some exceptions (regular expressions and complex algorithms
+      often benefit from comments that explain what they're doing, for example) but
+      mostly comments are for information that the code itself can't possibly contain,
+      like the reasoning behind a decision.
+    guidance: |-
+      Require a concise **block / section comment** whenever the *how* is
+      genuinely surprising, subtle, or dense:
+      1. **Regular expressions, parsers, and bit-twiddling**: include a 1-2 line
+      comment showing a concrete example input and matched/parsed output.
+      2. **Multi-phase algorithms, bin-packing heuristics, or state machines**:
+      open the block or file section with a brief overview comment summarizing
+      the phases, invariants, and why the steps must execute in that order.
+      3. **Chesterton's fences & subtle ordering dependencies**: document why a
+      seemingly redundant flush, lock ordering, or fallback exists so a future
+      engineer does not accidentally delete it.
+  - id: no-commented-out-dead-code
+    title: Delete commented-out blocks of dead code (rely on Git history instead)
+    category: api
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-comments
+    triggers:
+    - (//|/\*|(?m:^\s*#(?:\s|={3,}|-{3,})))
+    quote: Comments explain why, not what. Flag comments that paraphrase the code,
+      stale comments that no longer match it, and non-obvious decisions (ordering
+      constraints, hardware quirks, workarounds) that have no comment at all.
+    guidance: |-
+      Never leave commented-out statements, functions, or imports in source files
+      "just in case"—delete them cleanly and rely on Git history if they ever need
+      to be referenced.
+  - id: actionable-todos
+    title: Format `T-O-D-O` comments with an issue link (`b/...` or `pwbug.dev/...`)
+      and a clear action
+    category: api
+    severity: nit
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - \b(T[O]DO|F[I]XME|X[X]X)\b
+    guidance: |-
+      Reject vague deferred-work comments lacking a bug citation; require
+      `TODO: b/12345 - Explanation of problem and concrete action.`
+- title: Caller-Centric API Documentation
+  overview: |-
+    Public symbol documentation (`///` Doxygen, Python `"""..."""` docstrings,
+    Rust `///`, Go doc comments) is the caller's manual—not an implementation
+    walkthrough.
+  rules:
+  - id: caller-contract-not-internals
+    title: Write public API docstrings/comments for the caller (behavior, preconditions,
+      errors, lifetimes), not internal mechanics
+    category: api
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-api-docs
+    triggers:
+    - (///|/\*\*|"""|'''|(?m:^\s*//\s+\w))
+    quote: 'Function and class documentation (Doxygen, docstrings, rustdoc) is written
+      for callers; maintainer-facing detail belongs in implementation comments. For
+      each public symbol check that the docs state: Behavior: what the call does and
+      returns, including partial-success cases. Preconditions: what the caller must
+      guarantee, and that violations are asserted rather than tolerated. Leaky implementation
+      aspects: anything the caller must know to use it correctly -- blocking, allocation,
+      thread or ISR safety, lifetime of returned references, reentrancy.'
+    guidance: |-
+      Flag public class or function docstrings that describe private member names,
+      internal helper calls, or internal data structures that callers cannot
+      observe, while omitting caller-critical contracts (preconditions, error
+      returns/exceptions, mutability, or lifetime/thread-safety constraints).

@@ -1,0 +1,257 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-ghish-go
+title: '`pw_ghish` (`./gh`) Engineering & Security Review Suite'
+scope:
+- pw_ghish/**/*.go
+- gh
+overview: |-
+  `pw_ghish` (`./gh`) is a high-privilege developer and AI-agent CLI that bridges
+  local Git repositories with Gerrit, LUCI Buildbucket/LogDog, Google Issue
+  Tracker (Buganizer), and Android Busytown. Every change touching `pw_ghish/` or
+  `./gh` must uphold `pw_ghish/AGENTS.md`, `pw_ghish/flag_compatibility.rst`, and
+  the `pw_ghish` security invariants (`SEC-INV-1` through `SEC-INV-10`).
+sections:
+- title: Cobra Command Contracts & No Silent Failures (`pw_ghish/AGENTS.md`)
+  overview: |-
+    Every command and helper in `pw_ghish` must surface errors explicitly and never
+    exit 0 when an underlying operation failed.
+  rules:
+  - id: no-silent-return-nil
+    title: Never swallow errors with `return nil` in `RunE` or non-`Try*` helpers
+    category: bug
+    severity: blocking
+    subtractive: true
+    exclude:
+    - pw_ghish/**/*_test.go
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+    quote: NEVER return nil when an underlying operation, RPC, config parse (LoadCommandProjectConfig),
+      or subprocess failed. Returning nil exits with status code 0, silently masking
+      failures from users, scripts, and CI runners.
+    guidance: |-
+      Every Cobra command with an action must use `RunE` and propagate errors
+      (`return err`) when `LoadCommandProjectConfig(cmd)`, RPCs, or subprocesses
+      fail. Never write `if _, err := ...; err != nil { return nil }`.
+  - id: command-kind-and-smoke-harness
+    title: Require ghish:kind (KindAnnotation) on runnable Cobra commands and kindSmokeArgs
+      coverage in kind_contract_test.go
+    category: api
+    severity: blocking
+    doc: https://pigweed.dev/pw_ghish/developing.html
+    triggers:
+    - \bcobra\.Command\b
+    - \bKindAnnotation\b
+    - \bghish:kind\b
+    - \bkindSmokeArgs\b
+    - \bkindSmokeSkip\b
+    guidance: 'Every runnable `cobra.Command` must declare `Annotations: map[string]string{KindAnnotation:
+      <kind>}` inline (`mutation`, `view`, `list`, `stream`, or `meta`), and every
+      runnable `mutation`, `view`, or `list` command must have a `kindSmokeArgs` entry
+      in `pw_ghish/kind_contract_test.go` without adding `kindSmokeSkip` or `kindSmokeContractGaps`
+      bypasses.'
+  - id: receipt-and-json-output-contracts
+    title: 'Require PrintReceipt/FormatReceipt for mutations, Verdict:/Next: for views
+      and lists, ColorEnabled gating, and clean --json output'
+    category: api
+    severity: should-fix
+    exclude:
+    - pw_ghish/**/*_test.go
+    doc: https://pigweed.dev/pw_ghish/developing.html
+    triggers:
+    - \bPrintReceipt\b
+    - \bFormatReceipt\b
+    - '\bVerdict:'
+    - '\bNext:'
+    - \bColorEnabled\b
+    - \bUnknownJSONFieldsError\b
+    - --json
+    - '\\x1b\['
+    guidance: Ensure `mutation` commands confirm completion via `PrintReceipt` or
+      `FormatReceipt`, `view` and `list` commands surface `Verdict:` and `Next:` lines,
+      terminal styling is gated on `ColorEnabled` with no raw ANSI escapes outside
+      `ui.go`, and `--json` mode emits a single JSON value with `[]`/`{}` instead
+      of `null` and validates `--json <fields>` via `UnknownJSONFieldsError`.
+- title: GitHub CLI (`gh`) Flag Compatibility Policy (`pw_ghish/flag_compatibility.rst`)
+  overview: |-
+    Both developers and coding agents bring habits from upstream `gh`. Flags in
+    `pw_ghish` must never silently diverge from or collide with upstream `gh` flags.
+  rules:
+  - id: flag-directive-and-marker
+    title: Require `//ghish:flag` compatibility directives and `(ghish-only)` help
+      markers
+    category: api
+    exclude:
+    - pw_ghish/**/*_test.go
+    doc: https://pigweed.dev/pw_ghish/flag_compatibility.html#module-pw-ghish-flag-compatibility-directive
+    triggers:
+    - (Flags|PersistentFlags)\(\)\.\w*Var
+    - '\.(?:String|Bool|Int|StringSlice|StringArray)P?\('
+    quote: Every flag registration in pw_ghish (Flags().*Var* and PersistentFlags().*Var*)
+      must declare its compatibility classification via a structured //ghish:flag
+      comment directive immediately above the flag registration (verified by flag_policy_test.go).
+    guidance: |-
+      Every flag registration must have a `//ghish:flag mode=upstream|extension|divergent|unsupported-guard`
+      comment immediately above it, and `mode=extension` flags must include
+      `(ghish-only)` in their user-visible description.
+  - id: no-shorthand-collision
+    title: Never bind single-letter flag shorthands that collide with upstream `gh`
+      (`-q`, `-t`, `-a`, `-p`, `-f`, `-m`)
+    category: api
+    severity: blocking
+    subtractive: true
+    exclude:
+    - pw_ghish/**/*_test.go
+    doc: https://pigweed.dev/pw_ghish/flag_compatibility.html#module-pw-ghish-flag-compatibility
+    triggers:
+    - (Flags|PersistentFlags)\(\)\.\w*VarP\s*\(
+    - '\.(?:String|Bool|Int|StringSlice|StringArray)P?\('
+    quote: pw_ghish does not reuse an upstream gh short flag for an unrelated action.
+      Where a single-letter shorthand would collide with upstream gh, it is left unbound
+      so that passing the short flag fails with an unknown-flag error rather than
+      performing an unintended operation.
+    guidance: |-
+      In upstream `gh`, `-q` is `--jq`, `-t` is `--title`/`--template`, `-a` is
+      `--assignee`/`--active`, `-p` is `--project`, and `-f` is `--fill`. Never
+      bind these single-letter shorthands to `pw_ghish` extension flags.
+- title: Credential, Transport & Subprocess Security (`SEC-INV-1` .. `SEC-INV-10`)
+  overview: |-
+    `pw_ghish` runs on Googler workstations and inside AI coding agent sandboxes
+    where `/tmp`, the workspace, and `~/.cache` may be readable by untrusted local
+    processes.
+  rules:
+  - id: sec-no-secrets-in-tmp-or-cache
+    title: 'Enforce `SEC-INV-1` & `SEC-INV-2`: Never write tokens, cookies, or auth
+      headers to `/tmp`, workspace, or `~/.cache`'
+    category: bug
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - \bCreateTemp\b
+    - \bTempDir\b
+    - \bWriteFile\b
+    - \bauth_state\.json\b
+    - /tmp\b
+    - \bheaders\b
+    - \bToken\b
+    guidance: |-
+      Calling `os.CreateTemp("", "ghish-*")` writes to `/tmp`, which is readable
+      inside AI agent/Bazel sandboxes and persists if the process receives
+      `SIGKILL`. Never stage auth headers or tokens in `/tmp` or `~/.cache`.
+  - id: sec-least-privilege-scopes-and-hosts
+    title: 'Enforce `SEC-INV-3` & `SEC-INV-5`: Never request `cloud-platform` scope
+      and always allowlist HTTPS hosts before attaching credentials'
+    category: bug
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - \bcloud\-platform\b
+    - \bgoogleapis\.com/auth\b
+    - \bAuthorization\b
+    - \bBearer\b
+    - \bRoundTrip\b
+    - \bCookie\b
+    guidance: |-
+      Never request `https://www.googleapis.com/auth/cloud-platform` or union
+      scopes across services, and ensure every `RoundTripper` checks
+      `req.URL.Scheme == "https"` and allowlists `req.URL.Host` before setting
+      `Authorization` or `Cookie` headers.
+  - id: sec-corp-sso-and-luci-auth-delegation
+    title: 'Enforce `SEC-INV-4`: Delegate OAuth/SSO token minting to `luci-auth` and
+      `sso_client` with no custom refresh-token store'
+    category: sec
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - \bluci-auth\b
+    - \bsso-cred-helper\b
+    - \bsso_client\b
+    - \brefresh_token\b
+    - \boauth2\b
+    - \bTokenSource\b
+    guidance: |-
+      Enforce `SEC-INV-4`: delegate OAuth2 token minting, login, and refresh to
+      `luci-auth` (with `/usr/bin/sso-cred-helper` when present on Corp Linux)
+      and `sso_client` where used so Google Corp's 20-hour ReAuth/RAPT policy is
+      preserved. Never build a custom refresh-token store or long-lived
+      credential cache that bypasses `luci-auth` or Corp SSO.
+  - id: sec-binary-and-file-permissions
+    title: 'Enforce SEC-INV-6: Verify SHA256 digests of staged binaries and enforce
+      0700/0600 go-w permissions owned by os.Getuid()'
+    category: sec
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - \bsha256\b
+    - \bChmod\b
+    - \bMkdirAll\b
+    - \bOpenFile\b
+    - \bGetuid\b
+    - \b0700\b
+    - \b0600\b
+    - \b0022\b
+    guidance: 'Enforce `SEC-INV-6`: any helper binary downloaded or staged by `pw_ghish`
+      in a user-writable directory must be verified against a compiled-in SHA256 digest
+      before execution, and state files or staged binary directories must be created
+      with `0600` (files) / `0700` (directories) permissions, verified `go-w` (`mode
+      & 0022 == 0`), and checked for ownership by `os.Getuid()`.'
+  - id: sec-no-silent-auth-probe-failures
+    title: 'Enforce `SEC-INV-7`: Capture `stderr` and classify OS permission errors
+      when probing auth/helper binaries'
+    category: sec
+    severity: should-fix
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - \bclassifyTokenCommandError\b
+    - \.Output\(\)
+    - \.CombinedOutput\(\)
+    - \bLookPath
+    - \bEPERM\b
+    - \bErrPermission\b
+    guidance: |-
+      Enforce `SEC-INV-7`: when probing or invoking auth helper binaries
+      (`luci-auth`, `gcert`, `gosso`, `sso-cred-helper`), capture `stderr` and
+      classify OS permission errors (such as `EPERM` or macOS TCC denials) via
+      `classifyTokenCommandError` instead of silently swallowing
+      `exec.CommandContext(...).Output()` errors.
+  - id: sec-untrusted-text-and-subprocess-hygiene
+    title: 'Enforce SEC-INV-8/9/10: Redact secrets in logs, sanitize untrusted remote
+      text, and invoke subprocesses without shells'
+    category: sec
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    triggers:
+    - \bSanitizeUntrustedText\b
+    - \bFormatUntrustedBlock\b
+    - \bExecCommand\b
+    - \bExecCommandContext\b
+    - \bCommandContext\b
+    - '\bexec\.Command\('
+    - sh\s+-c
+    - \bAuthorization\b
+    - \bCookie\b
+    - X-Goog-Spatula
+    guidance: 'Enforce `SEC-INV-8`, `SEC-INV-9`, and `SEC-INV-10`: redact `Authorization`,
+      `Cookie`, and `X-Goog-Spatula` headers from `--verbose` logs and error messages;
+      pass all remote Gerrit, Buganizer, and CI strings through `SanitizeUntrustedText`
+      / `FormatUntrustedBlock` before rendering; and invoke subprocesses via `ExecCommandContext`
+      (`procexec.go`) without `sh -c`, stripping CR/LF/null bytes from header flags
+      and terminating flags with `--` before user-controlled positional arguments.'

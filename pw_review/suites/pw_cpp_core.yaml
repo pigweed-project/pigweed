@@ -44,6 +44,8 @@ sections:
         title: Enforce preconditions with asserts and never silently tolerate contract violations or drop errors
         subtractive: true
         doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-no-silent-failures
+        overrides:
+          - pw-general-eng/no-silent-failures
         quote: >-
           No silent failures. Code does not tolerate failure silently or return a benign
           default when a contract is violated. Preconditions are enforced with PW_ASSERT or PW_DASSERT,
@@ -220,6 +222,8 @@ sections:
           - '**/*_test.h'
           - '**/*_unittest.h'
           - '**/*_fuzztest.h'
+        overrides:
+          - pw-comments/caller-contract-not-internals
         quote: >-
           Write the comment for the caller. Describe what the symbol does, including partial-success
           cases, its preconditions, and anything the caller must know to use it correctly: whether
@@ -246,6 +250,8 @@ sections:
           - '**/*_unittest.cc'
           - '**/*_fuzztest.cc'
         doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist-tests
+        overrides:
+          - pw-testing/diagnostic-assertion-matchers
         quote: >-
           Tests. New behavior and bug fixes come with tests that fail without the change
           and pass with it. Tests cover the unhappy paths and boundary conditions, not just the

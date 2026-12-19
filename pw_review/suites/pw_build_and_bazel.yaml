@@ -1,0 +1,309 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+schema_version: 1
+suite_id: pw-build-bazel
+title: Pigweed Build Systems (`Bazel`, `GN`, `CMake`) & Module Parity Review Suite
+scope:
+- '**/BUILD.bazel'
+- '**/*.BUILD'
+- '**/BUILD'
+- '**/*.bzl'
+- '**/MODULE.bazel'
+- '**/Cargo.toml'
+- '**/BUILD.gn'
+- '**/*.gni'
+- '**/CMakeLists.txt'
+- '**/PIGWEED_MODULES'
+- '**/module.toml'
+overview: |-
+  Pigweed is a multi-build-system embedded platform where **Bazel** is the primary
+  build system (`SEED-0111`), while **GN** and **CMake** remain supported first-class
+  build graphs for upstream and downstream embedded projects. Every build change
+  must preserve cross-platform wildcard builds (`bazelisk build --config=rp2040 //...`),
+  downstream Bzlmod consumption, and source/header/dependency parity across
+  `BUILD.bazel`, `BUILD.gn`, and `CMakeLists.txt`.
+sections:
+- title: Target Compatibility & Platform Constraints (`bazel.rst`, `compatibility.rst`)
+  overview: |-
+    Upstream Pigweed must build cleanly under wildcard target patterns (`//...`) for
+    both host and microcontroller platforms (`--config=rp2040`, `--config=lm3s6965evb`).
+    Compatibility constraints must follow inherited-incompatibility rules so library
+    targets are neither broken on MCU builds nor over-constrained for downstream
+    consumers.
+  rules:
+  - id: bazel-target-compatible-with-discipline
+    title: Use `incompatible_with_mcu()` on host-only targets and avoid redundant
+      `target_compatible_with` on `cc_library`
+    category: build
+    severity: blocking
+    scope:
+    - '**/BUILD.bazel'
+    - '**/*.BUILD'
+    - '**/BUILD'
+    - '**/*.bzl'
+    doc: https://pigweed.dev/build/bazel/compatibility.html#docs-bazel-compatibility-recommended
+    triggers:
+    - \btarget_compatible_with\b
+    - \bincompatible_with_mcu\b
+    quote: 'Targets that transitively depend on incompatible targets are themselves
+      considered incompatible. This implies that many build targets do not need a
+      target_compatible_with attribute. ... For these cross-platform targets, use
+      the incompatible_with_mcu helper: target_compatible_with = incompatible_with_mcu().'
+    guidance: |-
+      **Host-only and documentation targets**: `sphinx_docs_library`, host-only
+      binaries/tools, and integration tests requiring a full OS must set
+      `target_compatible_with = incompatible_with_mcu()` (loaded from
+      `//pw_build:compatibility.bzl`) so MCU `//...` builds skip them cleanly.
+      **Avoid over-constraining `cc_library`**: Do not add
+      `target_compatible_with = incompatible_with_mcu()` (or `@platforms//os:*`)
+      to a portable `cc_library` or `pw_cc_test` that merely depends on an
+      OS-specific target or facade—let Bazel inherit incompatibility transitively
+      from `deps`. Only set `target_compatible_with` on a `cc_library` when the
+      library itself directly invokes OS syscalls (`@platforms//os:linux`), CPU
+      intrinsics/assembly (`@platforms//cpu:armv7-m`), or a specific vendor SDK
+      constraint (`boolean_constraint_value`).
+      **Never use deprecated board/chipset constraints**: Flag any use of
+      `@pigweed//pw_build/constraints/board:*` or
+      `@pigweed//pw_build/constraints/chipset:*`.
+  - id: bazel-dev-dependency-visibility-and-deprecation
+    title: Never `load()` from `dev_dependency` repos in public `BUILD.bazel` files
+      and always tag deprecated targets `manual`
+    category: build
+    severity: blocking
+    subtractive: true
+    doc: https://pigweed.dev/style/bazel.html#do-not-load-from-dev-dependencies-in-public-build-files
+    triggers:
+    - '\b(?:default_)?visibility\s*=\s*\[\s*[''"]//visibility:public[''"]\s*\]'
+    - '\bdeprecation\s*='
+    - '\bdev_dependency\b'
+    quote: 'If a BUILD.bazel file contains any target with visibility = [\"//visibility:public\"],
+      it may not contain load statements referencing dev dependencies. ... Always
+      tag deprecated targets manual: Build targets with a deprecation message will
+      emit warnings whenever they are built.'
+    guidance: |-
+      Downstream Bzlmod projects ignore `bazel_dep(..., dev_dependency = True)`
+      dependencies. Because Bazel evaluates all `load()` statements in a
+      `BUILD.bazel` file before building any target in that package, a single
+      `load()` from a `dev_dependency` repo breaks downstream consumers of *every*
+      `//visibility:public` target in that `BUILD.bazel` file. Restrict package
+      visibility to `//:__subpackages__` or move those targets to a separate
+      `BUILD.bazel` file.
+      Any target with a `deprecation = "..."` attribute must also set
+      `tags = ["manual"]` and have zero remaining in-tree references so clean
+      builds emit no deprecation warnings.
+- title: Target Naming, Wrapper Rules & Visibility (`docs/sphinx/style/bazel.rst`)
+  overview: |-
+    Pigweed wraps standard Bazel C++ and Python binary/test rules to inject
+    platform-specific link flags, facade backends, and test runners, and enforces
+    strict include-path and label hygiene.
+  rules:
+  - id: bazel-pw-wrapper-rules-and-rule-loads
+    title: Use `pw_cc_test`, `pw_cc_binary`, `pw_py_test`, and `pw_py_binary` wrappers
+      and load rules from `@rules_cc` / `@rules_python`
+    category: build
+    scope:
+    - '**/BUILD.bazel'
+    - '**/*.BUILD'
+    - '**/BUILD'
+    - '**/*.bzl'
+    doc: https://pigweed.dev/style/bazel.html#use-pw-cc-binary-and-pw-cc-test
+    triggers:
+    - \b(cc_test|cc_binary|cc_library|py_test|py_binary|py_library)\s*\(
+    quote: Use pw_cc_binary instead of cc_binary and pw_cc_test instead of cc_test.
+      ... Always load symbols from @rules_cc before using them. ... Use pw_py_binary
+      instead of py_binary and pw_py_test instead of py_test. ... Always load symbols
+      from @rules_python before using them.
+    guidance: |-
+      In upstream Pigweed `BUILD.bazel` files:
+      1. Use `pw_cc_test` (from `//pw_unit_test:pw_cc_test.bzl`) instead of
+      `cc_test`, and `pw_cc_binary` (from `//pw_build:pw_cc_binary.bzl`)
+      instead of `cc_binary`.
+      2. Use `pw_py_test` (from `//pw_build:pw_py_test.bzl`) instead of `py_test`,
+      and `pw_py_binary` (from `//pw_build:pw_py_binary.bzl`) instead of
+      `py_binary`.
+      3. Explicitly `load("@rules_cc//cc:cc_library.bzl", "cc_library")` and
+      `load("@rules_python//python:defs.bzl", "py_library")` rather than
+      relying on built-in native symbols.
+      4. Never set `//visibility:public` on explicitly internal packages
+      (`private/`, `internal/`, `*_private/`, `*_internal/`); use
+      `["//:__subpackages__"]` or a module-scoped `__subpackages__` visibility
+      instead.
+  - id: bazel-strip-include-prefix-and-facade-hygiene
+    title: Use `strip_include_prefix = "public"` instead of `includes` on C++ libraries
+      and structure `pw_facade` targets properly
+    category: build
+    severity: blocking
+    scope:
+    - '**/BUILD.bazel'
+    - '**/*.BUILD'
+    - '**/BUILD'
+    - '**/*.bzl'
+    doc: https://pigweed.dev/style/bazel.html#use-strip-include-prefix-rather-than-includes
+    triggers:
+    - '\bincludes\s*=\s*\['
+    - '\bstrip_include_prefix\b'
+    - '\bpw_facade\b'
+    quote: Nearly all cc_* libraries should introduce include paths via strip_include_prefix.
+      Typically, uses of includes should be considered bugs. ... The unfortunately-named
+      includes attribute of cc_* rules is always intended to resolve to -isystem include
+      directories which ... affects include ordering in unintended ways [and] masks
+      any warnings that originate in headers covered by the -isystem include.
+    guidance: |-
+      **Prefer `strip_include_prefix = "public"`**: Flag `includes = ["public"]`
+      on standard `cc_library` and `pw_facade` targets because `includes` emits
+      `-isystem`, which suppresses compiler warnings in Pigweed headers and alters
+      include search order. (`includes` is acceptable only when `textual_hdrs` or
+      `public_overrides` makes `strip_include_prefix` impossible.)
+      **Facade/backend contract (`pw_facade`)**: Verify that `pw_facade(name = "foo", ...)`
+      declares a `label_flag` for its `backend` defaulting to
+      `//pw_build:unspecified_backend` (when no universal default exists), and that
+      concrete backend `cc_library` targets depend on `:foo.facade` rather than
+      `:foo` to avoid circular dependencies.
+  - id: bazel-no-self-repo-prefix-or-location-expansion
+    title: Never reference `@pigweed` from within Pigweed and avoid `$(location ...)`
+      in build actions
+    category: build
+    subtractive: true
+    scope:
+    - '**/BUILD.bazel'
+    - '**/*.BUILD'
+    - '**/BUILD'
+    - '**/*.bzl'
+    - '**/MODULE.bazel'
+    doc: https://pigweed.dev/style/bazel.html#do-not-reference-pigweed-from-pigweed
+    triggers:
+    - (@pigweed//|\$\(location\s+|\$\(locations\s+)
+    quote: 'All labels and load() statements within Pigweed that reference other things
+      in Pigweed should not use @pigweed in the label name. Instead, just use the
+      project-absolute path to the .bzl file to load. ... Do not use $(location :foo):
+      The location keyword is error-prone. Use execpath for actions that are only
+      relevant to the build (e.g. run_binary). Use rlocationpath when exposing paths
+      to tools that will be loaded via runfiles libraries. rootpath should be used
+      when exposing a file path to a binary via arguments or environment variable.'
+    guidance: |-
+      Replace `@pigweed//pw_...` with `//pw_...` in all in-tree `BUILD.bazel` and
+      `.bzl` files.
+      Replace `$(location :foo)` with `$(execpath :foo)` for build actions,
+      `$(rlocationpath :foo)` for runfiles libraries, or `$(rootpath :foo)` for
+      `*_test` / `native_binary` arguments.
+- title: Multi-Build Parity (`BUILD.bazel`, `BUILD.gn`, `CMakeLists.txt`) & Module
+    Registration
+  overview: |-
+    Upstream Pigweed modules build across **Bazel**, **GN**, and **CMake**. Adding
+    or modifying sources, headers, or dependencies in only one build system breaks
+    CI/CQ builders or downstream rollers.
+  rules:
+  - id: build-multi-system-source-and-dep-parity
+    title: Keep `BUILD.bazel`, `BUILD.gn`, and `CMakeLists.txt` in sync when modifying
+      sources, headers, or dependencies
+    category: build
+    severity: blocking
+    doc: https://pigweed.dev/code_reviews.html#docs-code-reviews-checklist
+    quote: In summary, CLs must be complete, tested, and include documentation and
+      unit tests for new code, bug fixes, and any code changes that merit it.
+    guidance: |-
+      Whenever a change adds, removes, or renames C++ or Python files (`srcs`,
+      `hdrs` / `public`, test files) or modifies library dependencies in a module
+      that already maintains more than one of `BUILD.bazel`, `BUILD.gn`, and
+      `CMakeLists.txt` (apply only to the build systems whose files already
+      exist in that module—do not demand `BUILD.gn` or `CMakeLists.txt` in
+      Bazel-only modules):
+      1. **Source & header lists**: Verify the same `.cc` / `.h` / `.py` files are
+      added or removed in `BUILD.bazel`, `BUILD.gn` (`pw_source_set`,
+      `pw_test`, `python/BUILD.gn`), and `CMakeLists.txt` (`pw_add_library`,
+      `pw_add_test`).
+      2. **Public vs. private dependency split**: If a newly `#include`d header
+      appears in `public/` (`hdrs`), its target must be in `deps` (Bazel),
+      `public_deps` (GN), and `PUBLIC_DEPS` (CMake). If it is only included in
+      `.cc` (`srcs`), place it in `implementation_deps` (or `deps` in Bazel),
+      `deps` (GN), and `PRIVATE_DEPS` (CMake).
+      3. **Test registration**: Ensure new `pw_cc_test` targets in `BUILD.bazel`
+      have matching `pw_test` targets in `BUILD.gn` (added to the module's
+      `pw_test_group("tests")`) and `pw_add_test` entries in `CMakeLists.txt`
+      when those build files exist in the package.
+  - id: build-pigweed-modules-list-registration
+    title: Keep `PIGWEED_MODULES` and `pw_build/generated_pigweed_modules_lists.gni`
+      synchronized when adding or removing modules
+    category: build
+    severity: blocking
+    scope:
+    - '**/PIGWEED_MODULES'
+    - '**/generated_pigweed_modules_lists.gni'
+    - '**/module.toml'
+    - '**/BUILD.gn'
+    doc: https://pigweed.dev/module_structure.html#module-structure
+    quote: After adding a new module, run pw update-modules to update the generated
+      module lists in pw_build/generated_pigweed_modules_lists.gni.
+    guidance: |-
+      When a new top-level `pw_*` module is introduced or removed, verify that
+      `PIGWEED_MODULES` is updated in alphabetical order and
+      `pw_build/generated_pigweed_modules_lists.gni` is regenerated via
+      `pw update-modules`.
+- title: Starlark (`.bzl`) Hygiene, `glob()` Avoidance & `select()` Conventions
+  overview: |-
+    Build and Starlark files must evaluate deterministically with minimal package
+    loading overhead and unambiguous label resolution across repositories.
+  rules:
+  - id: bazel-avoid-glob-in-build-files
+    title: Avoid `glob()` in upstream `BUILD.bazel` files and enumerate sources/headers
+      explicitly
+    category: build
+    subtractive: true
+    scope:
+    - '**/BUILD.bazel'
+    - '**/*.BUILD'
+    - '**/BUILD'
+    - '**/*.bzl'
+    doc: https://pigweed.dev/style/bazel.html#avoid-glob-when-possible
+    triggers:
+    - \bglob\s*\(
+    quote: Pigweed only permits glob() for cases where the collection of inputs is
+      truly variable, or infeasible to exhaustively express. ... The glob() function
+      in Bazel is quite expensive at scale, so it's best to avoid it.
+    guidance: |-
+      Do not use `glob(["*.cc"])` or `glob(["public/**/*.h"])` in upstream Pigweed
+      `BUILD.bazel` files (`glob()` is only permitted in external dependency
+      overlay `BUILD` files or binary toolchain packages where file lists vary by
+      version). List all `srcs` and `hdrs` explicitly.
+  - id: bazel-starlark-bzl-macro-and-label-hygiene
+    title: Enforce `pw_` rule naming, keyword-only macro signatures (`*, name, ...,
+      **kwargs`), and `Label()` wrapping in `.bzl` files
+    category: build
+    scope:
+    - '**/*.bzl'
+    doc: https://pigweed.dev/style/bazel.html#rule-wrapper-macro-signatures
+    triggers:
+    - \b(def\s+\w+\s*\(|rule\s*\(|provider\s*\()
+    quote: All rules should begin with a pw_ prefix. When possible, name rules as
+      nouns describing the resulting artifact rather than verbs. ... Macros that wrap
+      other rules should always begin with an asterisk * as the first argument to
+      prevent rules from being declared with positional arguments. The second argument
+      should always be name. Nearly all rule-wrapper macros should capture and forward
+      **kwargs to the underlying rules. ... In almost all cases, hard-coded labels
+      should be wrapped in Label().
+    guidance: |-
+      When reviewing `.bzl` files:
+      1. **Naming**: Exported rules and rule-wrapping macros must start with `pw_`
+      and be named as nouns (`pw_signed_binary`, not `pw_sign_binary`);
+      providers use `CamelCaseInfo`; exported constants use `PW_UPPER_SNAKE`;
+      private constants/helpers start with `_`.
+      2. **Macro signatures**: Rule-wrapper macros must use
+      `def pw_foo(*, name, ..., **kwargs):` and forward `**kwargs` (preserving
+      `visibility`, `tags`, `target_compatible_with`, and `testonly`).
+      3. **Sub-targets**: Public sub-targets use `<name>.<subtarget>` and private
+      sub-targets use `<name>._<subtarget>`.
+      4. **Hard-coded labels**: Wrap every hard-coded `"//pw_..."` label string
+      inside a macro in `Label("//pw_...")` so it resolves relative to Pigweed
+      even when expanded inside a downstream repository.
