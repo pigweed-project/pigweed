@@ -2077,9 +2077,9 @@ types-docutils==0.20.0.3 \
     # via
     #   -r pw_env_setup/py/pw_env_setup/virtualenv_setup/constraint.list
     #   types-pygments
-types-protobuf==7.34.1.20260518 \
-    --hash=sha256:28cfaded25889cb83ebfb63cfb0a43628f0b6f3785767bec17287dc6468795f2 \
-    --hash=sha256:a0a5337413347166439c0e07cbc26c6164d091401c6f01b1dfd8cdb966c4dd8f
+types-protobuf==7.35.1.20261122 \
+    --hash=sha256:705644f0c8618252eacf878047dc649b875eb8f4b7518df336513173334a1976 \
+    --hash=sha256:b4e002599d9d7e8e377dd0faa5e70d133081148a0e370ba920f93c402526ed90
     # via
     #   -r pw_env_setup/py/pw_env_setup/virtualenv_setup/constraint.list
     #   mypy-protobuf

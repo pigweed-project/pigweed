@@ -101,7 +101,7 @@ sphinx-design==0.6.1
 toml==0.10.2
 tomlkit==0.13.2
 types-docutils==0.20.0.3
-types-protobuf==7.34.1.20260518
+types-protobuf==7.35.1.20261122
 types-Pygments==2.18.0.20240506
 types-pyserial==3.5.0.7
 types-PyYAML==6.0.12.11
