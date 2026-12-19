@@ -35,8 +35,8 @@ declare_args() {
   # legacy "oneof as struct member" interface.
   pw_protobuf_compiler_NO_ONEOF_CALLBACKS = false
 
-  # Generate .pyi files for Python type hinting. This requires 'protoc-gen-mypy'
-  # to be available on the PATH.
+  # Generate .pyi files for Python type hinting using protoc's built-in
+  # --pyi_out support.
   pw_protobuf_compiler_GENERATE_PYTHON_TYPE_HINTS = true
 
   # Args for generate_protos.py

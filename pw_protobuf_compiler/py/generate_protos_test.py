@@ -179,6 +179,79 @@ class TestArgGeneration(unittest.TestCase):
         with self.assertRaises(SystemExit):
             generate_protos.main(args.split())
 
+    @staticmethod
+    @patch('subprocess.run')
+    @patch('pathlib.Path.mkdir')
+    @unittest.skipIf(
+        platform.system() == "Windows", "Test does not work on windows"
+    )
+    def test_python(mkdir_mock, subprocess_mock):
+        """Test for language=python with default --pyi_out type hints."""
+        mkdir_mock.return_value = None
+        subprocess_mock_result = Mock()
+        subprocess_mock_result.returncode = 0
+        subprocess_mock.return_value = subprocess_mock_result
+
+        args = """
+            --out-dir /my/out/dir/for/python
+            --compile-dir /path/to/proto
+            --language python
+            --sources /path/to/proto/foo.proto
+        """
+        generate_protos.main(args.split())
+        subprocess_mock.assert_called_once_with(
+            (
+                Path("protoc"),
+                f'-I{Path("/path/to/proto")}',
+                '--experimental_allow_proto3_optional',
+                '--experimental_editions',
+                '--python_out',
+                Path('/my/out/dir/for/python'),
+                '--pyi_out',
+                Path('/my/out/dir/for/python'),
+                Path('/path/to/proto/foo.proto'),
+            ),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=os.environ.copy(),
+        )
+
+    @staticmethod
+    @patch('subprocess.run')
+    @patch('pathlib.Path.mkdir')
+    @unittest.skipIf(
+        platform.system() == "Windows", "Test does not work on windows"
+    )
+    def test_python_no_type_hints(mkdir_mock, subprocess_mock):
+        """Test for language=python with --no-generate-type-hints."""
+        mkdir_mock.return_value = None
+        subprocess_mock_result = Mock()
+        subprocess_mock_result.returncode = 0
+        subprocess_mock.return_value = subprocess_mock_result
+
+        args = """
+            --out-dir /my/out/dir/for/python
+            --compile-dir /path/to/proto
+            --language python
+            --no-generate-type-hints
+            --sources /path/to/proto/foo.proto
+        """
+        generate_protos.main(args.split())
+        subprocess_mock.assert_called_once_with(
+            (
+                Path("protoc"),
+                f'-I{Path("/path/to/proto")}',
+                '--experimental_allow_proto3_optional',
+                '--experimental_editions',
+                '--python_out',
+                Path('/my/out/dir/for/python'),
+                Path('/path/to/proto/foo.proto'),
+            ),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=os.environ.copy(),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

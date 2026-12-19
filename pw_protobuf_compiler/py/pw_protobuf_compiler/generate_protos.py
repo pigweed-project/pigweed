@@ -17,7 +17,6 @@ import argparse
 import logging
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -218,9 +217,9 @@ def protoc_python_args(
         args.out_dir,
     )
 
-    if args.generate_type_hints and shutil.which('protoc-gen-mypy'):
+    if args.generate_type_hints:
         flags += (
-            '--mypy_out',
+            '--pyi_out',
             args.out_dir,
         )
 

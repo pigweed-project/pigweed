@@ -45,7 +45,10 @@ _CSI_ESCAPE = re.compile(
 # private implementation modules.
 def _tokenized_fields(proto: Message) -> Iterator[Any]:
     for field in proto.DESCRIPTOR.fields:
-        extensions = field.GetOptions().Extensions
+        # protoc's --pyi_out types extension descriptors as FieldDescriptor,
+        # while types-protobuf's _ExtensionDict expects mypy-protobuf's
+        # _ExtensionFieldDescriptor.
+        extensions: Any = field.GetOptions().Extensions
         if (
             options_pb2.format in extensions
             and extensions[options_pb2.format]

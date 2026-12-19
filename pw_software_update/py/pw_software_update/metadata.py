@@ -63,9 +63,7 @@ def gen_target_file(
 
 def gen_targets_metadata(
     target_payloads: dict[str, bytes],
-    hash_funcs: Iterable[
-        'HashFunction.V'  # type: ignore[name-defined]
-    ] = DEFAULT_HASHES,
+    hash_funcs: Iterable['HashFunction'] = DEFAULT_HASHES,
     version: int = DEFAULT_METADATA_VERSION,
 ) -> TargetsMetadata:
     """Generates TargetsMetadata the given target payloads."""
@@ -87,7 +85,7 @@ def gen_targets_metadata(
 
 def gen_hashes(
     data: bytes,
-    hash_funcs: Iterable['HashFunction.V'],  # type: ignore[name-defined]
+    hash_funcs: Iterable['HashFunction'],
 ) -> Iterable[Hash]:
     """Computes all the specified hashes over the data."""
     result = []
