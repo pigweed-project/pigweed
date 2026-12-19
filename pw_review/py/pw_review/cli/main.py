@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Mapping, Sequence
 import os
+import subprocess
 import sys
 
 from pw_review.cli import commands, parser, render
@@ -59,6 +60,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         result = _HANDLERS[args.command](args)
     except ReviewerError as exc:
         print(format_error(exc), file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as exc:
+        detail = exc.stderr.strip() if exc.stderr else str(exc)
+        err = ReviewerError(
+            f"Git command failed: {detail}",
+            code="git_diff_failed",
+            hint="verify the Git repository state or pass --patch-file <path>",
+        )
+        print(format_error(err), file=sys.stderr)
         return 1
     except OSError as exc:
         is_missing = isinstance(exc, FileNotFoundError)

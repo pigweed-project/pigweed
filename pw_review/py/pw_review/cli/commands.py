@@ -28,6 +28,7 @@ from typing import TypeVar
 import yaml
 
 from pw_review import findings, plan, report, run, suite, verifier
+from pw_review.cli import git
 from pw_review.errors import ReviewerError
 
 _ParsedT = TypeVar("_ParsedT")
@@ -136,7 +137,9 @@ def _read_structured_input(
         ) from exc
 
 
-def _resolve_repo_root(repo_root: Path) -> Path:
+def _resolve_repo_root(repo_root: Path | None) -> Path:
+    if repo_root is None:
+        return git.find_repo_root()
     if not repo_root.is_dir():
         raise ReviewerError(
             f"Repository root directory not found: {repo_root}",
@@ -149,24 +152,38 @@ def _resolve_repo_root(repo_root: Path) -> Path:
 def cmd_plan(args: argparse.Namespace) -> PlanResult:
     """Plans review prompts and initializes a fresh run directory."""
     repo_root = _resolve_repo_root(args.repo_root)
-    diff_text = _read_text_file(
-        args.patch_file,
-        missing_msg="Patch file not found: {path}",
-        code="patch_not_found",
-        hint="verify --patch-file exists",
+    warnings: list[str] = []
+    resolved_base_ref = (
+        args.base_ref if args.base_ref is not None else git.DEFAULT_GIT_BASE_REF
     )
-    commit_message = (
-        _read_text_file(
+    has_commits_ahead = False
+
+    if args.patch_file is not None:
+        diff_text = _read_text_file(
+            args.patch_file,
+            missing_msg="Patch file not found: {path}",
+            code="patch_not_found",
+            hint="verify --patch-file exists or omit it to diff Git HEAD",
+        )
+    else:
+        git_diff = git.discover_git_diff(repo_root, args.base_ref)
+        diff_text = git_diff.diff_text
+        resolved_base_ref = git_diff.base_ref
+        warnings.extend(git_diff.warnings)
+        has_commits_ahead = git_diff.has_commits_ahead
+
+    if args.commit_message_file is not None:
+        commit_message = _read_text_file(
             args.commit_message_file,
             missing_msg="Commit message file not found: {path}",
             code="file_not_found",
             hint="verify --commit-message-file exists or omit it",
         )
-        if args.commit_message_file is not None
-        else ""
-    )
+    elif has_commits_ahead:
+        commit_message = git.read_head_commit_message(repo_root)
+    else:
+        commit_message = ""
 
-    warnings: list[str] = []
     suite_paths = plan.discover_suite_paths(repo_root)
     if not suite_paths:
         suites_dir = repo_root / suite.GLOBAL_SUITES_REL_DIR
@@ -183,6 +200,7 @@ def cmd_plan(args: argparse.Namespace) -> PlanResult:
         run_dir = run.RunDir(out_dir)
         same_patch_path = (
             not created_tmp
+            and args.patch_file is not None
             and args.patch_file.resolve() == run_dir.target_patch_path.resolve()
         )
         review_plan = plan.create_review_plan(
@@ -190,6 +208,7 @@ def cmd_plan(args: argparse.Namespace) -> PlanResult:
             diff_text=diff_text,
             commit_message=commit_message,
             repo_root=repo_root,
+            base_ref=resolved_base_ref,
             patch_path=run_dir.target_patch_path,
         )
         run_dir, _ = run.RunDir.create(

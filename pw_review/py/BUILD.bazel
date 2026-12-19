@@ -120,6 +120,7 @@ pw_py_library(
     srcs = [
         "pw_review/cli/__init__.py",
         "pw_review/cli/commands.py",
+        "pw_review/cli/git.py",
         "pw_review/cli/main.py",
         "pw_review/cli/parser.py",
         "pw_review/cli/render.py",

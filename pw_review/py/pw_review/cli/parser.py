@@ -71,7 +71,7 @@ def build_parser() -> _ArgumentParser:
     p_plan.add_argument(
         "--patch-file",
         type=Path,
-        required=True,
+        default=None,
         help=(
             "Unified diff file to review "
             "(--repo-root must match the patch's tree)."
@@ -95,8 +95,13 @@ def build_parser() -> _ArgumentParser:
     p_plan.add_argument(
         "--repo-root",
         type=Path,
-        required=True,
-        help="Repository root directory.",
+        default=None,
+        help="Repository root directory (defaults to enclosing Git checkout).",
+    )
+    p_plan.add_argument(
+        "--base-ref",
+        default=None,
+        help="Git base revision to diff against (defaults to origin/main).",
     )
 
     p_resp = sub.add_parser(
