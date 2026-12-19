@@ -19,7 +19,9 @@
 #include <pw_bluetooth/hci_android.emb.h>
 #include <pw_bluetooth/hci_commands.emb.h>
 #include <pw_bluetooth/hci_events.emb.h>
+#include <pw_function/function.h>
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +34,7 @@
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/vendor_protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/fake_peer.h"
+#include "pw_bluetooth_sapphire/internal/host/testing/test_packets.h"
 #include "pw_unit_test/framework.h"
 
 namespace bt::testing {
@@ -514,6 +517,225 @@ TEST_F(FakeControllerTest, DestroyingControllerCancelsPendingSmartTasks) {
   RunFor(std::chrono::milliseconds(1280));
 
   EXPECT_TRUE(recorder.events().empty());
+}
+
+namespace {
+
+std::optional<pwemb::StatusCode> CaptureCommandCompleteStatus(
+    FakeController& controller,
+    pwemb::OpCode expected_opcode,
+    pw::Callback<void()> send_fn,
+    pw::Callback<void()> run_until_idle) {
+  std::optional<pwemb::StatusCode> status;
+  controller.SetEventFunction([&](pw::span<const std::byte> packet_bytes) {
+    auto header_view = pwemb::MakeEventHeaderView(
+        reinterpret_cast<const uint8_t*>(packet_bytes.data()),
+        packet_bytes.size());
+    if (header_view.event_code_uint().Read() !=
+        hci_spec::kCommandCompleteEventCode) {
+      return;
+    }
+    auto cmd_complete = pwemb::MakeSimpleCommandCompleteEventView(
+        reinterpret_cast<const uint8_t*>(packet_bytes.data()),
+        packet_bytes.size());
+    if (cmd_complete.command_complete().command_opcode().Read() ==
+        expected_opcode) {
+      status = cmd_complete.status().Read();
+    }
+  });
+  send_fn();
+  run_until_idle();
+  controller.SetEventFunction(nullptr);
+  return status;
+}
+
+}  // namespace
+
+TEST_F(FakeControllerTest,
+       ExtendedAdvertisingParamsRejectsAnonymousWithLegacyPdus) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  controller.set_settings(settings);
+
+  auto cmd = LESetExtendedAdvertisingParametersV1CommandPacket({
+      .use_legacy_pdus = true,
+      .anonymous_advertising = true,
+  });
+  auto status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+      [&] { controller.SendCommand(cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  EXPECT_EQ(status, pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS);
+}
+
+TEST_F(FakeControllerTest,
+       ExtendedAdvertisingParamsRejectsAnonymousConnectable) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  controller.set_settings(settings);
+
+  auto cmd = LESetExtendedAdvertisingParametersV1CommandPacket({
+      .connectable = true,
+      .anonymous_advertising = true,
+  });
+  auto status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+      [&] { controller.SendCommand(cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  EXPECT_EQ(status, pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS);
+}
+
+TEST_F(FakeControllerTest, ExtendedAdvertisingParamsRejectsAnonymousScannable) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  controller.set_settings(settings);
+
+  auto cmd = LESetExtendedAdvertisingParametersV1CommandPacket({
+      .scannable = true,
+      .anonymous_advertising = true,
+  });
+  auto status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+      [&] { controller.SendCommand(cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  EXPECT_EQ(status, pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS);
+}
+
+TEST_F(FakeControllerTest, ExtendedAdvertisingParamsAllowsAnonymousDirected) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  controller.set_settings(settings);
+
+  auto cmd = LESetExtendedAdvertisingParametersV1CommandPacket({
+      .directed = true,
+      .anonymous_advertising = true,
+  });
+  auto status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+      [&] { controller.SendCommand(cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  EXPECT_EQ(status, pwemb::StatusCode::SUCCESS);
+  EXPECT_TRUE(controller.extended_advertising_state(1)
+                  .properties.anonymous_advertising);
+  EXPECT_TRUE(controller.extended_advertising_state(1).properties.directed);
+}
+
+TEST_F(FakeControllerTest,
+       ExtendedAdvertisingParamsAllowsAnonymousWithIncludeTxPower) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  controller.set_settings(settings);
+
+  auto cmd = LESetExtendedAdvertisingParametersV1CommandPacket({
+      .anonymous_advertising = true,
+      .include_tx_power = true,
+  });
+  auto status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+      [&] { controller.SendCommand(cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  EXPECT_EQ(status, pwemb::StatusCode::SUCCESS);
+  EXPECT_TRUE(controller.extended_advertising_state(1)
+                  .properties.anonymous_advertising);
+  EXPECT_TRUE(
+      controller.extended_advertising_state(1).properties.include_tx_power);
+}
+
+TEST_F(FakeControllerTest,
+       ExtendedAdvertisingEnableIgnoresOwnAddressForUndirectedAnonymous) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  controller.set_settings(settings);
+
+  auto params_cmd = LESetExtendedAdvertisingParametersV1CommandPacket({
+      .anonymous_advertising = true,
+      .own_address_type = pwemb::LEOwnAddressType::RANDOM,
+  });
+  auto params_status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+      [&] { controller.SendCommand(params_cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  ASSERT_EQ(params_status, pwemb::StatusCode::SUCCESS);
+
+  auto enable_cmd = LESetExtendedAdvertisingEnableCommandPacket(
+      /*handle=*/1, pwemb::GenericEnableParam::ENABLE);
+  auto enable_status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_ENABLE,
+      [&] { controller.SendCommand(enable_cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  EXPECT_EQ(enable_status, pwemb::StatusCode::SUCCESS);
+  EXPECT_TRUE(controller.extended_advertising_state(1).enabled);
+}
+
+TEST_F(FakeControllerTest,
+       ExtendedAdvertisingEnableRequiresRandomAddressWhenNotAnonymous) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  controller.set_settings(settings);
+
+  auto params_cmd = LESetExtendedAdvertisingParametersV1CommandPacket({
+      .anonymous_advertising = false,
+      .own_address_type = pwemb::LEOwnAddressType::RANDOM,
+  });
+  auto params_status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+      [&] { controller.SendCommand(params_cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  ASSERT_EQ(params_status, pwemb::StatusCode::SUCCESS);
+
+  auto enable_cmd = LESetExtendedAdvertisingEnableCommandPacket(
+      /*handle=*/1, pwemb::GenericEnableParam::ENABLE);
+  auto enable_status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_ENABLE,
+      [&] { controller.SendCommand(enable_cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  EXPECT_EQ(enable_status, pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS);
+  EXPECT_FALSE(controller.extended_advertising_state(1).enabled);
+}
+
+TEST_F(FakeControllerTest,
+       ExtendedScanResponseDataRejectedForAnonymousAdvertising) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  controller.set_settings(settings);
+
+  auto params_cmd = LESetExtendedAdvertisingParametersV1CommandPacket({
+      .anonymous_advertising = true,
+  });
+  auto params_status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+      [&] { controller.SendCommand(params_cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  ASSERT_EQ(params_status, pwemb::StatusCode::SUCCESS);
+
+  const std::array<uint8_t, 2> kScanRspData = {0x01, 0x02};
+  auto scan_rsp_cmd =
+      LESetExtendedScanResponseDataCommandPacket(/*handle=*/1, kScanRspData);
+
+  auto scan_rsp_status = CaptureCommandCompleteStatus(
+      controller,
+      pwemb::OpCode::LE_SET_EXTENDED_SCAN_RESPONSE_DATA,
+      [&] { controller.SendCommand(scan_rsp_cmd.subspan()); },
+      [&] { RunUntilIdle(); });
+  EXPECT_EQ(scan_rsp_status, pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS);
 }
 
 }  // namespace bt::testing

@@ -3377,6 +3377,18 @@ void FakeController::OnLESetExtendedAdvertisingParameters(
 
   std::optional<pwemb::LEAdvertisingType> adv_type;
   if (use_legacy_pdus) {
+    // Core Spec v7.0, Volume 4, Part E, Section 7.8.53, Table 7.3: Legacy
+    // advertising PDU types cannot omit the advertiser's address.
+    if (anonymous_advertising) {
+      bt_log(INFO,
+             "fake-hci",
+             "legacy advertising pdus can't use anonymous advertising");
+      RespondWithCommandComplete(
+          pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+          pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS);
+      return;
+    }
+
     // ADV_IND
     if (!high_duty_cycle_directed_connectable && !directed && scannable &&
         connectable) {
@@ -3457,6 +3469,19 @@ void FakeController::OnLESetExtendedAdvertisingParameters(
              "fake-hci",
              "extended advertising pdus can't use the high duty cycle directed "
              "connectable type");
+      RespondWithCommandComplete(
+          pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
+          pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS);
+      return;
+    }
+
+    // Core Spec v7.0, Volume 4, Part E, Section 7.8.53: Anonymous extended
+    // advertising PDUs cannot be connectable or scannable.
+    if (anonymous_advertising && (connectable || scannable)) {
+      bt_log(INFO,
+             "fake-hci",
+             "anonymous extended advertising pdus can't be connectable or "
+             "scannable");
       RespondWithCommandComplete(
           pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1,
           pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS);
@@ -3940,12 +3965,18 @@ void FakeController::OnLESetExtendedAdvertisingEnable(
       return;
     }
 
-    // Core Spec v6.0, Volume 4, Part E, Section 7.8.56:
+    // Core Spec v7.0, Volume 4, Part E, Section 7.8.56:
     // If the advertising set's Own_Address_Type parameter is set to 0x01 and
     // the random address for the advertising set has not been initialized using
     // the HCI_LE_Set_Advertising_Set_Random_Address command, the Controller
     // shall return the error code Invalid HCI Command Parameters (0x12).
-    if (state.own_address_type == pwemb::LEOwnAddressType::RANDOM &&
+    // Core Spec v7.0, Volume 4, Part E, Section 7.8.53:
+    // The Own_Address_Type parameter shall be ignored for undirected anonymous
+    // advertising (bit 2 = 0 and bit 5 = 1).
+    const bool is_undirected_anonymous =
+        state.properties.anonymous_advertising && !state.properties.directed;
+    if (!is_undirected_anonymous &&
+        state.own_address_type == pwemb::LEOwnAddressType::RANDOM &&
         !state.random_address.has_value()) {
       bt_log(INFO,
              "fake-hci",

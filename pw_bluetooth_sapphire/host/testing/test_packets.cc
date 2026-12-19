@@ -16,8 +16,10 @@
 
 #include <pw_assert/check.h>
 
+#include <cstring>
 #include <numeric>
 
+#include "pw_bluetooth/hci_commands.emb.h"
 #include "pw_bluetooth/hci_common.emb.h"
 #include "pw_bluetooth/hci_data.emb.h"
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
@@ -1149,6 +1151,98 @@ DynamicByteBuffer LEPeriodicAdvertisingTerminateSyncPacket(
       pw::bluetooth::emboss::LEPeriodicAdvertisingTerminateSyncCommandWriter>(
       pw::bluetooth::emboss::OpCode::LE_PERIODIC_ADVERTISING_TERMINATE_SYNC);
   packet.view_t().sync_handle().Write(sync_handle);
+  return DynamicByteBuffer(packet.data());
+}
+
+DynamicByteBuffer LESetExtendedAdvertisingParametersV1CommandPacket(
+    const LESetExtendedAdvertisingParametersOptions& opts) {
+  auto packet = hci::CommandPacket::New<
+      pw::bluetooth::emboss::LESetExtendedAdvertisingParametersV1CommandWriter>(
+      pw::bluetooth::emboss::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1);
+  auto view = packet.view_t();
+  view.advertising_handle().Write(opts.handle);
+  view.advertising_event_properties().connectable().Write(opts.connectable);
+  view.advertising_event_properties().scannable().Write(opts.scannable);
+  view.advertising_event_properties().directed().Write(opts.directed);
+  view.advertising_event_properties()
+      .high_duty_cycle_directed_connectable()
+      .Write(opts.high_duty_cycle_directed_connectable);
+  view.advertising_event_properties().use_legacy_pdus().Write(
+      opts.use_legacy_pdus);
+  view.advertising_event_properties().anonymous_advertising().Write(
+      opts.anonymous_advertising);
+  view.advertising_event_properties().include_tx_power().Write(
+      opts.include_tx_power);
+  view.primary_advertising_interval_min().Write(
+      hci_spec::kLEExtendedAdvertisingIntervalMin);
+  view.primary_advertising_interval_max().Write(
+      hci_spec::kLEExtendedAdvertisingIntervalMin + 1);
+  view.primary_advertising_channel_map().channel_37().Write(true);
+  view.own_address_type().Write(opts.own_address_type);
+  view.advertising_filter_policy().Write(
+      pw::bluetooth::emboss::LEAdvertisingFilterPolicy::ALLOW_ALL);
+  view.advertising_tx_power().Write(
+      hci_spec::kLEExtendedAdvertisingTxPowerNoPreference);
+  view.primary_advertising_phy().Write(
+      pw::bluetooth::emboss::LEPrimaryAdvertisingPHY::LE_1M);
+  view.secondary_advertising_phy().Write(
+      pw::bluetooth::emboss::LESecondaryAdvertisingPHY::LE_1M);
+  view.scan_request_notification_enable().Write(
+      pw::bluetooth::emboss::GenericEnableParam::DISABLE);
+  return DynamicByteBuffer(packet.data());
+}
+
+DynamicByteBuffer LESetExtendedAdvertisingEnableCommandPacket(
+    hci_spec::AdvertisingHandle handle,
+    pw::bluetooth::emboss::GenericEnableParam enable) {
+  constexpr size_t kPacketSize =
+      pw::bluetooth::emboss::LESetExtendedAdvertisingEnableCommand::
+          MinSizeInBytes() +
+      pw::bluetooth::emboss::LESetExtendedAdvertisingEnableData::
+          IntrinsicSizeInBytes();
+  auto packet = hci::CommandPacket::New<
+      pw::bluetooth::emboss::LESetExtendedAdvertisingEnableCommandWriter>(
+      pw::bluetooth::emboss::OpCode::LE_SET_EXTENDED_ADVERTISING_ENABLE,
+      kPacketSize);
+  auto view = packet.view_t();
+  view.enable().Write(enable);
+  view.num_sets().Write(1);
+  view.data()[0].advertising_handle().Write(handle);
+  view.data()[0].duration().Write(hci_spec::kNoAdvertisingDuration);
+  view.data()[0].max_extended_advertising_events().Write(
+      hci_spec::kNoMaxExtendedAdvertisingEvents);
+  return DynamicByteBuffer(packet.data());
+}
+
+DynamicByteBuffer LESetExtendedScanResponseDataCommandPacket(
+    hci_spec::AdvertisingHandle handle,
+    pw::span<const uint8_t> scan_response_data,
+    pw::bluetooth::emboss::LESetExtendedAdvDataOp operation,
+    pw::bluetooth::emboss::LEExtendedAdvFragmentPreference
+        fragment_preference) {
+  PW_CHECK(scan_response_data.size() <=
+           pw::bluetooth::emboss::LESetExtendedScanResponseDataCommand::
+               scan_response_data_length_max());
+  const size_t packet_size =
+      pw::bluetooth::emboss::LESetExtendedScanResponseDataCommandView::
+          MinSizeInBytes()
+              .Read() +
+      scan_response_data.size();
+  auto packet = hci::CommandPacket::New<
+      pw::bluetooth::emboss::LESetExtendedScanResponseDataCommandWriter>(
+      pw::bluetooth::emboss::OpCode::LE_SET_EXTENDED_SCAN_RESPONSE_DATA,
+      packet_size);
+  auto view = packet.view_t();
+  view.advertising_handle().Write(handle);
+  view.operation().Write(operation);
+  view.fragment_preference().Write(fragment_preference);
+  view.scan_response_data_length().Write(
+      static_cast<uint8_t>(scan_response_data.size()));
+  if (!scan_response_data.empty()) {
+    std::memcpy(view.scan_response_data().BackingStorage().data(),
+                scan_response_data.data(),
+                scan_response_data.size());
+  }
   return DynamicByteBuffer(packet.data());
 }
 

@@ -13,6 +13,8 @@
 // the License.
 
 #pragma once
+#include "pw_bluetooth/hci_commands.emb.h"
+#include "pw_bluetooth/hci_common.emb.h"
 #include "pw_bluetooth/hci_data.emb.h"
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
@@ -299,6 +301,35 @@ DynamicByteBuffer LEPeriodicAdvertisingSyncTransferReceivedEventPacket(
 
 DynamicByteBuffer LEPeriodicAdvertisingTerminateSyncPacket(
     hci_spec::SyncHandle sync_handle);
+
+struct LESetExtendedAdvertisingParametersOptions {
+  hci_spec::AdvertisingHandle handle = 1;
+  bool connectable = false;
+  bool scannable = false;
+  bool directed = false;
+  bool high_duty_cycle_directed_connectable = false;
+  bool use_legacy_pdus = false;
+  bool anonymous_advertising = false;
+  bool include_tx_power = false;
+  pw::bluetooth::emboss::LEOwnAddressType own_address_type =
+      pw::bluetooth::emboss::LEOwnAddressType::PUBLIC;
+};
+
+DynamicByteBuffer LESetExtendedAdvertisingParametersV1CommandPacket(
+    const LESetExtendedAdvertisingParametersOptions& opts);
+
+DynamicByteBuffer LESetExtendedAdvertisingEnableCommandPacket(
+    hci_spec::AdvertisingHandle handle,
+    pw::bluetooth::emboss::GenericEnableParam enable);
+
+DynamicByteBuffer LESetExtendedScanResponseDataCommandPacket(
+    hci_spec::AdvertisingHandle handle,
+    pw::span<const uint8_t> scan_response_data,
+    pw::bluetooth::emboss::LESetExtendedAdvDataOp operation =
+        pw::bluetooth::emboss::LESetExtendedAdvDataOp::COMPLETE,
+    pw::bluetooth::emboss::LEExtendedAdvFragmentPreference fragment_preference =
+        pw::bluetooth::emboss::LEExtendedAdvFragmentPreference::
+            SHOULD_NOT_FRAGMENT);
 
 DynamicByteBuffer LESetPeriodicAdvertisingSyncTransferParamsPacket(
     hci_spec::ConnectionHandle connection_handle,
