@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 import functools
 import itertools
@@ -63,6 +63,9 @@ class Category(str, Enum):
 # Matches kebab-case identifiers such as "pw-cpp-core" or "no-silent-failures".
 _SLUG_RE = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 SLUG_RE = re.compile(_SLUG_RE)
+# Matches qualified "<suite_id>/<rule_id>" references such as
+# "pw-cpp-core/no-silent-failures".
+_RULE_REF_RE = r"^[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*$"
 # Repository-relative directory holding global catalog review suites.
 GLOBAL_SUITES_REL_DIR = Path("pw_review/suites")
 # Suite IDs reserved for internal run-directory artifacts (`verifier.*`).
@@ -92,6 +95,11 @@ _RULE_JSON_SCHEMA: dict[str, Any] = {
         "guidance": {"type": "string", "minLength": 20},
         "quote": {"type": "string", "minLength": 15},
         "triggers": _STR_LIST_SCHEMA,
+        "overrides": {
+            "type": "array",
+            "items": {"type": "string", "pattern": _RULE_REF_RE},
+            "minItems": 1,
+        },
     },
 }
 
@@ -197,6 +205,7 @@ class Rule:
     scope: tuple[str, ...] = ("**/*",)
     exclude: tuple[str, ...] = ()
     triggers: tuple[str, ...] = ()
+    overrides: tuple[str, ...] = ()
     suite_scope: tuple[str, ...] = ()
 
     @property
@@ -241,6 +250,9 @@ class Rule:
             triggers=_require_str_tuple(data.get("triggers", ()), "triggers"),
             suite_scope=_require_str_tuple(
                 data.get("suite_scope", ()), "suite_scope"
+            ),
+            overrides=_require_str_tuple(
+                data.get("overrides", ()), "overrides"
             ),
         )
 
@@ -323,6 +335,8 @@ def _build_rule(
     )
     if rule.triggers:
         compile_trigger_pattern(rule.triggers)
+    if rule.rule_id in rule.overrides:
+        raise ValueError(f"Rule '{rule.rule_id}' cannot override itself")
     return rule
 
 
@@ -387,8 +401,16 @@ def load_suite(path: Path) -> Suite:
         raise ValueError(f"{path}: {err}") from err
 
 
+def _is_unrestricted_rule(rule: Rule) -> bool:
+    return (
+        rule.scope == ("**/*",)
+        and rule.suite_scope == ("**/*",)
+        and not rule.exclude
+    )
+
+
 def load_suite_catalog(suite_paths: Sequence[Path]) -> list[Suite]:
-    """Loads suites and rejects duplicate `suite_id` entries."""
+    """Loads suites, validates overrides, and prunes global overrides."""
     suites: list[Suite] = []
     seen_suite_ids: set[str] = set()
     for path in suite_paths:
@@ -397,4 +419,45 @@ def load_suite_catalog(suite_paths: Sequence[Path]) -> list[Suite]:
             raise ValueError(f"Duplicate suite_id: {suite.suite_id}")
         seen_suite_ids.add(suite.suite_id)
         suites.append(suite)
-    return suites
+
+    rules_by_id: dict[str, Rule] = {}
+    overridden_ids: set[str] = set()
+    global_overridden_ids: set[str] = set()
+    for suite in suites:
+        for rule in suite.rules:
+            rules_by_id[rule.rule_id] = rule
+            overridden_ids.update(rule.overrides)
+            if _is_unrestricted_rule(rule):
+                global_overridden_ids.update(rule.overrides)
+
+    if unknown := overridden_ids - rules_by_id.keys():
+        raise ValueError(
+            f"Unknown override target(s): {', '.join(sorted(unknown))}"
+        )
+    # Walk the override graph from each rule to reject cycles (A -> B -> A)
+    # before pruning; unrestricted global overrides are pruned here while
+    # scoped overrides are resolved per file during planning.
+    for rid, rule in rules_by_id.items():
+        seen = {rid}
+        frontier = list(rule.overrides)
+        while frontier:
+            target = frontier.pop()
+            if target == rid:
+                raise ValueError(f"Circular override involving '{rid}'")
+            if target not in seen:
+                seen.add(target)
+                frontier.extend(rules_by_id[target].overrides)
+    if not global_overridden_ids:
+        return suites
+
+    pruned_suites: list[Suite] = []
+    for suite in suites:
+        kept_sections: list[Section] = []
+        for sec in suite.sections:
+            kept_rules = tuple(
+                r for r in sec.rules if r.rule_id not in global_overridden_ids
+            )
+            if kept_rules:
+                kept_sections.append(replace(sec, rules=kept_rules))
+        pruned_suites.append(replace(suite, sections=tuple(kept_sections)))
+    return pruned_suites

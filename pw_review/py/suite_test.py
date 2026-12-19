@@ -251,6 +251,7 @@ class SuiteTest(unittest.TestCase):
             scope=("**/*.cc",),
             exclude=("**/*_test.cc",),
             triggers=("std::vector", r"\bmalloc\b", "~", "operator="),
+            overrides=("pw-base/old-alloc",),
             suite_scope=("**/*.cc", "**/*.h"),
         )
         self.assertEqual(rule.suite_id, "pw-cpp-core")
@@ -287,6 +288,21 @@ class SuiteTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid trigger regex"):
             suite.compile_trigger_pattern(("[unclosed",))
 
+    def test_load_suite_rejects_self_override(self) -> None:
+        """Verifies a rule cannot list its own `rule_id` in `overrides`."""
+        self_override_yaml = _suite_yaml(
+            "pw-self",
+            """
+            - id: loop-rule
+              title: Rule overriding itself
+              overrides:
+                - pw-self/loop-rule
+              guidance: Verify self-override raises ValueError at load time.
+            """,
+        )
+        with self.assertRaisesRegex(ValueError, "cannot override itself"):
+            suite.load_suite_from_text(self_override_yaml)
+
     def test_load_suite_rejects_duplicate_rule_id(self) -> None:
         """Verifies duplicate rule IDs within a single suite are rejected."""
         dup_rule_yaml = _suite_yaml(
@@ -304,6 +320,64 @@ class SuiteTest(unittest.TestCase):
             ValueError, "Duplicate rule_id: pw-dup/same-id"
         ):
             suite.load_suite_from_text(dup_rule_yaml)
+
+    def test_load_suite_catalog_merges_and_validates_overrides(self) -> None:
+        """Verifies catalog `overrides` prunes replaced base rules."""
+        base_path = self._write_yaml(
+            "base.yaml",
+            _suite_yaml(
+                "pw-base",
+                """
+                - id: keep-me
+                  title: Keep this base rule active
+                  guidance: Ensure this base rule stays in the catalog.
+                - id: replace-me
+                  title: Replace this base rule in overlay
+                  guidance: Ensure this base rule gets pruned by overrides.
+                """,
+            ),
+        )
+        global_overlay_path = self._write_yaml(
+            "global_overlay.yaml",
+            _suite_yaml(
+                "pw-global-overlay",
+                """
+                - id: global-replacement
+                  title: Global replacement rule
+                  overrides:
+                    - pw-base/replace-me
+                  guidance: Global replacement for pw-base/replace-me.
+                """,
+                scope="'**/*'",
+            ),
+        )
+        catalog = suite.load_suite_catalog([base_path, global_overlay_path])
+        self.assertEqual(len(catalog), 2)
+        self.assertEqual(len(catalog[0].rules), 1)
+        self.assertEqual(catalog[0].rules[0].rule_id, "pw-base/keep-me")
+        self.assertEqual(
+            catalog[1].rules[0].rule_id, "pw-global-overlay/global-replacement"
+        )
+
+        # Module-scoped overrides stay in the catalog for non-overridden paths.
+        scoped_overlay_path = self._write_yaml(
+            "scoped_overlay.yaml",
+            _suite_yaml(
+                "pw-overlay",
+                """
+                - id: custom-replacement
+                  title: Custom module-specific rule
+                  overrides:
+                    - pw-base/replace-me
+                  guidance: Module replacement for pw-base/replace-me.
+                """,
+                scope="'pw_kvs/**/*.cc'",
+            ),
+        )
+        scoped_catalog = suite.load_suite_catalog(
+            [base_path, scoped_overlay_path]
+        )
+        self.assertEqual(len(scoped_catalog[0].rules), 2)
 
     def test_load_suite_includes_path_on_schema_error(self) -> None:
         """Verifies `load_suite` prefixes validation errors with file path."""
@@ -330,6 +404,79 @@ class SuiteTest(unittest.TestCase):
         self.assertEqual([s.suite_id for s in loaded], ["pw-base"])
         with self.assertRaisesRegex(ValueError, "Duplicate suite_id: pw-base"):
             suite.load_suite_catalog([base_path, base_path])
+
+    def test_load_suite_catalog_rejects_unknown_override_target(self) -> None:
+        """Verifies `load_suite_catalog` rejects unknown override targets."""
+        base_path = self._write_yaml(
+            "base.yaml",
+            _suite_yaml(
+                "pw-base",
+                """
+                - id: keep-me
+                  title: Keep this base rule active
+                  guidance: Ensure this base rule stays in the catalog.
+                """,
+            ),
+        )
+        bad_override_path = self._write_yaml(
+            "bad_override.yaml",
+            _suite_yaml(
+                "pw-bad",
+                """
+                - id: bad-rule
+                  title: Overrides nonexistent target
+                  overrides:
+                    - pw-base/does-not-exist
+                  guidance: Should fail catalog validation for unknown target.
+                """,
+            ),
+        )
+        with self.assertRaisesRegex(ValueError, "Unknown override target"):
+            suite.load_suite_catalog([base_path, bad_override_path])
+
+    def test_load_suite_catalog_rejects_circular_overrides(self) -> None:
+        """Verifies `load_suite_catalog` rejects multi-hop override cycles."""
+        suite_a = self._write_yaml(
+            "suite_a.yaml",
+            _suite_yaml(
+                "pw-a",
+                """
+                - id: rule-a
+                  title: Rule A overrides Rule B
+                  overrides:
+                    - pw-b/rule-b
+                  guidance: Rule A forms part of a cycle through Rule B and C.
+                """,
+            ),
+        )
+        suite_b = self._write_yaml(
+            "suite_b.yaml",
+            _suite_yaml(
+                "pw-b",
+                """
+                - id: rule-b
+                  title: Rule B overrides Rule C
+                  overrides:
+                    - pw-c/rule-c
+                  guidance: Rule B forms part of a cycle through Rule C and A.
+                """,
+            ),
+        )
+        suite_c = self._write_yaml(
+            "suite_c.yaml",
+            _suite_yaml(
+                "pw-c",
+                """
+                - id: rule-c
+                  title: Rule C overrides Rule A
+                  overrides:
+                    - pw-a/rule-a
+                  guidance: Rule C closes the override cycle back to Rule A.
+                """,
+            ),
+        )
+        with self.assertRaisesRegex(ValueError, "Circular override involving"):
+            suite.load_suite_catalog([suite_a, suite_b, suite_c])
 
     def test_compile_trigger_pattern_uses_multiline(self) -> None:
         """Verifies `^`/`$` trigger anchors match interior lines."""

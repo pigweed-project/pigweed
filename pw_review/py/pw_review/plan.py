@@ -205,6 +205,8 @@ def _index_file_diffs(
 def build_prompt_for_suite(
     suite: Suite,
     file_diffs: Sequence[FileDiff],
+    *,
+    overridden_by: Mapping[str, Sequence[Rule]] | None = None,
 ) -> ReviewPrompt | None:
     """Builds a `ReviewPrompt` for `suite` if any rules match `file_diffs`."""
     if not file_diffs:
@@ -218,7 +220,17 @@ def build_prompt_for_suite(
     pruned_rules: list[Rule] = []
 
     for rule in suite.rules:
-        path_files = [f for f in file_diffs if _rule_matches_file(rule, f)]
+        overrides = (
+            overridden_by.get(rule.rule_id, ())
+            if overridden_by is not None
+            else ()
+        )
+        path_files = [
+            f
+            for f in file_diffs
+            if _rule_matches_file(rule, f)
+            and not any(_rule_matches_file(ov, f) for ov in overrides)
+        ]
         if not path_files:
             continue
         triggered_files = [
@@ -250,14 +262,28 @@ def build_prompt_for_suite(
     )
 
 
+def _collect_overrides(suites: Sequence[Suite]) -> dict[str, list[Rule]]:
+    overridden_by: dict[str, list[Rule]] = {}
+    for rule in itertools.chain.from_iterable(s.rules for s in suites):
+        for target_id in rule.overrides:
+            overridden_by.setdefault(target_id, []).append(rule)
+    return overridden_by
+
+
 def build_prompts_for_suites(
     suites: Sequence[Suite], file_diffs: Sequence[FileDiff]
 ) -> list[ReviewPrompt]:
     """Builds `ReviewPrompt`s for `suites` matching `file_diffs`."""
+    overridden_by = _collect_overrides(suites)
     matched = [
         prompt
         for s in suites
-        if (prompt := build_prompt_for_suite(s, file_diffs)) is not None
+        if (
+            prompt := build_prompt_for_suite(
+                s, file_diffs, overridden_by=overridden_by
+            )
+        )
+        is not None
     ]
     return sorted(matched, key=lambda p: p.prompt_id)
 

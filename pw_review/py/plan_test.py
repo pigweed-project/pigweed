@@ -154,6 +154,32 @@ class PlanTest(unittest.TestCase):
             plan.build_prompt_for_suite(cpp_suite, untriggered_cpp)
         )
 
+    def test_build_prompts_for_suites_applies_scoped_overrides(self) -> None:
+        """Verifies scoped rule overrides suppress base rules only per file."""
+        cpp_suite = _make_cpp_suite(
+            _make_rule("no-dynamic-allocation", triggers=("std::vector",))
+        )
+        overlay = suite.load_suite_from_text(
+            "schema_version: 1\nsuite_id: pw-kvs-ov\ntitle: KVS\n"
+            "scope: ['pw_kvs/**/*.cc']\nsections:\n  - title: M\n"
+            "    rules:\n      - id: kvs-alloc\n        title: KVS alloc\n"
+            "        overrides: ['pw-cpp-core/no-dynamic-allocation']\n"
+            "        guidance: KVS-specific allocation rule for tests.\n"
+        )
+        multi_diffs = diff.parse_unified_diff(
+            _CPP_SAMPLE_DIFF + "\ndiff --git a/pw_rpc/ch.cc b/pw_rpc/ch.cc\n"
+            "--- a/pw_rpc/ch.cc\n+++ b/pw_rpc/ch.cc\n"
+            "@@ -1,1 +1,2 @@\n int x;\n+std::vector<int> v;\n"
+        )
+        prompts = plan.build_prompts_for_suites(
+            [cpp_suite, overlay], multi_diffs
+        )
+        self.assertEqual(len(prompts), 2)
+        self.assertEqual(prompts[0].prompt_id, "pw-cpp-core")
+        self.assertEqual(prompts[0].file_paths, ("pw_rpc/ch.cc",))
+        self.assertEqual(prompts[1].prompt_id, "pw-kvs-ov")
+        self.assertEqual(prompts[1].file_paths, ("pw_kvs/flash_memory.cc",))
+
     def test_render_prompt_markdown_inline_and_pointer_modes(self) -> None:
         """Verifies inlined diff vs. line-limit and UTF-8 byte overflow."""
         section_overview = "Memory and special member rules."
