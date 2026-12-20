@@ -10,7 +10,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:069a8398464511c0e3d89ebc546a8ea0e450b622"
       ],
       "version_file": ".versions/bb.cipd_version"
     },
@@ -24,7 +24,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:0072ddcf82b19bf3a44a3cbf283a330139a4c51c"
       ],
       "version_file": ".versions/luci-auth.cipd_version"
     },
@@ -38,7 +38,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:069a8398464511c0e3d89ebc546a8ea0e450b622"
       ],
       "version_file": ".versions/gerrit.cipd_version"
     },
@@ -52,7 +52,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:0072ddcf82b19bf3a44a3cbf283a330139a4c51c"
       ],
       "version_file": ".versions/gitiles.cipd_version"
     },
@@ -66,7 +66,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:0072ddcf82b19bf3a44a3cbf283a330139a4c51c"
       ],
       "version_file": ".versions/cas.cipd_version"
     },
@@ -80,7 +80,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:069a8398464511c0e3d89ebc546a8ea0e450b622"
       ],
       "version_file": ".versions/led.cipd_version"
     },
@@ -94,7 +94,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:069a8398464511c0e3d89ebc546a8ea0e450b622"
       ],
       "version_file": ".versions/swarming.cipd_version"
     },
@@ -107,7 +107,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:0983e3e5495985ba112c92e53c70220e4fdaab18"
       ],
       "version_file": ".versions/logdog.cipd_version"
     },
@@ -121,7 +121,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:0072ddcf82b19bf3a44a3cbf283a330139a4c51c"
       ],
       "version_file": ".versions/prpc.cipd_version"
     },
@@ -146,7 +146,7 @@
         "mac-arm64"
       ],
       "tags": [
-        "git_revision:014ef62b9b89413ccf937ecd772b48fc22c31317"
+        "git_revision:069a8398464511c0e3d89ebc546a8ea0e450b622"
       ],
       "version_file": ".versions/luci-cv.cipd_version"
     }
