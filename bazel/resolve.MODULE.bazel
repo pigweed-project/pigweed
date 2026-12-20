@@ -35,7 +35,7 @@ single_version_override(
 git_override(
     module_name = "fuchsia_infra",
     # ROLL: Warning: this is automatically updated by
-    # ROLL: https://cr-buildbucket.appspot.com/build/8662568248288088881
-    commit = "92d99c09afe98c487bf5755a0f681cb354f10e5b",
+    # ROLL: https://cr-buildbucket.appspot.com/build/8661934071138479697
+    commit = "0965bdbd9b0b7fe63d6d797694cf999ed1d6f21b",
     remote = "https://fuchsia.googlesource.com/fuchsia-infra-bazel-rules",
 )
