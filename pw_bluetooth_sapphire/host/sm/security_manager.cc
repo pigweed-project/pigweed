@@ -1323,13 +1323,15 @@ void SecurityManagerImpl::OnBrEdrPairingComplete(PairingData pairing_data) {
     return;
   }
 
-  // If the LE identity address provided by the peer doesn't match its existing
-  // BR/EDR address, drop its address and IRK. This prevents a BR/EDR connection
-  // from claiming a different LE address and overwriting another peer's LE
-  // bonding data.
+  // Both the address type (must be public/compatible with BD_ADDR) and the
+  // 48-bit value must match the peer's existing BR/EDR address.
+  // DeviceAddress::operator!= treats kBREDR and kLEPublic as compatible while
+  // distinguishing kLERandom, so a static random identity address with matching
+  // bytes is dropped along with the IRK and CSRK. This prevents a BR/EDR
+  // connection from claiming a different LE address and overwriting another
+  // peer's LE bonding data.
   if (pairing_data.identity_address.has_value() &&
-      pairing_data.identity_address->value() !=
-          bredr_link_->peer_address().value()) {
+      *pairing_data.identity_address != bredr_link_->peer_address()) {
     bt_log(WARN,
            "sm",
            "dropping mismatched LE identity %s (expected %s)",

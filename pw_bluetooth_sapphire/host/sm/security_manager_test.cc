@@ -56,6 +56,8 @@ const DeviceAddress kPeerPublicAddr(DeviceAddress::Type::kLEPublic,
                                     {0xC6, 0xC5, 0xC4, 0xC3, 0xC2, 0xC1});
 const DeviceAddress kPeerBrEdrAddr(DeviceAddress::Type::kBREDR,
                                    {0xB6, 0xB5, 0xB4, 0xB3, 0xB2, 0xF1});
+const DeviceAddress kPeerBrEdrPublicAddr(DeviceAddress::Type::kLEPublic,
+                                         {0xB6, 0xB5, 0xB4, 0xB3, 0xB2, 0xF1});
 
 const bt::sm::LTK kAuthenticatedSecureKey(
     sm::SecurityProperties(/*encrypted=*/true,
@@ -4412,7 +4414,7 @@ TEST_F(SecurityManagerTest, BrEdrResponderCtkdH7DistributeIdKeysSuccess) {
   const UInt128 kIrk =
       UInt128{{2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
   ReceiveIdentityResolvingKey(kIrk);
-  ReceiveIdentityAddress(kPeerAddr);
+  ReceiveIdentityAddress(kPeerBrEdrPublicAddr);
   RunUntilIdle();
 
   // Local SM should have sent ID and address messages in phase 3.
@@ -4429,7 +4431,9 @@ TEST_F(SecurityManagerTest, BrEdrResponderCtkdH7DistributeIdKeysSuccess) {
   ASSERT_TRUE(pairing_data().irk.has_value());
   EXPECT_EQ(pairing_data().irk.value().value(), kIrk);
   ASSERT_TRUE(pairing_data().identity_address.has_value());
-  EXPECT_EQ(pairing_data().identity_address.value(), kPeerAddr);
+  EXPECT_EQ(pairing_data().identity_address->type(),
+            DeviceAddress::Type::kLEPublic);
+  EXPECT_EQ(pairing_data().identity_address.value(), kPeerBrEdrPublicAddr);
   EXPECT_FALSE(peer().MutBrEdr().is_pairing());
 }
 
@@ -4531,7 +4535,7 @@ TEST_F(SecurityManagerTest, BrEdrInitiatorCtkdH7DistributeIdKeysSuccess) {
   const UInt128 kIrk =
       UInt128{{2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
   ReceiveIdentityResolvingKey(kIrk);
-  ReceiveIdentityAddress(kPeerAddr);
+  ReceiveIdentityAddress(kPeerBrEdrPublicAddr);
   RunUntilIdle();
 
   // Local SM should have sent ID and address messages in phase 3.
@@ -4551,7 +4555,9 @@ TEST_F(SecurityManagerTest, BrEdrInitiatorCtkdH7DistributeIdKeysSuccess) {
   ASSERT_TRUE(pairing_data().irk.has_value());
   EXPECT_EQ(pairing_data().irk.value().value(), kIrk);
   ASSERT_TRUE(pairing_data().identity_address.has_value());
-  EXPECT_EQ(pairing_data().identity_address.value(), kPeerAddr);
+  EXPECT_EQ(pairing_data().identity_address->type(),
+            DeviceAddress::Type::kLEPublic);
+  EXPECT_EQ(pairing_data().identity_address.value(), kPeerBrEdrPublicAddr);
 }
 
 TEST_F(SecurityManagerTest, BrEdrInitiatorNoPublicKeyValidationFailure) {
@@ -4919,6 +4925,76 @@ TEST_F(SecurityManagerTest, BrEdrInitiatorSpoofedIdentityAddressNotStored) {
 }
 
 TEST_F(SecurityManagerTest,
+       BrEdrInitiatorStaticRandomIdentityAddressSameBytesNotStored) {
+  NewBrEdrSecurityManager(Role::kInitiator);
+  bredr_link()->StartEncryption(
+      pw::bluetooth::emboss::EncryptionStatus::ON_WITH_AES_FOR_BREDR);
+  bredr_link()->set_link_key(
+      hci_spec::LinkKey(kLinkKeyBytes, 0, 0),
+      hci_spec::LinkKeyType::kUnauthenticatedCombination256);
+  bredr_link()->set_encryption_key_size(16);
+
+  IdentityInfo local_id_info;
+  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.address = kLocalAddr;
+  set_local_id_info(local_id_info);
+
+  // Phase 1
+  std::optional<Result<>> ctkd_result;
+  auto ctkd_cb = [&ctkd_result](Result<> result) { ctkd_result = result; };
+  pairing()->InitiateBrEdrCrossTransportKeyDerivation(std::move(ctkd_cb));
+  EXPECT_TRUE(peer().MutBrEdr().is_pairing());
+  RunUntilIdle();
+
+  PairingRequestParams preq;
+  preq.io_capability = IOCapability::kNoInputNoOutput;
+  preq.oob_data_flag = OOBDataFlag::kNotPresent;
+  preq.auth_req = AuthReq::kCT2;
+  preq.max_encryption_key_size = kMaxEncryptionKeySize;
+  preq.initiator_key_dist_gen = KeyDistGen::kEncKey | KeyDistGen::kIdKey;
+  preq.responder_key_dist_gen = KeyDistGen::kEncKey | KeyDistGen::kIdKey;
+  ReceivePairingFeatures(preq, /*peer_initiator=*/false);
+  RunUntilIdle();
+  EXPECT_TRUE(peer().MutBrEdr().is_pairing());
+  ASSERT_FALSE(ctkd_result.has_value());
+
+  // Phase 3: peer sends a valid static-random identity address whose 48-bit
+  // bytes match its BR/EDR BD_ADDR exactly, but with
+  // AddressType::kStaticRandom.
+  const UInt128 kIrk =
+      UInt128{{2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  const DeviceAddress kStaticRandomSameBytes(
+      DeviceAddress::Type::kLERandom, bredr_link()->peer_address().value());
+  ASSERT_TRUE(kStaticRandomSameBytes.IsStaticRandom());
+  ReceiveIdentityResolvingKey(kIrk);
+  ReceiveIdentityAddress(kStaticRandomSameBytes);
+  RunUntilIdle();
+
+  EXPECT_EQ(1, id_info_count());
+  EXPECT_EQ(1, id_addr_info_count());
+
+  EXPECT_EQ(0, pairing_failed_count());
+  EXPECT_EQ(1, pairing_complete_count());
+  ASSERT_TRUE(ctkd_result.has_value());
+  EXPECT_TRUE(ctkd_result.value().is_ok());
+  EXPECT_FALSE(peer().MutBrEdr().is_pairing());
+  EXPECT_EQ(1, pairing_data_callback_count());
+  ASSERT_TRUE(pairing_data().local_ltk.has_value());
+  EXPECT_EQ(pairing_data().local_ltk->key().value(), kExpectedLtkBytesH7);
+  EXPECT_EQ(pairing_data().local_ltk->security().GetLinkKeyType(),
+            hci_spec::LinkKeyType::kUnauthenticatedCombination256);
+  ASSERT_TRUE(pairing_data().peer_ltk.has_value());
+  EXPECT_EQ(pairing_data().peer_ltk->key().value(), kExpectedLtkBytesH7);
+  EXPECT_EQ(pairing_data().peer_ltk->security().GetLinkKeyType(),
+            hci_spec::LinkKeyType::kUnauthenticatedCombination256);
+
+  // Static-random identity address and IRK must be dropped on address type
+  // mismatch even when the 48-bit bytes match the peer's BD_ADDR.
+  EXPECT_FALSE(pairing_data().irk.has_value());
+  EXPECT_FALSE(pairing_data().identity_address.has_value());
+}
+
+TEST_F(SecurityManagerTest,
        BrEdrInitiatorCtkdDisallowedWhileLePairingInProgress) {
   NewBrEdrSecurityManager(Role::kInitiator);
   bredr_link()->StartEncryption(
@@ -5061,7 +5137,7 @@ TEST_F(SecurityManagerTest, BrEdrCtkdAbortedIfLePairingStartsDuringPhase3) {
   // would otherwise cause Initiator Phase 3 to send local IRK & complete).
   gap::Peer::PairingToken le_token = peer().MutLe().RegisterPairing();
 
-  ReceiveIdentityAddress(kPeerAddr);
+  ReceiveIdentityAddress(kPeerBrEdrPublicAddr);
   RunUntilIdle();
 
   // Must abort with kCrossTransportKeyDerivationNotAllowed without sending
