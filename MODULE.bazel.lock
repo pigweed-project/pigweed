@@ -646,7 +646,7 @@
     "//pw_toolchain/rust:extensions.bzl%pw_rust": {
       "general": {
         "bzlTransitiveDigest": "pL8k5T8hs1ddcMuwfK9QWwDtMarui9CO8gGRcRWJboc=",
-        "usagesDigest": "LZdgwZQpuaRwI5IZf9rYw/ZT+IeDaCvX+afjRsQPUhk=",
+        "usagesDigest": "/mYtipFh/We5aWWjJ4WAaOqYBXL7snyLTKdtUQ8C884=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
         ],
@@ -656,7 +656,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_toolchain.BUILD",
               "path": "fuchsia/third_party/rust/host/linux-arm64",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_toolchain_target_aarch64-unknown-linux-gnu_aarch64": {
@@ -664,7 +664,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_stdlib.BUILD",
               "path": "fuchsia/third_party/rust/target/aarch64-unknown-linux-gnu",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_analyzer_linux_aarch64": {
@@ -688,7 +688,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_toolchain.BUILD",
               "path": "fuchsia/third_party/rust/host/linux-amd64",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_toolchain_target_x86_64-unknown-linux-gnu_x86_64": {
@@ -696,7 +696,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_stdlib.BUILD",
               "path": "fuchsia/third_party/rust/target/x86_64-unknown-linux-gnu",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_analyzer_linux_x86_64": {
@@ -720,7 +720,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_toolchain.BUILD",
               "path": "fuchsia/third_party/rust/host/mac-arm64",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_toolchain_target_aarch64-apple-darwin_aarch64": {
@@ -728,7 +728,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_stdlib.BUILD",
               "path": "fuchsia/third_party/rust/target/aarch64-apple-darwin",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_analyzer_macos_aarch64": {
@@ -752,7 +752,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_toolchain.BUILD",
               "path": "fuchsia/third_party/rust/host/mac-amd64",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_toolchain_target_x86_64-apple-darwin_x86_64": {
@@ -760,7 +760,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_stdlib.BUILD",
               "path": "fuchsia/third_party/rust/target/x86_64-apple-darwin",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_analyzer_macos_x86_64": {
@@ -784,7 +784,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_stdlib.BUILD",
               "path": "fuchsia/third_party/rust/target/thumbv6m-none-eabi",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_toolchain_target_thumbv7m-none-eabi_armv7-m": {
@@ -792,7 +792,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_stdlib.BUILD",
               "path": "fuchsia/third_party/rust/target/thumbv7m-none-eabi",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "rust_toolchain_target_thumbv7m-none-eabi_armv7e-m": {
@@ -800,7 +800,7 @@
             "attributes": {
               "build_file": "@@//pw_toolchain/rust:rust_stdlib.BUILD",
               "path": "fuchsia/third_party/rust/target/thumbv7m-none-eabi",
-              "tag": "git_revisions:7ac8cbef10cb7a7b5871cf705540c4a260ec146b,fb6b6295e2eb7d3cfcbcff2e6394db4330c50bf8"
+              "tag": "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
             }
           },
           "pw_rust_toolchains": {
