@@ -266,7 +266,7 @@ void SecureSimplePairingState::InitiateNextPairingRequest() {
 
   // "If a BR/EDR/LE device supports LE Secure Connections, then it shall
   // initiate pairing on only one transport at a time to the same remote
-  // device." (v6.0, Vol 3, Part C, Sec. 14.2)
+  // device." (Core Spec v6.0, Vol 3, Part C, Section 14.2)
   if (peer_->le() && peer_->le()->is_pairing()) {
     bt_log(INFO,
            "gap-bredr",
@@ -339,7 +339,8 @@ std::optional<IoCapability> SecureSimplePairingState::OnIoCapabilityRequest() {
 
   // Log an error and return std::nullopt if we can't respond to a pairing
   // request because there's no pairing delegate. This corresponds to the
-  // non-bondable state as outlined in spec v5.2 Vol. 3 Part C 4.3.1.
+  // non-bondable state as outlined in Core Spec v5.2, Vol 3, Part C,
+  // Section 4.3.1.
   if (!pairing_delegate().is_alive()) {
     bt_log(WARN,
            "gap-bredr",
@@ -415,7 +416,7 @@ void SecureSimplePairingState::OnIoCapabilityResponse(IoCapability peer_iocap) {
     }
     // Responder SSP denial (1/3): reject peer-initiated BR/EDR SSP while LE
     // pairing with the same peer is in progress. This applies the Core Spec
-    // v6.0, Vol 3, Part C, Sec 14.2 rule (initiate pairing on only one
+    // v6.0, Vol 3, Part C, Section 14.2 rule (initiate pairing on only one
     // transport at a time) to the responder side as well. Move through the
     // non-pairing rejection states (kResponderRejectingIoCapRequest ->
     // kWaitRejectedPairingComplete) to negatively reply to the controller
@@ -1244,7 +1245,7 @@ void SecureSimplePairingState::OnAuthenticationComplete(
   EnableEncryption();
 }
 
-// Bluetooth core specification Version 6.0, Volume 2, Part C, Section 2.5.1:
+// Core Spec v6.0, Vol 2, Part C, Section 2.5.1:
 // An LMP Transaction Collision indicates that both the Central and the
 // Peripheral initiated the same LMP transaction at the same time. We only
 // receive this error when we are the Peripheral. The Central's operation
@@ -1368,8 +1369,8 @@ void SecureSimplePairingState::OnEncryptionChange(hci::Result<bool> result) {
       return;
     }
 
-    // With Secure Connections, encryption should never be disabled (v5.0 Vol 2,
-    // Part E, Sec 7.1.16) at all.
+    // With Secure Connections, encryption should never be disabled (Core Spec
+    // v5.0, Vol 2, Part E, Section 7.1.16) at all.
     bt_log(WARN,
            "gap-bredr",
            "Pairing failed due to encryption disable on link %#.4x (id: %s)",

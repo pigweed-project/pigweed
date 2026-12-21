@@ -70,8 +70,8 @@ void GenericAccessClient::ReadDeviceName(DeviceNameCallback callback) {
           return;
         }
 
-        // according to Core Spec v5.3, Vol 3, Part C, 12.1: "0 to 248 octets in
-        // length"
+        // according to Core Spec v5.3, Vol 3, Part C, Section 12.1: "0 to 248
+        // octets in length"
         self->service_->ReadLongCharacteristic(
             *device_name_value_handle,
             /*offset=*/0,
@@ -146,7 +146,8 @@ void GenericAccessClient::ReadAppearance(AppearanceCallback callback) {
       return;
     }
 
-    // according to Core Spec v5.3, Vol 3, Part C, 12.2: "2 octets in length"
+    // according to Core Spec v5.3, Vol 3, Part C, Section 12.2: "2 octets in
+    // length"
     self->service_->ReadCharacteristic(
         *appearance_value_handle,
         [self, appearance_cb = std::move(cb)](

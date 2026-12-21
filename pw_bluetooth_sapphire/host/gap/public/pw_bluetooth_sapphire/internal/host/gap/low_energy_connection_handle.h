@@ -83,7 +83,7 @@ class LowEnergyConnectionHandle final {
       pw::Callback<void(hci::Result<>)> callback);
 
   // Returns the operational bondable mode of the underlying connection. See
-  // spec V5.1 Vol 3 Part C Section 9.4 for more details.
+  // Core Spec v5.1, Vol 3, Part C, Section 9.4 for more details.
   sm::BondableMode bondable_mode() const;
 
   sm::SecurityProperties security() const;

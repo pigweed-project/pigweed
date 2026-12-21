@@ -294,7 +294,7 @@ void PeriodicAdvertisingSyncManager::MaybeUpdateDiscoveryState() {
   }
 
   // The scanning filter policy is ignored by the periodic sync establishment
-  // filter policy (Core Spec v6.1, Vol 6, Part B, Sec 4.3.5). So, we use an
+  // filter policy (Core Spec v6.1, Vol 6, Part B, Section 4.3.5). So, we use an
   // arbitrary strict filter to prevent advertising reports from being delivered
   // to the host when controller filtering is enabled.
   hci::DiscoveryFilter filter;

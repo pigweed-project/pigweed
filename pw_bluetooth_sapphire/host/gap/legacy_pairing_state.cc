@@ -440,8 +440,8 @@ void LegacyPairingState::OnPinCodeRequest(UserPinCodeCallback cb) {
   // If this was our in-flight request (i.e. we are initiator), we should have
   // only initiated pairing if we have output capabilities to display our PIN.
   // Devices with keyboard input and numeric output will use DisplayYesNo IO
-  // Capability (Core Spec v5.4, Vol 3, Part C, 5.2.2.5, Table 5.5) so all PINs
-  // will be randomly generated.
+  // Capability (Core Spec v5.4, Vol 3, Part C, Section 5.2.2.5, Table 5.5) so
+  // all PINs will be randomly generated.
   if (initiator()) {
     PW_CHECK(io_capability !=
              pw::bluetooth::emboss::IoCapability::NO_INPUT_NO_OUTPUT);
@@ -585,7 +585,7 @@ bool LegacyPairingState::OnLinkKeyNotification(const UInt128& link_key,
   }
 
   // Legacy Pairing generates a Combination key type (Core Spec v5.4, Vol 4,
-  // Part E, 7.7.24)
+  // Part E, Section 7.7.24)
   if (key_type != hci_spec::LinkKeyType::kCombination) {
     bt_log(WARN,
            "gap-bredr",
@@ -726,7 +726,7 @@ void LegacyPairingState::OnAuthenticationComplete(
   EnableEncryption();
 }
 
-// Bluetooth core specification Version 6.0, Volume 2, Part C, Section 2.5.1:
+// Core Spec v6.0, Vol 2, Part C, Section 2.5.1:
 // An LMP Transaction Collision indicates that both the Central and the
 // Peripheral initiated the same LMP transaction at the same time. We only
 // receive this error when we are the Peripheral. The Central's operation
@@ -807,7 +807,8 @@ void LegacyPairingState::OnEncryptionChange(hci::Result<bool> result) {
 
   if (state_ != State::kWaitEncryption) {
     // Ignore encryption changes when not expecting them because they may be
-    // triggered by the peer at any time (Core Spec v5.4, Vol 2, Part F, 4.4)
+    // triggered by the peer at any time (Core Spec v5.4, Vol 2, Part F,
+    // Section 4.4)
     bt_log(TRACE,
            "gap-bredr",
            "Ignoring encryption change event with result %s on link %#.4x for "
@@ -869,7 +870,7 @@ void LegacyPairingState::OnEncryptionChange(hci::Result<bool> result) {
   } else if (encryption_status != pw::bluetooth::emboss::EncryptionStatus::
                                       ON_WITH_E0_FOR_BREDR_OR_AES_FOR_LE) {
     // E0 encryption shall be used for Legacy Pairing when encryption is enabled
-    // (Core Spec v5.4, Vol 2, Part C, 4.2.5)
+    // (Core Spec v5.4, Vol 2, Part C, Section 4.2.5)
     bt_log(WARN,
            "gap-bredr",
            "E0 encryption must be used for legacy pairing when encryption is "

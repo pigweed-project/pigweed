@@ -3982,11 +3982,12 @@ TEST_F(LowEnergyConnectionManagerTest,
 // Regression test for b/523275339.
 //
 // Peripheral Preferred Connection Parameters (PPCP) read from a remote GATT
-// server that fall outside the Core Spec v6.2, Vol 4, Part E, Sec 7.8.18 ranges
-// must be rejected as malformed and not stored on the peer. When connection
-// parameters are subsequently updated after kLEConnectionPauseCentral, the host
-// must fall back to default parameters within the spec ranges instead of
-// forwarding the remote values to the controller.
+// server that fall outside the Core Spec v6.2, Vol 4, Part E, Section 7.8.18
+// ranges must be rejected as malformed and not stored on the peer. When
+// connection parameters are subsequently updated after
+// kLEConnectionPauseCentral, the host must fall back to default parameters
+// within the spec ranges instead of forwarding the remote values to the
+// controller.
 TEST_F(
     LowEnergyConnectionManagerTest,
     ReadPeripheralPreferredConnectionParametersCharacteristicOutOfRangeValuesRejected) {
@@ -4112,7 +4113,7 @@ TEST_F(
 // Regression test for b/523275339.
 //
 // Peripheral Preferred Connection Parameters (PPCP) whose individual fields are
-// in range but that violate the Core Spec v6.2, Vol 6, Part B, Sec 4.5.2
+// in range but that violate the Core Spec v6.2, Vol 6, Part B, Section 4.5.2
 // requirement
 //
 //   Supervision_Timeout > (1 + Conn_Latency) * Conn_Interval_Max * 2

@@ -180,9 +180,9 @@ class BrEdrConnectionManager final {
   bool Disconnect(PeerId peer_id, DisconnectReason reason);
 
   // Sets the BR/EDR security mode of the local device (Core Spec v5.4, Vol 3,
-  // Part C, 5.2.2). If set to SecureConnectionsOnly, any currently encrypted
-  // links not meeting the requirements of Security Mode 4 Level 4 will be
-  // disconnected.
+  // Part C, Section 5.2.2). If set to SecureConnectionsOnly, any currently
+  // encrypted links not meeting the requirements of Security Mode 4 Level 4
+  // will be disconnected.
   void SetSecurityMode(BrEdrSecurityMode mode);
 
   BrEdrSecurityMode security_mode() { return *security_mode_; }

@@ -77,7 +77,7 @@ struct AdapterState final {
   inline bool IsControllerRemotePublicKeyValidationSupported() const {
     // We don't actually need to send the command:  "Note: If this command is
     // supported, then the Controller must support remote public key validation"
-    // (v6.0, Vol 4, Part E, Sec. 7.4.9).
+    // (Core Spec v6.0, Vol 4, Part E, Section 7.4.9).
     return SupportedCommands().read_local_simple_pairing_options().Read();
   }
 

@@ -1214,7 +1214,8 @@ TEST_F(PeerCacheTestBondingTest,
   // Verify that the existing BR/EDR key is overwritten by a key of the same
   // security ("if the key
   // [...] already exists, then the devices shall not overwrite that existing
-  // key with a key that is weaker" v5.2 Vol. 3 Part C 14.1).
+  // key with a key that is weaker", Core Spec v5.2, Vol 3, Part C,
+  // Section 14.1).
   sm::LTK current_bredr_key = peer()->bredr()->link_key().value();
   EXPECT_NE(kInsecureBrEdrKey, current_bredr_key);
   EXPECT_EQ(kDifferentInsecureBrEdrKey, current_bredr_key);

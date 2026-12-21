@@ -647,7 +647,8 @@ void LowEnergyDiscoveryManager::StartScan(bool active) {
       .scan_response_timeout = kLEScanResponseTimeout,
   };
 
-  // See Vol 3, Part C, 9.3.11 "Connection Establishment Timing Parameters".
+  // See Core Spec v7.0, Vol 3, Part C, Section 9.3.11 "Connection
+  // Establishment Timing Parameters".
   if (active) {
     options.interval = active_scan_interval_;
     options.window = active_scan_window_;

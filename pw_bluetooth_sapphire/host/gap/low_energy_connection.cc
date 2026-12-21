@@ -413,7 +413,7 @@ void LowEnergyConnection::RegisterEventHandlers() {
 // Connection parameter updates by the peripheral are not allowed until the
 // central has been idle for kLEConnectionPauseCentral and
 // kLEConnectionPausePeripheral has passed since the connection was established
-// (Core Spec v5.2, Vol 3, Part C, Sec 9.3.12).
+// (Core Spec v5.2, Vol 3, Part C, Section 9.3.12).
 // TODO(fxbug.dev/42159733): Wait to update connection parameters until all
 // initialization procedures have completed.
 void LowEnergyConnection::StartConnectionPausePeripheralTimeout() {
@@ -430,7 +430,7 @@ void LowEnergyConnection::StartConnectionPausePeripheralTimeout() {
 
 // Connection parameter updates by the central are not allowed until the central
 // is idle and the peripheral has been idle for kLEConnectionPauseCentral (Core
-// Spec v5.2, Vol 3, Part C, Sec 9.3.12).
+// Spec v5.2, Vol 3, Part C, Section 9.3.12).
 // TODO(fxbug.dev/42159733): Wait to update connection parameters until all
 // initialization procedures have completed.
 void LowEnergyConnection::StartConnectionPauseCentralTimeout() {
@@ -493,7 +493,8 @@ void LowEnergyConnection::OnNewLEConnectionParams(
     // Response with "accepted" before invoking this callback. Deferring the
     // HCI_LE_Connection_Update until initialization finishes is allowed because
     // GAP only requires the central to initiate the update within
-    // TGAP(conn_param_timeout) (30 s; Core Spec v6.2, Vol 3, Part C, 9.3.9.2).
+    // TGAP(conn_param_timeout) (30 s; Core Spec v6.2, Vol 3, Part C,
+    // Section 9.3.9.2).
     bt_log(DEBUG,
            "gap-le",
            "deferring LE connection parameter update until initialization "
@@ -570,7 +571,7 @@ void LowEnergyConnection::HandleRequestConnectionParameterUpdateCommandStatus(
 
   // Note that this callback is for the Connection Update Complete event, not
   // the Connection Update status event, which is handled by the above code (see
-  // v5.2, Vol. 4, Part E 7.7.15 / 7.7.65.3).
+  // Core Spec v5.2, Vol 4, Part E, Sections 7.7.15 and 7.7.65.3).
   le_conn_update_complete_command_callback_ =
       [this, params](pw::bluetooth::emboss::StatusCode completion_status) {
         // Retry connection parameter update with l2cap if the peer doesn't
@@ -619,7 +620,7 @@ void LowEnergyConnection::L2capRequestConnectionParameterUpdate(
 
   // TODO(fxbug.dev/42126716): don't send request until after
   // kLEConnectionParameterTimeout of an l2cap conn parameter update response
-  // being received (Core Spec v5.2, Vol 3, Part C, Sec 9.3.9).
+  // being received (Core Spec v5.2, Vol 3, Part C, Section 9.3.9).
   l2cap_->RequestConnectionParameterUpdate(
       handle(), params, std::move(response_cb));
 }
@@ -791,12 +792,12 @@ void LowEnergyConnection::OnLERemoteConnectionParameterRequest(
       // Although GAP allows a peripheral-initiated update to end the initial
       // fast interval, peripherals should not request an update within
       // TGAP(conn_pause_peripheral) (5 s; Core Spec v6.2, Vol 3, Part C,
-      // 9.3.12.2), so this only defers early requests.
+      // Section 9.3.12.2), so this only defers early requests.
       // Reject immediately instead of holding the HCI reply so the controller
       // closes the LL procedure rather than leaving it open (T_PRT is 40 s and
-      // an open procedure blocks other instant-based LL procedures; Vol 6,
-      // Part B, 5.2-5.3). The cached parameters are applied once initialization
-      // finishes.
+      // an open procedure blocks other instant-based LL procedures; Core Spec
+      // v7.0, Vol 6, Part B, Sections 5.2 and 5.3). The cached parameters are
+      // applied once initialization finishes.
       bt_log(DEBUG,
              "gap-le",
              "rejecting remote LE connection parameter request during "

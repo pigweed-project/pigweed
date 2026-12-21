@@ -27,8 +27,8 @@ namespace {
 // duty-cycle parameters to ensure that initiating procedures (bonding,
 // encryption setup, service discovery) are completed quickly. Once these
 // procedures are complete, we will change the connection interval to the
-// peripheral's preferred connection parameters (see v5.0, Vol 3, Part C,
-// Section 9.3.12).
+// peripheral's preferred connection parameters (see Core Spec v5.0, Vol 3,
+// Part C, Section 9.3.12).
 static const hci_spec::LEPreferredConnectionParameters
     kInitialConnectionParameters(kLEInitialConnIntervalMin,
                                  kLEInitialConnIntervalMax,

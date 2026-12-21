@@ -484,8 +484,8 @@ class AdapterImpl final : public Adapter {
   // Called when a directed connectable advertisement is received from a bonded
   // LE device. This amounts to a connection request from a bonded peripheral
   // which is handled by routing the request to |le_connection_manager_| to
-  // initiate a Direct Connection Establishment procedure (Vol 3, Part C,
-  // 9.3.8).
+  // initiate a Direct Connection Establishment procedure (Core Spec v7.0,
+  // Vol 3, Part C, Section 9.3.8).
   void OnLeAutoConnectRequest(Peer* peer);
 
   // Called by |le_address_manager_| to query whether it is currently allowed to

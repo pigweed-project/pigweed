@@ -53,8 +53,8 @@ bool ShouldStopAlwaysAutoConnecting(const hci::Error& err) {
 
   // We have only observed this issue with the 0x3e
   // "kConnectionFailedToBeEstablished" error in the field, but have included
-  // these other errors based on their descriptions in v5.2 Vol. 1 Part
-  // F Section 2.
+  // these other errors based on their descriptions in Core Spec v5.2, Vol 1,
+  // Part F, Section 2.
   if (err.is_protocol_error()) {
     switch (err.protocol_error()) {
       case pw::bluetooth::emboss::StatusCode::CONNECTION_TIMEOUT:

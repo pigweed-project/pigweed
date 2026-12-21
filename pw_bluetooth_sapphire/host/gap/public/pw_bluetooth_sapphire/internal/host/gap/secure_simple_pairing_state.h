@@ -34,7 +34,7 @@
 namespace bt::gap {
 
 // Represents the local user interaction that will occur, as inferred from Core
-// Spec v5.0 Vol 3, Part C, Sec 5.2.2.6 (Table 5.7). This is not directly
+// Spec v5.0, Vol 3, Part C, Section 5.2.2.6 (Table 5.7). This is not directly
 // coupled to the reply action for the HCI "User" event for pairing; e.g.
 // kDisplayPasskey may mean automatically confirming User Confirmation Request
 // or displaying the value from User Passkey Notification.
@@ -60,8 +60,8 @@ enum class PairingAction {
 // possible level of link security given the capabilities of the controllers
 // and hosts participating in the pairing.
 //
-// This implements Core Spec v5.0 Vol 2, Part F, Sec 4.2 through Sec 4.4, per
-// logic requirements in Vol 3, Part C, Sec 5.2.2.
+// This implements Core Spec v5.0, Vol 2, Part F, Sections 4.2 through 4.4, per
+// logic requirements in Core Spec v5.0, Vol 3, Part C, Section 5.2.2.
 //
 // This tracks both the bonded case (both hosts furnish their Link Keys to their
 // controllers) and the unbonded case (both controllers perform Secure Simple
@@ -594,7 +594,7 @@ class SecureSimplePairingState final {
   PeerId peer_id_;
   Peer::WeakPtr peer_;
 
-  // The current GAP security mode of the device (v5.2 Vol. 3 Part C
+  // The current GAP security mode of the device (Core Spec v5.2, Vol 3, Part C,
   // Section 5.2.2)
   gap::BrEdrSecurityMode security_mode_ = gap::BrEdrSecurityMode::Mode4;
 
@@ -724,7 +724,7 @@ bool IsPairingAuthenticated(pw::bluetooth::emboss::IoCapability local_cap,
                             pw::bluetooth::emboss::IoCapability peer_cap);
 
 // Get the Authentication Requirements for a locally-initiated pairing according
-// to Core Spec v5.0, Vol 2, Part E, Sec 7.1.29.
+// to Core Spec v5.0, Vol 2, Part E, Section 7.1.29.
 //
 // Non-Bondable Mode and Dedicated Bonding over BR/EDR are not supported and
 // this always returns kMITMGeneralBonding if |local_cap| is not

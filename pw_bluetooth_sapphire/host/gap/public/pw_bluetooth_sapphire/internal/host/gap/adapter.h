@@ -232,10 +232,10 @@ class Adapter {
                       sm::BondableMode bondable_mode,
                       sm::ResultFunction<> cb) = 0;
 
-    // Sets the LE security mode of the local device (see v5.2 Vol. 3 Part C
-    // Section 10.2). If set to SecureConnectionsOnly, any currently encrypted
-    // links not meeting the requirements of Security Mode 1 Level 4 will be
-    // disconnected.
+    // Sets the LE security mode of the local device (see Core Spec v5.2, Vol 3,
+    // Part C, Section 10.2). If set to SecureConnectionsOnly, any currently
+    // encrypted links not meeting the requirements of Security Mode 1 Level 4
+    // will be disconnected.
     virtual void SetLESecurityMode(LESecurityMode mode) = 0;
 
     // Returns the current LE security mode.
@@ -442,9 +442,9 @@ class Adapter {
                       hci::ResultFunction<> callback) = 0;
 
     // Sets the BR/EDR security mode of the local device (Core Spec v5.4, Vol 3,
-    // Part C, 5.2.2). If set to SecureConnectionsOnly, any currently encrypted
-    // links not meeting the requirements of Security Mode 4 Level 4 will be
-    // disconnected.
+    // Part C, Section 5.2.2). If set to SecureConnectionsOnly, any currently
+    // encrypted links not meeting the requirements of Security Mode 4 Level 4
+    // will be disconnected.
     virtual void SetBrEdrSecurityMode(BrEdrSecurityMode mode) = 0;
 
     // Returns the current BR/EDR security mode.
@@ -583,8 +583,8 @@ class Adapter {
       GetSupportedDelayRangeCallback cb) = 0;
 
   // Assign a callback to be notified when a connection is automatically
-  // established to a bonded LE peer in the directed connectable mode (Vol 3,
-  // Part C, 9.3.3).
+  // established to a bonded LE peer in the directed connectable mode (Core Spec
+  // v7.0, Vol 3, Part C, Section 9.3.3).
   using AutoConnectCallback =
       fit::function<void(std::unique_ptr<bt::gap::LowEnergyConnectionHandle>)>;
   virtual void set_auto_connect_callback(AutoConnectCallback callback) = 0;

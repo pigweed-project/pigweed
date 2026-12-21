@@ -388,8 +388,8 @@ void LowEnergyAdvertisingManager::StartAdvertising(
 
   const bool connectable = static_cast<bool>(connect_callback);
 
-  // v5.1, Vol 3, Part C, Appendix A recommends the FAST1 parameters for
-  // connectable advertising and FAST2 parameters for non-connectable
+  // Core Spec v5.1, Vol 3, Part C, Appendix A recommends the FAST1 parameters
+  // for connectable advertising and FAST2 parameters for non-connectable
   // advertising. Some Bluetooth controllers reject the FAST1 parameters for
   // non-connectable advertising, hence we fall back to FAST2 in that case.
   if (interval == AdvertisingInterval::FAST1 && !connectable) {

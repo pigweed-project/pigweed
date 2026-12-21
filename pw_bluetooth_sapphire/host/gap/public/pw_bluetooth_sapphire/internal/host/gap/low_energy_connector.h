@@ -125,7 +125,7 @@ class LowEnergyConnector final {
   // The link layer only considers a connection established after a packet is
   // received from the peer before (6 * connInterval), even though it notifies
   // the host immediately after sending a CONNECT_IND pdu. See Core Spec v5.2,
-  // Vol 6, Part B, Sec 4.5 for details.
+  // Vol 6, Part B, Section 4.5 for details.
   //
   // In the field, we have noticed a substantial amount of 0x3e (Connection
   // Failed to be Established) HCI link errors occurring on links AFTER being

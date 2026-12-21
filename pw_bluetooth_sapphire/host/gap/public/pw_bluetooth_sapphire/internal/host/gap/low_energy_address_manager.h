@@ -32,8 +32,8 @@ namespace gap {
 // connection initiation procedures. The primary purpose of this class is to
 // defer updating the random device address if we believe that doing so is
 // disallowed by the controller. This is the case when scanning or legacy
-// advertising is enabled, according to the Core Spec v5.3, Vol 4, Part E,
-// 7.8.4.
+// advertising is enabled, according to Core Spec v5.3, Vol 4, Part E,
+// Section 7.8.4.
 //
 // Procedures that need to know the value of the local address (both connection
 // and advertising procedures need to assign this to any resultant
@@ -54,13 +54,13 @@ namespace gap {
 //     with a random address type. A new local random address will be generated
 //     at a regular interval (see kPrivateAddressTimeout in gap.h).
 //
-//     According to the Core Spec v5.3, Vol 4, Part E, 7.8.4 the "HCI LE Set
-//     Random Address" command is disallowed when scanning or legacy advertising
-//     are enabled. Before any one of these procedures gets started, the
-//     EnsureLocalAddress() method should be called to update the random address
-//     if it is allowed by the controller (and the address needs a refresh).
-//     This function asynchronously returns the device address that should be
-//     used by the procedure.
+//     According to Core Spec v5.3, Vol 4, Part E, Section 7.8.4, the "HCI LE
+//     Set Random Address" command is disallowed when scanning or legacy
+//     advertising are enabled. Before any one of these procedures gets
+//     started, the EnsureLocalAddress() method should be called to update the
+//     random address if it is allowed by the controller (and the address
+//     needs a refresh). This function asynchronously returns the device
+//     address that should be used by the procedure.
 //
 // The state requested by EnablePrivacy() (enabled or disabled) may not take
 // effect immediately if a scan, advertising, or connection procedure is in

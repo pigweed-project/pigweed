@@ -713,7 +713,7 @@ TEST_F(LowEnergyAdvertisingManagerTest, SendsCorrectData) {
 // Test that the AdvertisingInterval values map to the spec defined constants
 // (NOTE: this might change in the future in favor of a more advanced policy
 // for managing the intervals; for now they get mapped to recommended values
-// from Vol 3, Part C, Appendix A).
+// from Core Spec v7.0, Vol 3, Part C, Appendix A).
 TEST_F(LowEnergyAdvertisingManagerTest, ConnectableAdvertisingIntervals) {
   adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
                               CreateFakeAdvertisingData(/*packed_size=*/21),
@@ -772,8 +772,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, NonConnectableAdvertisingIntervals) {
   AdvertisingData scan_rsp = CreateFakeAdvertisingData(21 /* size of ad */);
 
   // We expect FAST1 to fall back to FAST2 due to specification recommendation
-  // (Vol 3, Part C, Appendix A) and lack of support for non-connectable
-  // advertising with FAST1 parameters on certain controllers.
+  // (Core Spec v7.0, Vol 3, Part C, Appendix A) and lack of support for
+  // non-connectable advertising with FAST1 parameters on certain controllers.
   adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
                               CreateFakeAdvertisingData(/*packed_size=*/21),
                               /*connect_callback=*/nullptr,

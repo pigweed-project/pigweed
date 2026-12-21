@@ -1532,7 +1532,7 @@ BrEdrConnectionManager::OnLinkKeyRequest(const hci::EventPacket& event) {
   }
 
   // Legacy pairing may request a link key during connection setup prior to
-  // HCI_Connection_Complete (Core Spec v5.4, Vol 2, Part F, Sec 3.1).
+  // HCI_Connection_Complete (Core Spec v5.4, Vol 2, Part F, Section 3.1).
   if (!legacy_pairing_enabled_) {
     bt_log(WARN,
            "gap-bredr",
@@ -1856,7 +1856,7 @@ hci::CommandChannel::EventCallbackResult BrEdrConnectionManager::OnRoleChange(
   // When a role change is requested in the HCI_Accept_Connection_Request
   // command, a HCI_Role_Change event may be received prior to the
   // HCI_Connection_Complete event (so no connection object will exist yet)
-  // (Core Spec v5.2, Vol 2, Part F, Sec 3.1).
+  // (Core Spec v5.2, Vol 2, Part F, Section 3.1).
   auto request_iter = connection_requests_.find(peer_id);
   if (request_iter != connection_requests_.end()) {
     request_iter->second.set_role_change(new_role);
@@ -1958,7 +1958,7 @@ BrEdrConnectionManager::OnPinCodeRequest(const hci::EventPacket& event) {
   }
 
   // Legacy pairing may request a PIN code during connection setup prior to
-  // HCI_Connection_Complete (Core Spec v5.4, Vol 2, Part F, Sec 3.1).
+  // HCI_Connection_Complete (Core Spec v5.4, Vol 2, Part F, Section 3.1).
   GetOrCreatePreAclLegacyPairingState(*connection_req.value(), *peer)
       .OnPinCodeRequest(std::move(pin_code_cb));
   return hci::CommandChannel::EventCallbackResult::kContinue;
@@ -2309,7 +2309,7 @@ void BrEdrConnectionManager::SendAcceptConnectionRequest(
   accept_params.bd_addr().CopyFrom(addr.view());
   // This role switch preference can fail. A HCI_Role_Change event will be
   // generated if the role switch is successful (Core Spec v5.2, Vol 2, Part F,
-  // Sec 3.1).
+  // Section 3.1).
   accept_params.role().Write(pw::bluetooth::emboss::ConnectionRole::CENTRAL);
 
   hci::CommandChannel::CommandCallback command_cb;

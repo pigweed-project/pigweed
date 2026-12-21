@@ -269,10 +269,10 @@ class LowEnergyConnectionManager final {
             sm::BondableMode bondable_mode,
             sm::ResultFunction<> cb);
 
-  // Sets the LE security mode of the local device (see v5.2 Vol. 3 Part C
-  // Section 10.2). If set to SecureConnectionsOnly, any currently encrypted
-  // links not meeting the requirements of Security Mode 1 Level 4 will be
-  // disconnected.
+  // Sets the LE security mode of the local device (see Core Spec v5.2, Vol 3,
+  // Part C, Section 10.2). If set to SecureConnectionsOnly, any currently
+  // encrypted links not meeting the requirements of Security Mode 1 Level 4
+  // will be disconnected.
   void SetSecurityMode(LESecurityMode mode);
 
   // Attach manager inspect node as a child node of |parent|.
@@ -390,7 +390,8 @@ class LowEnergyConnectionManager final {
   // pairing requests will be rejected.
   PairingDelegate::WeakPtr pairing_delegate_;
 
-  // The GAP LE security mode of the device (v5.2 Vol. 3 Part C 10.2).
+  // The GAP LE security mode of the device (Core Spec v5.2, Vol 3, Part C,
+  // Section 10.2).
   LESecurityMode security_mode_;
 
   // The function used to create each channel's SecurityManager implementation.

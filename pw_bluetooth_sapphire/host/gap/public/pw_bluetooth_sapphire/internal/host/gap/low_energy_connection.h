@@ -235,8 +235,8 @@ class LowEnergyConnection final : public sm::Delegate {
   // This method caches |params| for later connection attempts and sends the
   // parameters to the controller if the initializing procedures are complete
   // (since we use more agressing initial parameters for pairing and service
-  // discovery, as recommended by the specification in v5.0, Vol 3, Part C,
-  // Section 9.3.12.1).
+  // discovery, as recommended by the specification in Core Spec v5.0, Vol 3,
+  // Part C, Section 9.3.12.1).
   //
   // |peer_id| uniquely identifies the peer. |handle| represents
   // the logical link that |params| should be applied to.
@@ -267,7 +267,7 @@ class LowEnergyConnection final : public sm::Delegate {
   //
   // NOTE: This should only be used if the LE peripheral and/or LE central do
   // not support the Connection Parameters Request Link Layer Control Procedure
-  // (Core Spec v5.2  Vol 3, Part A, Sec 4.20). If they do,
+  // (Core Spec v5.2, Vol 3, Part A, Section 4.20). If they do,
   // UpdateConnectionParams(...) should be used instead.
   void L2capRequestConnectionParameterUpdate(
       const hci_spec::LEPreferredConnectionParameters& params);
@@ -278,7 +278,7 @@ class LowEnergyConnection final : public sm::Delegate {
   //
   // The link layer may modify the preferred parameters |params| before
   // initiating the Connection Parameters Request Link Layer Control Procedure
-  // (Core Spec v5.2, Vol 6, Part B, Sec 5.1.7).
+  // (Core Spec v5.2, Vol 6, Part B, Section 5.1.7).
   //
   // If |params| fails hci_spec::LEPreferredConnectionParameters::IsValid(), no
   // HCI command is sent; if non-null, |status_cb| is called synchronously with
@@ -301,14 +301,14 @@ class LowEnergyConnection final : public sm::Delegate {
   // This event may be generated without host interaction by the Link Layer, or
   // as the result of a Connection Update Command sent by either device, which
   // is why it is not simply handled by the command handler. (See Core Spec
-  // v5.2, Vol 6, Part B, Sec 5.1.7.1).
+  // v5.2, Vol 6, Part B, Section 5.1.7.1).
   void OnLEConnectionUpdateComplete(const hci::EventPacket& event);
 
   // Handles the HCI LE Remote Connection Parameter Request event (Core Spec
-  // v6.2, Vol 4, Part E, Sec 7.7.65.6) by validating the requested parameters
-  // and replying with Reply or Negative Reply. Peripheral requests on a central
-  // link during initialization are rejected with Negative Reply while caching
-  // the parameters to apply once initialization completes.
+  // v6.2, Vol 4, Part E, Section 7.7.65.6) by validating the requested
+  // parameters and replying with Reply or Negative Reply. Peripheral requests
+  // on a central link during initialization are rejected with Negative Reply
+  // while caching the parameters to apply once initialization completes.
   void OnLERemoteConnectionParameterRequest(const hci::EventPacket& event);
 
   // Sends an HCI LE Remote Connection Parameter Request Negative Reply command

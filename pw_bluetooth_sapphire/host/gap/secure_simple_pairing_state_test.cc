@@ -1579,10 +1579,10 @@ TEST_F(PairingStateTest,
   EXPECT_EQ(0, status_handler.call_count());
 }
 
-// v5.0, Vol 3, Part C, Sec 5.2.2.6 call this "Numeric Comparison with automatic
-// confirmation on device B only and Yes/No confirmation on whether to pair on
-// device A. Device A does not show the confirmation value." and it should
-// result in user consent.
+// Core Spec v5.0, Vol 3, Part C, Section 5.2.2.6 calls this "Numeric Comparison
+// with automatic confirmation on device B only and Yes/No confirmation on
+// whether to pair on device A. Device A does not show the confirmation value."
+// and it should result in user consent.
 TEST_F(PairingStateTest,
        NumericComparisonWithoutValueRequestsConsentFromDisplayYesNoSide) {
   FakePairingDelegate pairing_delegate(kTestLocalIoCap);
@@ -2609,7 +2609,7 @@ TEST_P(HandlesEvent, InFailedStateAfterAuthenticationFailed) {
 }
 
 // PairingAction expected answers are inferred from "device A" Authentication
-// Stage 1 specs in v5.0 Vol 3, Part C, Sec 5.2.2.6, Table 5.7.
+// Stage 1 specs in Core Spec v5.0, Vol 3, Part C, Section 5.2.2.6 (Table 5.7).
 TEST_F(PairingStateTest, GetInitiatorPairingAction) {
   EXPECT_EQ(PairingAction::kAutomatic,
             GetInitiatorPairingAction(IoCapability::DISPLAY_ONLY,
@@ -2720,7 +2720,7 @@ TEST_F(PairingStateTest, GetResponderPairingAction) {
 }
 
 // Events are obtained from ibid. association models, mapped to HCI sequences in
-// v5.0 Vol 3, Vol 2, Part F, Sec 4.2.10–15.
+// Core Spec v5.0, Vol 2, Part F, Sections 4.2.10–4.2.15.
 TEST_F(PairingStateTest, GetExpectedEvent) {
   EXPECT_EQ(
       kUserConfirmationRequestEventCode,

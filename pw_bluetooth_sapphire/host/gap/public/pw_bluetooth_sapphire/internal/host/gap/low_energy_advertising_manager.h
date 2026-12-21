@@ -79,7 +79,7 @@ class AdvertisementInstance final {
 };
 
 // Enum values for determining the advertising interval range. These ranges come
-// from Core Specification v5.1, Vol 3, Part C, Appendix A (see also the
+// from Core Spec v5.1, Vol 3, Part C, Appendix A (see also the
 // constants defined in gap.h).
 enum class AdvertisingInterval {
   FAST1,

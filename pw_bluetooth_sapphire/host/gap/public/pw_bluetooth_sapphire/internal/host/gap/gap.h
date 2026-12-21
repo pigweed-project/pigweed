@@ -44,7 +44,7 @@ enum class Mode {
 };
 
 // Enum for the supported values of the BR/EDR Security Mode as defined in
-// Core Spec v5.4, Vol 3, Part C, 4.2.2.
+// Core Spec v7.0, Vol 3, Part C, Section 5.2.2.
 enum class BrEdrSecurityMode {
   // Mode 4 entails possibly encrypted, possibly authenticated communication.
   Mode4,
@@ -55,8 +55,8 @@ enum class BrEdrSecurityMode {
 };
 const char* BrEdrSecurityModeToString(BrEdrSecurityMode mode);
 
-// Enum for the supported values of the LE Security Mode as defined in spec v5.2
-// Vol 3 Part C 10.2.
+// Enum for the supported values of the LE Security Mode as defined in Core
+// Spec v5.2, Vol 3, Part C, Section 10.2.
 enum class LESecurityMode {
   // Mode 1 entails possibly encrypted, possibly authenticated communication.
   Mode1,
@@ -80,7 +80,7 @@ const char* PairingStateTypeToString(PairingStateType type);
 // Placeholder assigned as the local name when gap::Adapter is initialized.
 inline constexpr char kDefaultLocalName[] = "fuchsia";
 
-// Constants used in BR/EDR Inquiry (Core Spec v5.0, Vol 2, Part C, Appendix A)
+// Constants used in BR/EDR Inquiry (Core Spec v7.0, Vol 3, Part C, Appendix A)
 // Default cycles value for length of Inquiry. See T_gap(100).
 // This is in 1.28s time slice units, and is 10.24 seconds.
 inline constexpr uint8_t kInquiryLengthDefault = 0x08;
@@ -118,7 +118,7 @@ constexpr float HciScanWindowToMs(uint16_t w) { return HciScanIntervalToMs(w); }
 // Recommended scan and advertising parameters that can be passed directly to
 // the HCI commands. A constant that contains the word "Coded" is recommended
 // when using the LE Coded PHY. Otherwise the constant is recommended when using
-// the LE 1M PHY. See Core Spec v5.2, Vol. 3, Part C, Table A for ranges and
+// the LE 1M PHY. See Core Spec v5.2, Vol 3, Part C, Appendix A for ranges and
 // descriptions.
 
 // For user-initiated scanning
@@ -168,7 +168,7 @@ inline constexpr pw::chrono::SystemClock::duration
 inline constexpr pw::chrono::SystemClock::duration kLEGeneralCepScanTimeout =
     std::chrono::seconds(20);
 
-// Connection Interval Timing Parameters (see v5.0, Vol 3, Part C,
+// Connection Interval Timing Parameters (see Core Spec v5.0, Vol 3, Part C,
 // Section 9.3.12 and Appendix A)
 inline constexpr pw::chrono::SystemClock::duration
     kLEConnectionParameterTimeout = std::chrono::seconds(30);
@@ -196,7 +196,7 @@ inline constexpr pw::chrono::SystemClock::duration kCacheTimeout =
 inline constexpr size_t kMaxTemporaryPeers = 512;
 
 // Time interval between random address changes when privacy is enabled (see
-// T_GAP(private_addr_int) in 5.0 Vol 3, Part C, Appendix A)
+// T_GAP(private_addr_int) in Core Spec v5.0, Vol 3, Part C, Appendix A)
 inline constexpr pw::chrono::SystemClock::duration kPrivateAddressTimeout =
     std::chrono::minutes(15);
 
@@ -204,7 +204,7 @@ inline constexpr pw::chrono::SystemClock::duration kPrivateAddressTimeout =
 // reported to clients until a corresponding scan response is received.
 //
 // This number has been determined empirically but over a limited number of
-// devices. According to Core Spec. v5.2 Vol 6, Part B, Section 4.4 and in
+// devices. According to Core Spec v5.2, Vol 6, Part B, Section 4.4 and in
 // practice, the typical gap between the two events from the same peer is
 // <=10ms. However in practice it's possible to see gaps as high as 1.5 seconds
 // or more.
@@ -219,9 +219,9 @@ constexpr UUID kPeripheralPreferredConnectionParametersCharacteristic(uint16_t{
     0x2A04});
 
 // The Peripheral Preferred Connection Parameters Characteristic is optionally
-// included in the GAP service of a peripheral (Core Spec v5.2, Vol 3, Part C,
-// Sec 9.12.3). See hci_spec::LEConnectionParameters for a description of these
-// fields.
+// included in the GAP service of a peripheral (Core Spec v7.0, Vol 3, Part C,
+// Section 12.3). See hci_spec::LEConnectionParameters for a description of
+// these fields.
 struct PeripheralPreferredConnectionParametersCharacteristicValue {
   uint16_t min_interval;
   uint16_t max_interval;
