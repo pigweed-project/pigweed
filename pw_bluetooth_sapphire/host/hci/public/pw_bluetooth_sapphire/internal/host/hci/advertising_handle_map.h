@@ -14,6 +14,9 @@
 
 #pragma once
 
+#include <unordered_map>
+#include <vector>
+
 #include "pw_bluetooth_sapphire/internal/host/common/identifier.h"
 #include "pw_bluetooth_sapphire/internal/host/common/inspect.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/protocol.h"
@@ -58,6 +61,9 @@ class AdvertisingHandleMap {
   // no advertisement using |handle| exists.
   std::optional<AdvertisementId> GetId(
       hci_spec::AdvertisingHandle handle) const;
+
+  // Return all AdvertisementIds currently tracked in the container.
+  std::vector<AdvertisementId> GetAllIds() const;
 
   // Get the maximum number of mappings the AdvertisingHandleMap will support.
   uint8_t capacity() const { return capacity_; }

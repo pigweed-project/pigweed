@@ -14,6 +14,8 @@
 
 #include "pw_bluetooth_sapphire/internal/host/hci/advertising_handle_map.h"
 
+#include <gmock/gmock.h>
+
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/constants.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/inspect_util.h"
@@ -162,6 +164,31 @@ TEST(AdvertisingHandleMapTest, Clear) {
   EXPECT_FALSE(handle_map.GetId(handle));
 
   EXPECT_DEATH_IF_SUPPORTED(handle_map.GetAddress(adv_id.value()), ".*iter.*");
+}
+
+TEST(AdvertisingHandleMapTest, GetAllIds) {
+  AdvertisingHandleMap handle_map;
+  EXPECT_THAT(handle_map.GetAllIds(), ::testing::IsEmpty());
+
+  std::optional<AdvertisementId> id_a =
+      handle_map.Insert(DeviceAddress(DeviceAddress::Type::kLEPublic, {0}));
+  std::optional<AdvertisementId> id_b =
+      handle_map.Insert(DeviceAddress(DeviceAddress::Type::kLEPublic, {1}));
+  std::optional<AdvertisementId> id_c =
+      handle_map.Insert(DeviceAddress(DeviceAddress::Type::kLERandom, {2}));
+  ASSERT_TRUE(id_a.has_value());
+  ASSERT_TRUE(id_b.has_value());
+  ASSERT_TRUE(id_c.has_value());
+
+  EXPECT_THAT(handle_map.GetAllIds(),
+              ::testing::UnorderedElementsAre(*id_a, *id_b, *id_c));
+
+  handle_map.Erase(*id_b);
+  EXPECT_THAT(handle_map.GetAllIds(),
+              ::testing::UnorderedElementsAre(*id_a, *id_c));
+
+  handle_map.Clear();
+  EXPECT_THAT(handle_map.GetAllIds(), ::testing::IsEmpty());
 }
 
 TEST(AdvertisingHandleMapTest, HandleNeverZero) {

@@ -69,6 +69,15 @@ std::optional<AdvertisementId> AdvertisingHandleMap::GetId(
   return iter->second;
 }
 
+std::vector<AdvertisementId> AdvertisingHandleMap::GetAllIds() const {
+  std::vector<AdvertisementId> ids;
+  ids.reserve(map_.size());
+  for (const auto& [id, _] : map_) {
+    ids.push_back(id);
+  }
+  return ids;
+}
+
 std::optional<hci_spec::AdvertisingHandle>
 AdvertisingHandleMap::LastUsedHandleForTesting() const {
   if (last_handle_ > hci_spec::kMaxAdvertisingHandle) {
