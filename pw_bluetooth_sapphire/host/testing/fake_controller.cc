@@ -1978,6 +1978,7 @@ void FakeController::OnReset() {
   le_connect_rsp_task_.Cancel();
   bredr_connect_rsp_task_.Cancel();
   inquiry_complete_task_.Cancel();
+  send_advertising_reports_task_.Cancel();
 
   // Reset host-configurable settings while preserving controller hardware
   // parameters and pre-configured settings baseline.
@@ -2009,7 +2010,14 @@ void FakeController::OnReset() {
   pending_bredr_connect_addr_ = DeviceAddress();
   next_le_sig_id_ = 1u;
 
-  // TODO(fxbug.dev/42159137): Reset LE, periodic, and vendor state.
+  // Reset LE scanning, advertising, and legacy/extended procedure lock-in.
+  le_scan_state_ = LEScanState{};
+  legacy_advertising_state_ = LEAdvertisingState{};
+  extended_advertising_states_.clear();
+  advertising_procedure_ = ExtendedOperationType::kUnknown;
+  scan_procedure_ = ExtendedOperationType::kUnknown;
+
+  // TODO(fxbug.dev/42159137): Reset periodic advertising and vendor state.
   RespondWithCommandComplete(pwemb::OpCode::RESET, pwemb::StatusCode::SUCCESS);
 }
 

@@ -274,6 +274,8 @@ const DeviceAddress kLeAddr1(DeviceAddress::Type::kLEPublic,
                              {0x01, 0x02, 0x03, 0x04, 0x05, 0x06});
 const DeviceAddress kLeAddr2(DeviceAddress::Type::kLEPublic,
                              {0x11, 0x12, 0x13, 0x14, 0x15, 0x16});
+const DeviceAddress kLeRandomAddr(DeviceAddress::Type::kLERandom,
+                                  {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF});
 const DeviceAddress kBrEdrAddr1(DeviceAddress::Type::kBREDR,
                                 {0x21, 0x22, 0x23, 0x24, 0x25, 0x26});
 const DeviceAddress kBrEdrAddr2(DeviceAddress::Type::kBREDR,
@@ -396,6 +398,28 @@ hci::CommandPacket MakeInquiryCommand(uint8_t inquiry_length,
   cmd.view_t().inquiry_length().Write(inquiry_length);
   cmd.view_t().num_responses().Write(num_responses);
   return cmd;
+}
+
+hci::CommandPacket MakeSetExtendedAdvParamsCommand(
+    hci_spec::AdvertisingHandle handle) {
+  auto packet = hci::CommandPacket::New<
+      pwemb::LESetExtendedAdvertisingParametersV1CommandWriter>(
+      hci_spec::kLESetExtendedAdvertisingParameters);
+  auto view = packet.view_t();
+  view.advertising_handle().Write(handle);
+  view.advertising_event_properties().connectable().Write(true);
+  view.advertising_event_properties().scannable().Write(true);
+  view.advertising_event_properties().use_legacy_pdus().Write(true);
+  view.primary_advertising_interval_min().Write(
+      hci_spec::kLEExtendedAdvertisingIntervalMin);
+  view.primary_advertising_interval_max().Write(
+      hci_spec::kLEExtendedAdvertisingIntervalMin + 1);
+  view.primary_advertising_channel_map().channel_37().Write(true);
+  view.own_address_type().Write(pwemb::LEOwnAddressType::PUBLIC);
+  view.primary_advertising_phy().Write(pwemb::LEPrimaryAdvertisingPHY::LE_1M);
+  view.advertising_tx_power().Write(
+      hci_spec::kLEExtendedAdvertisingTxPowerNoPreference);
+  return packet;
 }
 
 hci::CommandPacket MakeLeCreateConnectionCommand(const DeviceAddress& addr) {
@@ -864,6 +888,317 @@ TEST_F(FakeControllerTest, ResetClearsBrEdrStateAndCancelsPendingInquiry) {
       pwemb::OpCode::READ_INQUIRY_MODE);
   ASSERT_TRUE(inq_view.has_value());
   EXPECT_EQ(inq_view->inquiry_mode().Read(), pwemb::InquiryMode::STANDARD);
+}
+
+TEST_F(FakeControllerTest, ResetClearsLegacyLeAdvertisingAndScanningState) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+
+  int adv_cb_count = 0;
+  int scan_cb_count = 0;
+  controller.set_advertising_state_callback([&] { ++adv_cb_count; });
+  controller.set_scan_state_callback([&](bool) { ++scan_cb_count; });
+  controller.AddPeer(std::make_unique<FakePeer>(kLeAddr1, dispatcher()));
+
+  auto set_rand =
+      hci::CommandPacket::New<pwemb::LESetRandomAddressCommandWriter>(
+          hci_spec::kLESetRandomAddress);
+  set_rand.view_t().random_address().CopyFrom(kLeRandomAddr.value().view());
+  SendCmd(controller, set_rand.data());
+
+  auto adv_params =
+      hci::CommandPacket::New<pwemb::LESetAdvertisingParametersCommandWriter>(
+          hci_spec::kLESetAdvertisingParameters);
+  adv_params.view_t().advertising_interval_min().Write(
+      hci_spec::kLEAdvertisingIntervalMin);
+  adv_params.view_t().advertising_interval_max().Write(
+      hci_spec::kLEAdvertisingIntervalMin + 1);
+  adv_params.view_t().adv_type().Write(
+      pwemb::LEAdvertisingType::CONNECTABLE_AND_SCANNABLE_UNDIRECTED);
+  adv_params.view_t().own_address_type().Write(pwemb::LEOwnAddressType::RANDOM);
+  SendCmd(controller, adv_params.data());
+
+  auto adv_data =
+      hci::CommandPacket::New<pwemb::LESetAdvertisingDataCommandWriter>(
+          hci_spec::kLESetAdvertisingData);
+  adv_data.view_t().advertising_data_length().Write(2);
+  adv_data.view_t().advertising_data().BackingStorage().data()[0] = 0x01;
+  SendCmd(controller, adv_data.data());
+
+  auto scan_rsp =
+      hci::CommandPacket::New<pwemb::LESetScanResponseDataCommandWriter>(
+          hci_spec::kLESetScanResponseData);
+  scan_rsp.view_t().scan_response_data_length().Write(2);
+  scan_rsp.view_t().scan_response_data().BackingStorage().data()[0] = 0x03;
+  SendCmd(controller, scan_rsp.data());
+
+  auto adv_enable =
+      hci::CommandPacket::New<pwemb::LESetAdvertisingEnableCommandWriter>(
+          hci_spec::kLESetAdvertisingEnable);
+  adv_enable.view_t().advertising_enable().Write(
+      pwemb::GenericEnableParam::ENABLE);
+  SendCmd(controller, adv_enable.data());
+
+  auto scan_params =
+      hci::CommandPacket::New<pwemb::LESetScanParametersCommandWriter>(
+          hci_spec::kLESetScanParameters);
+  scan_params.view_t().le_scan_type().Write(pwemb::LEScanType::ACTIVE);
+  scan_params.view_t().le_scan_interval().Write(0x0020);
+  scan_params.view_t().le_scan_window().Write(0x0010);
+  scan_params.view_t().own_address_type().Write(
+      pwemb::LEOwnAddressType::RANDOM);
+  scan_params.view_t().scanning_filter_policy().Write(
+      pwemb::LEScanFilterPolicy::BASIC_FILTERED);
+  SendCmd(controller, scan_params.data());
+
+  SendCmd(controller,
+          MakeLeScanEnableCommand(pwemb::GenericEnableParam::ENABLE,
+                                  pwemb::GenericEnableParam::ENABLE)
+              .data());
+  RunUntilIdle();
+
+  ASSERT_TRUE(controller.legacy_advertising_state().enabled);
+  ASSERT_TRUE(controller.le_scan_state().enabled);
+  ASSERT_EQ(controller.advertising_procedure(),
+            FakeController::ExtendedOperationType::kLegacy);
+  ASSERT_EQ(controller.scan_procedure(),
+            FakeController::ExtendedOperationType::kLegacy);
+  const int adv_cb_before_reset = adv_cb_count;
+  const int scan_cb_before_reset = scan_cb_count;
+
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunUntilIdle();
+
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_EQ(adv_cb_count, adv_cb_before_reset);
+  EXPECT_EQ(scan_cb_count, scan_cb_before_reset);
+
+  const auto& adv = controller.legacy_advertising_state();
+  EXPECT_FALSE(adv.enabled);
+  EXPECT_TRUE(adv.enable_history.empty());
+  EXPECT_FALSE(adv.random_address.has_value());
+  EXPECT_EQ(adv.own_address_type, pwemb::LEOwnAddressType::PUBLIC);
+  EXPECT_EQ(adv.interval_min, 0u);
+  EXPECT_EQ(adv.interval_max, 0u);
+  EXPECT_EQ(adv.data_length, 0u);
+  EXPECT_EQ(adv.scan_rsp_length, 0u);
+  EXPECT_FALSE(adv.properties.connectable);
+  EXPECT_FALSE(adv.properties.scannable);
+
+  const auto& scan = controller.le_scan_state();
+  EXPECT_FALSE(scan.enabled);
+  EXPECT_EQ(scan.scan_type, pwemb::LEScanType::PASSIVE);
+  EXPECT_EQ(scan.own_address_type, pwemb::LEOwnAddressType::PUBLIC);
+  EXPECT_EQ(scan.filter_policy, pwemb::LEScanFilterPolicy::BASIC_UNFILTERED);
+  EXPECT_EQ(scan.scan_interval, 0u);
+  EXPECT_EQ(scan.scan_window, 0u);
+  EXPECT_FALSE(scan.filter_duplicates);
+  EXPECT_EQ(controller.advertising_procedure(),
+            FakeController::ExtendedOperationType::kUnknown);
+  EXPECT_EQ(controller.scan_procedure(),
+            FakeController::ExtendedOperationType::kUnknown);
+
+  // Extended advertising and scanning commands now succeed after reset.
+  recorder.Clear();
+  SendCmd(controller, MakeSetExtendedAdvParamsCommand(0).data());
+  constexpr size_t kExtScanSize =
+      pwemb::LESetExtendedScanParametersCommand::MinSizeInBytes() +
+      pwemb::LESetExtendedScanParametersData::IntrinsicSizeInBytes();
+  auto ext_scan =
+      hci::CommandPacket::New<pwemb::LESetExtendedScanParametersCommandWriter>(
+          hci_spec::kLESetExtendedScanParameters, kExtScanSize);
+  ext_scan.view_t().own_address_type().Write(pwemb::LEOwnAddressType::PUBLIC);
+  ext_scan.view_t().scanning_filter_policy().Write(
+      pwemb::LEScanFilterPolicy::BASIC_UNFILTERED);
+  ext_scan.view_t().scanning_phys().le_1m().Write(true);
+  ext_scan.view_t().data()[0].scan_type().Write(pwemb::LEScanType::PASSIVE);
+  ext_scan.view_t().data()[0].scan_interval().Write(0x0020);
+  ext_scan.view_t().data()[0].scan_window().Write(0x0010);
+  SendCmd(controller, ext_scan.data());
+  RunUntilIdle();
+
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_PARAMETERS_V1),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::LE_SET_EXTENDED_SCAN_PARAMETERS),
+            pwemb::StatusCode::SUCCESS);
+}
+
+TEST_F(FakeControllerTest, ResetCancelsPendingAdvertisingReportsTask) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+  controller.AddPeer(std::make_unique<FakePeer>(kLeAddr1, dispatcher()));
+
+  SendCmd(controller,
+          MakeLeScanEnableCommand(pwemb::GenericEnableParam::ENABLE,
+                                  pwemb::GenericEnableParam::DISABLE)
+              .data());
+  SendEmptyCmd(controller, hci_spec::kReset);
+  SendCmd(controller,
+          MakeLeScanEnableCommand(pwemb::GenericEnableParam::ENABLE,
+                                  pwemb::GenericEnableParam::ENABLE)
+              .data());
+  RunUntilIdle();
+
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_TRUE(controller.le_scan_state().enabled);
+  EXPECT_TRUE(controller.le_scan_state().filter_duplicates);
+  // Only the two scan-enable rounds emit reports; the pre-reset recurring task
+  // was cancelled instead of firing after post-reset re-enable.
+  EXPECT_EQ(recorder.CountEventCode(hci_spec::kLEMetaEventCode), 2u);
+}
+
+TEST_F(FakeControllerTest, ResetClearsExtendedAdvertisingState) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyExtendedLEConfig();
+  controller.set_settings(settings);
+  controller.set_num_supported_advertising_sets(1);
+
+  EventRecorder recorder(controller);
+
+  // Create and enable extended advertising set handle 0.
+  SendCmd(controller, MakeSetExtendedAdvParamsCommand(0).data());
+  constexpr size_t kScanRspSize =
+      pwemb::LESetExtendedScanResponseDataCommand::MinSizeInBytes() + 2;
+  auto scan_rsp = hci::CommandPacket::New<
+      pwemb::LESetExtendedScanResponseDataCommandWriter>(
+      hci_spec::kLESetExtendedScanResponseData, kScanRspSize);
+  scan_rsp.view_t().advertising_handle().Write(0);
+  scan_rsp.view_t().operation().Write(pwemb::LESetExtendedAdvDataOp::COMPLETE);
+  scan_rsp.view_t().scan_response_data_length().Write(2);
+  SendCmd(controller, scan_rsp.data());
+
+  constexpr size_t kEnableSize =
+      pwemb::LESetExtendedAdvertisingEnableCommand::MinSizeInBytes() +
+      pwemb::LESetExtendedAdvertisingEnableData::IntrinsicSizeInBytes();
+  auto adv_enable = hci::CommandPacket::New<
+      pwemb::LESetExtendedAdvertisingEnableCommandWriter>(
+      hci_spec::kLESetExtendedAdvertisingEnable, kEnableSize);
+  adv_enable.view_t().enable().Write(pwemb::GenericEnableParam::ENABLE);
+  adv_enable.view_t().num_sets().Write(1);
+  adv_enable.view_t().data()[0].advertising_handle().Write(0);
+  adv_enable.view_t().data()[0].duration().Write(0);
+  adv_enable.view_t().data()[0].max_extended_advertising_events().Write(0);
+  SendCmd(controller, adv_enable.data());
+  RunUntilIdle();
+  ASSERT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::LE_SET_EXTENDED_ADVERTISING_ENABLE),
+            pwemb::StatusCode::SUCCESS);
+
+  // Reset clears extended advertising sets and procedure lock-in.
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_EQ(controller.advertising_procedure(),
+            FakeController::ExtendedOperationType::kUnknown);
+
+  recorder.Clear();
+  auto remove_set =
+      hci::CommandPacket::New<pwemb::LERemoveAdvertisingSetCommandWriter>(
+          hci_spec::kLERemoveAdvertisingSet);
+  remove_set.view_t().advertising_handle().Write(0);
+  SendCmd(controller, remove_set.data());
+
+  auto legacy_adv =
+      hci::CommandPacket::New<pwemb::LESetAdvertisingParametersCommandWriter>(
+          hci_spec::kLESetAdvertisingParameters);
+  legacy_adv.view_t().advertising_interval_min().Write(
+      hci_spec::kLEAdvertisingIntervalMin);
+  legacy_adv.view_t().advertising_interval_max().Write(
+      hci_spec::kLEAdvertisingIntervalMin + 1);
+  legacy_adv.view_t().adv_type().Write(
+      pwemb::LEAdvertisingType::NOT_CONNECTABLE_UNDIRECTED);
+  legacy_adv.view_t().own_address_type().Write(pwemb::LEOwnAddressType::PUBLIC);
+  SendCmd(controller, legacy_adv.data());
+  RunUntilIdle();
+
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::LE_REMOVE_ADVERTISING_SET),
+            pwemb::StatusCode::UNKNOWN_ADVERTISING_IDENTIFIER);
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::LE_SET_ADVERTISING_PARAMETERS),
+            pwemb::StatusCode::SUCCESS);
+}
+
+TEST_F(FakeControllerTest, ResetClearsVendorBatchScanState) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.ApplyAndroidVendorExtensionDefaults();
+  controller.set_settings(settings);
+  controller.AddPeer(std::make_unique<FakePeer>(kLeAddr1, dispatcher()));
+
+  EventRecorder recorder(controller);
+
+  // Enable Android vendor batch scanning and read results.
+  auto batch_enable =
+      hci::CommandPacket::New<android_emb::LEBatchScanEnableCommandWriter>(
+          android_hci::kLEBatchScan);
+  batch_enable.view_t().vendor_command().sub_opcode().Write(
+      android_hci::kLEBatchScanEnableSubopcode);
+  batch_enable.view_t().enabled().Write(pwemb::GenericEnableParam::ENABLE);
+  SendCmd(controller, batch_enable.data());
+
+  auto batch_params = hci::CommandPacket::New<
+      android_emb::LEBatchScanSetScanParametersCommandWriter>(
+      android_hci::kLEBatchScan);
+  batch_params.view_t().vendor_command().sub_opcode().Write(
+      android_hci::kLEBatchScanSetScanParametersSubopcode);
+  batch_params.view_t().full_mode_enabled().Write(true);
+  batch_params.view_t().interval().Write(0x0040);
+  batch_params.view_t().window().Write(0x0020);
+  batch_params.view_t().own_address_type().Write(
+      android_emb::BatchScanOwnAddressType::RANDOM);
+  SendCmd(controller, batch_params.data());
+
+  auto batch_read =
+      hci::CommandPacket::New<android_emb::LEBatchScanReadResultsCommandWriter>(
+          android_hci::kLEBatchScan);
+  batch_read.view_t().vendor_command().sub_opcode().Write(
+      android_hci::kLEBatchScanReadResultParametersSubopcode);
+  batch_read.view_t().read_mode().Write(android_emb::BatchScanReadMode::FULL);
+  SendCmd(controller, batch_read.data());
+  RunUntilIdle();
+  ASSERT_TRUE(controller.le_scan_state().batch_scan_enabled);
+  ASSERT_GT(controller.le_scan_state().batch_scan_num_peers_read, 0u);
+  ASSERT_EQ(controller.scan_procedure(),
+            FakeController::ExtendedOperationType::kVendor);
+
+  // Reset clears batch scan state and vendor scan procedure lock-in; legacy
+  // scan commands succeed afterwards.
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_FALSE(controller.le_scan_state().batch_scan_enabled);
+  EXPECT_FALSE(controller.le_scan_state().enabled);
+  EXPECT_EQ(controller.le_scan_state().batch_scan_num_peers_read, 0u);
+  EXPECT_EQ(controller.scan_procedure(),
+            FakeController::ExtendedOperationType::kUnknown);
+
+  recorder.Clear();
+  auto scan_params =
+      hci::CommandPacket::New<pwemb::LESetScanParametersCommandWriter>(
+          hci_spec::kLESetScanParameters);
+  scan_params.view_t().le_scan_type().Write(pwemb::LEScanType::PASSIVE);
+  scan_params.view_t().le_scan_interval().Write(0x0020);
+  scan_params.view_t().le_scan_window().Write(0x0010);
+  scan_params.view_t().own_address_type().Write(
+      pwemb::LEOwnAddressType::PUBLIC);
+  scan_params.view_t().scanning_filter_policy().Write(
+      pwemb::LEScanFilterPolicy::BASIC_UNFILTERED);
+  SendCmd(controller, scan_params.data());
+  RunUntilIdle();
+  EXPECT_EQ(
+      recorder.LastCommandCompleteStatus(pwemb::OpCode::LE_SET_SCAN_PARAMETERS),
+      pwemb::StatusCode::SUCCESS);
 }
 
 TEST_F(FakeControllerTest,
