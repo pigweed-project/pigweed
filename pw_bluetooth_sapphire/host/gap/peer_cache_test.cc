@@ -943,6 +943,65 @@ TEST_F(PeerCacheTestBondingTest, StoreLowEnergyBondFailsWithLowerSecurityBond) {
   EXPECT_FALSE(cache()->StoreLowEnergyBond(peer()->identifier(), weak_data));
 }
 
+TEST_F(PeerCacheTestBondingTest,
+       StoreLowEnergyBondDowngradeDoesNotLeaveNewIdentityMapped) {
+  sm::PairingData secure_data;
+  secure_data.peer_ltk =
+      sm::LTK(sm::SecurityProperties(/*encrypted=*/true,
+                                     /*authenticated=*/true,
+                                     /*secure_connections=*/true,
+                                     sm::kMaxEncryptionKeySize),
+              hci_spec::LinkKey(UInt128{1}, 2, 3));
+  secure_data.local_ltk = secure_data.peer_ltk;
+  ASSERT_TRUE(cache()->StoreLowEnergyBond(peer()->identifier(), secure_data));
+
+  const DeviceAddress kInitialAddr = peer()->address();
+  ASSERT_EQ(nullptr, cache()->FindByAddress(kAddrLeRandom2));
+
+  sm::PairingData weak_data;
+  weak_data.peer_ltk =
+      sm::LTK(sm::SecurityProperties(/*encrypted=*/true,
+                                     /*authenticated=*/false,
+                                     /*secure_connections=*/false,
+                                     sm::kMaxEncryptionKeySize),
+              hci_spec::LinkKey(UInt128{4}, 5, 6));
+  weak_data.identity_address = kAddrLeRandom2;
+  weak_data.irk = sm::Key(sm::SecurityProperties(), Random<UInt128>());
+
+  EXPECT_FALSE(cache()->StoreLowEnergyBond(peer()->identifier(), weak_data));
+  EXPECT_EQ(nullptr, cache()->FindByAddress(kAddrLeRandom2));
+  EXPECT_EQ(peer(), cache()->FindByAddress(kInitialAddr));
+  EXPECT_EQ(kInitialAddr, peer()->address());
+}
+
+TEST_F(PeerCacheTestBondingTest,
+       StoreLowEnergyBondDowngradeWithExistingIdentityKeepsMapping) {
+  sm::PairingData secure_data;
+  secure_data.peer_ltk =
+      sm::LTK(sm::SecurityProperties(/*encrypted=*/true,
+                                     /*authenticated=*/true,
+                                     /*secure_connections=*/true,
+                                     sm::kMaxEncryptionKeySize),
+              hci_spec::LinkKey(UInt128{1}, 2, 3));
+  secure_data.local_ltk = secure_data.peer_ltk;
+  secure_data.identity_address = peer()->address();
+  secure_data.irk = sm::Key(sm::SecurityProperties(), Random<UInt128>());
+  ASSERT_TRUE(cache()->StoreLowEnergyBond(peer()->identifier(), secure_data));
+
+  sm::PairingData weak_data;
+  weak_data.peer_ltk =
+      sm::LTK(sm::SecurityProperties(/*encrypted=*/true,
+                                     /*authenticated=*/false,
+                                     /*secure_connections=*/false,
+                                     sm::kMaxEncryptionKeySize),
+              hci_spec::LinkKey(UInt128{4}, 5, 6));
+  weak_data.identity_address = peer()->address();
+  weak_data.irk = sm::Key(sm::SecurityProperties(), Random<UInt128>());
+
+  EXPECT_FALSE(cache()->StoreLowEnergyBond(peer()->identifier(), weak_data));
+  EXPECT_EQ(peer(), cache()->FindByAddress(peer()->address()));
+}
+
 // StoreLowEnergyBond fails if it contains the address of a different,
 // previously known peer.
 TEST_F(PeerCacheTestBondingTest,

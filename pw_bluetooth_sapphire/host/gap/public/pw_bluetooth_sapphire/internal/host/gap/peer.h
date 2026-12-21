@@ -331,8 +331,8 @@ class Peer final {
 
     // Stores LE bonding data and makes this "bonded."
     // Marks as non-temporary if necessary.
-    // Returns false and DOES NOT set the bond data if doing so would downgrade
-    // the security of an existing key.
+    // Returns false and DOES NOT set the bond data if doing so would drop or
+    // downgrade the security of an existing LTK.
     // This should only be called by PeerCache.
     [[nodiscard]] bool SetBondData(const sm::PairingData& bond_data);
 

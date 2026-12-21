@@ -279,23 +279,45 @@ bool Peer::LowEnergyData::SetBondData(const sm::PairingData& bond_data) {
   // See https://nvd.nist.gov/vuln/detail/cve-2020-15802.
   if (bond_data_->has_value()) {
     const auto& existing = bond_data_->value();
-    if (existing.peer_ltk.has_value() && bond_data.peer_ltk.has_value()) {
-      if (!bond_data.peer_ltk->security().IsAsSecureAs(
-              existing.peer_ltk->security())) {
+    auto is_replacement_as_secure_as = [&bond_data](const sm::LTK& existing_ltk,
+                                                    const char* slot_name) {
+      if (!bond_data.peer_ltk.has_value() && !bond_data.local_ltk.has_value()) {
         bt_log(WARN,
                "gap-le",
-               "rejecting LE bond data with reduced security (peer_ltk)");
+               "rejecting LE bond data missing LTK while replacing existing %s",
+               slot_name);
         return false;
       }
+      if (bond_data.peer_ltk.has_value() &&
+          !bond_data.peer_ltk->security().IsAsSecureAs(
+              existing_ltk.security())) {
+        bt_log(WARN,
+               "gap-le",
+               "rejecting LE bond data with reduced security (peer_ltk vs "
+               "existing %s)",
+               slot_name);
+        return false;
+      }
+      if (bond_data.local_ltk.has_value() &&
+          !bond_data.local_ltk->security().IsAsSecureAs(
+              existing_ltk.security())) {
+        bt_log(WARN,
+               "gap-le",
+               "rejecting LE bond data with reduced security (local_ltk vs "
+               "existing %s)",
+               slot_name);
+        return false;
+      }
+      return true;
+    };
+
+    if (existing.peer_ltk.has_value() &&
+        !is_replacement_as_secure_as(*existing.peer_ltk, "peer_ltk")) {
+      return false;
     }
-    if (existing.local_ltk.has_value() && bond_data.local_ltk.has_value()) {
-      if (!bond_data.local_ltk->security().IsAsSecureAs(
-              existing.local_ltk->security())) {
-        bt_log(WARN,
-               "gap-le",
-               "rejecting LE bond data with reduced security (local_ltk)");
-        return false;
-      }
+    if (existing.local_ltk.has_value() &&
+        !is_replacement_as_secure_as(*existing.local_ltk, "local_ltk")) {
+      return false;
     }
   }
 

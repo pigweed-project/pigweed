@@ -180,6 +180,7 @@ bool PeerCache::StoreLowEnergyBond(PeerId identifier,
     return false;
   }
 
+  bool inserted_identity_address = false;
   if (bond_data.identity_address) {
     auto existing_id = FindIdByAddress(*bond_data.identity_address);
     if (!existing_id) {
@@ -188,6 +189,7 @@ bool PeerCache::StoreLowEnergyBond(PeerId identifier,
       // procedures that expect them.
       // TODO(armansito): Maybe expire the old address after a while?
       address_map_[*bond_data.identity_address] = identifier;
+      inserted_identity_address = true;
     } else if (*existing_id != identifier) {
       bt_log(WARN,
              "gap-le",
@@ -209,6 +211,9 @@ bool PeerCache::StoreLowEnergyBond(PeerId identifier,
   }
 
   if (!peer->MutLe().SetBondData(bond_data)) {
+    if (inserted_identity_address) {
+      address_map_.erase(*bond_data.identity_address);
+    }
     return false;
   }
   PW_DCHECK(!peer->temporary());

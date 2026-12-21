@@ -2661,6 +2661,119 @@ TEST_F(PeerTest, DowngradingLowEnergyBondFails) {
             secure_data.peer_ltk->key().value());
 }
 
+TEST_F(PeerTest, AsymmetricDowngradePeerLtkToWeakerLocalLtkFails) {
+  const sm::LTK kAuthLtk(sm::SecurityProperties(/*encrypted=*/true,
+                                                /*authenticated=*/true,
+                                                /*secure_connections=*/false,
+                                                sm::kMaxEncryptionKeySize),
+                         hci_spec::LinkKey(UInt128{1}, 2, 3));
+  const sm::LTK kUnauthLtk(sm::SecurityProperties(/*encrypted=*/true,
+                                                  /*authenticated=*/false,
+                                                  /*secure_connections=*/false,
+                                                  sm::kMaxEncryptionKeySize),
+                           hci_spec::LinkKey(UInt128{4}, 5, 6));
+
+  sm::PairingData initial_data;
+  initial_data.peer_ltk = kAuthLtk;
+  ASSERT_TRUE(peer().MutLe().SetBondData(initial_data));
+
+  sm::PairingData weaker_opposite_slot;
+  weaker_opposite_slot.local_ltk = kUnauthLtk;
+  EXPECT_FALSE(peer().MutLe().SetBondData(weaker_opposite_slot));
+
+  ASSERT_TRUE(peer().le()->bond_data().has_value());
+  EXPECT_EQ(peer().le()->bond_data()->peer_ltk, kAuthLtk);
+  EXPECT_FALSE(peer().le()->bond_data()->local_ltk.has_value());
+}
+
+TEST_F(PeerTest, AsymmetricDowngradeLocalLtkToWeakerPeerLtkFails) {
+  const sm::LTK kAuthLtk(sm::SecurityProperties(/*encrypted=*/true,
+                                                /*authenticated=*/true,
+                                                /*secure_connections=*/false,
+                                                sm::kMaxEncryptionKeySize),
+                         hci_spec::LinkKey(UInt128{1}, 2, 3));
+  const sm::LTK kUnauthLtk(sm::SecurityProperties(/*encrypted=*/true,
+                                                  /*authenticated=*/false,
+                                                  /*secure_connections=*/false,
+                                                  sm::kMaxEncryptionKeySize),
+                           hci_spec::LinkKey(UInt128{4}, 5, 6));
+
+  sm::PairingData initial_data;
+  initial_data.local_ltk = kAuthLtk;
+  ASSERT_TRUE(peer().MutLe().SetBondData(initial_data));
+
+  sm::PairingData weaker_opposite_slot;
+  weaker_opposite_slot.peer_ltk = kUnauthLtk;
+  EXPECT_FALSE(peer().MutLe().SetBondData(weaker_opposite_slot));
+
+  ASSERT_TRUE(peer().le()->bond_data().has_value());
+  EXPECT_EQ(peer().le()->bond_data()->local_ltk, kAuthLtk);
+  EXPECT_FALSE(peer().le()->bond_data()->peer_ltk.has_value());
+}
+
+TEST_F(PeerTest, DroppingExistingLtkWithCsrkOnlyBondFails) {
+  const sm::LTK kAuthLtk(sm::SecurityProperties(/*encrypted=*/true,
+                                                /*authenticated=*/true,
+                                                /*secure_connections=*/true,
+                                                sm::kMaxEncryptionKeySize),
+                         hci_spec::LinkKey(UInt128{1}, 2, 3));
+
+  sm::PairingData initial_data;
+  initial_data.peer_ltk = kAuthLtk;
+  ASSERT_TRUE(peer().MutLe().SetBondData(initial_data));
+
+  sm::PairingData csrk_only_data;
+  csrk_only_data.csrk =
+      sm::Key(sm::SecurityProperties(/*encrypted=*/true,
+                                     /*authenticated=*/true,
+                                     /*secure_connections=*/true,
+                                     sm::kMaxEncryptionKeySize),
+              UInt128{9});
+  EXPECT_FALSE(peer().MutLe().SetBondData(csrk_only_data));
+
+  ASSERT_TRUE(peer().le()->bond_data().has_value());
+  EXPECT_EQ(peer().le()->bond_data()->peer_ltk, kAuthLtk);
+  EXPECT_FALSE(peer().le()->bond_data()->csrk.has_value());
+}
+
+TEST_F(PeerTest, AsymmetricEqualOrStrongerOppositeSlotLtkSucceeds) {
+  const sm::LTK kUnauthLtk(sm::SecurityProperties(/*encrypted=*/true,
+                                                  /*authenticated=*/false,
+                                                  /*secure_connections=*/false,
+                                                  sm::kMaxEncryptionKeySize),
+                           hci_spec::LinkKey(UInt128{1}, 2, 3));
+  const sm::LTK kEqualUnauthLtk(
+      sm::SecurityProperties(/*encrypted=*/true,
+                             /*authenticated=*/false,
+                             /*secure_connections=*/false,
+                             sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(UInt128{4}, 5, 6));
+  const sm::LTK kStrongerAuthLtk(
+      sm::SecurityProperties(/*encrypted=*/true,
+                             /*authenticated=*/true,
+                             /*secure_connections=*/true,
+                             sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(UInt128{7}, 8, 9));
+
+  sm::PairingData initial_data;
+  initial_data.peer_ltk = kUnauthLtk;
+  ASSERT_TRUE(peer().MutLe().SetBondData(initial_data));
+
+  sm::PairingData equal_local_data;
+  equal_local_data.local_ltk = kEqualUnauthLtk;
+  EXPECT_TRUE(peer().MutLe().SetBondData(equal_local_data));
+  ASSERT_TRUE(peer().le()->bond_data().has_value());
+  EXPECT_FALSE(peer().le()->bond_data()->peer_ltk.has_value());
+  EXPECT_EQ(peer().le()->bond_data()->local_ltk, kEqualUnauthLtk);
+
+  sm::PairingData stronger_peer_data;
+  stronger_peer_data.peer_ltk = kStrongerAuthLtk;
+  EXPECT_TRUE(peer().MutLe().SetBondData(stronger_peer_data));
+  ASSERT_TRUE(peer().le()->bond_data().has_value());
+  EXPECT_EQ(peer().le()->bond_data()->peer_ltk, kStrongerAuthLtk);
+  EXPECT_FALSE(peer().le()->bond_data()->local_ltk.has_value());
+}
+
 TEST_F(PeerTest, StoreBondPreventsDowngrade) {
   int bond_updated_count = 0;
   set_notify_listeners_cb([&](const Peer&, Peer::NotifyListenersChange change) {
@@ -2668,7 +2781,6 @@ TEST_F(PeerTest, StoreBondPreventsDowngrade) {
       bond_updated_count++;
     }
   });
-
   // Initialize BrEdrData and set strong bond data.
   EXPECT_TRUE(peer().MutBrEdr().StoreBond(kSecureBrEdrKey2));
   EXPECT_EQ(bond_updated_count, 1);
