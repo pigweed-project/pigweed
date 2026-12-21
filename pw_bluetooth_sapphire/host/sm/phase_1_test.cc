@@ -1465,7 +1465,7 @@ TEST_F(Phase1Test, FeatureExchangeInitiatorReqBondResNoBond) {
   RunUntilIdle();
 
   // Should be in non-bondable mode even though the Initiator specifies bonding,
-  // as kResponse indicated that the peer follower does not support bonding.
+  // as kResponse indicated that the peer peripheral does not support bonding.
   EXPECT_FALSE(features().will_bond);
   EXPECT_EQ(features().local_key_distribution, 0u);
   EXPECT_EQ(features().peer_key_distribution, 0u);
