@@ -1974,7 +1974,28 @@ void FakeController::OnWriteSecureConnectionsHostSupport(
 }
 
 void FakeController::OnReset() {
-  // TODO(fxbug.dev/42159137): actually do some resetting of stuff here
+  // Cancel pending async tasks before clearing controller state.
+  inquiry_complete_task_.Cancel();
+
+  // Reset host-configurable settings while preserving controller hardware
+  // parameters and pre-configured settings baseline.
+  settings_.event_mask = 0;
+  settings_.le_event_mask = 0;
+  settings_.lmp_features_page1 = initial_lmp_features_page1_;
+  settings_.le_features = initial_le_features_;
+
+  // Reset BR/EDR baseband and scan state.
+  bredr_scan_state_ = 0x00;
+  page_scan_type_ = pwemb::PageScanType::STANDARD_SCAN;
+  page_scan_interval_ = kDefaultPageScanInterval;
+  page_scan_window_ = kDefaultPageScanWindow;
+  local_name_.clear();
+  device_class_ = DeviceClass();
+  inquiry_mode_ = pwemb::InquiryMode::STANDARD;
+  inquiry_num_responses_left_ = 0;
+
+  // TODO(fxbug.dev/42159137): Reset connections, LE, periodic, and vendor
+  // state.
   RespondWithCommandComplete(pwemb::OpCode::RESET, pwemb::StatusCode::SUCCESS);
 }
 

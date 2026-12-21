@@ -304,9 +304,12 @@ class FakeController final : public ControllerTestDoubleBase,
   // Sets the controller settings.
   void set_settings(const Settings& settings) {
     settings_ = settings;
+    initial_lmp_features_page1_ = settings_.lmp_features_page1;
+    initial_le_features_ = settings_.le_features;
     packet_filter_state_.max_filters = settings_.max_apcf_filters;
   }
 
+  // Returns the current controller settings.
   const Settings& settings() const { return settings_; }
 
   // Always respond to the given command |opcode| with an Command Status event
@@ -1416,7 +1419,17 @@ class FakeController final : public ControllerTestDoubleBase,
   bool EnableExtendedScanning();
   bool EnableVendorBatchScanning();
 
+  // Core Spec Vol 4, Part E, Section 7.3.20 (Write Page Scan Activity)
+  // default interval and window values.
+  static constexpr uint16_t kDefaultPageScanInterval = 0x0800;
+  static constexpr uint16_t kDefaultPageScanWindow = 0x0012;
+
   Settings settings_;
+  // Baseline host-writable feature masks from set_settings(), restored on
+  // HCI_Reset so pre-init test configurations survive reset while runtime
+  // host writes are reverted.
+  uint64_t initial_lmp_features_page1_ = 0;
+  uint64_t initial_le_features_ = 0;
 
   // Value is non-null when A2DP offload is started, and null when it is
   // stopped.
@@ -1434,8 +1447,8 @@ class FakeController final : public ControllerTestDoubleBase,
   uint8_t bredr_scan_state_ = 0x00;
   pw::bluetooth::emboss::PageScanType page_scan_type_ =
       pw::bluetooth::emboss::PageScanType::STANDARD_SCAN;
-  uint16_t page_scan_interval_ = 0x0800;
-  uint16_t page_scan_window_ = 0x0012;
+  uint16_t page_scan_interval_ = kDefaultPageScanInterval;
+  uint16_t page_scan_window_ = kDefaultPageScanWindow;
 
   // The GAP local name, as written/read by HCI_(Read/Write)_Local_Name. While
   // the aforementioned HCI commands carry the name in a 248 byte buffer,

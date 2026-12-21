@@ -25,12 +25,15 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <vector>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
+#include "pw_bluetooth_sapphire/internal/host/common/device_class.h"
+#include "pw_bluetooth_sapphire/internal/host/hci-spec/constants.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/vendor_protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/fake_peer.h"
@@ -268,6 +271,12 @@ namespace {
 
 const DeviceAddress kLeAddr1(DeviceAddress::Type::kLEPublic,
                              {0x01, 0x02, 0x03, 0x04, 0x05, 0x06});
+const DeviceAddress kBrEdrAddr1(DeviceAddress::Type::kBREDR,
+                                {0x21, 0x22, 0x23, 0x24, 0x25, 0x26});
+
+void SendEmptyCmd(FakeController& controller, hci_spec::OpCode opcode) {
+  controller.SendCommand(EmptyCommandPacket(opcode).subspan());
+}
 
 void SendCmd(FakeController& controller, const ByteBuffer& packet) {
   controller.SendCommand(packet.subspan());
@@ -736,6 +745,260 @@ TEST_F(FakeControllerTest,
       [&] { controller.SendCommand(scan_rsp_cmd.subspan()); },
       [&] { RunUntilIdle(); });
   EXPECT_EQ(scan_rsp_status, pwemb::StatusCode::INVALID_HCI_COMMAND_PARAMETERS);
+}
+
+TEST_F(FakeControllerTest, ResetClearsBrEdrStateAndCancelsPendingInquiry) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+
+  int params_cb_count = 0;
+  controller.set_controller_parameters_callback([&] { ++params_cb_count; });
+
+  auto write_name = hci::CommandPacket::New<pwemb::WriteLocalNameCommandWriter>(
+      hci_spec::kWriteLocalName);
+  const char kName[] = "SapphireDevice";
+  std::memcpy(write_name.view_t().local_name().BackingStorage().data(),
+              kName,
+              sizeof(kName));
+  SendCmd(controller, write_name.data());
+
+  auto write_cod =
+      hci::CommandPacket::New<pwemb::WriteClassOfDeviceCommandWriter>(
+          hci_spec::kWriteClassOfDevice);
+  write_cod.view_t().class_of_device().BackingStorage().WriteUInt(0x200404);
+  SendCmd(controller, write_cod.data());
+
+  SendCmd(controller, WriteScanEnable(0x03));
+  SendCmd(controller, WritePageScanActivityPacket(0x1000, 0x0040));
+  SendCmd(controller, WritePageScanTypePacket(0x01));
+
+  auto write_inq =
+      hci::CommandPacket::New<pwemb::WriteInquiryModeCommandWriter>(
+          hci_spec::kWriteInquiryMode);
+  write_inq.view_t().inquiry_mode().Write(pwemb::InquiryMode::RSSI);
+  SendCmd(controller, write_inq.data());
+  SendCmd(controller, InquiryCommandPacket(/*inquiry_length=*/8));
+  RunUntilIdle();
+
+  ASSERT_EQ(controller.local_name(), "SapphireDevice");
+  ASSERT_EQ(controller.device_class(), DeviceClass(0x200404));
+  ASSERT_EQ(params_cb_count, 2);
+
+  // Send HCI_Reset and advance past inquiry timeout; InquiryComplete must be
+  // cancelled and controller_parameters_cb_ must not fire spuriously.
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunFor(std::chrono::seconds(15));
+
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_FALSE(recorder.HasEventCode(hci_spec::kInquiryCompleteEventCode));
+  EXPECT_EQ(params_cb_count, 2);
+  EXPECT_TRUE(controller.local_name().empty());
+  EXPECT_EQ(controller.device_class(), DeviceClass());
+
+  // Verify BR/EDR parameters reverted to defaults via HCI Read commands.
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReadLocalName);
+  SendEmptyCmd(controller, hci_spec::kReadScanEnable);
+  SendEmptyCmd(controller, hci_spec::kReadPageScanActivity);
+  SendEmptyCmd(controller, hci_spec::kReadPageScanType);
+  SendEmptyCmd(controller, hci_spec::kReadInquiryMode);
+  RunUntilIdle();
+
+  auto name_view = recorder.LastCommandCompleteView<
+      pwemb::ReadLocalNameCommandCompleteEventView>(
+      pwemb::OpCode::READ_LOCAL_NAME);
+  ASSERT_TRUE(name_view.has_value());
+  EXPECT_EQ(name_view->local_name().BackingStorage().data()[0], '\0');
+
+  auto scan_view = recorder.LastCommandCompleteView<
+      pwemb::ReadScanEnableCommandCompleteEventView>(
+      pwemb::OpCode::READ_SCAN_ENABLE);
+  ASSERT_TRUE(scan_view.has_value());
+  EXPECT_EQ(scan_view->scan_enable().BackingStorage().ReadUInt(), 0x00u);
+
+  auto activity_view = recorder.LastCommandCompleteView<
+      pwemb::ReadPageScanActivityCommandCompleteEventView>(
+      pwemb::OpCode::READ_PAGE_SCAN_ACTIVITY);
+  ASSERT_TRUE(activity_view.has_value());
+  EXPECT_EQ(activity_view->page_scan_interval().Read(), 0x0800u);
+  EXPECT_EQ(activity_view->page_scan_window().Read(), 0x0012u);
+
+  auto type_view = recorder.LastCommandCompleteView<
+      pwemb::ReadPageScanTypeCommandCompleteEventView>(
+      pwemb::OpCode::READ_PAGE_SCAN_TYPE);
+  ASSERT_TRUE(type_view.has_value());
+  EXPECT_EQ(type_view->page_scan_type().Read(),
+            pwemb::PageScanType::STANDARD_SCAN);
+
+  auto inq_view = recorder.LastCommandCompleteView<
+      pwemb::ReadInquiryModeCommandCompleteEventView>(
+      pwemb::OpCode::READ_INQUIRY_MODE);
+  ASSERT_TRUE(inq_view.has_value());
+  EXPECT_EQ(inq_view->inquiry_mode().Read(), pwemb::InquiryMode::STANDARD);
+}
+
+TEST_F(FakeControllerTest,
+       ResetRevertsEventMasksAndHostFeaturesWhilePreservingSettingsAndHooks) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  // ApplyDualModeDefaults() sets kSecureSimplePairingHostSupport on
+  // lmp_features_page1; keep that non-zero baseline to verify reset restores
+  // pre-init settings while clearing runtime host feature writes.
+  settings.ApplyDualModeDefaults();
+  constexpr uint64_t kBaselinePage1 = static_cast<uint64_t>(
+      hci_spec::LMPFeature::kSecureSimplePairingHostSupport);
+  ASSERT_EQ(settings.lmp_features_page1, kBaselinePage1);
+  settings.le_features = static_cast<uint64_t>(
+      hci_spec::LESupportedFeature::kLEExtendedAdvertising);
+  settings.bd_addr = kBrEdrAddr1;
+  settings.acl_data_packet_length = 256;
+  settings.le_acl_data_packet_length = 128;
+  settings.SupportedCommandsView()
+      .le_read_maximum_advertising_data_length()
+      .Write(true);
+  controller.set_settings(settings);
+  controller.set_num_supported_advertising_sets(4);
+  controller.set_maximum_advertising_data_length(1000);
+
+  controller.SetDefaultResponseStatus(hci_spec::kWriteExtendedInquiryResponse,
+                                      pwemb::StatusCode::HARDWARE_FAILURE);
+  bool pause_hook_called = false;
+  controller.pause_responses_for_opcode(hci_spec::kReadLocalVersionInfo,
+                                        [&](fit::closure resume) {
+                                          pause_hook_called = true;
+                                          resume();
+                                        });
+
+  EventRecorder recorder(controller);
+
+  // Mutate event masks and host-controlled feature bits.
+  auto set_mask = hci::CommandPacket::New<pwemb::SetEventMaskCommandWriter>(
+      hci_spec::kSetEventMask);
+  set_mask.view_t().event_mask().Write(0x123456789ABCDEF0ull);
+  SendCmd(controller, set_mask.data());
+
+  auto set_le_mask =
+      hci::CommandPacket::New<pwemb::LESetEventMaskCommandWriter>(
+          hci_spec::kLESetEventMask);
+  constexpr uint64_t kTestLeEventMask =
+      static_cast<uint64_t>(hci_spec::LEEventMask::kLEConnectionComplete) |
+      static_cast<uint64_t>(hci_spec::LEEventMask::kLEAdvertisingReport);
+  set_le_mask.view_t().le_event_mask().BackingStorage().WriteUInt(
+      kTestLeEventMask);
+  SendCmd(controller, set_le_mask.data());
+
+  auto write_le_host =
+      hci::CommandPacket::New<pwemb::WriteLEHostSupportCommandWriter>(
+          hci_spec::kWriteLEHostSupport);
+  write_le_host.view_t().le_supported_host().Write(
+      pwemb::GenericEnableParam::ENABLE);
+  SendCmd(controller, write_le_host.data());
+
+  auto write_sc_host = hci::CommandPacket::New<
+      pwemb::WriteSecureConnectionsHostSupportCommandWriter>(
+      hci_spec::kWriteSecureConnectionsHostSupport);
+  write_sc_host.view_t().secure_connections_host_support().Write(
+      pwemb::GenericEnableParam::ENABLE);
+  SendCmd(controller, write_sc_host.data());
+
+  auto set_host_feat =
+      hci::CommandPacket::New<pwemb::LESetHostFeatureCommandWriter>(
+          hci_spec::kLESetHostFeature);
+  set_host_feat.view_t().bit_number().Write(
+      static_cast<uint8_t>(hci_spec::LESupportedFeatureBitPos::
+                               kConnectedIsochronousStreamHostSupport));
+  set_host_feat.view_t().bit_value().Write(pwemb::GenericEnableParam::ENABLE);
+  SendCmd(controller, set_host_feat.data());
+  RunUntilIdle();
+
+  ASSERT_EQ(controller.settings().event_mask, 0x123456789ABCDEF0ull);
+  ASSERT_EQ(controller.settings().le_event_mask, kTestLeEventMask);
+  ASSERT_EQ(controller.settings().lmp_features_page1,
+            kBaselinePage1 |
+                static_cast<uint64_t>(hci_spec::LMPFeature::kLESupportedHost) |
+                static_cast<uint64_t>(
+                    hci_spec::LMPFeature::kSecureConnectionsHostSupport));
+  ASSERT_NE(
+      controller.le_features() &
+          static_cast<uint64_t>(hci_spec::LESupportedFeature::
+                                    kConnectedIsochronousStreamHostSupport),
+      0u);
+
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+
+  // Event masks and runtime host-written features reverted; pre-init
+  // baseline features preserved.
+  EXPECT_EQ(controller.settings().event_mask, 0u);
+  EXPECT_EQ(controller.settings().le_event_mask, 0u);
+  EXPECT_EQ(controller.settings().lmp_features_page1, kBaselinePage1);
+  EXPECT_EQ(controller.le_features(),
+            static_cast<uint64_t>(
+                hci_spec::LESupportedFeature::kLEExtendedAdvertising));
+
+  // Verify hardware settings and test hooks survived reset.
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReadBDADDR);
+  SendEmptyCmd(controller, hci_spec::kReadBufferSize);
+  SendEmptyCmd(controller, hci_spec::kLEReadBufferSizeV1);
+  SendEmptyCmd(controller, hci_spec::kReadSimplePairingMode);
+  SendEmptyCmd(controller, hci_spec::kLEReadNumSupportedAdvertisingSets);
+  SendEmptyCmd(controller, hci_spec::kLEReadMaximumAdvertisingDataLength);
+  SendCmd(
+      controller,
+      hci::CommandPacket::New<pwemb::WriteExtendedInquiryResponseCommandWriter>(
+          hci_spec::kWriteExtendedInquiryResponse)
+          .data());
+  SendEmptyCmd(controller, hci_spec::kReadLocalVersionInfo);
+  RunUntilIdle();
+
+  auto bd_addr =
+      recorder
+          .LastCommandCompleteView<pwemb::ReadBdAddrCommandCompleteEventView>(
+              pwemb::OpCode::READ_BD_ADDR);
+  ASSERT_TRUE(bd_addr.has_value());
+  EXPECT_EQ(DeviceAddressBytes(bd_addr->bd_addr()), kBrEdrAddr1.value());
+
+  auto buf = recorder.LastCommandCompleteView<
+      pwemb::ReadBufferSizeCommandCompleteEventView>(
+      pwemb::OpCode::READ_BUFFER_SIZE);
+  ASSERT_TRUE(buf.has_value());
+  EXPECT_EQ(buf->acl_data_packet_length().Read(), 256u);
+
+  auto le_buf = recorder.LastCommandCompleteView<
+      pwemb::LEReadBufferSizeV1CommandCompleteEventView>(
+      pwemb::OpCode::LE_READ_BUFFER_SIZE_V1);
+  ASSERT_TRUE(le_buf.has_value());
+  EXPECT_EQ(le_buf->le_acl_data_packet_length().Read(), 128u);
+
+  auto ssp = recorder.LastCommandCompleteView<
+      pwemb::ReadSimplePairingModeCommandCompleteEventView>(
+      pwemb::OpCode::READ_SIMPLE_PAIRING_MODE);
+  ASSERT_TRUE(ssp.has_value());
+  EXPECT_EQ(ssp->simple_pairing_mode().Read(),
+            pwemb::GenericEnableParam::ENABLE);
+
+  auto num_sets = recorder.LastCommandCompleteView<
+      pwemb::LEReadNumberOfSupportedAdvertisingSetsCommandCompleteEventView>(
+      pwemb::OpCode::LE_READ_NUMBER_OF_SUPPORTED_ADVERTISING_SETS);
+  ASSERT_TRUE(num_sets.has_value());
+  EXPECT_EQ(num_sets->num_supported_advertising_sets().Read(), 4u);
+
+  auto max_len = recorder.LastCommandCompleteView<
+      pwemb::LEReadMaximumAdvertisingDataLengthCommandCompleteEventView>(
+      pwemb::OpCode::LE_READ_MAXIMUM_ADVERTISING_DATA_LENGTH);
+  ASSERT_TRUE(max_len.has_value());
+  EXPECT_EQ(max_len->max_advertising_data_length().Read(), 1000u);
+
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::WRITE_EXTENDED_INQUIRY_RESPONSE),
+            pwemb::StatusCode::HARDWARE_FAILURE);
+  EXPECT_TRUE(pause_hook_called);
 }
 
 }  // namespace bt::testing
