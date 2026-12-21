@@ -29,7 +29,7 @@ constexpr uint16_t kValidTimeout = 0x0040;
 
 // The "no specific value requested" value of the Peripheral Preferred
 // Connection Parameters characteristic (Core Spec v6.2, Vol 3, Part C,
-// Sec 12.3).
+// Section 12.3).
 constexpr uint16_t kNoPreference = 0xFFFF;
 
 constexpr LEPreferredConnectionParameters kValidParams(kValidMinInterval,

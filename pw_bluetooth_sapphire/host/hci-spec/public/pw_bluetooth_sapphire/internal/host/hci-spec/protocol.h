@@ -253,7 +253,7 @@ inline constexpr OpCode kEnhancedAcceptSynchronousConnectionRequest =
     LinkControlOpCode(0x003E);
 
 // ======= Link Policy Commands ======
-// Core Spec v6.0 Vol 4, Part E, Section 7.2
+// Core Spec v6.0, Vol 4, Part E, Section 7.2
 inline constexpr uint8_t kLinkPolicyOGF = 0x02;
 constexpr OpCode LinkPolicyOpCode(const uint16_t ocf) {
   return DefineOpCode(kLinkPolicyOGF, ocf);
@@ -273,7 +273,7 @@ inline constexpr OpCode kWriteDefaultLinkPolicySettings =
     LinkPolicyOpCode(0x000F);
 
 // ======= Controller & Baseband Commands =======
-// Core Spec v5.0 Vol 2, Part E, Section 7.3
+// Core Spec v5.0, Vol 2, Part E, Section 7.3
 inline constexpr uint8_t kControllerAndBasebandOGF = 0x03;
 constexpr OpCode ControllerAndBasebandOpCode(const uint16_t ocf) {
   return DefineOpCode(kControllerAndBasebandOGF, ocf);
@@ -447,7 +447,7 @@ inline constexpr OpCode kWriteAuthenticatedPayloadTimeout =
     ControllerAndBasebandOpCode(0x007C);
 
 // ======= Informational Parameters =======
-// Core Spec v5.0 Vol 2, Part E, Section 7.4
+// Core Spec v5.0, Vol 2, Part E, Section 7.4
 inline constexpr uint8_t kInformationalParamsOGF = 0x04;
 constexpr OpCode InformationalParamsOpCode(const uint16_t ocf) {
   return DefineOpCode(kInformationalParamsOGF, ocf);
@@ -491,7 +491,7 @@ inline constexpr OpCode kReadLocalSupportedControllerDelay =
     InformationalParamsOpCode(0x000F);
 
 // ======= Testing Commands =======
-// Core Spec v6.1 Vol 4, Part E, Section 7.6
+// Core Spec v6.1, Vol 4, Part E, Section 7.6
 inline constexpr uint8_t kTestingCommandsOGF = 0x06;
 constexpr OpCode TestingCommandsOpCode(const uint16_t ocf) {
   return DefineOpCode(kTestingCommandsOGF, ocf);
@@ -503,10 +503,10 @@ inline constexpr OpCode kWriteSimplePairingDebugMode =
     TestingCommandsOpCode(0x0004);
 
 // ======= Events =======
-// Core Spec v5.0 Vol 2, Part E, Section 7.7
+// Core Spec v5.0, Vol 2, Part E, Section 7.7
 
 // Reserved for vendor-specific debug events
-// (Vol 2, Part E, Section 5.4.4)
+// (Core Spec v7.0, Vol 4, Part E, Section 5.4.4)
 inline constexpr EventCode kVendorDebugEventCode = 0xFF;
 
 // ======================================
@@ -737,7 +737,7 @@ inline constexpr OpCode kReadRSSI = StatusParamsOpCode(0x0005);
 inline constexpr OpCode kReadEncryptionKeySize = StatusParamsOpCode(0x0008);
 
 // ======= LE Controller Commands =======
-// Core Spec v5.0 Vol 2, Part E, Section 7.8
+// Core Spec v5.0, Vol 2, Part E, Section 7.8
 inline constexpr uint8_t kLEControllerCommandsOGF = 0x08;
 constexpr OpCode LEControllerCommandOpCode(const uint16_t ocf) {
   return DefineOpCode(kLEControllerCommandsOGF, ocf);

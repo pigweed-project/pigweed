@@ -107,16 +107,17 @@ class LEPreferredConnectionParameters final {
 
   // Returns true if the parameters are within the ranges allowed for the
   // HCI_LE_Connection_Update command (Core Spec v6.2, Vol 4, Part E,
-  // Sec 7.8.18), the minimum interval is not larger than the maximum interval,
-  // and the supervision timeout satisfies
+  // Section 7.8.18), the minimum interval is not larger than the maximum
+  // interval, and the supervision timeout satisfies
   //
   //   Supervision_Timeout > (1 + Max_Latency) * Connection_Interval_Max * 2
   //
-  // (Core Spec v6.2, Vol 4, Part E, Sec 7.8.18 and Vol 6, Part B, Sec 4.5.2).
+  // (Core Spec v6.2, Vol 4, Part E, Section 7.8.18 and Core Spec v6.2, Vol 6,
+  // Part B, Section 4.5.2).
   //
   // NOTE: The Peripheral Preferred Connection Parameters characteristic allows
   // any field to be 0xFFFF to indicate "no specific value requested" (Core Spec
-  // v6.2, Vol 3, Part C, Sec 12.3). pw_bluetooth_sapphire does not support
+  // v6.2, Vol 3, Part C, Section 12.3). pw_bluetooth_sapphire does not support
   // "no preference" values, so parameters containing 0xFFFF are invalid.
   constexpr bool IsValid() const {
     return min_interval_ <= max_interval_ &&
@@ -132,11 +133,11 @@ class LEPreferredConnectionParameters final {
   bool operator==(const LEPreferredConnectionParameters& other) const;
 
  private:
-  // Returns true if the supervision timeout satisfies the requirement in the
-  // Core Spec v6.2, Vol 6, Part B, Sec 4.5.2. The subrate factor in that
+  // Returns true if the supervision timeout satisfies the requirement in
+  // Core Spec v6.2, Vol 6, Part B, Section 4.5.2. The subrate factor in that
   // formula is not considered because it is reset to 1 when the connection
-  // interval is changed with HCI_LE_Connection_Update (Vol 4, Part E,
-  // Sec 7.8.18).
+  // interval is changed with HCI_LE_Connection_Update (Core Spec v7.0, Vol 4,
+  // Part E, Section 7.8.18).
   constexpr bool SupervisionTimeoutIsValid() const {
     // With supervision_timeout_ in units of 10 ms and max_interval_ in units
     // of 1.25 ms, the requirement is:

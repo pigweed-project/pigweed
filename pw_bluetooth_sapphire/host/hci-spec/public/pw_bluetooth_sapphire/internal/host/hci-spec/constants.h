@@ -28,7 +28,7 @@
 namespace bt::hci_spec {
 
 // Bitmask values for the 8-octet Local Supported LMP Features bit-field. See
-// Core Specv5.0, Volume 2, Part C, Section 3.3 "Feature Mask Definition".
+// Core Spec v5.0, Vol 2, Part C, Section 3.3 "Feature Mask Definition".
 enum class LMPFeature : uint64_t {
   // Extended features (Page 0): Octet 0
   k3SlotPackets   = (1 << 0),
@@ -134,11 +134,11 @@ enum class LMPFeature : uint64_t {
 };
 
 // Bitmask of 8-octet LE supported features field. See Core Spec
-// v5.0, Volume 6, Part B, Section 4.6 "Feature Support".
+// v5.0, Vol 6, Part B, Section 4.6 "Feature Support".
 using LESupportedFeatures = uint64_t;
 
 // Bitmask values for the 8-octet LE Supported Features bit-field. See Core Spec
-// v5.0, Volume 6, Part B, Section 4.6 "Feature Support".
+// v5.0, Vol 6, Part B, Section 4.6 "Feature Support".
 enum class LESupportedFeature : uint64_t {
   kLEEncryption                         = (1 << 0),
   kConnectionParametersRequestProcedure = (1 << 1),
@@ -345,7 +345,7 @@ enum class ReadTransmitPowerType : uint8_t {
 };
 
 // Possible values for the Encryption_Enabled parameter in a HCI_Encryption_Change event
-// (see Vol 2, Part E, 7.7.8).
+// (see Core Spec v7.0, Vol 4, Part E, Section 7.7.8).
 enum class EncryptionStatus : uint8_t {
   // Link Level Encryption is OFF.
   kOff = 0x00,
@@ -444,21 +444,21 @@ inline constexpr uint16_t kLERPATimeoutDefault = 0x0384;  // 900 seconds or 15 m
 // information.
 inline constexpr size_t kMaxLEAdvertisingDataLength = 0x1F;  // (31)
 
-// Core Spec Version 5.4, Volume 6, Part B, Section 2.3.4.9: the total
+// Core Spec v5.4, Vol 6, Part B, Section 2.3.4.9: the total
 // amount of Host Advertising Data before fragmentation shall not exceed 1650
 // octets.
 inline constexpr size_t kMaxLEExtendedAdvertisingDataLength = 1650;
 
-// Tx Power values, See Core Spec v5.0 Vol 4, Part E, 7.8.6.
+// Tx Power values. See Core Spec v7.0, Vol 4, Part E, Section 7.8.6.
 inline constexpr int8_t kLEAdvertisingTxPowerMin = -127;
 inline constexpr int8_t kLEAdvertisingTxPowerMax = 20;
-inline constexpr int8_t kLEExtendedAdvertisingTxPowerNoPreference = 0x7F; // Vol 4, Part E, 7.8.53
+inline constexpr int8_t kLEExtendedAdvertisingTxPowerNoPreference = 0x7F; // Core Spec v7.0, Vol 4, Part E, Section 7.8.53
 
-// The valid range of RSSI values in event packets. Core Spec v6.0, Vol 4, Part E, 7.7.38.
+// The valid range of RSSI values in event packets. Core Spec v6.0, Vol 4, Part E, Section 7.7.38.
 inline constexpr int8_t kMinRssi = -127;
 inline constexpr int8_t kMaxRssi = 20;
 
-// Core Spec v5.0 Volume 4, Part E, Section 7.8.56: The range of valid
+// Core Spec v7.0, Vol 4, Part E, Section 7.8.56: The range of valid
 // advertising handles is 0x00 to 0xEF. However, some Controllers internally
 // reserve advertising handle 0x00 for legacy HCI LE command use. To avoid
 // issues with those Controllers, we avoid using 0x00 entirely. These values are
@@ -468,7 +468,7 @@ inline constexpr uint8_t kMaxAdvertisingHandle = 0xEF;
 inline constexpr uint8_t kNoMaxExtendedAdvertisingEvents = 0;
 inline constexpr uint8_t kNoAdvertisingDuration = 0;
 
-// Values used in enabling extended scanning. See Core Spec v5.4 Vol 4, Part E, 7.8.64.
+// Values used in enabling extended scanning. See Core Spec v5.4, Vol 4, Part E, Section 7.8.65.
 inline constexpr uint16_t kNoScanningDuration = 0;
 inline constexpr uint16_t kNoScanningPeriod = 0;
 
@@ -665,7 +665,7 @@ enum class LEAdvertisingDataStatus : uint16_t {
 inline constexpr uint16_t kLEPeriodicAdvPropBitIncludeTxPower = (1 << 6);
 
 // The maximum length of LE data packets when the LE Data Packet Length Extension
-// feature is supported. See v5.0, Vol 6, Part B, 4.5.10, Table 4.3.
+// feature is supported. See Core Spec v5.0, Vol 6, Part B, Section 4.5.10 (Table 4.3).
 inline constexpr size_t kMaxLEExtendedDataLength = 251;
 
 // Maximum value of the Advertising SID subfield in the ADI field of the PDU
@@ -685,7 +685,7 @@ inline constexpr uint16_t kPeriodicAdvertisingIntervalInvalid = 0x0000;
 inline constexpr size_t kMaxNameLength = bt::kMaxNameLength;
 
 // The maximum number of bytes in a HCI Command Packet payload, excluding the
-// header. See Core Spec v5.0 Vol 2, Part E, 5.4.1, paragraph 2.
+// header. See Core Spec v5.0, Vol 2, Part E, Section 5.4.1, paragraph 2.
 inline constexpr size_t kMaxCommandPacketPayloadSize = 255;
 
 // The maximum number of bytes in a HCI Command Packet, including the header.
@@ -693,7 +693,7 @@ inline constexpr size_t kMaxCommandPacketSize =
     pw::bluetooth::emboss::CommandHeader::max_command_packet_size();
 
 // The maximum number of bytes in a HCI event Packet payload, excluding the
-// header. See Core Spec v5.0 Vol 2, Part E, 5.4.4, paragraph 1.
+// header. See Core Spec v5.0, Vol 2, Part E, Section 5.4.4, paragraph 1.
 inline constexpr size_t kMaxEventPacketPayloadSize = 255;
 
 // The maximum number of bytes in a HCI ACL data packet payload supported by our
@@ -741,7 +741,7 @@ enum class ACLBroadcastFlag : uint8_t {
 };
 
 // The Packet Status Flag is contained in bits 4 to 5 of the second octet of
-// a HCI Synchronous Data packet (Core Spec v5.2, Vol 4, Part E, Sec 5.4.3).
+// a HCI Synchronous Data packet (Core Spec v5.2, Vol 4, Part E, Section 5.4.3).
 enum class SynchronousDataPacketStatusFlag : uint8_t {
   kCorrectlyReceived  = 0x00,
   kPossiblyInvalid  = 0x01,
@@ -757,7 +757,7 @@ enum class LEChannelSelectionAlgorithm : uint8_t {
 
 // "Hosts and Controllers shall be able to accept HCI ACL Data Packets with up
 // to 27 bytes of data excluding the HCI ACL Data Packet header on Connection
-// Handles associated with an LE-U logical link." (See Core Spec v5.0, Volume 2,
+// Handles associated with an LE-U logical link." (See Core Spec v5.0, Vol 2,
 // Part E, Section 5.4.2)
 inline constexpr size_t kMinLEACLDataBufferLength = 27;
 
@@ -776,7 +776,7 @@ inline constexpr uint8_t kInquiryLengthMax = 0x30;
 
 // Bit 15, or "Clock_Offset_Valid_Flag" of the 16-bit clock offset field.
 // Some HCI commands that require a clock offset expect this bit to be set (e.g.
-// see HCI_Remote_Name_Request command, Vol 2, Part E, 7.1.19).
+// see HCI_Remote_Name_Request command, Core Spec v7.0, Vol 4, Part E, Section 7.1.19).
 inline constexpr uint16_t kClockOffsetValidFlagBit = 0x8000;
 
 // Masks the lower 15 bits of a Clock_Offset, excluding the bit 15 - the reserved/validity bit.
@@ -792,7 +792,7 @@ enum class ScanEnableBit : uint8_t {
 using ScanEnableType = uint8_t;
 
 // Constant values for common scanning modes
-// See Spec 5.0, Vol 3, Part C, Section 4.2.2.1, Table 4.2
+// See Core Spec v5.0, Vol 3, Part C, Section 4.2.2.1 (Table 4.2)
 inline constexpr uint16_t kPageScanR0Interval = 0x0800; // 1.28s
 inline constexpr uint16_t kPageScanR0Window = 0x0800; // 1.28s
 inline constexpr uint16_t kPageScanR1Interval = 0x0800; // 1.28s
@@ -812,40 +812,40 @@ enum class LinkType : uint8_t {
   kExtendedSCO = 0x02, // eSCO
 };
 
-// Length of the Extended Inquiry Response data. (Vol 3, Part C, Section 8)
+// Length of the Extended Inquiry Response data. (Core Spec v7.0, Vol 3, Part C, Section 8)
 inline constexpr size_t kExtendedInquiryResponseBytes = 240;
 
 // Maximum length of a local name in the Extended Inquiry Response data.
 // Length: 1 byte, DataType: 1 byte, Remaining buffer: 238 bytes.
-// (Vol 3, Part C, Section 8)
+// (Core Spec v7.0, Vol 3, Part C, Section 8)
 inline constexpr size_t kExtendedInquiryResponseMaxNameBytes = kExtendedInquiryResponseBytes - 2;
 
 // Minimum supported encryption key size for ACL-U links, as queried by Read
 // Encryption Key Size. This isn't specified so the value is taken from the LE
-// limit for SM Long Term Keys (v5.0 Vol 3, Part H, 2.3.4). This limit applies
-// to the per-session encryption key, not the semi-permanent Link Key (v5.0
-// Vol 2, Part H, 1).
+// limit for SM Long Term Keys (Core Spec v5.0, Vol 3, Part H, Section 2.3.4). This limit applies
+// to the per-session encryption key, not the semi-permanent Link Key (Core Spec v5.0,
+// Vol 2, Part H, Section 1).
 inline constexpr uint8_t kMinEncryptionKeySize = 7;
 
 // inclusive-language: ignore
 // Ignore inclusive language check to match the language used in the spec
 //
 // Key types for BR/EDR link encryption as reported to the host using the Link
-// Key Notification event upon pairing or key changes (v5.0 Vol 2, Part E,
+// Key Notification event upon pairing or key changes (Core Spec v5.0, Vol 2, Part E,
 // Section 7.7.24).
 //
 // "Combination" refers to keys created from contributions of two devices
-// according to v5.0 Vol 2, Part H, Section 3.2.4 and as opposed to "unit" keys
+// according to Core Spec v5.0, Vol 2, Part H, Section 3.2.4 and as opposed to "unit" keys
 // that are generated on a single device but used by both parties (Section 3.2.3
 // and deprecated in Section 3.1).
 //
 // Authenticated keys were generated using a challenge-response scheme described
 // inclusive-language: ignore
-// in v5.0 Vol 2, Part H, Section 5 to protect against man-in-the-middle (MITM)
+// in Core Spec v5.0, Vol 2, Part H, Section 5 to protect against man-in-the-middle (MITM)
 // attacks.
 //
 // When Secure Connections is used, the key exchange uses keys generated from
-// points on a 256-bit elliptic curve (v5.0 Vol 2, Part H, Section 7.1) and
+// points on a 256-bit elliptic curve (Core Spec v5.0, Vol 2, Part H, Section 7.1) and
 // authentication uses Secure Authentication procedures described in Section 5.
 enum class LinkKeyType : uint8_t {
   // Legacy pairing (pre-v2.1) key types
@@ -905,15 +905,15 @@ enum class RoleSwitchBits : uint8_t {
   kAllowRoleSwitch = 0x1
 };
 
-// Flush Timeout = N * 0.625ms (Core Spec v5.2, Vol 4, Part E, Sec 7.3.30).
+// Flush Timeout = N * 0.625ms (Core Spec v5.2, Vol 4, Part E, Section 7.3.30).
 inline constexpr float kFlushTimeoutCommandParameterToMillisecondsConversionFactor = 0.625f;
 inline constexpr float kFlushTimeoutMsToCommandParameterConversionFactor = 1.0f / kFlushTimeoutCommandParameterToMillisecondsConversionFactor;
 
-// See Core Spec v5.2, Vol 4, Part E, Sec 7.3.30
+// See Core Spec v5.2, Vol 4, Part E, Section 7.3.30
 inline constexpr uint16_t kMaxAutomaticFlushTimeoutCommandParameterValue = 0x07FF;
 inline constexpr pw::chrono::SystemClock::duration kMaxAutomaticFlushTimeoutDuration = std::chrono::milliseconds(static_cast<int64_t>(kMaxAutomaticFlushTimeoutCommandParameterValue * kFlushTimeoutCommandParameterToMillisecondsConversionFactor));
 
-// Page Timeout = N * 0.625 ms (Core Spec v5.2, Vol 4, Part E, Sec 7.3.16).
+// Page Timeout = N * 0.625 ms (Core Spec v5.2, Vol 4, Part E, Section 7.3.16).
 // The default is 5.12 sec.
 inline constexpr pw::chrono::SystemClock::duration kDurationPerPageTimeoutUnit = std::chrono::duration_cast<pw::chrono::SystemClock::duration>(std::chrono::microseconds(625));
 inline constexpr pw::chrono::SystemClock::duration kMinPageTimeoutDuration = kDurationPerPageTimeoutUnit * static_cast<uint16_t>(pw::bluetooth::emboss::PageTimeout::MIN);
