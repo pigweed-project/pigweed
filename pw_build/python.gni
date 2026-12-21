@@ -280,6 +280,15 @@ template("_pw_python_static_analysis_pyrefly") {
       args += [ "--preset=legacy" ]
     }
 
+    if (defined(invoker.search_paths)) {
+      foreach(_search_path, invoker.search_paths) {
+        args += [
+          "--search-path",
+          rebase_path(_search_path, root_build_dir),
+        ]
+      }
+    }
+
     args += rebase_path(invoker.sources, root_build_dir)
 
     stamp = true
@@ -772,6 +781,16 @@ template("pw_python_package") {
 
         if (_is_package) {
           python_metadata_deps = [ _pydeplabel ]
+        } else if (_tool == "pyrefly") {
+          # Standalone scripts are not installed in the venv, so pass their
+          # source directories to pyrefly for sibling module imports.
+          search_paths = []
+          foreach(_src, _all_py_files) {
+            _dir = get_path_info(get_path_info(_src, "dir"), "abspath")
+            if (search_paths + [ _dir ] - [ _dir ] == search_paths) {
+              search_paths += [ _dir ]
+            }
+          }
         }
 
         _optional_variables = [

@@ -80,13 +80,6 @@ if (dir_pw_third_party_emboss != "") {
 pw_python_script("embossc_runner") {
   sources = [ "embossc_runner.py" ]
   tests = [ "embossc_runner_test.py" ]
-
-  # GN pw_python_script does not yet pass --search-path to pyrefly for sibling
-  # imports in standalone scripts; Bazel --config=pyrefly still checks it.
-  static_analysis = [
-    "mypy",
-    "pylint",
-  ]
   pylintrc = "$dir_pigweed/.pylintrc"
   mypy_ini = "$dir_pigweed/.mypy.ini"
   pyrefly_toml = "$dir_pigweed/.pyrefly.toml"
