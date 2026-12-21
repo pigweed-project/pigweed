@@ -91,7 +91,7 @@ class Database final : public WeakSelf<Database> {
   //
   // Note: This is to make it easy for the GATT layer to group service
   // declarations with 16-bit UUIDs and 128-bit UUIDs separately as recommended
-  // by the GATT specification (see Vol 3, Part G, 3.1).
+  // by the GATT specification (see Core Spec v7.0, Vol 3, Part G, Section 3.1).
   explicit Database(Handle range_start = kHandleMin,
                     Handle range_end = kHandleMax);
   ~Database() = default;

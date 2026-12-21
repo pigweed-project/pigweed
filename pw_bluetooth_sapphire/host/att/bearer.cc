@@ -35,7 +35,8 @@ namespace {
 
 // Returns the security level that is required to resolve the given ATT error
 // code and the current security properties of the link, according to the table
-// in the Core Spec v5.0, Vol 3, Part C, 10.3.2 (table 10.2). A security upgrade
+// in Core Spec v5.0, Vol 3, Part C, Section 10.3.2 (Table 10.2). A security
+// upgrade
 // is not required if the returned value equals sm::SecurityLevel::kNoSecurity.
 // TODO(armansito): Supporting requesting Secure Connections in addition to the
 // inclusive-language: ignore
@@ -746,11 +747,11 @@ void Bearer::HandleEndTransaction(bool is_request, const PacketReader& packet) {
         }
 
         // TODO(armansito): Notify the upper layer to re-initiate service
-        // discovery and other necessary procedures (see the Core Spec v5.0, Vol
-        // 3, Part C, 10.3.2).
+        // discovery and other necessary procedures (see Core Spec v5.0, Vol 3,
+        // Part C, Section 10.3.2).
 
-        // Re-send the request as described in the Core Spec v5.0, Vol 3, Part
-        // G, 8.1. Since |pending| was originally resolved with an Error
+        // Re-send the request as described in Core Spec v5.0, Vol 3, Part G,
+        // Section 8.1. Since |pending| was originally resolved with an Error
         // Response, it must have come out of |request_queue_|.
         PW_DCHECK(GetMethodType(pending->transaction->opcode) ==
                   MethodType::kRequest);

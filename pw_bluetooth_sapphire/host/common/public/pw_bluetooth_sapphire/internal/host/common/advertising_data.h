@@ -81,8 +81,8 @@ inline constexpr size_t kFlagsSizeMin = 1;
 inline constexpr size_t kManufacturerSpecificDataSizeMin = kManufacturerIdSize;
 
 inline constexpr uint8_t kMaxUint8 = std::numeric_limits<uint8_t>::max();
-// The maximum length of a friendly name, derived from v5.2, Vol 4, Part
-// E, 7.3.11 and Vol 3, Part C, 12.1
+// The maximum length of a friendly name, derived from Core Spec v5.2, Vol 4,
+// Part E, Section 7.3.11 and Core Spec v5.2, Vol 3, Part C, Section 12.1.
 inline constexpr uint8_t kMaxNameLength = 248;
 
 // The minimum length of a Broadcast Name, as defined by Public Broadcast
@@ -129,9 +129,10 @@ inline constexpr uint8_t kMax128BitUuids =
 //
 // This can be viewed as a complex container type which has a specified byte
 // view that is valid for:
-//  - Core Spec v5.0 Vol 3, Part C, Section 11 in the case of Advertising or
+//  - Core Spec v5.0, Vol 3, Part C, Section 11 in the case of Advertising or
 //    Scan Response Data
-//  - Core Spec v5.0 Vol 3, Part C, Section 8 for Extended Inquiry Response data
+//  - Core Spec v5.0, Vol 3, Part C, Section 8 for Extended Inquiry Response
+//  data
 //
 // See those sections, and the Core Specification Supplement v7 for more
 // information.

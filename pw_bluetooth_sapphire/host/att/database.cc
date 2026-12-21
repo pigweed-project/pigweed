@@ -258,7 +258,7 @@ void Database::ExecuteWriteQueue(PeerId peer_id,
   });
 
   // Signal success without writing to any attributes if the queue is empty (see
-  // Core Spec v5.3, Vol 3, Part F, 3.4.6.3).
+  // Core Spec v5.3, Vol 3, Part F, Section 3.4.6.3).
   if (write_queue.empty()) {
     return;
   }

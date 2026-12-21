@@ -1958,7 +1958,8 @@ TEST_F(BearerTestSecurity, SubsequentRequestsHeldWhileSecurityUpgradeInFlight) {
   RunUntilIdle();
 
   // The second request must not be sent ahead of the pending security-upgrade
-  // retry (Core Spec Vol 3, Part F, Section 3.3.2; Part G, Section 8.1).
+  // retry (Core Spec v7.0, Vol 3, Part F, Section 3.3.2 and Core Spec v7.0,
+  // Vol 3, Part G, Section 8.1).
   EXPECT_EQ(1u, att_request_count());
   EXPECT_EQ(1u, security_request_count());
   EXPECT_FALSE(second_cb_called);

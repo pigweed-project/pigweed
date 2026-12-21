@@ -24,20 +24,21 @@
 
 namespace bt::att {
 
-// v5.0, Vol 3, Part G, 5.1.2
+// Core Spec v5.0, Vol 3, Part G, Section 5.1.2
 inline constexpr uint16_t kLEMinMTU = 23;
 
-// v5.0, Vol 3, Part G, 5.1.1
+// Core Spec v5.0, Vol 3, Part G, Section 5.1.1
 inline constexpr uint16_t kBREDRMinMTU = 48;
 
 inline constexpr uint16_t kLEMaxMTU =
     hci_spec::kMaxLEExtendedDataLength - sizeof(l2cap::BasicHeader);
 
-// The maximum length of an attribute value (v5.0, Vol 3, Part F, 3.2.9).
+// The maximum length of an attribute value (Core Spec v5.0, Vol 3, Part F,
+// Section 3.2.9).
 inline constexpr size_t kMaxAttributeValueLength = 512;
 
 // The ATT protocol transaction timeout.
-// (see v5.0, Vol 3, Part F, Section 3.3.3).
+// (see Core Spec v5.0, Vol 3, Part F, Section 3.3.3).
 inline constexpr pw::chrono::SystemClock::duration kTransactionTimeout =
     std::chrono::seconds(30);
 
@@ -226,7 +227,7 @@ struct FindByTypeValueResponseParams {
 inline constexpr OpCode kReadByTypeRequest = 0x08;
 inline constexpr OpCode kReadByTypeResponse = 0x09;
 
-// (see Vol 3, Part F, 3.4.4.2)
+// (see Core Spec v7.0, Vol 3, Part F, Section 3.4.4.2)
 inline constexpr uint8_t kMaxReadByTypeValueLength = 253;
 
 template <UUIDType Format>
@@ -288,7 +289,7 @@ inline constexpr OpCode kReadMultipleResponse = 0x0F;
 inline constexpr OpCode kReadByGroupTypeRequest = 0x10;
 inline constexpr OpCode kReadByGroupTypeResponse = 0x11;
 
-// (see Vol 3, Part F, 3.4.4.10)
+// (see Core Spec v7.0, Vol 3, Part F, Section 3.4.4.10)
 inline constexpr uint8_t kMaxReadByGroupTypeValueLength = 251;
 
 // The Read By Group Type and Read By Type requests use identical payloads.

@@ -201,7 +201,8 @@ class Attribute final {
   BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(Attribute);
 };
 
-// Represents a grouping of attributes (see Vol 3, Part F, 3.2.3). Each grouping
+// Represents a grouping of attributes (see Core Spec v7.0, Vol 3, Part F,
+// Section 3.2.3). Each grouping
 // contains at least one leading attribute that contains the group declaration.
 // The type of this attribute dictates the type of the grouping.
 //
