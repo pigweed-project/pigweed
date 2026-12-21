@@ -31,10 +31,11 @@ namespace bt::l2cap::internal {
 // any validation. When used to format outbound data, the structs initialize
 // bits to 0, or (if appropriate) a value appropriate for that struct.
 
-// For Retransmission and Flow Control Modes. (Vol 3, Part A, Sec 3.3.2)
+// For Retransmission and Flow Control Modes (Core Spec v7.0, Vol 3, Part A,
+// Section 3.3.2).
 using StandardControlField = uint16_t;
 
-// See Vol 3, Part A, Sec 3.3.2, Table 3.4.
+// See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Table 3.1).
 enum class SegmentationStatus {
   Unsegmented = 0b00,
   FirstSegment = 0b01,  // AKA "Start of L2CAP SDU"
@@ -43,9 +44,9 @@ enum class SegmentationStatus {
 };
 
 // For Enhanced Retransmission and Streaming Modes _without_ Extended Window
-// Size. (Vol 3, Part A, Sec 3.3.2)
+// Size (Core Spec v7.0, Vol 3, Part A, Section 3.3.2).
 struct EnhancedControlField {
-  // See Core Spec v5, Vol 3, Part A, Sec 8.3.
+  // See Core Spec v7.0, Vol 3, Part A, Section 8.3.
   static constexpr auto kMaxSeqNum{63};
 
   EnhancedControlField() : raw_value(0) {}
@@ -71,7 +72,7 @@ struct EnhancedControlField {
   }
 
   void set_supervisory_frame() {
-    // See Vol 3, Part A, Section 3.3.2, Table 3.2.
+    // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8).
     uint16_t host_val =
         pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value);
     host_val |= 0x1;
@@ -79,24 +80,25 @@ struct EnhancedControlField {
   }
 
   uint8_t receive_seq_num() const {
-    // "Receive Sequence Number - ReqSeq" Vol 3, Part A, Section 3.3.2,
-    // Table 3.2.
+    // "Receive Sequence Number - ReqSeq" (Core Spec v7.0, Vol 3, Part A,
+    // Section 3.3.2, Figures 3.5 and 3.8).
     return (pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value) >>
             8) &
            0b11'1111;
   }
 
   bool is_poll_response() const {
-    // See Vol 3, Part A, Sec 3.3.2, Table 3.2. The spec calls this the 'final'
-    // bit. But poll response seems more intuitive.
+    // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
+    // The spec calls this the 'final' bit. But poll response seems more
+    // intuitive.
     return pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value) &
            0b1000'0000;
   }
 
   void set_receive_seq_num(uint8_t seq_num) {
     PW_DCHECK(seq_num <= kMaxSeqNum);
-    // "Receive Sequence Number - ReqSeq" Vol 3, Part A, Section 3.3.2,
-    // Table 3.2.
+    // "Receive Sequence Number - ReqSeq" (Core Spec v7.0, Vol 3, Part A,
+    // Section 3.3.2, Figures 3.5 and 3.8).
     uint16_t host_val =
         pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value);
     host_val |= seq_num << 8;
@@ -104,8 +106,9 @@ struct EnhancedControlField {
   }
 
   void set_is_poll_response() {
-    // See Vol 3, Part A, Sec 3.3.2, Table 3.2. The spec calls this the 'final'
-    // bit. But poll response seems more intuitive.
+    // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
+    // The spec calls this the 'final' bit. But poll response seems more
+    // intuitive.
     uint16_t host_val =
         pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value);
     host_val |= 0b1000'0000;
@@ -113,8 +116,8 @@ struct EnhancedControlField {
   }
 
   void set_segmentation_status(SegmentationStatus status) {
-    // "Segmentation and Reassembly - SAR" Vol 3, Part A, Section 3.3.2,
-    // Table 3.4.
+    // "Segmentation and Reassembly - SAR" (Core Spec v7.0, Vol 3, Part A,
+    // Section 3.3.2, Table 3.1).
     uint16_t host_val =
         pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value);
     host_val &= 0b0011'1111'1111'1111;
@@ -127,7 +130,7 @@ struct EnhancedControlField {
 } __attribute__((packed));
 
 // For Enhanced Retransmission and Streaming Modes _with_ Extended Window
-// Size. (Vol 3, Part A, Secs 3.3.2 and 5.7. Feature 2/39.)
+// Size (Core Spec v7.0, Vol 3, Part A, Sections 3.3.2 and 5.7, Feature 2/39).
 using ExtendedControlField = uint32_t;
 
 // Represents an I-frame header for:
@@ -136,7 +139,7 @@ using ExtendedControlField = uint32_t;
 // * the Extended Window Size and Frame Checksum options are
 //   disabled, and
 // * the frame is _not_ a "Start of L2CAP SDU" frame.
-// Omits the Basic L2CAP header. See Vol 3, Part A, Sec 3.3.
+// Omits the Basic L2CAP header. See Core Spec v7.0, Vol 3, Part A, Section 3.3.
 struct SimpleInformationFrameHeader : public EnhancedControlField {
   SimpleInformationFrameHeader() = default;
 
@@ -162,7 +165,7 @@ struct SimpleInformationFrameHeader : public EnhancedControlField {
 // * the Extended Window Size and Frame Checksum options are
 //   disabled, and
 // * the frame _is_ a "Start of L2CAP SDU" frame.
-// Omits the Basic L2CAP header. See Vol 3, Part A, Sec 3.3.
+// Omits the Basic L2CAP header. See Core Spec v7.0, Vol 3, Part A, Section 3.3.
 struct SimpleStartOfSduFrameHeader : public SimpleInformationFrameHeader {
   SimpleStartOfSduFrameHeader() = default;
 
@@ -173,7 +176,7 @@ struct SimpleStartOfSduFrameHeader : public SimpleInformationFrameHeader {
   uint16_t sdu_len;
 } __attribute__((packed));
 
-// See Vol 3, Part A, Sec 3.3.2, Table 3.5.
+// See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Table 3.2).
 enum class SupervisoryFunction {
   ReceiverReady = 0,
   Reject = 1,
@@ -186,14 +189,14 @@ enum class SupervisoryFunction {
 //   Streaming Mode, where
 // * the Extended Window Size and Frame Checksum options are
 //   disabled
-// Omits the Basic L2CAP header. See Vol 3, Part A, Sec 3.3.
+// Omits the Basic L2CAP header. See Core Spec v7.0, Vol 3, Part A, Section 3.3.
 struct SimpleSupervisoryFrame : public EnhancedControlField {
   SimpleSupervisoryFrame() = default;
 
   explicit SimpleSupervisoryFrame(SupervisoryFunction sfunc) {
     PW_DCHECK(sfunc <= SupervisoryFunction::SelectiveReject);
     set_supervisory_frame();
-    // See Vol 3, Part A, Sec 3.3.2, Table 3.2.
+    // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8).
     uint16_t host_val =
         pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value);
     host_val |= static_cast<uint8_t>(sfunc) << 2;
@@ -202,18 +205,19 @@ struct SimpleSupervisoryFrame : public EnhancedControlField {
 
   bool is_poll_request() const {
     return pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value) &
-           0b1'0000;  // See Vol 3, Part A, Sec 3.3.2, Table 3.2.
+           0b1'0000;  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2
+                      // (Figure 3.8).
   }
 
   SupervisoryFunction function() const {
-    // See Vol 3, Part A, Sec 3.3.2, Table 3.2.
+    // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8).
     return static_cast<SupervisoryFunction>(
         (pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value) >> 2) &
         0b11);
   }
 
   void set_is_poll_request() {
-    // See Vol 3, Part A, Sec 3.3.2, Table 3.2.
+    // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8).
     uint16_t host_val =
         pw::bytes::ConvertOrderFrom(cpp20::endian::little, raw_value);
     host_val |= 0b1'0000;

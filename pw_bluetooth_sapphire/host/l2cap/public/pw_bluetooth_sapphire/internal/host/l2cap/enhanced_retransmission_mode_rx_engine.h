@@ -77,7 +77,7 @@ class EnhancedRetransmissionModeRxEngine final : public RxEngine {
   }
 
   // Set a callback to be invoked when a Reject function (Core Spec v5.0, Vol 3,
-  // Part A, Sec 8.6.1.2) is received. This invocation precedes the
+  // Part A, Section 8.6.1.2) is received. This invocation precedes the
   // ReceiveSeqNumCallback invocation, which delivers the SeqNum that the
   // TxEngine is expected to retransmit first.
   //
@@ -89,9 +89,9 @@ class EnhancedRetransmissionModeRxEngine final : public RxEngine {
   }
 
   // Set a callback to be invoked when a Selective Reject function (Core Spec
-  // v5.0, Vol 3, Part A, Sec 8.6.1.4) is received. This invocation precedes the
-  // ReceiveSeqNumCallback invocation, which delivers the SeqNum of the I-Frame
-  // that the TxEngine is expected to retransmit.
+  // v5.0, Vol 3, Part A, Section 8.6.1.4) is received. This invocation precedes
+  // the ReceiveSeqNumCallback invocation, which delivers the SeqNum of the
+  // I-Frame that the TxEngine is expected to retransmit.
   //
   // |is_poll_request| reflects the 'P' bit in the header of the received frame.
   using SingleRetransmitSetCallback = fit::function<void(bool is_poll_request)>;
@@ -115,7 +115,7 @@ class EnhancedRetransmissionModeRxEngine final : public RxEngine {
 
   // We assume that the Extended Window Size option is _not_ enabled. In such
   // cases, the sequence number is a 6-bit counter that wraps on overflow. See
-  // Core Spec Ver 5, Vol 3, Part A, Secs 5.7 and 8.3.
+  // Core Spec v7.0, Vol 3, Part A, Sections 5.7 and 8.3.
   uint8_t next_seqnum_;  // (AKA Expected-TxSeq)
 
   // Represents the RemoteBusy state variable (Core Spec v5.0, Vol 3, Part A,

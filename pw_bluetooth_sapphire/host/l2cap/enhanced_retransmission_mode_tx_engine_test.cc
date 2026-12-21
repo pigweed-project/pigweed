@@ -92,7 +92,7 @@ TEST_F(EnhancedRetransmissionModeTxEngineTest,
   EXPECT_EQ(1u, n_pdus);
   ASSERT_TRUE(last_pdu);
 
-  // See Core Spec v5.0, Volume 3, Part A, Table 3.2.
+  // See Core Spec v5.0, Vol 3, Part A, Section 3.3.2 (Table 3.2).
   const StaticByteBuffer expected_pdu(0,   // Final Bit, TxSeq, MustBeZeroBit
                                       0,   // SAR bits, ReqSeq
                                       1);  // Payload
@@ -121,7 +121,7 @@ TEST_F(EnhancedRetransmissionModeTxEngineTest,
   EXPECT_EQ(1u, n_pdus);
   ASSERT_TRUE(last_pdu);
 
-  // See Core Spec v5.0, Volume 3, Part A, Table 3.2.
+  // See Core Spec v5.0, Vol 3, Part A, Section 3.3.2 (Table 3.2).
   const StaticByteBuffer expected_pdu(0,   // Final Bit, TxSeq, MustBeZeroBit
                                       0,   // SAR bits, ReqSeq
                                       1);  // Payload
@@ -167,7 +167,7 @@ TEST_F(EnhancedRetransmissionModeTxEngineTest, QueueSduAdvancesSequenceNumber) {
                      dispatcher());
 
   {
-    // See Core Spec v5.0, Volume 3, Part A, Table 3.2.
+    // See Core Spec v5.0, Vol 3, Part A, Section 3.3.2 (Table 3.2).
     const StaticByteBuffer expected_pdu(0,   // Final Bit, TxSeq, MustBeZeroBit
                                         0,   // SAR bits, ReqSeq
                                         1);  // Payload
@@ -178,7 +178,7 @@ TEST_F(EnhancedRetransmissionModeTxEngineTest, QueueSduAdvancesSequenceNumber) {
   }
 
   {
-    // See Core Spec v5.0, Volume 3, Part A, Table 3.2.
+    // See Core Spec v5.0, Vol 3, Part A, Section 3.3.2 (Table 3.2).
     const StaticByteBuffer expected_pdu(
         1 << 1,  // Final Bit, TxSeq=1, MustBeZeroBit
         0,       // SAR bits, ReqSeq
@@ -189,7 +189,7 @@ TEST_F(EnhancedRetransmissionModeTxEngineTest, QueueSduAdvancesSequenceNumber) {
   }
 
   {
-    // See Core Spec v5.0, Volume 3, Part A, Table 3.2.
+    // See Core Spec v5.0, Vol 3, Part A, Section 3.3.2 (Table 3.2).
     const StaticByteBuffer expected_pdu(
         2 << 1,  // Final Bit, TxSeq=2, MustBeZeroBit
         0,       // SAR bits, ReqSeq
@@ -220,7 +220,7 @@ TEST_F(EnhancedRetransmissionModeTxEngineTest,
     tx_engine.UpdateAckSeq((i + 1) % kMaxSeq, /*is_poll_response=*/false);
   }
 
-  // See Core Spec v5.0, Volume 3, Part A, Table 3.2.
+  // See Core Spec v5.0, Vol 3, Part A, Section 3.3.2 (Table 3.2).
   const StaticByteBuffer expected_pdu(
       0,   // Final Bit, TxSeq (rolls over from 63 to 0), MustBeZeroBit
       0,   // SAR bits, ReqSeq
@@ -456,7 +456,7 @@ TEST_F(EnhancedRetransmissionModeTxEngineTest,
   tx_engine.UpdateAckSeq(1, /*is_poll_response=*/false);
   RunUntilIdle();
 
-  // See Core Spec v5.0, Volume 3, Part A, Sec 8.6.5.6, under heading
+  // See Core Spec v5.0, Vol 3, Part A, Section 8.6.5.6, under heading
   // Process-ReqSeq. We should only Stop-RetransTimer if UnackedFrames is 0.
   SCOPED_TRACE("");
   EXPECT_TRUE(RunFor(std::chrono::seconds(2)));
@@ -547,7 +547,7 @@ TEST_F(
   EXPECT_FALSE(last_pdu);
 }
 
-// See Core Spec v5.0, Volume 3, Part A, Sec 5.4, Table 8.6.5.8, for the row
+// See Core Spec v7.0, Vol 3, Part A, Section 8.6.5.8 (Table 8.4), for the row
 // with "Recv ReqSeqAndFbit" and "F = 1".
 TEST_F(
     EnhancedRetransmissionModeTxEngineTest,
@@ -571,7 +571,7 @@ TEST_F(
   EXPECT_FALSE(RunFor(std::chrono::seconds(13)));  // No other tasks.
 }
 
-// See Core Spec v5.0, Volume 3, Part A, Sec 5.4, Table 8.6.5.8, for the row
+// See Core Spec v7.0, Vol 3, Part A, Section 8.6.5.8 (Table 8.4), for the row
 // with "Recv ReqSeqAndFbit" and "F = 0".
 TEST_F(
     EnhancedRetransmissionModeTxEngineTest,
@@ -1554,8 +1554,9 @@ TEST_F(EnhancedRetransmissionModeTxEngineTest,
 
   // This requirement isn't in the specification directly. But it seems
   // necessary given that we can sometimes exit the remote-busy condition
-  // without transmitting the queued data. See Core Spec v5.0, Volume 3, Part A,
-  // Table 8.7, row for "Recv RR (P=1)" for an example of such an operation.
+  // without transmitting the queued data. See Core Spec v5.0, Vol 3, Part A,
+  // Section 8.6.5.10 (Table 8.7), row for "Recv RR (P=1)" for an example of
+  // such an operation.
   EXPECT_EQ((std::vector<uint8_t>{0, 1}), pdu_seq_numbers);
 }
 
@@ -2431,7 +2432,7 @@ TEST_F(
 }
 
 // This is a possible bug introduced by implementing SrejActioned to the letter
-// per Core Spec v5.{0–2} Vol 3, Part A, Sec 8.6.5.9–11.
+// per Core Spec v5.2, Vol 3, Part A, Sections 8.6.5.9–8.6.5.11.
 TEST_F(
     EnhancedRetransmissionModeTxEngineTest,
     SetSingleRetransmitDuringPollRequestSuppressesRetransmissionErroneously) {

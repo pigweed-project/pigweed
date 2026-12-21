@@ -100,7 +100,8 @@ DynamicByteBuffer MakeStartOfSduIFrame(uint16_t sdu_len,
 
 TEST(EnhancedRetransmissionModeRxEngineTest,
      ProcessPduImmediatelyReturnsDataForUnsegmentedSdu) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 for the first two bytes.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) for the first
+  // two bytes.
   const StaticByteBuffer payload(0, 0, 'h', 'e', 'l', 'l', 'o');
   const ByteBufferPtr sdu =
       Engine(kDefaultMTU,
@@ -117,7 +118,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
 
 TEST(EnhancedRetransmissionModeRxEngineTest,
      ProcessPduCanHandleZeroBytePayload) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 for the first two bytes.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) for the first
+  // two bytes.
   const StaticByteBuffer payload(0, 0);
   const ByteBufferPtr sdu =
       Engine(kDefaultMTU,
@@ -133,7 +135,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
 }
 
 TEST(EnhancedRetransmissionModeRxEngineTest, ProcessPduCanHandleZeroBytePdu) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 for the first two bytes.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) for the first
+  // two bytes.
   const StaticByteBuffer payload{0, 0};
 
   RxEngineTestFixture fixture;
@@ -148,7 +151,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest, ProcessPduCanHandleZeroBytePdu) {
 
 TEST(EnhancedRetransmissionModeRxEngineTest,
      ProcessPduCanHandleIncompleteFcsFooter) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 for the first two bytes.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) for the first
+  // two bytes.
   // No payload is present and only one byte of the FCS footer is present.
   const StaticByteBuffer payload{0, 0, 0};
 
@@ -163,7 +167,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
 
 TEST(EnhancedRetransmissionModeRxEngineTest,
      ProcessPduDoesNotGenerateSduForOutOfSequencePdu) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 for the first two bytes.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) for the first
+  // two bytes.
   const StaticByteBuffer payload(  //
       1 << 1,                      // TxSeq = 1, R=0
       0,                           // SAR and ReqSeq
@@ -266,8 +271,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
         << " (i=" << i << ")";
   }
 
-  // Per Core Spec v5, Vol 3, Part A, Sec 8.3, the sequence number should now
-  // roll over to 0.
+  // Per Core Spec v7.0, Vol 3, Part A, Section 8.3, the sequence number should
+  // now roll over to 0.
   payload[0] = 0 << 1;
   EXPECT_TRUE(rx_engine.ProcessPdu(
       Fragmenter(kTestHandle)
@@ -318,7 +323,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
     ++n_acks;
   };
 
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 for the first two bytes.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) for the first
+  // two bytes.
   const StaticByteBuffer payload(0, 0, 'h', 'e', 'l', 'l', 'o');
   ASSERT_TRUE(
       Engine(kDefaultMTU,
@@ -350,7 +356,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
 
   Engine rx_engine(
       kDefaultMTU, kMaxInboundPduPayloadSize, tx_callback, NoOpFailureCallback);
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 for the first two bytes.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) for the first
+  // two bytes.
   for (size_t i = 0; i < 64; ++i) {
     const StaticByteBuffer payload(i << 1, 0, 'h', 'e', 'l', 'l', 'o');
     ASSERT_TRUE(rx_engine.ProcessPdu(
@@ -379,12 +386,13 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
     ++n_acks;
   };
 
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 for the first two bytes.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) for the first
+  // two bytes.
   const StaticByteBuffer payload(1, 0, 'h', 'e', 'l', 'l', 'o');
 
-  // Per Core Spec, v5, Vol 3, Part A, Sec 8.4.7.1, receipt of an
-  // out-of-sequence frame should cause us to transmit a Reject frame. We assume
-  // that we should _not_ also transmit a ReceiverReady frame.
+  // Per Core Spec v7.0, Vol 3, Part A, Section 8.6.5.9 (Table 8.5), receipt of
+  // an out-of-sequence frame should cause us to transmit a Reject frame. We
+  // assume that we should _not_ also transmit a ReceiverReady frame.
   //
   // TODO(fxbug.dev/42055218): Revise this test when we start sending Reject
   // frames.
@@ -412,7 +420,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
   Engine rx_engine(
       kDefaultMTU, kMaxInboundPduPayloadSize, tx_callback, NoOpFailureCallback);
   // Send an I-frame to advance the receiver's sequence number.
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 for the first two bytes.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) for the first
+  // two bytes.
   const StaticByteBuffer info_frame(0, 0, 'h', 'e', 'l', 'l', 'o');
   rx_engine.ProcessPdu(Fragmenter(kTestHandle)
                            .BuildFrame(kTestChannelId,
@@ -420,8 +429,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
                                        FrameCheckSequenceOption::kIncludeFcs));
   ASSERT_EQ(1u, n_outbound_frames);
 
-  // Now send a ReceiverReady poll request. See Core Spec, v5, Vol 3, Part A,
-  // Table 3.2 and Table 3.5 for frame format.
+  // Now send a ReceiverReady poll request. See Core Spec v7.0, Vol 3, Part A,
+  // Section 3.3.2 (Figure 3.8 and Table 3.2) for frame format.
   const StaticByteBuffer receiver_ready_poll_request(
       0b1 | kExtendedControlPBitMask, 0);
   auto local_sdu = rx_engine.ProcessPdu(
@@ -459,8 +468,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
   rx_engine.set_receive_seq_num_callback(receive_seq_num_callback);
 
   // Send an I-frame containing an acknowledgment up to the 3rd frame that we
-  // transmitted. See Core Spec, v5, Vol 3, Part A, Section 3.3.2, Table 3.2 for
-  // the first two bytes.
+  // transmitted. See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5)
+  // for the first two bytes.
   StaticByteBuffer info_frame(0, 3, 'h', 'e', 'l', 'l', 'o');
   rx_engine.ProcessPdu(Fragmenter(kTestHandle)
                            .BuildFrame(kTestChannelId,
@@ -486,8 +495,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
   receive_is_poll_response.reset();
 
   // Send an S-frame containing an acknowledgment up to the 4th frame that we
-  // transmitted. F is set. See Core Spec, v5, Vol 3, Part A, Section 3.3.2,
-  // Table 3.2 for the frame format.
+  // transmitted. F is set. See Core Spec v7.0, Vol 3, Part A, Section 3.3.2
+  // (Figure 3.8) for the frame format.
   StaticByteBuffer receiver_ready(0b1 | kExtendedControlFBitMask, 4);
   auto local_sdu = rx_engine.ProcessPdu(
       Fragmenter(kTestHandle)
@@ -524,8 +533,8 @@ TEST(EnhancedRetransmissionModeRxEngineTest, ProcessPduCallsAckSeqNumCallback) {
   rx_engine.set_ack_seq_num_callback(ack_seq_num_callback);
 
   // Send an I-frame containing a sequence number for the first frame the
-  // receiver has sent. See Core Spec, v5, Vol 3, Part A, Section 3.3.2,
-  // Table 3.2 for the first two bytes.
+  // receiver has sent. See Core Spec v7.0, Vol 3, Part A, Section 3.3.2
+  // (Figure 3.5) for the first two bytes.
   StaticByteBuffer info_frame(0, 0, 'h', 'e', 'l', 'l', 'o');
   rx_engine.ProcessPdu(Fragmenter(kTestHandle)
                            .BuildFrame(kTestChannelId,
@@ -728,8 +737,8 @@ TEST(
   rx_engine.set_receive_seq_num_callback(receive_seq_num_callback);
 
   // Send a REJ S-frame containing acknowledgment up to the 3rd frame that we
-  // transmitted. See Core Spec, v5, Vol 3, Part A, Section 3.3.2, Table 3.2 for
-  // the first two bytes.
+  // transmitted. See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8)
+  // for the first two bytes.
   auto rej_frame = StaticByteBuffer(0b1 | kExtendedControlRejectBits, 3);
   rx_engine.ProcessPdu(Fragmenter(kTestHandle)
                            .BuildFrame(kTestChannelId,
@@ -762,8 +771,8 @@ TEST(
   rx_engine.set_receive_seq_num_callback(receive_seq_num_callback);
 
   // Send an SREJ S-frame containing acknowledgment up to the 3rd frame that we
-  // transmitted. See Core Spec, v5, Vol 3, Part A, Section 3.3.2, Table 3.2 for
-  // the first two bytes.
+  // transmitted. See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8)
+  // for the first two bytes.
   auto srej_frame =
       StaticByteBuffer(0b1 | kExtendedControlSelectiveRejectBits, 3);
   rx_engine.ProcessPdu(Fragmenter(kTestHandle)
@@ -785,7 +794,7 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
       [&](uint8_t, bool) { receive_seq_num_called = true; });
 
   // Send an RR S-frame with both poll request and response bits set.
-  // See Core Spec, v5, Vol 3, Part A, Section 3.3.2, Table 3.2 for field
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8) for field
   // definitions.
   auto rr_frame = StaticByteBuffer(
       0b1 | kExtendedControlFBitMask | kExtendedControlPBitMask, 0);

@@ -90,7 +90,7 @@ void OutboundFrame::WriteToFragment(MutableBufferView fragment_payload,
 
 OutboundFrame::BasicHeaderBuffer OutboundFrame::MakeBasicHeader() const {
   // Length is "the length of the entire L2CAP PDU in octets, excluding the
-  // Length and CID field" (v5.0 Vol 3, Part A, Section 3.3.1)
+  // Length and CID field" (Core Spec v5.0, Vol 3, Part A, Section 3.3.1)
   const size_t pdu_content_length = size() - sizeof(BasicHeader);
   PW_CHECK(pdu_content_length <=
                std::numeric_limits<decltype(BasicHeader::length)>::max(),

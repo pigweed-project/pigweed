@@ -23,8 +23,7 @@
 namespace bt::l2cap::internal {
 
 // Implements the sender-side functionality of L2CAP Enhanced Retransmission
-// Mode. See Bluetooth Core Spec v5.0, Volume 3, Part A, Sec 2.4, "Modes of
-// Operation".
+// Mode. See Core Spec v5.0, Vol 3, Part A, Section 2.4, "Modes of Operation".
 //
 // THREAD-SAFETY: This class may is _not_ thread-safe. In particular:
 // * the class assumes that some other party ensures that QueueSdu() is not
@@ -89,7 +88,7 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   // |is_poll_request| should be set if the request to retransmit has its P bit
   // set and will cause the first retransmitted frame to have its
   // |is_poll_response| bit (F bit) set per the Retransmit-Requested-I-frame
-  // action in Core Spec v5.0 Vol 3, Part A, Sec 8.6.5.6.
+  // action in Core Spec v5.0, Vol 3, Part A, Section 8.6.5.6.
   //
   // If |is_poll_request| is false, UpdateAckSeq will be inhibited from dropping
   // the unacked packets from ExpectedAckSeq to |new_seq| because this action is
@@ -97,8 +96,8 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   // peer has already received.
   //
   // ClearRemoteBusy should be called if necessary because RemoteBusy is cleared
-  // as the first action to take when receiving an SREJ per Core Spec v5.0 Vol
-  // 3, Part A, Sec 8.6.5.9–11.
+  // as the first action to take when receiving an SREJ per Core Spec v5.0,
+  // Vol 3, Part A, Sections 8.6.5.9–8.6.5.11.
   void SetSingleRetransmit(bool is_poll_request);
 
   // Requests that the next UpdateAckSeq always retransmit starting at its
@@ -111,11 +110,11 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   // |is_poll_request| should be set if the request to retransmit has its P bit
   // set and will cause the first retransmitted frame to have its
   // |is_poll_response| bit (F bit) set per the Retransmit-I-frames action in
-  // Core Spec v5.0 Vol 3, Part A, Sec 8.6.5.6.
+  // Core Spec v5.0, Vol 3, Part A, Section 8.6.5.6.
   //
   // ClearRemoteBusy should be called if necessary because RemoteBusy is cleared
-  // as the first action to take when receiving a REJ per Core Spec v5.0 Vol 3,
-  // Part A, Sec 8.6.5.9–11.
+  // as the first action to take when receiving a REJ per Core Spec v5.0, Vol 3,
+  // Part A, Sections 8.6.5.9–8.6.5.11.
   void SetRangeRetransmit(bool is_poll_request);
 
   // Transmits data that has been queued, but which has never been previously
@@ -132,14 +131,14 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   };
 
   // State of a request from a peer to retransmit a frame of unacked data (SREJ
-  // per Core Spec v5.0, Vol 3, Part A, Sec 8.6.1.4).
+  // per Core Spec v5.0, Vol 3, Part A, Section 8.6.1.4).
   struct SingleRetransmitRequest {
     // True if the request to retransmit has its P bit set.
     bool is_poll_request;
   };
 
   // State of a request from a peer to retransmit a range of unacked data (REJ
-  // per Core Spec v5.0, Vol 3, Part A, Sec 8.6.1.2).
+  // per Core Spec v5.0, Vol 3, Part A, Section 8.6.1.2).
   struct RangeRetransmitRequest {
     // True if the request to retransmit has its P bit set.
     bool is_poll_request;
@@ -166,8 +165,9 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   //   the expiry of this timer doesn't immediately trigger
   //   retransmission. Rather, the timer expiration triggers us asking the
   //   receiver to acknowledge all previously received data. See
-  //   "RetransTimer-Expires", in Core Spec v5.0, Volume 3, Part A, Table 8.4.
-  // * Replacing the existing timer is required per Core Spec v5.0, Volume 3,
+  //   "RetransTimer-Expires", in Core Spec v5.0, Vol 3, Part A,
+  //   Section 8.6.5.7 (Table 8.4).
+  // * Replacing the existing timer is required per Core Spec v5.0, Vol 3,
   //   Part A, Section 8.6.5.6, "Start-RetransTimer".
   void StartReceiverReadyPollTimer();
 
@@ -175,7 +175,7 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   // cancelled, and a new timer is started.
   //
   // Note that replacing the existing timer is required per Core Spec v5.0,
-  // Volume 3, Part A, Section 8.6.5.6, "Start-MonitorTimer".
+  // Vol 3, Part A, Section 8.6.5.6, "Start-MonitorTimer".
   void StartMonitorTimer();
 
   void SendReceiverReadyPoll();
@@ -225,14 +225,14 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   //
   // We assume that the Extended Window Size option is _not_ enabled. In such
   // cases, the sequence number is a 6-bit counter that wraps on overflow. See
-  // Core Spec v5.0, Vol 3, Part A, Secs 5.7 and 8.3.
+  // Core Spec v5.0, Vol 3, Part A, Sections 5.7 and 8.3.
   uint8_t expected_ack_seq_;
 
   // The sequence number we will use for the next new outbound I-frame.
   //
   // We assume that the Extended Window Size option is _not_ enabled. In such
   // cases, the sequence number is a 6-bit counter that wraps on overflow. See
-  // Core Spec v5.0, Vol 3, Part A, Secs 5.7 and 8.3.
+  // Core Spec v5.0, Vol 3, Part A, Sections 5.7 and 8.3.
   uint8_t next_tx_seq_;
 
   // The sequence number of the "newest" transmitted frame.
@@ -247,14 +247,14 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   //
   // We assume that the Extended Window Size option is _not_ enabled. In such
   // cases, the sequence number is a 6-bit counter that wraps on overflow. See
-  // Core Spec v5.0, Vol 3, Part A, Secs 5.7 and 8.3.
+  // Core Spec v5.0, Vol 3, Part A, Sections 5.7 and 8.3.
   uint8_t last_tx_seq_;  // (AKA TxSeq)
 
   // The sequence number we expect for the next packet sent _to_ us.
   //
   // We assume that the Extended Window Size option is _not_ enabled. In such
   // cases, the sequence number is a 6-bit counter that wraps on overflow. See
-  // Core Spec v5.0, Vol 3, Part A, Secs 5.7 and 8.3.
+  // Core Spec v5.0, Vol 3, Part A, Sections 5.7 and 8.3.
   uint8_t req_seqnum_;
 
   // Filled by SetSingleRetransmit and cleared by UpdateAckSeq.
@@ -266,12 +266,13 @@ class EnhancedRetransmissionModeTxEngine final : public TxEngine {
   // Set to AckSeq of the most recent frame retransmitted after sending a poll
   // request but before receiving a poll response. Corresponds to the
   // SrejActioned and SrejSaveReqSeq variables defined in Core Spec v5.0, Vol 3,
-  // Part A, Sec 8.6.5.3.
+  // Part A, Section 8.6.5.3.
   std::optional<uint8_t> retransmitted_single_during_poll_;
 
   // True if we retransmitted a range of unacked data after sending a poll
   // request but before receiving a poll response. Corresponds to the
-  // RejActioned variable defined in Core Spec v5.0 Vol 3, Part A, Sec 8.6.5.3.
+  // RejActioned variable defined in Core Spec v5.0, Vol 3, Part A,
+  // Section 8.6.5.3.
   bool retransmitted_range_during_poll_;
 
   uint8_t n_receiver_ready_polls_sent_;

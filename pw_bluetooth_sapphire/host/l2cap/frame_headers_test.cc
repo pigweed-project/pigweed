@@ -21,42 +21,44 @@ namespace bt::l2cap::internal {
 namespace {
 
 TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesInformationFrame) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
   EXPECT_TRUE(StaticByteBuffer(0b0000'0000, 0)
                   .To<EnhancedControlField>()
                   .designates_information_frame());
 }
 
 TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesNonInformationFrame) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
   EXPECT_FALSE(StaticByteBuffer(0b0000'0001, 0)
                    .To<EnhancedControlField>()
                    .designates_information_frame());
 }
 
 TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesSupervisoryFrame) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
   EXPECT_TRUE(StaticByteBuffer(0b00000001, 0)
                   .To<EnhancedControlField>()
                   .designates_supervisory_frame());
 }
 
 TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesNonSupervisoryFrame) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
   EXPECT_FALSE(StaticByteBuffer(0b00000000, 1)
                    .To<EnhancedControlField>()
                    .designates_supervisory_frame());
 }
 
 TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesStartOfSegmentedSdu) {
-  // See Core Spec, v5, Vol 3, Part A, Tables 3.2 and 3.4.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5 and
+  // Table 3.1).
   EXPECT_TRUE(StaticByteBuffer(0, 0b01000000)
                   .To<EnhancedControlField>()
                   .designates_start_of_segmented_sdu());
 }
 
 TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesNonStartOfSegmentedSdu) {
-  // See Core Spec, v5, Vol 3, Part A, Tables 3.2 and 3.4.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5 and
+  // Table 3.1).
   EXPECT_FALSE(StaticByteBuffer(0, 0b00000000)
                    .To<EnhancedControlField>()
                    .designates_start_of_segmented_sdu());
@@ -72,7 +74,8 @@ TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesNonStartOfSegmentedSdu) {
 }
 
 TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesPartOfSegmentedSdu) {
-  // See Core Spec, v5, Vol 3, Part A, Tables 3.2 and 3.4.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5 and
+  // Table 3.1).
   EXPECT_TRUE(StaticByteBuffer(0, 0b01000000)
                   .To<EnhancedControlField>()
                   .designates_part_of_segmented_sdu());
@@ -85,7 +88,8 @@ TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesPartOfSegmentedSdu) {
 }
 
 TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesNotPartOfSegmentedSdu) {
-  // See Core Spec, v5, Vol 3, Part A, Tables 3.2 and 3.4.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5 and
+  // Table 3.1).
   EXPECT_FALSE(StaticByteBuffer(0, 0b00000000)
                    .To<EnhancedControlField>()
                    .designates_part_of_segmented_sdu());
@@ -101,8 +105,8 @@ TEST(FrameHeadersEnhancedControlFieldTest, IdentifiesNotPartOfSegmentedSdu) {
 }
 
 TEST(FrameHeadersEnhancedControlFieldTest, ReadsRequestSequenceNumber) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2, and Core Spec v5, Vol 3, Part
-  // A, Sec 8.3.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8) and
+  // Section 8.3.
   for (uint8_t seq_num = 0; seq_num < 64; ++seq_num) {
     EXPECT_EQ(seq_num,
               StaticByteBuffer(0, seq_num)
@@ -120,7 +124,7 @@ TEST(FrameHeadersEnhancedControlFieldTest,
      SetSupervisoryFrameSetsBitCorrectly) {
   EnhancedControlField ecf;
   ecf.set_supervisory_frame();
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
   EXPECT_EQ(StaticByteBuffer(0b1, 0), BufferView(&ecf, sizeof(ecf)));
 }
 
@@ -128,14 +132,15 @@ TEST(FrameHeadersEnhancedControlFieldTest, SetRequestSeqNumSetsBitsCorrectly) {
   for (uint8_t seq_num = 0; seq_num < 64; ++seq_num) {
     EnhancedControlField ecf;
     ecf.set_receive_seq_num(seq_num);
-    // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+    // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
     EXPECT_EQ(StaticByteBuffer(0, seq_num), BufferView(&ecf, sizeof(ecf)));
   }
 }
 
 TEST(FrameHeadersEnhancedControlFieldTest,
      SetSegmentationStatusWorksCorrectlyOnFreshFrame) {
-  // See Core Spec, v5, Vol 3, Part A, Tables 3.2 and 3.4.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5 and
+  // Table 3.1).
 
   {
     EnhancedControlField ecf;
@@ -164,7 +169,8 @@ TEST(FrameHeadersEnhancedControlFieldTest,
 
 TEST(FrameHeadersEnhancedControlFieldTest,
      SetSegmentationStatusWorksCorrectlyOnRecycledFrame) {
-  // See Core Spec, v5, Vol 3, Part A, Tables 3.2 and 3.4.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5 and
+  // Table 3.1).
 
   {
     EnhancedControlField ecf;
@@ -204,8 +210,8 @@ TEST(FrameHeadersEnhancedControlFieldTest,
 }
 
 TEST(FrameHeadersSimpleInformationFrameHeaderTest, ReadsTxSequenceNumber) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2, and Core Spec v5, Vol 3, Part
-  // A, Sec 8.3.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5) and
+  // Section 8.3.
   for (uint8_t seq_num = 0; seq_num < 64; ++seq_num) {
     EXPECT_EQ(seq_num,
               StaticByteBuffer(seq_num << 1, 0)
@@ -217,7 +223,7 @@ TEST(FrameHeadersSimpleInformationFrameHeaderTest, ReadsTxSequenceNumber) {
 TEST(FrameHeadersSimpleInformationFrameHeaderTest, IsConstructedProperly) {
   constexpr uint8_t kTxSeq = 63;
   SimpleInformationFrameHeader frame(kTxSeq);
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5).
   EXPECT_EQ(StaticByteBuffer(0b111'1110, 0), BufferView(&frame, sizeof(frame)));
 }
 
@@ -232,13 +238,15 @@ TEST(FrameHeadersSimpleInformationFrameHeaderTest,
 TEST(FrameHeadersSimpleStartOfSduFrameHeaderTest, IsConstructedProperly) {
   constexpr uint8_t kTxSeq = 63;
   SimpleStartOfSduFrameHeader frame(kTxSeq);
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2, and Figure 3.3.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3 (Figure 3.3) and
+  // Section 3.3.2 (Figure 3.5).
   EXPECT_EQ(StaticByteBuffer(0b111'1110, 0b0100'0000, 0, 0),
             BufferView(&frame, sizeof(frame)));
 }
 
 TEST(FrameHeadersSimpleSupervisoryFrameTest, IsConstructedProperly) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8 and
+  // Table 3.2).
 
   {
     SimpleSupervisoryFrame frame(SupervisoryFunction::ReceiverReady);
@@ -262,7 +270,7 @@ TEST(FrameHeadersSimpleSupervisoryFrameTest, IsConstructedProperly) {
 }
 
 TEST(FrameHeadersSimpleSupervisoryFrameTest, IdentifiesPollRequest) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8).
   EXPECT_FALSE(StaticByteBuffer(0b0'0001, 0)
                    .To<SimpleSupervisoryFrame>()
                    .is_poll_request());
@@ -272,7 +280,7 @@ TEST(FrameHeadersSimpleSupervisoryFrameTest, IdentifiesPollRequest) {
 }
 
 TEST(FrameHeadersSimpleSupervisoryFrameTest, IdentifiesPollResponse) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
   EXPECT_FALSE(StaticByteBuffer(0b0000'0001, 0)
                    .To<SimpleSupervisoryFrame>()
                    .is_poll_response());
@@ -282,7 +290,8 @@ TEST(FrameHeadersSimpleSupervisoryFrameTest, IdentifiesPollResponse) {
 }
 
 TEST(FrameHeadersSimpleSupervisoryFrameTest, FunctionReadsSupervisoryFunction) {
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 and Table 3.5.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8 and
+  // Table 3.2).
   EXPECT_EQ(
       SupervisoryFunction::ReceiverReady,
       StaticByteBuffer(0b0001, 0).To<SimpleSupervisoryFrame>().function());
@@ -300,21 +309,22 @@ TEST(FrameHeadersSimpleSupervisoryFrameTest, FunctionReadsSupervisoryFunction) {
 TEST(FrameHeadersSimpleSupervisoryFrameTest, SetIsPollRequestSetsCorrectBit) {
   SimpleSupervisoryFrame sframe(SupervisoryFunction::ReceiverReady);
   sframe.set_is_poll_request();
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8).
   EXPECT_EQ(StaticByteBuffer(0b1'0001, 0), BufferView(&sframe, sizeof(sframe)));
 }
 
 TEST(FrameHeadersSimpleSupervisoryFrameTest, SetIsPollResponseSetsCorrectBit) {
   SimpleSupervisoryFrame sframe(SupervisoryFunction::ReceiverReady);
   sframe.set_is_poll_response();
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figures 3.5 and 3.8).
   EXPECT_EQ(StaticByteBuffer(0b1000'0001, 0),
             BufferView(&sframe, sizeof(sframe)));
 }
 
 TEST(FrameHeadersSimpleReceiverReadyFrameTest, IsConstructedProperly) {
   SimpleReceiverReadyFrame frame;
-  // See Core Spec, v5, Vol 3, Part A, Table 3.2 and Table 3.5.
+  // See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.8 and
+  // Table 3.2).
   EXPECT_EQ(StaticByteBuffer(0b0001, 0), BufferView(&frame, sizeof(frame)));
 }
 

@@ -115,8 +115,8 @@ TEST_F(EnhancedRetransmissionModeEnginesTest,
   EXPECT_EQ(1, tx_count);
 
   // Receive an I-frame containing an acknowledgment including the frame that we
-  // transmitted. See Core Spec, v5, Vol 3, Part A, Section 3.3.2, I-Frame
-  // Enhanced Control Field.
+  // transmitted. See Core Spec v7.0, Vol 3, Part A, Section 3.3.2 (Figure 3.5),
+  // I-Frame Enhanced Control Field.
   StaticByteBuffer info_frame(0, 1, 'p', 'o', 'n', 'g');
   EXPECT_TRUE(rx_engine->ProcessPdu(
       Fragmenter(kTestHandle)
@@ -242,8 +242,8 @@ TEST_F(EnhancedRetransmissionModeEnginesTest,
   EXPECT_FALSE(failure_cb_called);
 
   // Receive an S-frame containing an acknowledgment not including the frame
-  // that we transmitted. F is set. See Core Spec, v5, Vol 3, Part A,
-  // Section 3.3.2, S-Frame Enhanced Control Field.
+  // that we transmitted. F is set. See Core Spec v7.0, Vol 3, Part A,
+  // Section 3.3.2 (Figure 3.8), S-Frame Enhanced Control Field.
   StaticByteBuffer receiver_ready(0b1 | kExtendedControlFBitMask, 0);
   rx_engine->ProcessPdu(Fragmenter(kTestHandle)
                             .BuildFrame(kTestChannelId,
@@ -477,8 +477,8 @@ TEST_F(EnhancedRetransmissionModeEnginesTest,
   EXPECT_EQ(2, tx_count);
 
   // Receive an S-frame containing an acknowledgment not including the frame
-  // that we transmitted. F is set. See Core Spec, v5, Vol 3, Part A,
-  // Section 3.3.2, S-Frame Enhanced Control Field.
+  // that we transmitted. F is set. See Core Spec v7.0, Vol 3, Part A,
+  // Section 3.3.2 (Figure 3.8), S-Frame Enhanced Control Field.
   StaticByteBuffer receiver_ready(0b1 | kExtendedControlFBitMask, 0);
   rx_engine->ProcessPdu(Fragmenter(kTestHandle)
                             .BuildFrame(kTestChannelId,
@@ -538,8 +538,8 @@ TEST_F(EnhancedRetransmissionModeEnginesTest,
   EXPECT_EQ(2, tx_count);
 
   // Receive an Receiver Not Ready containing an acknowledgment not including
-  // the frame that we transmitted. F is set. See Core Spec, v5, Vol 3, Part A,
-  // Section 3.3.2, S-Frame Enhanced Control Field.
+  // the frame that we transmitted. F is set. See Core Spec v7.0, Vol 3, Part A,
+  // Section 3.3.2 (Figure 3.8), S-Frame Enhanced Control Field.
   StaticByteBuffer receiver_not_ready(
       0b1 | kExtendedControlReceiverNotReadyFunctionMask |
           kExtendedControlFBitMask,

@@ -99,7 +99,7 @@ TEST(FragmenterTest, OutboundFrameExactFit) {
 }
 
 TEST(FragmenterTest, OutboundFrameExactFitWithFcs) {
-  // Test data from v5.0, Vol 3, Part A, Section 3.3.5, Example 1
+  // Test data from Core Spec v5.0, Vol 3, Part A, Section 3.3.5, Example 1
   StaticByteBuffer payload(
       0x02, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09);
 

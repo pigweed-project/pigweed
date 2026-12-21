@@ -41,10 +41,10 @@ class RemainderTable {
   // Compute the remainder of |b| divided by |kPolynomial| in which each bit
   // position is a mod 2 coefficient of a polynomial, with the rightmost bit as
   // the coefficient of the greatest power. This performs the same function as
-  // loading LFSR bits [8:15] (v5.0, Vol 3, Part A, Section 3.3.5, Figure 3.4)
-  // with |b| bits [7:0], then operating it for eight cycles, and returns the
-  // value in the register (i.e. as if the Figure 3.4 switch were set to
-  // position 2).
+  // loading LFSR bits [8:15] (Core Spec v5.0, Vol 3, Part A, Section 3.3.5,
+  // Figure 3.4) with |b| bits [7:0], then operating it for eight cycles, and
+  // returns the value in the register (i.e. as if the Figure 3.4 switch were
+  // set to position 2).
   //
   // Note: polynomial mod 2 arithmetic implies that addition and subtraction do
   // not carry. Hence both are equivalent to XOR, and the use of "add" or
@@ -79,7 +79,8 @@ constexpr RemainderTable gRemainderTable;
 // at https://archive.org/stream/PainlessCRC/crc_v3.txt
 FrameCheckSequence ComputeFcs(BufferView view,
                               FrameCheckSequence initial_value) {
-  // Initial state of the accumulation register is all zeroes per Figure 3.5.
+  // Initial state of the accumulation register is all zeroes per Core Spec
+  // v5.0, Vol 3, Part A, Section 3.3.5 (Figure 3.5).
   uint16_t remainder = initial_value.fcs;
 
   // Each iteration operates the LFSR for eight cycles, shifting in an octet of
