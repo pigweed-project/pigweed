@@ -745,8 +745,8 @@ TEST_F(Phase1Test, FeatureExchangePeerDoesntSupportScDoNotGenerateCtKey) {
       KeyDistGen::kEncKey | KeyDistGen::kIdKey  // responder keys
   );
   // Although the peer supports CTKG through the hci_spec::LinkKey field and SC,
-  // locally we do not support SC, so CTKG is not allowed (v5.2 Vol. 3 Part
-  // H 3.6.1).
+  // locally we do not support SC, so CTKG is not allowed (Core Spec v5.2,
+  // Vol 3, Part H, Section 3.6.1).
   const StaticByteBuffer kResponse(0x02,  // code: Pairing Response
                                    0x04,  // IO cap.: KeyboardDisplay
                                    0x00,  // OOB: not present
@@ -1359,8 +1359,8 @@ TEST_F(Phase1Test, FeatureExchangeResponderDoesntSupportScDoNotGenerateCtKey) {
           KeyDistGen::kLinkKey  // responder keys
   );
   // Although the peer supports CTKG through the hci_spec::LinkKey field and SC,
-  // locally we do not support support SC, so CTKG is not allowed (v5.2 Vol. 3
-  // Part H 3.6.1).
+  // locally we do not support SC, so CTKG is not allowed (Core Spec v5.2,
+  // Vol 3, Part H, Section 3.6.1).
   const StaticByteBuffer kResponse(0x02,  // code: Pairing Response
                                    IOCapability::kNoInputNoOutput,
                                    0x00,  // OOB: not present

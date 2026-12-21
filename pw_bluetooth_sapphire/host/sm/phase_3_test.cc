@@ -290,7 +290,7 @@ TEST_F(Phase3Test, ReceiveExampleLtkAborts) {
   args.features.initiator = true;
   args.features.peer_key_distribution = KeyDistGen::kEncKey;
   NewPhase3(args);
-  // Sample data from spec V5.0 Vol. 6 Part C Section 1
+  // Sample data from Core Spec v5.0, Vol 6, Part C, Section 1
   const UInt128 kLtkSample = {0xBF,
                               0x01,
                               0xFB,
@@ -327,7 +327,7 @@ TEST_F(Phase3Test, ReceiveExampleRandAborts) {
   args.features.initiator = true;
   args.features.peer_key_distribution = KeyDistGen::kEncKey;
   NewPhase3(args);
-  // Sample data from spec V5.0 Vol. 6 Part C Section 1
+  // Sample data from Core Spec v5.0, Vol 6, Part C, Section 1
   const uint64_t kRandSample = 0xABCDEF1234567890;
   const uint16_t kEDiv = 20;
 
@@ -611,7 +611,8 @@ TEST_F(Phase3Test, BadIdentityAddressType) {
   StaticByteBuffer<PacketSize<IdentityAddressInformationParams>()> addr;
   PacketWriter writer(kIdentityAddressInformation, &addr);
   auto* params = writer.mutable_payload<IdentityAddressInformationParams>();
-  // The only valid address type values are 0 or 1 (V5.0 Vol. 3 Part H 3.6.5)
+  // The only valid address type values are 0 or 1 (Core Spec v5.0, Vol 3,
+  // Part H, Section 3.6.5)
   const uint8_t kInvalidAddrType = 0xFF;
   params->type = *reinterpret_cast<const AddressType*>(&kInvalidAddrType);
   params->bd_addr = DeviceAddressBytes({1, 2, 3, 4, 5, 6});

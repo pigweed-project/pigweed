@@ -199,8 +199,8 @@ using Phase2LegacyDeathTest = Phase2LegacyTest;
 
 TEST_F(Phase2LegacyDeathTest, InvalidPairingMethodDies) {
   Phase2LegacyArgs args;
-  // Legacy Pairing does not permit Numeric Comparison (V5.0, Vol. 3, Part H,
-  // Section 2.3.5.1)
+  // Legacy Pairing does not permit Numeric Comparison (Core Spec v5.0, Vol 3,
+  // Part H, Section 2.3.5.1)
   args.features.method = PairingMethod::kNumericComparison;
   ASSERT_DEATH_IF_SUPPORTED(NewPhase2Legacy(args), "method");
 }

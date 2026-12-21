@@ -35,7 +35,7 @@ class EcdhKeyTest : public ::testing::Test {
 };
 
 TEST_F(EcdhKeyTest, ParseSerializedKey) {
-  // Debug ECDH key given in V5.1 Vol. 3 Part H Section 2.3.5.6.1
+  // Debug ECDH key given in Core Spec v5.1, Vol 3, Part H, Section 2.3.5.6.1
   const UInt256 kDebugPubKeyX{0xE6, 0x9D, 0x35, 0x0E, 0x48, 0x01, 0x03, 0xCC,
                               0xDB, 0xFD, 0xF4, 0xAC, 0x11, 0x91, 0xF4, 0xEF,
                               0xB9, 0xA5, 0xF9, 0xE9, 0xA7, 0x83, 0x2C, 0x5E,
@@ -44,8 +44,8 @@ TEST_F(EcdhKeyTest, ParseSerializedKey) {
                               0x24, 0x30, 0xED, 0x8F, 0xC2, 0x45, 0x63, 0x76,
                               0x5C, 0x15, 0x52, 0x5A, 0xBF, 0x9A, 0x32, 0x63,
                               0x6D, 0xEB, 0x2A, 0x65, 0x49, 0x9C, 0x80, 0xDC};
-  // Debug ECDH key given in V5.1 Vol. 3 Part H Section 2.3.5.6.1, converted to
-  // little-endian to match transport format.
+  // Debug ECDH key given in Core Spec v5.1, Vol 3, Part H, Section 2.3.5.6.1,
+  // converted to little-endian to match transport format.
   const sm::PairingPublicKeyParams kSerializedKey{
       .x = {0xE6, 0x9D, 0x35, 0x0E, 0x48, 0x01, 0x03, 0xCC, 0xDB, 0xFD, 0xF4,
             0xAC, 0x11, 0x91, 0xF4, 0xEF, 0xB9, 0xA5, 0xF9, 0xE9, 0xA7, 0x83,
@@ -60,8 +60,9 @@ TEST_F(EcdhKeyTest, ParseSerializedKey) {
 }
 
 TEST_F(EcdhKeyTest, PointOffP256CurveXValueParsesToNullopt) {
-  // These values come from the debug ECDH key in V5.1 Vol. 3 Part H
-  // Section 2.3.5.6.1 (converted to little-endian). The debug ECDH key values
+  // These values come from the debug ECDH key in Core Spec v5.1, Vol 3,
+  // Part H, Section 2.3.5.6.1 (converted to little-endian). The debug ECDH key
+  // values
   // are on the P-256 curve, but by changing only the X-coordinate's
   // most-significant byte from 0x20 to 0x00, we create a point off the P-256
   // curve.
@@ -77,8 +78,9 @@ TEST_F(EcdhKeyTest, PointOffP256CurveXValueParsesToNullopt) {
 }
 
 TEST_F(EcdhKeyTest, PointOffP256CurveYValueParsesToNullopt) {
-  // These values come from the debug ECDH key in V5.1 Vol. 3 Part H
-  // Section 2.3.5.6.1 (converted to little-endian). The debug ECDH key values
+  // These values come from the debug ECDH key in Core Spec v5.1, Vol 3,
+  // Part H, Section 2.3.5.6.1 (converted to little-endian). The debug ECDH key
+  // values
   // are on the P-256 curve, but by changing only the Y-coordinate's
   // most-significant byte from 0xDC to 0x00, we create a point off the P-256
   // curve.
@@ -147,8 +149,8 @@ TEST_F(EcdhKeyTest, CalculateDhKeyWorks) {
 }
 
 TEST_F(EcdhKeyTest, PublicKeyXAndYComparisonSameKey) {
-  // Debug ECDH key given in V5.1 Vol. 3 Part H Section 2.3.5.6.1, converted to
-  // little-endian.
+  // Debug ECDH key given in Core Spec v5.1, Vol 3, Part H, Section 2.3.5.6.1,
+  // converted to little-endian.
   const sm::PairingPublicKeyParams kSerializedKey{
       .x = {0xE6, 0x9D, 0x35, 0x0E, 0x48, 0x01, 0x03, 0xCC, 0xDB, 0xFD, 0xF4,
             0xAC, 0x11, 0x91, 0xF4, 0xEF, 0xB9, 0xA5, 0xF9, 0xE9, 0xA7, 0x83,
@@ -165,8 +167,8 @@ TEST_F(EcdhKeyTest, PublicKeyXAndYComparisonSameKey) {
 }
 
 TEST_F(EcdhKeyTest, PublicKeyXAndYComparisonDifferentKeys) {
-  // Debug ECDH key given in V5.1 Vol. 3 Part H Section 2.3.5.6.1, converted to
-  // little-endian.
+  // Debug ECDH key given in Core Spec v5.1, Vol 3, Part H, Section 2.3.5.6.1,
+  // converted to little-endian.
   const sm::PairingPublicKeyParams kSpecSampleSerializedKey{
       .x = {0xE6, 0x9D, 0x35, 0x0E, 0x48, 0x01, 0x03, 0xCC, 0xDB, 0xFD, 0xF4,
             0xAC, 0x11, 0x91, 0xF4, 0xEF, 0xB9, 0xA5, 0xF9, 0xE9, 0xA7, 0x83,

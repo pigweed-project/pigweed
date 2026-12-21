@@ -3296,7 +3296,8 @@ TEST_F(InitiatorPairingTest, PairingTimeoutWorks) {
   RunUntilIdle();
   ASSERT_EQ(1, pairing_request_count());
   // Expiration of the pairing timeout should trigger the link error callback
-  // per v5.2 Vol. 3 Part H 3.4. Link disconnection will generally cause channel
+  // per Core Spec v5.2, Vol 3, Part H, Section 3.4. Link disconnection will
+  // generally cause channel
   // closure, so this simulates that behavior to validate that SM handles this
   // safely.
   fake_chan()->SetLinkErrorCallback([chan = fake_chan()]() { chan->Close(); });
@@ -3362,7 +3363,8 @@ TEST_F(InitiatorPairingTest, ResetStopsPairingTimer) {
 
 TEST_F(InitiatorPairingTest, SendingMessageRestartsTimer) {
   // SM will send the Pairing Request, which is special-cased to "reset and
-  // start" the pairing timer (v5.2 Vol. 3 Part H 3.4), and thus not under test
+  // start" the pairing timer (Core Spec v5.2, Vol 3, Part H, Section 3.4), and
+  // thus not under test
   // here.
   UpgradeSecurity(SecurityLevel::kEncrypted);
   RunUntilIdle();
@@ -5395,7 +5397,8 @@ TEST_F(ResponderPairingTest,
   EXPECT_EQ(1, security_request_count());
 
   // Bonded central responds by starting LL encryption with the stored LTK
-  // (spec-default behavior, V5.x Vol 3 Part H 2.4.6) instead of sending a
+  // (spec-default behavior, Core Spec v7.0, Vol 3, Part H, Section 2.4.6)
+  // instead of sending a
   // Pairing Request. Controller delivers HCI_Encryption_Change(SUCCESS, ON).
   fake_link()->TriggerEncryptionChangeCallback(fit::ok(/*enabled=*/true));
   RunUntilIdle();
@@ -5688,7 +5691,8 @@ TEST_F(InitiatorPairingTest, RepeatedAttemptsBackoffEnforcedOnSecurityRequest) {
 
 // Verifies that when an initiator receives a Pairing Failed command with
 // ErrorCode::kRepeatedAttempts from the responder, it also enters/updates its
-// repeated attempts backoff timer per Core Spec Vol 3, Part H, 2.3.6.
+// repeated attempts backoff timer per Core Spec v7.0, Vol 3, Part H,
+// Section 2.3.6.
 TEST_F(InitiatorPairingTest,
        InitiatorBackoffUpdatedOnReceivingRepeatedAttempts) {
   UpgradeSecurity(SecurityLevel::kEncrypted);
@@ -5717,7 +5721,8 @@ TEST_F(InitiatorPairingTest,
 }
 
 // Verifies that repeated attempts backoff is enforced when initiating a new
-// pairing procedure via UpgradeSecurity per Core Spec Vol 3, Part H, 2.3.6.
+// pairing procedure via UpgradeSecurity per Core Spec v7.0, Vol 3, Part H,
+// Section 2.3.6.
 TEST_F(InitiatorPairingTest, InitiatorBackoffEnforcedOnUpgradeSecurity) {
   UpgradeSecurity(SecurityLevel::kEncrypted);
   RunUntilIdle();

@@ -441,7 +441,8 @@ TEST(UtilTest, SelectPairingMethodNumericComparison) {
                                 /*local_initiator=*/true));
 }
 
-// Tests "c1" using the sample data from Vol 3, Part H, 2.2.3.
+// Tests "c1" using the sample data from Core Spec v7.0, Vol 3, Part H,
+// Section 2.2.3.
 TEST(UtilTest, C1) {
   const UInt128 tk{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
   const UInt128 r{{0xE0,
@@ -496,7 +497,8 @@ TEST(UtilTest, C1) {
   EXPECT_FALSE(fail_result.has_value());
 }
 
-// Tests "s1" using the sample data from Vol 3, Part H, 2.2.4.
+// Tests "s1" using the sample data from Core Spec v7.0, Vol 3, Part H,
+// Section 2.2.4.
 TEST(UtilTest, S1) {
   const UInt128 tk{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
   const UInt128 r1{{0x88,
@@ -554,7 +556,8 @@ TEST(UtilTest, S1) {
   EXPECT_TRUE(ContainersEqual(kExpected, result));
 }
 
-// Test "ah" using the sample data from Vol 3, Part H, Appendix D.7.
+// Test "ah" using the sample data from Core Spec v7.0, Vol 3, Part H,
+// Appendix D.7.
 TEST(UtilTest, Ah) {
   const UInt128 irk{{0x9B,
                      0x7D,
@@ -579,7 +582,7 @@ TEST(UtilTest, Ah) {
 }
 
 TEST(UtilTest, IrkCanResolveRpa) {
-  // Using the sample data from Vol 3, Part H, Appendix D.7.
+  // Using the sample data from Core Spec v7.0, Vol 3, Part H, Appendix D.7.
   const UInt128 kIRK{{0x9B,
                       0x7D,
                       0x39,
@@ -653,7 +656,7 @@ TEST(UtilTest, GenerateRandomAddress) {
   EXPECT_TRUE(addr.IsStaticRandom());
 }
 
-// Using the sample data from Vol 3, Part H, Appendix D.1.
+// Using the sample data from Core Spec v7.0, Vol 3, Part H, Appendix D.1.
 TEST(UtilTest, AesCmac) {
   const UInt128 key{0x3C,
                     0x4F,
@@ -792,7 +795,7 @@ TEST(UtilTest, AesCmac) {
   EXPECT_EQ(kMsg64ExpectedCmac, *cmac_output);
 }
 
-// Using the sample data from Vol 3, Part H, Appendix D.2.
+// Using the sample data from Core Spec v7.0, Vol 3, Part H, Appendix D.2.
 TEST(UtilTest, F4) {
   const UInt256 kU{0xE6, 0x9D, 0x35, 0x0E, 0x48, 0x01, 0x03, 0xCC,
                    0xDB, 0xFD, 0xF4, 0xAC, 0x11, 0x91, 0xF4, 0xEF,
@@ -841,7 +844,7 @@ TEST(UtilTest, F4) {
   EXPECT_EQ(kExpectedF4, *f4_out);
 }
 
-// Using the sample data from Vol 3, Part H, Appendix D.3.
+// Using the sample data from Core Spec v7.0, Vol 3, Part H, Appendix D.3.
 TEST(UtilTest, F5) {
   const UInt256 kDhKey{0x98, 0xA6, 0xBF, 0x73, 0xF3, 0x34, 0x8D, 0x86,
                        0xF1, 0x66, 0xF8, 0xB4, 0x13, 0x6B, 0x79, 0x99,
@@ -924,7 +927,7 @@ TEST(UtilTest, F5) {
   EXPECT_EQ(kExpectedLtk, results->ltk);
 }
 
-// Using the sample data from Vol 3, Part H, Appendix D.4
+// Using the sample data from Core Spec v7.0, Vol 3, Part H, Appendix D.4
 TEST(UtilTest, F6) {
   const UInt128 kMacKey{0x20,
                         0x6E,
@@ -1021,7 +1024,7 @@ TEST(UtilTest, F6) {
   EXPECT_EQ(kExpectedF6Out, *f6_out);
 }
 
-// Using the sample data from Vol 3, Part H, Appendix D.5
+// Using the sample data from Core Spec v7.0, Vol 3, Part H, Appendix D.5
 TEST(UtilTest, G2) {
   const UInt256 kInitiatorPubKeyX{
       0xE6, 0x9D, 0x35, 0x0E, 0x48, 0x01, 0x03, 0xCC, 0xDB, 0xFD, 0xF4,
@@ -1072,7 +1075,7 @@ TEST(UtilTest, G2) {
   EXPECT_EQ(kExpectedG2Out, *g2_out);
 }
 
-// Using the sample data from v5.2 Vol. 3, Part H, Appendix D.6
+// Using the sample data from Core Spec v5.2, Vol 3, Part H, Appendix D.6
 TEST(UtilTest, H6) {
   const UInt128 kKeyBytes = {0x9B,
                              0x7D,
@@ -1113,7 +1116,7 @@ TEST(UtilTest, H6) {
   ASSERT_EQ(kExpectedH6Out, *h6_out);
 }
 
-// Using the sample data from v5.2 Vol. 3, Part H, Appendix D.8
+// Using the sample data from Core Spec v5.2, Vol 3, Part H, Appendix D.8
 TEST(UtilTest, H7) {
   const UInt128 kKeyBytes = {0x9B,
                              0x7D,
@@ -1169,7 +1172,7 @@ TEST(UtilTest, H7) {
   ASSERT_EQ(kExpectedH7Out, *h7_out);
 }
 
-// Using the sample data from v5.2 Vol. 3, Part H, Appendix D.9
+// Using the sample data from Core Spec v5.2, Vol 3, Part H, Appendix D.9
 TEST(UtilTest, LtkToLinkKeyUsingH7) {
   const UInt128 kLtkBytes = {0x64,
                              0xBF,
@@ -1210,7 +1213,7 @@ TEST(UtilTest, LtkToLinkKeyUsingH7) {
   EXPECT_EQ(kExpectedLinkKeyBytes, *out_link_key);
 }
 
-// Using the sample data from v5.2 Vol. 3, Part H, Appendix D.10
+// Using the sample data from Core Spec v5.2, Vol 3, Part H, Appendix D.10
 TEST(UtilTest, LtkToLinkKeyUsingH6) {
   const UInt128 kLtkBytes = {0x64,
                              0xBF,
@@ -1251,7 +1254,7 @@ TEST(UtilTest, LtkToLinkKeyUsingH6) {
   EXPECT_EQ(kExpectedLinkKeyBytes, *out_link_key);
 }
 
-// Using the sample data from v6.0, Vol. 3, Part H, Appendix D.12
+// Using the sample data from Core Spec v6.0, Vol 3, Part H, Appendix D.12
 TEST(UtilTest, LinkKeyToLtkUsingH6) {
   const UInt128 kLinkKeyBytes = {0x00,
                                  0x01,
@@ -1291,7 +1294,7 @@ TEST(UtilTest, LinkKeyToLtkUsingH6) {
   EXPECT_EQ(kExpectedLtkBytes, *out_ltk);
 }
 
-// Using the sample data from v6.0, Vol. 3, Part H, Appendix D.11
+// Using the sample data from Core Spec v6.0, Vol 3, Part H, Appendix D.11
 TEST(UtilTest, LinkKeyToLtkUsingH7) {
   const UInt128 kLinkKeyBytes = {0x00,
                                  0x01,
