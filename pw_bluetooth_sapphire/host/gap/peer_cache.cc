@@ -259,28 +259,6 @@ bool PeerCache::StoreLowEnergyBond(PeerId identifier,
   return true;
 }
 
-bool PeerCache::StoreBrEdrBond(const DeviceAddress& address,
-                               const sm::LTK& link_key) {
-  PW_DCHECK(address.IsPublic());
-  auto* peer = FindByAddress(address);
-  if (!peer) {
-    bt_log(WARN,
-           "gap-bredr",
-           "failed to store bond for unknown peer (address: %s)",
-           bt_str(address));
-    return false;
-  }
-
-  if (!peer->MutBrEdr().SetBondData(link_key)) {
-    return false;
-  }
-  PW_DCHECK(!peer->temporary());
-  PW_DCHECK(peer->bredr()->bonded());
-
-  NotifyPeerBonded(*peer);
-  return true;
-}
-
 bool PeerCache::SetAutoConnectBehaviorForIntentionalDisconnect(PeerId peer_id) {
   Peer* const peer = FindById(peer_id);
   if (!peer) {

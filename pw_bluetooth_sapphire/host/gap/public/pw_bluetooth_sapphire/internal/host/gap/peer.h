@@ -555,11 +555,6 @@ class Peer final {
     // it is disconnected. Does not notify listeners.
     void ClearBondData();
 
-    // Updates the security properties of an existing bond.
-    // This bypasses the check in SetBondData which rejects smaller key sizes.
-    [[nodiscard]] bool UpdateBondSecurityProperties(
-        const sm::SecurityProperties& security);
-
     // Stores a link key resulting from pairing, logs the bonding metric event,
     // and notifies PeerCache listeners of the bond update. Returns false and
     // DOES NOT set the bond data if doing so would downgrade the security of an

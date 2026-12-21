@@ -1866,7 +1866,7 @@ TEST_F(BrEdrDiscoveryManagerTest,
   RunUntilIdle();
   ASSERT_TRUE(test_device()->AllExpectedCommandPacketsSent());
 
-  ASSERT_TRUE(peer_cache()->StoreBrEdrBond(kDeviceAddress1, sm::LTK()));
+  ASSERT_TRUE(peer->MutBrEdr().StoreBond(sm::LTK()));
   ASSERT_TRUE(peer->bonded());
 
   test_device()->SendCommandChannelPacket(kRemoteNameRequestComplete1);
@@ -1898,7 +1898,7 @@ TEST_F(BrEdrDiscoveryManagerTest,
   RunUntilIdle();
   ASSERT_TRUE(test_device()->AllExpectedCommandPacketsSent());
 
-  ASSERT_TRUE(peer_cache()->StoreBrEdrBond(kDeviceAddress1, sm::LTK()));
+  ASSERT_TRUE(peer->MutBrEdr().StoreBond(sm::LTK()));
   ASSERT_TRUE(peer->RegisterName("BondedName", Peer::NameSource::kUnknown));
 
   test_device()->SendCommandChannelPacket(kRemoteNameRequestComplete1);

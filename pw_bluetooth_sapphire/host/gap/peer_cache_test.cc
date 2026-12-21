@@ -1229,11 +1229,6 @@ TEST_F(PeerCacheTestBondingTest,
   EXPECT_EQ(kSecureBrEdrKey, current_bredr_key);
 }
 
-TEST_F(PeerCacheTestBondingTest, StoreBrEdrBondWithUnknownAddress) {
-  ASSERT_EQ(nullptr, cache()->FindByAddress(kAddrBrEdr));
-  EXPECT_FALSE(cache()->StoreBrEdrBond(kAddrBrEdr, kBrEdrKey));
-}
-
 TEST_F(PeerCacheTestBondingTest, StoreBrEdrBond) {
   ASSERT_TRUE(NewPeer(kAddrBrEdr, true));
   ASSERT_EQ(peer(), cache()->FindByAddress(kAddrBrEdr));

@@ -224,6 +224,16 @@ class SecureSimplePairingState final {
     return is_pairing() ? current_pairing_->initiator : false;
   }
 
+  // True if a pairing procedure is currently in progress.
+  bool is_pairing() const { return current_pairing_ != nullptr; }
+
+  // True if a newly paired link key has been accepted and is awaiting link
+  // encryption before being stored as a bond.
+  bool awaiting_new_link_key_encryption() const {
+    return is_pairing() && state_ == State::kWaitEncryption &&
+           current_pairing_->received_link_key_security_properties.has_value();
+  }
+
   // Set a handler for user-interactive authentication challenges. If not set or
   // set to nullptr, all pairing requests will be rejected. Changing or clearing
   // the delegate while awaiting a user confirmation or passkey response rejects
@@ -305,6 +315,9 @@ class SecureSimplePairingState final {
   void OnEncryptionChange(hci::Result<bool> result);
 
   sm::SecurityProperties& security_properties() { return bredr_security_; }
+  const sm::SecurityProperties& security_properties() const {
+    return bredr_security_;
+  }
 
   // Sets the BR/EDR Security Mode of the pairing state - see enum definition
   // for details of each mode. If a security upgrade is in-progress, only takes
@@ -442,6 +455,10 @@ class SecureSimplePairingState final {
     // Security properties of the link key received from the controller.
     std::optional<sm::SecurityProperties> received_link_key_security_properties;
 
+    // True once OnLinkKeyNotification accepted a newly generated link key that
+    // has not yet been passed to StoreBond or discarded.
+    bool has_uncommitted_link_key = false;
+
     // If the preferred security is greater than the existing link key, a new
     // link key will be negotiated (which may still have insufficient security
     // properties).
@@ -507,8 +524,6 @@ class SecureSimplePairingState final {
 
   State state() const { return state_; }
 
-  bool is_pairing() const { return current_pairing_ != nullptr; }
-
   hci_spec::ConnectionHandle handle() const { return link_->handle(); }
 
   // Returns nullptr if the delegate is not set or no longer alive.
@@ -543,6 +558,17 @@ class SecureSimplePairingState final {
   // event. Invokes |status_callback_| with HostError::kNotSupported and sets
   // |state_| to kFailed. Logs an error using |handler_name| for identification.
   void FailWithUnexpectedEvent(const char* handler_name);
+
+  // Stores |bond| in the peer cache. If the peer refuses the key (for example
+  // because it is weaker than the bond already stored), the existing bond is
+  // kept and pairing still succeeds: the link is already encrypted. Peer
+  // listeners run synchronously and may destroy this object; returns false if
+  // it was destroyed, and true if it is safe to keep using |this|.
+  [[nodiscard]] bool StoreBond(const sm::LTK& bond);
+
+  // Logs a warning and records a bond failure metric if an accepted link key on
+  // |current_pairing_| is discarded before reaching StoreBond.
+  void DiscardUncommittedLinkKey(const char* reason);
 
   // Returns true when the peer's host and peer's controller support Secure
   // Connections

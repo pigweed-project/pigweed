@@ -7508,5 +7508,498 @@ TEST_F(PeerSspDuringMissingKeyRetryTest,
             *status_handler().status());
 }
 
+TEST_F(PairingStateTest, RePairingUpgradesBondKeyAndSecurityProperties) {
+  NoOpPairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  // Initially bond with an unauthenticated 16-byte link key.
+  const UInt128 kOldLinkKeyValue{
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  const hci_spec::LinkKey kOldLinkKey(kOldLinkKeyValue, 0, 0);
+  const sm::LTK kOldBond(
+      sm::SecurityProperties(kTestUnauthenticatedLinkKeyType192,
+                             hci_spec::kBrEdrLinkKeySize),
+      kOldLinkKey);
+  EXPECT_TRUE(peer()->MutBrEdr().SetBondData(kOldBond));
+
+  // Request authenticated pairing to trigger a security upgrade.
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(
+      BrEdrSecurityRequirements{.authentication = true,
+                                .secure_connections = false},
+      initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(1u, auth_request_count());
+
+  // Existing unauthenticated key does not satisfy
+  // BrEdrSecurityRequirements{.authentication = true, .secure_connections =
+  // false}.
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  static_cast<void>(pairing_state.OnIoCapabilityRequest());
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  pairing_state.OnUserConfirmationRequest(kTestPasskey,
+                                          NoOpUserConfirmationCallback);
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+
+  const UInt128 kNewLinkKeyValue{
+      2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+  connection()->set_encryption_key_size(sm::kMaxEncryptionKeySize);
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
+      kNewLinkKeyValue,
+      hci_spec::LinkKeyType::kAuthenticatedCombination256,
+      /*local_secure_connections_supported=*/true));
+
+  // Before encryption completes, the cached bond must still hold the old key.
+  ASSERT_TRUE(peer()->bredr()->link_key().has_value());
+  EXPECT_EQ(peer()->bredr()->link_key()->key().value(), kOldLinkKeyValue);
+
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  connection()->set_encryption_status(
+      pw::bluetooth::emboss::EncryptionStatus::ON_WITH_AES_FOR_BREDR);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(fit::ok(), *initiator_handler.status());
+
+  // Both the link key bytes and the security properties in the peer cache must
+  // be updated to the new Secure Connections authenticated key.
+  ASSERT_TRUE(peer()->bredr()->link_key().has_value());
+  EXPECT_EQ(peer()->bredr()->link_key()->key().value(), kNewLinkKeyValue);
+  EXPECT_EQ(peer()->bredr()->link_key()->security().level(),
+            sm::SecurityLevel::kSecureAuthenticated);
+  EXPECT_EQ(peer()->bredr()->link_key()->security().enc_key_size(),
+            sm::kMaxEncryptionKeySize);
+}
+
+TEST_F(PairingStateTest,
+       EncryptionWithExistingBondDoesNotOverwriteBondWithNegotiatedKeySize) {
+  NoOpPairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  const sm::LTK kExistingBond(
+      sm::SecurityProperties(kTestAuthenticatedLinkKeyType192,
+                             sm::kMaxEncryptionKeySize),
+      kTestLinkKey);
+  EXPECT_TRUE(peer()->MutBrEdr().SetBondData(kExistingBond));
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(
+      BrEdrSecurityRequirements{.authentication = true,
+                                .secure_connections = false},
+      initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(1u, auth_request_count());
+
+  auto reply_key = pairing_state.OnLinkKeyRequest();
+  ASSERT_TRUE(reply_key.has_value());
+  EXPECT_EQ(kTestLinkKey, *reply_key);
+
+  // Controller negotiates a 12-byte session encryption key size with the
+  // existing 16-byte link key.
+  connection()->set_encryption_key_size(12);
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(fit::ok(), *initiator_handler.status());
+
+  // Active connection security reflects the 12-byte session key size, while the
+  // cached bond retains its 16-byte key size.
+  EXPECT_EQ(12u, pairing_state.security_properties().enc_key_size());
+  ASSERT_TRUE(peer()->bredr()->link_key().has_value());
+  EXPECT_EQ(sm::kMaxEncryptionKeySize,
+            peer()->bredr()->link_key()->security().enc_key_size());
+}
+
+TEST_F(
+    PairingStateTest,
+    ResponderEncryptionWithExistingBondDoesNotOverwriteBondWithNegotiatedKeySize) {
+  NoOpPairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/false,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  const sm::LTK kExistingBond(
+      sm::SecurityProperties(kTestAuthenticatedLinkKeyType192,
+                             sm::kMaxEncryptionKeySize),
+      kTestLinkKey);
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(kExistingBond));
+
+  // Peer initiates authentication/encryption from kIdle
+  // (MakeResponderForBonded).
+  auto reply_key = pairing_state.OnLinkKeyRequest();
+  ASSERT_TRUE(reply_key.has_value());
+  EXPECT_EQ(kTestLinkKey, *reply_key);
+  EXPECT_FALSE(pairing_state.initiator());
+
+  connection()->set_encryption_key_size(8);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+
+  EXPECT_EQ(8u, pairing_state.security_properties().enc_key_size());
+  ASSERT_TRUE(peer()->bredr()->link_key().has_value());
+  EXPECT_EQ(sm::kMaxEncryptionKeySize,
+            peer()->bredr()->link_key()->security().enc_key_size());
+}
+
+TEST_F(PairingStateTest,
+       CrossTransportKeyDerivationStoresBrEdrBondBeforeCtkdCompletes) {
+  ASSERT_EQ(connection()->role(),
+            pw::bluetooth::emboss::ConnectionRole::CENTRAL);
+
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  l2cap::testing::FakeChannel sm_channel(
+      l2cap::kSMPChannelId, l2cap::kSMPChannelId, kTestHandle, LinkType::kACL);
+  pairing_state.SetSecurityManagerChannel(sm_channel.GetWeakPtr());
+  WeakSelf<sm::testing::TestSecurityManager>::WeakPtr security_manager =
+      sm_factory()->GetTestSm(kTestHandle);
+  ASSERT_TRUE(security_manager.is_alive());
+  security_manager->set_delay_ctkd(true);
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(kNoSecurityRequirements,
+                                initiator_handler.MakeStatusCallback());
+  AdvanceToEncryptionAsInitiator(&pairing_state);
+  EXPECT_FALSE(peer()->bredr()->bonded());
+  EXPECT_TRUE(pairing_state.awaiting_new_link_key_encryption());
+
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  // While CTKD is still in flight, the BR/EDR bond must already be stored and
+  // the pairing state is no longer awaiting new link key encryption.
+  EXPECT_FALSE(pairing_state.awaiting_new_link_key_encryption());
+  EXPECT_EQ(0, status_handler.call_count());
+  EXPECT_EQ(0, initiator_handler.call_count());
+  EXPECT_TRUE(peer()->bredr()->bonded());
+  ASSERT_TRUE(peer()->bredr()->link_key().has_value());
+  EXPECT_EQ(kTestLinkKeyValue, peer()->bredr()->link_key()->key().value());
+
+  security_manager->trigger_ctkd_callback(fit::ok());
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(fit::ok(), *initiator_handler.status());
+}
+
+TEST_F(PairingStateTest,
+       CrossTransportKeyDerivationNotInitiatedWhenPostEncryptionCheckFails) {
+  ASSERT_EQ(connection()->role(),
+            pw::bluetooth::emboss::ConnectionRole::CENTRAL);
+
+  NoOpPairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+  pairing_state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
+
+  l2cap::testing::FakeChannel sm_channel(
+      l2cap::kSMPChannelId, l2cap::kSMPChannelId, kTestHandle, LinkType::kACL);
+  pairing_state.SetSecurityManagerChannel(sm_channel.GetWeakPtr());
+  WeakSelf<sm::testing::TestSecurityManager>::WeakPtr security_manager =
+      sm_factory()->GetTestSm(kTestHandle);
+  ASSERT_TRUE(security_manager.is_alive());
+  sm::PairingData pairing_data;
+  pairing_data.local_ltk = kLtk;
+  pairing_data.peer_ltk = kLtk;
+  security_manager->set_pairing_data(pairing_data);
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(
+      BrEdrSecurityRequirements{.authentication = true,
+                                .secure_connections = true},
+      initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  static_cast<void>(pairing_state.OnIoCapabilityRequest());
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  pairing_state.OnUserConfirmationRequest(kTestPasskey,
+                                          NoOpUserConfirmationCallback);
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+
+  // Negotiate an insufficient encryption key size (12 < 16) for SC-Only mode.
+  connection()->set_encryption_key_size(12);
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
+      kTestLinkKeyValue,
+      hci_spec::LinkKeyType::kAuthenticatedCombination256,
+      /*local_secure_connections_supported=*/true));
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  connection()->set_encryption_status(
+      pw::bluetooth::emboss::EncryptionStatus::ON_WITH_AES_FOR_BREDR);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  ASSERT_TRUE(initiator_handler.status().has_value());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *initiator_handler.status());
+
+  // Neither the BR/EDR bond nor any CTKD-derived LE bond may be stored.
+  EXPECT_FALSE(peer()->bredr()->bonded());
+  EXPECT_FALSE(security_manager->last_identity_info().has_value());
+  EXPECT_FALSE(peer()->le());
+}
+
+TEST_F(PairingStateTest,
+       CancelingWaitEncryptionOnPeerIoCapResponseClearsUnencryptedLinkKey) {
+  NoOpPairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  TestStatusHandler status_handler;
+  TestStatusHandler initiator_handler;
+  TestStatusHandler retry_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  // Simulate an earlier encrypted session's key size remaining on the link,
+  // then advance a new authenticated SC pairing to kWaitEncryption.
+  connection()->set_encryption_key_size(sm::kMaxEncryptionKeySize);
+  pairing_state.InitiatePairing(
+      BrEdrSecurityRequirements{.authentication = true,
+                                .secure_connections = true},
+      initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  static_cast<void>(pairing_state.OnIoCapabilityRequest());
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  pairing_state.OnUserConfirmationRequest(kTestPasskey,
+                                          NoOpUserConfirmationCallback);
+  pairing_state.OnSimplePairingComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
+      kTestLinkKeyValue,
+      hci_spec::LinkKeyType::kAuthenticatedCombination256,
+      /*local_secure_connections_supported=*/true));
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  ASSERT_TRUE(connection()->ltk().has_value());
+
+  // Peer restarts SSP while in kWaitEncryption, and responder SSP is rejected
+  // because no PairingDelegate is set. The unencrypted candidate key must be
+  // cleared from link_, so a subsequent InitiatePairing does not skip pairing.
+  pairing_state.SetPairingDelegate(PairingDelegate::WeakPtr());
+  pairing_state.OnIoCapabilityResponse(IoCapability::DISPLAY_YES_NO);
+  EXPECT_FALSE(connection()->ltk().has_value());
+  EXPECT_FALSE(connection()->ltk_type().has_value());
+  EXPECT_FALSE(connection()->use_secure_connections());
+  EXPECT_EQ(std::nullopt, pairing_state.OnIoCapabilityRequest());
+
+  pairing_state.SetPairingDelegate(pairing_delegate.GetWeakPtr());
+  const size_t auth_before = auth_request_count();
+  pairing_state.InitiatePairing(
+      BrEdrSecurityRequirements{.authentication = true,
+                                .secure_connections = true},
+      retry_handler.MakeStatusCallback());
+  EXPECT_EQ(0, retry_handler.call_count());
+  EXPECT_EQ(auth_before + 1, auth_request_count());
+}
+
+TEST_F(PairingStateTest,
+       StoreBondCallbackDestroyingPairingStateDuringEncryptionChangeIsSafe) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+  TestStatusHandler initiator_handler;
+
+  auto pairing_state = std::make_unique<SecureSimplePairingState>(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  bool callback_ran = false;
+  peer_cache()->set_peer_bonded_callback([&](const Peer&) {
+    callback_ran = true;
+    EXPECT_TRUE(pairing_state->security_properties().encrypted());
+    EXPECT_EQ(sm::kMaxEncryptionKeySize,
+              pairing_state->security_properties().enc_key_size());
+    pairing_state.reset();
+  });
+
+  pairing_state->InitiatePairing(kNoSecurityRequirements,
+                                 initiator_handler.MakeStatusCallback());
+  AdvanceToEncryptionAsInitiator(pairing_state.get());
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_TRUE(callback_ran);
+  EXPECT_FALSE(pairing_state);
+  EXPECT_TRUE(peer()->bredr()->bonded());
+  EXPECT_EQ(0, status_handler.call_count());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(ToResult(HostError::kLinkDisconnected),
+            *initiator_handler.status());
+}
+
+TEST_F(PairingStateTest,
+       StrongerBondInstalledBeforeEncryptionChangeKeepsBondAndPairingSucceeds) {
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+  TestStatusHandler initiator_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state.InitiatePairing(kNoSecurityRequirements,
+                                initiator_handler.MakeStatusCallback());
+  AdvanceToEncryptionAsInitiator(&pairing_state);
+  ASSERT_FALSE(peer()->bredr()->bonded());
+
+  // Simulate out-of-band / CTKD installing a stronger Secure Connections
+  // authenticated bond while BR/EDR encryption is still in flight.
+  const UInt128 kStrongKeyValue{7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7};
+  const sm::LTK kStrongBond(
+      sm::SecurityProperties(
+          hci_spec::LinkKeyType::kAuthenticatedCombination256,
+          sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(kStrongKeyValue, 0, 0));
+  ASSERT_TRUE(peer()->MutBrEdr().SetBondData(kStrongBond));
+
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  // The weaker key is not stored, but the link is encrypted and the user
+  // consented, so pairing succeeds instead of disconnecting.
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(fit::ok(), *initiator_handler.status());
+  EXPECT_TRUE(pairing_state.security_properties().encrypted());
+  ASSERT_TRUE(peer()->bredr()->link_key().has_value());
+  EXPECT_EQ(kStrongBond, *peer()->bredr()->link_key());
+}
+
+#ifndef NINSPECT
+TEST_F(PairingStateTest,
+       DiscardingAcceptedLinkKeyBeforeEncryptionIncrementsBondFailureMetric) {
+  inspect::Inspector inspector;
+  peer_cache()->AttachInspect(inspector.GetRoot(), "peers");
+
+  NoOpPairingDelegate pairing_delegate(kTestLocalIoCap);
+  TestStatusHandler status_handler;
+  TestStatusHandler initiator_handler;
+
+  SecureSimplePairingState pairing_state(
+      peer()->GetWeakPtr(),
+      pairing_delegate.GetWeakPtr(),
+      connection()->GetWeakPtr(),
+      /*outgoing_connection=*/true,
+      MakeAuthRequestCallback(),
+      status_handler.MakeStatusCallback(),
+      /*low_energy_address_delegate=*/this,
+      /*controller_remote_public_key_validation_supported=*/true,
+      sm_factory_func(),
+      dispatcher());
+
+  pairing_state.InitiatePairing(kNoSecurityRequirements,
+                                initiator_handler.MakeStatusCallback());
+  AdvanceToEncryptionAsInitiator(&pairing_state);
+
+  connection()->TriggerEncryptionChangeCallback(
+      ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE)
+          .take_error());
+
+  inspect::Hierarchy hierarchy = bt::testing::ReadInspect(inspector);
+  const inspect::Hierarchy* bredr_metrics =
+      hierarchy.GetByPath({"peers", "metrics", "bredr"});
+  ASSERT_NE(bredr_metrics, nullptr);
+  const auto* failure_prop =
+      bredr_metrics->node().get_property<inspect::UintPropertyValue>(
+          "bond_failure_events");
+  const auto* success_prop =
+      bredr_metrics->node().get_property<inspect::UintPropertyValue>(
+          "bond_success_events");
+  ASSERT_NE(failure_prop, nullptr);
+  ASSERT_NE(success_prop, nullptr);
+  EXPECT_EQ(1u, failure_prop->value());
+  EXPECT_EQ(0u, success_prop->value());
+}
+#endif  // NINSPECT
+
 }  // namespace
 }  // namespace bt::gap

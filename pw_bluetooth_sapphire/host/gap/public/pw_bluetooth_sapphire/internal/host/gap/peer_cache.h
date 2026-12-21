@@ -74,8 +74,9 @@ class PeerCache final {
   //
   // This method is not intended for updating the bonding data of a peer that
   // already exists the cache and returns false if a mapping for
-  // |bd. identifier| or |bd.address| is already present. Use Store*Bond()
-  // methods to update pairing information of an existing peer.
+  // |bd. identifier| or |bd.address| is already present. Use
+  // StoreLowEnergyBond() or Peer::BrEdrData::StoreBond() to update pairing
+  // information of an existing peer.
   //
   // If a peer already exists that has the same public identity address with a
   // different technology, this method will return false. The existing peer
@@ -96,12 +97,6 @@ class PeerCache final {
   // happens if we obtain a LE identity address from a dual-mode peer that
   // matches the BD_ADDR previously obtained from it over BR/EDR?
   bool StoreLowEnergyBond(PeerId identifier, const sm::PairingData& bond_data);
-
-  // Update a peer identified by BD_ADDR |address| with a new BR/EDR link key.
-  // The peer will be considered "bonded" and the bonded callback notified. If
-  // the peer is already bonded then the link key will be updated. Returns
-  // false if the address does not match that of a known peer.
-  bool StoreBrEdrBond(const DeviceAddress& address, const sm::LTK& link_key);
 
   // Update a peer's auto-connect behavior appropriately for an intentional
   // (eg. manual) disconnect. Returns false if the address does not match that
@@ -159,15 +154,6 @@ class PeerCache final {
 
   // Returns the number of peers that are currently in the peer cache.
   size_t count() const { return peers_.size(); }
-
-  // Used by connection managers to increment peer bonding metrics.
-  void LogBrEdrBondingEvent(bool success) {
-    if (success) {
-      peer_metrics_.LogBrEdrBondSuccessEvent();
-    } else {
-      peer_metrics_.LogBrEdrBondFailureEvent();
-    }
-  }
 
   // Records a BR/EDR bonding failure when a link key notification is rejected
   // before reaching Peer::BrEdrData::StoreBond.

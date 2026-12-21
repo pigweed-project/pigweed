@@ -187,6 +187,16 @@ class PairingStateManager final {
   void CreateOrUpdatePairingState(PairingStateType type,
                                   PairingDelegate::WeakPtr pairing_delegate);
 
+  bool is_pairing() const {
+    if (pairing_state_type_ == PairingStateType::kSecureSimplePairing) {
+      return secure_simple_pairing_state_->is_pairing();
+    }
+    if (pairing_state_type_ == PairingStateType::kLegacyPairing) {
+      return legacy_pairing_state_->is_pairing();
+    }
+    return false;
+  }
+
   void LogSspEventInLegacyPairing(const char* function) {
     bt_log(WARN,
            "gap",

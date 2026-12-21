@@ -97,6 +97,24 @@ const hci_spec::LinkKey kChangedKey({0xfa,
                                      0xd5},
                                     0,
                                     0);
+const hci_spec::LinkKey kUpgradedKey({0x5e,
+                                      0xcf,
+                                      0x2e,
+                                      0x4b,
+                                      0xe7,
+                                      0x7e,
+                                      0x21,
+                                      0xa0,
+                                      0x09,
+                                      0x3d,
+                                      0xb8,
+                                      0x1f,
+                                      0xc4,
+                                      0x66,
+                                      0x8a,
+                                      0x3c},
+                                     0,
+                                     0);
 const hci_spec::LinkKey kLegacyKey({0x41,
                                     0x33,
                                     0x7c,
@@ -365,6 +383,14 @@ const auto kAuthenticationCompleteFailed = StaticByteBuffer(
     hci_spec::kAuthenticationCompleteEventCode,
     0x03,  // parameter_total_size (3 bytes)
     pw::bluetooth::emboss::StatusCode::PAIRING_NOT_ALLOWED,  // status
+    0xAA,
+    0x0B  // connection_handle
+);
+
+const auto kAuthenticationCompletePinOrKeyMissing = StaticByteBuffer(
+    hci_spec::kAuthenticationCompleteEventCode,
+    0x03,  // parameter_total_size (3 bytes)
+    pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING,  // status
     0xAA,
     0x0B  // connection_handle
 );
@@ -868,7 +894,10 @@ class BrEdrConnectionManagerTest : public TestingBase,
 
   void QueueSuccessfulPairing(
       hci_spec::LinkKeyType key_type =
-          hci_spec::LinkKeyType::kAuthenticatedCombination192) {
+          hci_spec::LinkKeyType::kAuthenticatedCombination192,
+      const UInt128& link_key = kRawKey.value(),
+      const ByteBuffer& read_encryption_key_size_rsp =
+          kReadEncryptionKeySizeRsp) {
     EXPECT_CMD_PACKET_OUT(test_device(),
                           kAuthenticationRequested,
                           &kAuthenticationRequestedStatus,
@@ -889,7 +918,7 @@ class BrEdrConnectionManagerTest : public TestingBase,
                           &kIoCapabilityResponse,
                           &kUserConfirmationRequest);
     const auto kLinkKeyNotificationWithKeyType =
-        MakeLinkKeyNotification(key_type);
+        testing::LinkKeyNotificationPacket(TEST_DEV_ADDR, link_key, key_type);
     EXPECT_CMD_PACKET_OUT(test_device(),
                           kUserConfirmationRequestReply,
                           &kUserConfirmationRequestReplyRsp,
@@ -901,13 +930,15 @@ class BrEdrConnectionManagerTest : public TestingBase,
                           &kSetConnectionEncryptionRsp,
                           &EncryptionChangeEventForKeyType(key_type));
     EXPECT_CMD_PACKET_OUT(
-        test_device(), kReadEncryptionKeySize, &kReadEncryptionKeySizeRsp);
+        test_device(), kReadEncryptionKeySize, &read_encryption_key_size_rsp);
   }
 
   // Use when pairing with no IO, where authenticated pairing is not possible.
   void QueueSuccessfulUnauthenticatedPairing(
       hci_spec::LinkKeyType key_type =
-          hci_spec::LinkKeyType::kUnauthenticatedCombination192) {
+          hci_spec::LinkKeyType::kUnauthenticatedCombination192,
+      const ByteBuffer& read_encryption_key_size_rsp =
+          kReadEncryptionKeySizeRsp) {
     EXPECT_CMD_PACKET_OUT(test_device(),
                           kAuthenticationRequested,
                           &kAuthenticationRequestedStatus,
@@ -942,7 +973,7 @@ class BrEdrConnectionManagerTest : public TestingBase,
                           &kSetConnectionEncryptionRsp,
                           &EncryptionChangeEventForKeyType(key_type));
     EXPECT_CMD_PACKET_OUT(
-        test_device(), kReadEncryptionKeySize, &kReadEncryptionKeySizeRsp);
+        test_device(), kReadEncryptionKeySize, &read_encryption_key_size_rsp);
   }
 
   void QueueDisconnection(
@@ -1676,8 +1707,7 @@ TEST_F(BrEdrConnectionManagerLegacyPairingTest,
   RETURN_IF_FATAL(RunUntilIdle());
   EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
   ASSERT_TRUE(IsInitializing(peer));
-  ASSERT_TRUE(peer->bredr()->bonded());
-  EXPECT_EQ(kLegacyKey.value(), peer->bredr()->link_key()->key().value());
+  EXPECT_FALSE(peer->bredr()->bonded());
 
   int bonded_callback_count = 0;
   peer_cache()->set_peer_bonded_callback(
@@ -1689,15 +1719,8 @@ TEST_F(BrEdrConnectionManagerLegacyPairingTest,
   RETURN_IF_FATAL(RunUntilIdle());
 
   EXPECT_TRUE(IsInitializing(peer));
-  ASSERT_TRUE(peer->bredr()->bonded());
-  EXPECT_EQ(kChangedKey.value(), peer->bredr()->link_key()->key().value());
-  EXPECT_EQ(hci_spec::LinkKeyType::kCombination,
-            peer->bredr()->link_key()->security().GetLinkKeyType());
-  EXPECT_EQ(sm::SecurityLevel::kNoSecurity,
-            peer->bredr()->link_key()->security().level());
-  EXPECT_FALSE(peer->bredr()->link_key()->security().authenticated());
-  EXPECT_FALSE(peer->bredr()->link_key()->security().secure_connections());
-  EXPECT_EQ(bonded_callback_count, 1);
+  EXPECT_FALSE(peer->bredr()->bonded());
+  EXPECT_EQ(bonded_callback_count, 0);
 
   EXPECT_CMD_PACKET_OUT(
       test_device(), kReadEncryptionKeySize, &kReadEncryptionKeySizeRsp);
@@ -1706,6 +1729,8 @@ TEST_F(BrEdrConnectionManagerLegacyPairingTest,
 
   EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
   EXPECT_TRUE(IsConnected(peer));
+  ASSERT_TRUE(peer->bredr()->bonded());
+  EXPECT_EQ(bonded_callback_count, 1);
   EXPECT_EQ(kChangedKey.value(), peer->bredr()->link_key()->key().value());
   EXPECT_EQ(hci_spec::LinkKeyType::kCombination,
             peer->bredr()->link_key()->security().GetLinkKeyType());
@@ -1985,11 +2010,22 @@ TEST_F(
   EXPECT_FALSE(l2cap()->IsLinkConnected(kConnectionHandle));
 
   // Complete connection and interrogation successfully.
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kSetConnectionEncryption, &kSetConnectionEncryptionRsp);
   QueueSuccessfulInterrogationNoSsp(kTestDevAddr, kConnectionHandle);
   test_device()->SendCommandChannelPacket(kConnectionComplete);
 
   RETURN_IF_FATAL(RunUntilIdle());
+  EXPECT_FALSE(peer->bredr()->bonded());
 
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kReadEncryptionKeySize, &kReadEncryptionKeySizeRsp);
+  test_device()->SendCommandChannelPacket(kEncryptionChangeEvent);
+
+  RETURN_IF_FATAL(RunUntilIdle());
+
+  EXPECT_TRUE(peer->bredr()->bonded());
+  EXPECT_TRUE(IsConnected(peer));
   EXPECT_TRUE(l2cap()->IsLinkConnected(kConnectionHandle));
 
   // Our pairing delegate should not have been invalidated at any point
@@ -3699,8 +3735,7 @@ TEST_F(BrEdrConnectionManagerTest,
   RETURN_IF_FATAL(RunUntilIdle());
   EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
   ASSERT_TRUE(IsInitializing(peer));
-  ASSERT_TRUE(peer->bredr()->bonded());
-  EXPECT_EQ(kRawKey.value(), peer->bredr()->link_key()->key().value());
+  EXPECT_FALSE(peer->bredr()->bonded());
 
   int bonded_callback_count = 0;
   peer_cache()->set_peer_bonded_callback(
@@ -3709,19 +3744,16 @@ TEST_F(BrEdrConnectionManagerTest,
       fit::defer([this] { peer_cache()->set_peer_bonded_callback(nullptr); });
 
   // The peer changes the link key after pairing, but before encryption is
-  // enabled.
+  // enabled. Bond storage remains deferred until encryption completes.
   test_device()->SendCommandChannelPacket(kLinkKeyNotificationChanged);
   RETURN_IF_FATAL(RunUntilIdle());
 
   EXPECT_TRUE(IsInitializing(peer));
-  ASSERT_TRUE(peer->bredr()->bonded());
-  EXPECT_EQ(kChangedKey.value(), peer->bredr()->link_key()->key().value());
-  EXPECT_EQ(hci_spec::LinkKeyType::kAuthenticatedCombination192,
-            peer->bredr()->link_key()->security().GetLinkKeyType());
-  EXPECT_EQ(bonded_callback_count, 1);
+  EXPECT_FALSE(peer->bredr()->bonded());
+  EXPECT_EQ(bonded_callback_count, 0);
 
   // Encryption that we requested after pairing is enabled, which completes
-  // pairing.
+  // pairing and stores the changed link key as the bond.
   EXPECT_CMD_PACKET_OUT(
       test_device(), kReadEncryptionKeySize, &kReadEncryptionKeySizeRsp);
   test_device()->SendCommandChannelPacket(kEncryptionChangeEvent);
@@ -3729,6 +3761,8 @@ TEST_F(BrEdrConnectionManagerTest,
 
   EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
   EXPECT_TRUE(IsConnected(peer));
+  ASSERT_TRUE(peer->bredr()->bonded());
+  EXPECT_EQ(bonded_callback_count, 1);
   EXPECT_EQ(kChangedKey.value(), peer->bredr()->link_key()->key().value());
   EXPECT_EQ(kLinkKey.security(), peer->bredr()->link_key()->security());
 
@@ -3857,6 +3891,57 @@ TEST_F(
   EXPECT_EQ(bonded_callback_count, 0);
 }
 
+// If a connected peer's bond was cleared while its active link still holds the
+// recalled link key, a Changed Combination key notification must be rejected
+// rather than re-bonding the peer.
+TEST_F(BrEdrConnectionManagerTest,
+       UnbondedPeerWithActiveLinkKeyDoesNotRebondOnChangedLinkKey) {
+  ASSERT_TRUE(
+      peer_cache()->AddBondedPeer(BondingData{.identifier = PeerId(999),
+                                              .address = kTestDevAddr,
+                                              .name = std::nullopt,
+                                              .device_class = {},
+                                              .le_pairing_data = {},
+                                              .bredr_link_key = kLinkKey,
+                                              .bredr_services = {}}));
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+
+  QueueSuccessfulIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  // Authenticate and encrypt using the recalled link key so link().ltk() is
+  // populated and pairing state returns to kIdle.
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kLinkKeyRequestReply, &kLinkKeyRequestReplyRsp);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kReadEncryptionKeySize, &kReadEncryptionKeySizeRsp);
+  test_device()->SendCommandChannelPacket(kLinkKeyRequest);
+  test_device()->SendCommandChannelPacket(kEncryptionChangeEvent);
+  RETURN_IF_FATAL(RunUntilIdle());
+  ASSERT_TRUE(IsConnected(peer));
+
+  // Clear the cached bond while the encrypted connection remains active.
+  peer->MutBrEdr().ClearBondData();
+  ASSERT_FALSE(peer->bredr()->bonded());
+
+  int bonded_callback_count = 0;
+  peer_cache()->set_peer_bonded_callback(
+      [&bonded_callback_count](const Peer&) { bonded_callback_count++; });
+  auto clear_bonded_callback =
+      fit::defer([this] { peer_cache()->set_peer_bonded_callback(nullptr); });
+
+  test_device()->SendCommandChannelPacket(kLinkKeyNotificationChanged);
+  RETURN_IF_FATAL(RunUntilIdle());
+
+  EXPECT_FALSE(peer->bredr()->bonded());
+  EXPECT_FALSE(peer->bredr()->link_key().has_value());
+  EXPECT_EQ(bonded_callback_count, 0);
+
+  QueueDisconnection(kConnectionHandle);
+}
+
 // If a stronger bond was stored in PeerCache after the active BR/EDR link
 // paired (for example via LE Secure Connections CTKD), changing the active
 // link's weaker key keeps the connection without overwriting the stronger
@@ -3917,7 +4002,7 @@ TEST_F(BrEdrConnectionManagerTest,
 // When a bonded link holds a recalled key without a known session encryption
 // key size (for example, after responder SSP is rejected during LE pairing and
 // an initiator request is queued in kInitiatorWaitLEPairingComplete), a
-// peer-initiated link key change falls back to the bond's key size and updates
+// peer-initiated link key change uses the 16-byte link key size and updates
 // PeerCache.
 TEST_F(BrEdrConnectionManagerTest,
        BondedPeerChangeLinkKeyWithUnknownEncryptionKeySizeUpdatesBond) {
@@ -4012,9 +4097,9 @@ TEST_F(BrEdrConnectionManagerTest,
 }
 
 // If a Secure Connections authenticated bond (enc_key_size == 16) reconnects in
-// Mode 4 with a smaller negotiated session encryption key size,
-// UpdateBondSecurityProperties keeps the bond at 16, and a subsequent
-// peer-initiated link key change still updates PeerCache to the new key.
+// Mode 4 with a smaller negotiated session encryption key size, the stored bond
+// stays at 16 bytes and a subsequent peer-initiated link key change still
+// updates PeerCache to the new key.
 TEST_F(BrEdrConnectionManagerTest,
        BondedScPeerChangeLinkKeyWithSmallerEncryptionKeySizeUpdatesBond) {
   const sm::LTK kScLinkKey(
@@ -8098,10 +8183,13 @@ TEST_F(BrEdrConnectionManagerTest, RemoteDisconnectDuringCtkd) {
   test_device()->SendCommandChannelPacket(kAuthCompleteEvent);
   RunUntilIdle();
 
+  EXPECT_TRUE(peer->bredr()->bonded());
+
   test_device()->SendCommandChannelPacket(kDisconnectionComplete);
   RunUntilIdle();
 
   EXPECT_EQ(kInvalidPeerId, connmgr()->GetPeerId(kConnectionHandle));
+  EXPECT_TRUE(peer->bredr()->bonded());
 }
 
 // Active connections that do not meet the requirements for Secure
@@ -8225,6 +8313,478 @@ TEST_F(BrEdrConnectionManagerTest, SecureConnectionsOnlyRejectsWeakKeySize) {
   EXPECT_EQ(BrEdrSecurityMode::SecureConnectionsOnly,
             connmgr()->security_mode());
   ASSERT_TRUE(IsNotConnected(peer));
+}
+
+TEST_F(BrEdrConnectionManagerTest,
+       RePairingUpgradesLinkKeyAndSecurityProperties) {
+  // Pre-bond peer with an unauthenticated 16-byte key (kLegacyKey).
+  const sm::LTK kWeakKey(
+      sm::SecurityProperties(
+          hci_spec::LinkKeyType::kUnauthenticatedCombination192,
+          hci_spec::kBrEdrLinkKeySize),
+      kLegacyKey);
+  ASSERT_TRUE(
+      peer_cache()->AddBondedPeer(BondingData{.identifier = PeerId(999),
+                                              .address = kTestDevAddr,
+                                              .name = std::nullopt,
+                                              .device_class = {},
+                                              .le_pairing_data = {},
+                                              .bredr_link_key = kWeakKey,
+                                              .bredr_services = {}}));
+  auto* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+  ASSERT_TRUE(peer->bredr()->bonded());
+  ASSERT_EQ(peer->bredr()->link_key()->key(), kLegacyKey);
+
+  QueueSuccessfulIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, auto, auto confirm_cb) {
+        ASSERT_TRUE(confirm_cb);
+        confirm_cb(true);
+      });
+  pairing_delegate.SetCompletePairingCallback(
+      [](PeerId, sm::Result<> status) { EXPECT_EQ(fit::ok(), status); });
+
+  // Re-pair with kAuthenticatedCombination256 (which uses kRawKey and 16-byte
+  // encryption key size).
+  QueueSuccessfulPairing(hci_spec::LinkKeyType::kAuthenticatedCombination256);
+
+  hci::Result<> pairing_status = ToResult(HostError::kInsufficientSecurity);
+  connmgr()->Pair(
+      peer->identifier(),
+      kAuthSecurityRequirements,
+      [&pairing_status](hci::Result<> status) { pairing_status = status; });
+  RunUntilIdle();
+
+  EXPECT_EQ(fit::ok(), pairing_status);
+  ASSERT_TRUE(IsConnected(peer));
+  ASSERT_TRUE(peer->bredr()->bonded());
+  ASSERT_TRUE(peer->bredr()->link_key().has_value());
+  // Both the link key bytes (kRawKey) and security properties must be updated.
+  EXPECT_EQ(peer->bredr()->link_key()->key(), kRawKey);
+  EXPECT_EQ(peer->bredr()->link_key()->security().level(),
+            sm::SecurityLevel::kSecureAuthenticated);
+  EXPECT_EQ(peer->bredr()->link_key()->security().enc_key_size(),
+            sm::kMaxEncryptionKeySize);
+
+  // Subsequent Link Key Request must reply with the new key (kRawKey).
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kLinkKeyRequestReply, &kLinkKeyRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(kLinkKeyRequest);
+  RunUntilIdle();
+
+  QueueDisconnection(kConnectionHandle);
+}
+
+TEST_F(BrEdrConnectionManagerTest,
+       RePairingAfterPinOrKeyMissingReplacesStoredLinkKey) {
+  ASSERT_TRUE(
+      peer_cache()->AddBondedPeer(BondingData{.identifier = PeerId(999),
+                                              .address = kTestDevAddr,
+                                              .name = std::nullopt,
+                                              .device_class = {},
+                                              .le_pairing_data = {},
+                                              .bredr_link_key = kLinkKey,
+                                              .bredr_services = {}}));
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+
+  QueueSuccessfulIncomingConn(kTestDevAddr, kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+  ASSERT_TRUE(IsInitializing(peer));
+
+  int bonded_callback_count = 0;
+  peer_cache()->set_peer_bonded_callback(
+      [&bonded_callback_count](const Peer&) { bonded_callback_count++; });
+  auto clear_bonded_callback =
+      fit::defer([this] { peer_cache()->set_peer_bonded_callback(nullptr); });
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayYesNo);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, auto, auto confirm_cb) { confirm_cb(true); });
+  pairing_delegate.SetCompletePairingCallback(
+      [](PeerId, sm::Result<> status) { EXPECT_EQ(fit::ok(), status); });
+
+  const StaticByteBuffer kReadEncryptionKeySizeRspSmall(
+      hci_spec::kCommandCompleteEventCode,
+      0x07,  // parameters total size
+      0xFF,  // num command packets allowed (255)
+      LowerBits(hci_spec::kReadEncryptionKeySize),
+      UpperBits(hci_spec::kReadEncryptionKeySize),
+      pw::bluetooth::emboss::StatusCode::SUCCESS,  // status
+      0xAA,
+      0x0B,  // connection handle
+      0x0C   // encryption key size: 12
+  );
+
+  // Initial authentication attempt supplies the cached key, which the peer
+  // rejects with PIN_OR_KEY_MISSING, triggering fresh SSP pairing with a new
+  // key of the same type and a 12-byte session encryption key size.
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kAuthenticationRequested,
+                        &kAuthenticationRequestedStatus,
+                        &kLinkKeyRequest);
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kLinkKeyRequestReply,
+                        &kLinkKeyRequestReplyRsp,
+                        &kAuthenticationCompletePinOrKeyMissing);
+  QueueSuccessfulPairing(hci_spec::LinkKeyType::kAuthenticatedCombination192,
+                         kUpgradedKey.value(),
+                         kReadEncryptionKeySizeRspSmall);
+
+  std::optional<hci::Result<>> pairing_status;
+  connmgr()->Pair(
+      peer->identifier(),
+      kAuthSecurityRequirements,
+      [&pairing_status](hci::Result<> status) { pairing_status = status; });
+  RunUntilIdle();
+
+  ASSERT_TRUE(pairing_status.has_value());
+  EXPECT_EQ(fit::ok(), *pairing_status);
+  EXPECT_TRUE(IsConnected(peer));
+  EXPECT_EQ(1, bonded_callback_count);
+  ASSERT_TRUE(peer->bredr()->bonded());
+  EXPECT_EQ(kUpgradedKey.value(), peer->bredr()->link_key()->key().value());
+  EXPECT_EQ(sm::kMaxEncryptionKeySize,
+            peer->bredr()->link_key()->security().enc_key_size());
+  auto link_security = l2cap()->GetLinkSecurityProperties(kConnectionHandle);
+  ASSERT_TRUE(link_security.has_value());
+  EXPECT_EQ(12u, link_security->enc_key_size());
+
+  QueueDisconnection(kConnectionHandle);
+}
+
+// Negotiating a smaller session encryption key size affects only the active
+// connection's security properties; the stored 16-byte BR/EDR bond in PeerCache
+// remains intact and reusable for Secure Connections channels on later
+// connections.
+TEST_F(BrEdrConnectionManagerTest,
+       SmallSessionEncryptionKeySizePreservesStoredBondKeySize) {
+  QueueSuccessfulIncomingConn(kTestDevAddr, kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kNoInputNoOutput);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+  pairing_delegate.SetConfirmPairingCallback([](PeerId, auto cb) { cb(true); });
+  pairing_delegate.SetCompletePairingCallback(
+      [](PeerId, sm::Result<> status) { EXPECT_EQ(fit::ok(), status); });
+
+  const StaticByteBuffer kReadEncryptionKeySizeRspSmall(
+      hci_spec::kCommandCompleteEventCode,
+      0x07,  // parameters total size
+      0xFF,  // num command packets allowed (255)
+      LowerBits(hci_spec::kReadEncryptionKeySize),
+      UpperBits(hci_spec::kReadEncryptionKeySize),
+      pw::bluetooth::emboss::StatusCode::SUCCESS,  // status
+      0xAA,
+      0x0B,  // connection handle
+      0x08   // encryption key size: 8
+  );
+  QueueSuccessfulUnauthenticatedPairing(
+      hci_spec::LinkKeyType::kUnauthenticatedCombination256,
+      kReadEncryptionKeySizeRspSmall);
+
+  std::optional<hci::Result<>> pairing_status;
+  connmgr()->Pair(
+      peer->identifier(),
+      kNoSecurityRequirements,
+      [&pairing_status](hci::Result<> status) { pairing_status = status; });
+  RunUntilIdle();
+
+  ASSERT_TRUE(pairing_status.has_value());
+  EXPECT_EQ(fit::ok(), *pairing_status);
+  ASSERT_TRUE(IsConnected(peer));
+  ASSERT_TRUE(peer->bredr()->bonded());
+
+  // Live session security reflects the 8-byte negotiated encryption key size,
+  // while the stored BR/EDR bond retains its 16-byte link key size.
+  auto link_security = l2cap()->GetLinkSecurityProperties(kConnectionHandle);
+  ASSERT_TRUE(link_security.has_value());
+  EXPECT_EQ(8u, link_security->enc_key_size());
+  EXPECT_EQ(sm::kMaxEncryptionKeySize,
+            peer->bredr()->link_key()->security().enc_key_size());
+
+  // On a subsequent connection that negotiates a 16-byte session encryption
+  // key, an L2CAP channel requiring Secure Connections reuses the stored bond
+  // without re-pairing.
+  test_device()->SendCommandChannelPacket(kDisconnectionComplete);
+  RunUntilIdle();
+  ASSERT_TRUE(IsNotConnected(peer));
+
+  QueueRepeatIncomingConn(kTestDevAddr, kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kAuthenticationRequested,
+                        &kAuthenticationRequestedStatus,
+                        &kLinkKeyRequest);
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kLinkKeyRequestReply,
+                        &kLinkKeyRequestReplyRsp,
+                        &kAuthenticationComplete);
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kSetConnectionEncryption,
+                        &kSetConnectionEncryptionRsp,
+                        &kEncryptionChangeEventAes);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kReadEncryptionKeySize, &kReadEncryptionKeySizeRsp);
+
+  constexpr auto kPsm = l2cap::kHIDControl;
+  constexpr l2cap::ChannelId kLocalId = l2cap::kFirstDynamicChannelId;
+  constexpr l2cap::ChannelId kRemoteId = 0x41;
+  l2cap()->ExpectOutboundL2capChannel(
+      kConnectionHandle, kPsm, kLocalId, kRemoteId, kChannelParams);
+
+  l2cap::Channel::WeakPtr opened_chan;
+  connmgr()->OpenL2capChannel(
+      peer->identifier(),
+      kPsm,
+      BrEdrSecurityRequirements{.authentication = false,
+                                .secure_connections = true},
+      kChannelParams,
+      [&opened_chan](l2cap::Channel::WeakPtr chan) {
+        opened_chan = std::move(chan);
+      });
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  ASSERT_TRUE(opened_chan.is_alive());
+
+  QueueDisconnection(kConnectionHandle);
+}
+
+TEST_F(BrEdrConnectionManagerTest,
+       UnbondedPeerChangedCombinationKeyDuringWaitLinkKeyFailsAndDisconnects) {
+  QueueSuccessfulIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+  ASSERT_FALSE(peer->bredr()->bonded());
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kNoInputNoOutput);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+  pairing_delegate.SetConfirmPairingCallback(
+      [](PeerId, auto confirm_cb) { confirm_cb(true); });
+  pairing_delegate.SetCompletePairingCallback(
+      [](PeerId, sm::Result<> status) { EXPECT_EQ(fit::ok(), status); });
+
+  EXPECT_CMD_PACKET_OUT(
+      test_device(),
+      MakeIoCapabilityRequestReply(IoCapability::NO_INPUT_NO_OUTPUT,
+                                   AuthenticationRequirements::GENERAL_BONDING),
+      &kIoCapabilityRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(
+      MakeIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT,
+                               AuthenticationRequirements::GENERAL_BONDING));
+  test_device()->SendCommandChannelPacket(kIoCapabilityRequest);
+  RunUntilIdle();
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kUserConfirmationRequestReply,
+                        &kUserConfirmationRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(
+      MakeUserConfirmationRequest(kPasskey));
+  RunUntilIdle();
+
+  // Advance responder SSP to State::kWaitLinkKey, then deliver a malformed
+  // CHANGED_COMBINATION_KEY notification. Pairing must fail and disconnect
+  // rather than hang in kWaitLinkKey.
+  test_device()->SendCommandChannelPacket(kSimplePairingCompleteSuccess);
+  QueueDisconnection(kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kLinkKeyNotificationChanged);
+  RunUntilIdle();
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_TRUE(IsNotConnected(peer));
+  EXPECT_FALSE(peer->bredr()->bonded());
+}
+
+TEST_F(BrEdrConnectionManagerLegacyPairingTest,
+       UnbondedPeerChangedCombinationKeyDuringWaitLinkKeyFailsAndDisconnects) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+  pairing_delegate.SetRequestPasskeyCallback([](PeerId, auto response_cb) {
+    ASSERT_TRUE(response_cb);
+    response_cb(kDefaultPinCode);
+  });
+
+  QueueSuccessfulAccept();
+  QueueSuccessfulInterrogationNoSsp(kTestDevAddr, kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+  ASSERT_FALSE(peer->bredr()->bonded());
+
+  // Advance responder Legacy pairing to State::kWaitLinkKey (peer remains
+  // unbonded), then deliver a malformed CHANGED_COMBINATION_KEY notification.
+  // PairingStateManager::is_pairing() must route it to LegacyPairingState so
+  // pairing fails and disconnects rather than ignoring it.
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kLinkKeyRequestNegativeReply,
+                        &kLinkKeyRequestNegativeReplyRsp,
+                        &kPinCodeRequest);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kPinCodeRequestReply, &kPinCodeRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(kLinkKeyRequest);
+  RETURN_IF_FATAL(RunUntilIdle());
+  EXPECT_FALSE(peer->bredr()->bonded());
+
+  QueueDisconnection(kConnectionHandle);
+  test_device()->SendCommandChannelPacket(kLinkKeyNotificationChanged);
+  RETURN_IF_FATAL(RunUntilIdle());
+
+  EXPECT_TRUE(test_device()->AllExpectedCommandPacketsSent());
+  EXPECT_TRUE(IsNotConnected(peer));
+  EXPECT_FALSE(peer->bredr()->bonded());
+}
+
+TEST_F(BrEdrConnectionManagerTest,
+       AclDisconnectBeforeEncryptionCompletesDiscardsBondAndAllowsCleanRePair) {
+#ifndef NINSPECT
+  peer_cache()->AttachInspect(inspector().GetRoot(), "peers");
+#endif  // NINSPECT
+
+  const auto kUnauthLinkKeyNotification = MakeLinkKeyNotification(
+      hci_spec::LinkKeyType::kUnauthenticatedCombination192);
+
+  QueueSuccessfulIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RunUntilIdle();
+
+  Peer* const peer = peer_cache()->FindByAddress(kTestDevAddr);
+  ASSERT_TRUE(peer);
+  ASSERT_FALSE(peer->bredr()->bonded());
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kNoInputNoOutput);
+  connmgr()->SetPairingDelegate(pairing_delegate.GetWeakPtr());
+  pairing_delegate.SetConfirmPairingCallback(
+      [](PeerId, auto confirm_cb) { confirm_cb(true); });
+  pairing_delegate.SetCompletePairingCallback(
+      [](PeerId, sm::Result<> status) { EXPECT_EQ(fit::ok(), status); });
+
+  EXPECT_CMD_PACKET_OUT(
+      test_device(),
+      MakeIoCapabilityRequestReply(IoCapability::NO_INPUT_NO_OUTPUT,
+                                   AuthenticationRequirements::GENERAL_BONDING),
+      &kIoCapabilityRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(
+      MakeIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT,
+                               AuthenticationRequirements::GENERAL_BONDING));
+  test_device()->SendCommandChannelPacket(kIoCapabilityRequest);
+  RunUntilIdle();
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kUserConfirmationRequestReply,
+                        &kUserConfirmationRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(
+      MakeUserConfirmationRequest(kPasskey));
+  RunUntilIdle();
+
+  test_device()->SendCommandChannelPacket(kSimplePairingCompleteSuccess);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kSetConnectionEncryption, &kSetConnectionEncryptionRsp);
+  test_device()->SendCommandChannelPacket(kUnauthLinkKeyNotification);
+  RETURN_IF_FATAL(RunUntilIdle());
+  EXPECT_FALSE(peer->bredr()->bonded());
+
+  // ACL link drops before Encryption_Change arrives: the uncommitted key is
+  // discarded with a single bond_failure_events increment.
+  test_device()->SendCommandChannelPacket(kDisconnectionComplete);
+  RETURN_IF_FATAL(RunUntilIdle());
+  EXPECT_TRUE(IsNotConnected(peer));
+  EXPECT_FALSE(peer->bredr()->bonded());
+
+#ifndef NINSPECT
+  {
+    auto hierarchy = inspect::ReadFromVmo(inspector().DuplicateVmo());
+    ASSERT_TRUE(hierarchy.is_ok());
+    const inspect::Hierarchy* bredr_metrics =
+        hierarchy.value().GetByPath({"peers", "metrics", "bredr"});
+    ASSERT_NE(bredr_metrics, nullptr);
+    const auto* failure_prop =
+        bredr_metrics->node().get_property<inspect::UintPropertyValue>(
+            "bond_failure_events");
+    const auto* success_prop =
+        bredr_metrics->node().get_property<inspect::UintPropertyValue>(
+            "bond_success_events");
+    ASSERT_NE(failure_prop, nullptr);
+    ASSERT_NE(success_prop, nullptr);
+    EXPECT_EQ(1u, failure_prop->value());
+    EXPECT_EQ(0u, success_prop->value());
+  }
+#endif  // NINSPECT
+
+  // Reconnect and complete SSP + encryption cleanly on the next connection.
+  QueueRepeatIncomingConn();
+  test_device()->SendCommandChannelPacket(kConnectionRequest);
+  RETURN_IF_FATAL(RunUntilIdle());
+
+  EXPECT_CMD_PACKET_OUT(
+      test_device(),
+      MakeIoCapabilityRequestReply(IoCapability::NO_INPUT_NO_OUTPUT,
+                                   AuthenticationRequirements::GENERAL_BONDING),
+      &kIoCapabilityRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(
+      MakeIoCapabilityResponse(IoCapability::NO_INPUT_NO_OUTPUT,
+                               AuthenticationRequirements::GENERAL_BONDING));
+  test_device()->SendCommandChannelPacket(kIoCapabilityRequest);
+  RETURN_IF_FATAL(RunUntilIdle());
+
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kUserConfirmationRequestReply,
+                        &kUserConfirmationRequestReplyRsp);
+  test_device()->SendCommandChannelPacket(
+      MakeUserConfirmationRequest(kPasskey));
+  RETURN_IF_FATAL(RunUntilIdle());
+
+  test_device()->SendCommandChannelPacket(kSimplePairingCompleteSuccess);
+  EXPECT_CMD_PACKET_OUT(test_device(),
+                        kSetConnectionEncryption,
+                        &kSetConnectionEncryptionRsp,
+                        &kEncryptionChangeEvent);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), kReadEncryptionKeySize, &kReadEncryptionKeySizeRsp);
+  test_device()->SendCommandChannelPacket(kUnauthLinkKeyNotification);
+  RETURN_IF_FATAL(RunUntilIdle());
+
+  EXPECT_TRUE(peer->bredr()->bonded());
+#ifndef NINSPECT
+  {
+    auto hierarchy = inspect::ReadFromVmo(inspector().DuplicateVmo());
+    ASSERT_TRUE(hierarchy.is_ok());
+    const inspect::Hierarchy* bredr_metrics =
+        hierarchy.value().GetByPath({"peers", "metrics", "bredr"});
+    ASSERT_NE(bredr_metrics, nullptr);
+    const auto* failure_prop =
+        bredr_metrics->node().get_property<inspect::UintPropertyValue>(
+            "bond_failure_events");
+    const auto* success_prop =
+        bredr_metrics->node().get_property<inspect::UintPropertyValue>(
+            "bond_success_events");
+    ASSERT_NE(failure_prop, nullptr);
+    ASSERT_NE(success_prop, nullptr);
+    EXPECT_EQ(1u, failure_prop->value());
+    EXPECT_EQ(1u, success_prop->value());
+  }
+#endif  // NINSPECT
+
+  QueueDisconnection(kConnectionHandle);
 }
 
 TEST_F(BrEdrConnectionManagerLegacyPairingTest,

@@ -1565,7 +1565,7 @@ BrEdrConnectionManager::OnLinkKeyNotification(const hci::EventPacket& event) {
            "type: %u)",
            bt_str(addr),
            static_cast<uint8_t>(key_type));
-    cache_->LogBrEdrBondingEvent(false);
+    cache_->LogBrEdrBondFailureEvent();
     return hci::CommandChannel::EventCallbackResult::kContinue;
   }
 
@@ -1579,7 +1579,7 @@ BrEdrConnectionManager::OnLinkKeyNotification(const hci::EventPacket& event) {
            "pairing is not enabled",
            static_cast<uint8_t>(key_type),
            bt_str(peer_id));
-    cache_->LogBrEdrBondingEvent(false);
+    cache_->LogBrEdrBondFailureEvent();
     return hci::CommandChannel::EventCallbackResult::kContinue;
   }
 
@@ -1589,24 +1589,33 @@ BrEdrConnectionManager::OnLinkKeyNotification(const hci::EventPacket& event) {
          static_cast<uint8_t>(key_type),
          bt_str(peer_id));
 
-  // Copy the bond's security while it is known to exist, instead of reading
-  // PeerCache again after the pairing state runs, to prevent a TOCTOU issue.
-  std::optional<sm::SecurityProperties> bond_sec;
-  if (key_type == pw::bluetooth::emboss::KeyType::CHANGED_COMBINATION_KEY) {
-    if (!peer->bredr() || !peer->bredr()->bonded()) {
+  UInt128 key_value;
+  ::emboss::support::ReadWriteContiguousBuffer(&key_value)
+      .CopyFrom(params.link_key().value().BackingStorage(), key_value.size());
+
+  if (key_type == pw::bluetooth::emboss::KeyType::CHANGED_COMBINATION_KEY &&
+      (!peer->bredr() || !peer->bredr()->bonded())) {
+    // When idle, ignore Changed Combination key notifications for unbonded
+    // peers rather than disconnecting or re-bonding. If pairing is actively in
+    // progress, forward to TryAssignNewLinkKeyToPairingState so kWaitEncryption
+    // can update the pending key and mid-pairing states reject and disconnect.
+    auto conn_pair = FindConnectionById(peer_id);
+    std::optional<BrEdrConnectionRequest*> conn_req =
+        FindConnectionRequestById(peer_id);
+    const bool has_active_pairing =
+        (conn_pair.has_value() &&
+         conn_pair->second->pairing_state_manager().is_pairing()) ||
+        (conn_req.has_value() && conn_req.value()->legacy_pairing_state() &&
+         conn_req.value()->legacy_pairing_state()->is_pairing());
+    if (!has_active_pairing) {
       bt_log(WARN,
              "gap-bredr",
              "can't update link key of unbonded peer %s",
              bt_str(peer_id));
-      cache_->LogBrEdrBondingEvent(false);
+      cache_->LogBrEdrBondFailureEvent();
       return hci::CommandChannel::EventCallbackResult::kContinue;
     }
-    bond_sec = peer->bredr()->link_key()->security();
   }
-
-  UInt128 key_value;
-  ::emboss::support::ReadWriteContiguousBuffer(&key_value)
-      .CopyFrom(params.link_key().value().BackingStorage(), key_value.size());
 
   // Only bond keys accepted by the pairing state so rejected keys cannot be
   // trusted on reconnection.
@@ -1617,11 +1626,10 @@ BrEdrConnectionManager::OnLinkKeyNotification(const hci::EventPacket& event) {
         "gap-bredr",
         "link key not accepted by pairing state; not storing bond (peer: %s)",
         bt_str(peer_id));
-    cache_->LogBrEdrBondingEvent(false);
+    cache_->LogBrEdrBondFailureEvent();
     return hci::CommandChannel::EventCallbackResult::kContinue;
   }
 
-  sm::SecurityProperties sec_props;
   if (key_type == pw::bluetooth::emboss::KeyType::CHANGED_COMBINATION_KEY) {
     // A changed key's notification doesn't report its real type; the Host must
     // remember the type from before the change (Core Spec v6.2, Vol 4, Part E,
@@ -1636,37 +1644,37 @@ BrEdrConnectionManager::OnLinkKeyNotification(const hci::EventPacket& event) {
              "changed link key has no current key type; not storing bond "
              "(peer: %s)",
              bt_str(peer_id));
-      cache_->LogBrEdrBondingEvent(false);
+      cache_->LogBrEdrBondFailureEvent();
       return hci::CommandChannel::EventCallbackResult::kContinue;
     }
-    hci::BrEdrConnection& link = conn_pair->second->link();
-    size_t enc_key_size = link.encryption_key_size().value_or(0);
-    // Changing the link key does not renegotiate encryption key size; avoid
-    // rejecting a same-type key update when the session key size is unknown or
-    // smaller than the bond's.
-    // TODO(fxbug.dev/582136827): Remove once bonds store the link key size
-    // instead of the session encryption key size.
-    if (bond_sec->GetLinkKeyType() == *link.ltk_type()) {
-      enc_key_size = std::max(enc_key_size, bond_sec->enc_key_size());
+    const SecureSimplePairingState* ssp_state =
+        conn_pair->second->pairing_state_manager()
+            .secure_simple_pairing_state();
+    const LegacyPairingState* legacy_state =
+        conn_pair->second->pairing_state_manager().legacy_pairing_state();
+    // If a newly paired key is still waiting for encryption, defer storing the
+    // changed key until encryption completes.
+    const bool awaiting_new_key_encryption =
+        (ssp_state && ssp_state->awaiting_new_link_key_encryption()) ||
+        (legacy_state && legacy_state->awaiting_new_link_key_encryption());
+    if (!awaiting_new_key_encryption) {
+      if (Peer* updated_peer = cache_->FindById(peer_id);
+          updated_peer && updated_peer->bredr() &&
+          updated_peer->bredr()->bonded()) {
+        // BR/EDR link keys are always 16 bytes (Core Spec v6.2, Vol 2, Part H,
+        // Sections 3.1 and 7.7.3; Vol 4, Part E, Section 7.7.24).
+        const sm::LTK changed_key(
+            sm::SecurityProperties(*conn_pair->second->link().ltk_type(),
+                                   hci_spec::kBrEdrLinkKeySize),
+            hci_spec::LinkKey(key_value, 0, 0));
+        // Ignore false if PeerCache now holds a stronger bond (e.g. via LE
+        // CTKD): keep the active link running with its changed key while
+        // leaving the stronger cached bond intact.
+        static_cast<void>(updated_peer->MutBrEdr().StoreBond(changed_key));
+      }
     }
-    sec_props = sm::SecurityProperties(*link.ltk_type(), enc_key_size);
-  } else {
-    // Key length is omitted from HCI_Link_Key_Notification and updated later.
-    sec_props =
-        sm::SecurityProperties(static_cast<hci_spec::LinkKeyType>(key_type), 0);
   }
 
-  const sm::LTK key(sec_props, hci_spec::LinkKey(key_value, 0, 0));
-  if (!cache_->StoreBrEdrBond(addr, key)) {
-    cache_->LogBrEdrBondingEvent(false);
-    bt_log(ERROR,
-           "gap-bredr",
-           "failed to cache bonding data (peer: %s)",
-           bt_str(peer_id));
-    return hci::CommandChannel::EventCallbackResult::kContinue;
-  }
-
-  cache_->LogBrEdrBondingEvent(true);
   return hci::CommandChannel::EventCallbackResult::kContinue;
 }
 

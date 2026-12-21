@@ -899,6 +899,26 @@ TEST_F(LegacyPairingStateTest,
   EXPECT_FALSE(connection()->ltk().has_value());
   EXPECT_TRUE(pairing_state.link_key().has_value());
   EXPECT_EQ(kTestLinkKey, pairing_state.link_key().value());
+  EXPECT_FALSE(peer()->bredr()->bonded());
+
+  // Completing the ACL connection sets the link key on the connection, starts
+  // encryption, and stores the bond once encryption completes.
+  TestStatusHandler status_handler;
+  pairing_state.BuildEstablishedLink(connection()->GetWeakPtr(),
+                                     MakeAuthRequestCallback(),
+                                     status_handler.MakeStatusCallback());
+  ASSERT_TRUE(connection()->ltk().has_value());
+  EXPECT_EQ(kTestLinkKeyValue, connection()->ltk()->value());
+  EXPECT_EQ(1, connection()->start_encryption_count());
+  EXPECT_FALSE(peer()->bredr()->bonded());
+
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_TRUE(peer()->bredr()->bonded());
+  ASSERT_TRUE(peer()->bredr()->link_key().has_value());
+  EXPECT_EQ(kTestLinkKeyValue, peer()->bredr()->link_key()->key().value());
 }
 
 TEST_F(LegacyPairingStateTest,
@@ -1969,7 +1989,7 @@ TEST_P(HandlesLegacyEvent, InIdleStateAfterOnePairing) {
   EXPECT_TRUE(pairing_state().initiator());
 
   // Successfully enabling encryption should allow pairing to start again.
-  pairing_state().OnEncryptionChange(fit::ok(true));
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
   EXPECT_EQ(1, status_handler().call_count());
   ASSERT_TRUE(status_handler().status());
   EXPECT_EQ(fit::ok(), *status_handler().status());
@@ -2057,6 +2077,77 @@ TEST_F(LegacyPairingStateTest, CompletePairingRequestsUpdatesKeySize) {
   connection()->TriggerEncryptionChangeCallback(fit::ok(true));
 
   EXPECT_EQ(7u, pairing_state.security_properties().enc_key_size());
+  ASSERT_TRUE(peer()->bredr()->bonded());
+  ASSERT_TRUE(peer()->bredr()->link_key().has_value());
+  EXPECT_EQ(kTestLinkKey, peer()->bredr()->link_key()->key());
+  EXPECT_EQ(hci_spec::kBrEdrLinkKeySize,
+            peer()->bredr()->link_key()->security().enc_key_size());
+}
+
+TEST_F(LegacyPairingStateTest,
+       RePairingWithSmallerSessionKeySizeReplacesCombinationBond) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  const sm::LTK kExistingBond(
+      sm::SecurityProperties(kTestLegacyLinkKeyType,
+                             hci_spec::kBrEdrLinkKeySize),
+      kTestLinkKey);
+  EXPECT_TRUE(peer()->MutBrEdr().SetBondData(kExistingBond));
+
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(/*confirm=*/true);
+      });
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+  EXPECT_TRUE(pairing_state.initiator());
+
+  auto reply_key = pairing_state.OnLinkKeyRequest();
+  ASSERT_TRUE(reply_key.has_value());
+
+  // Peer reports missing key; re-initiate pairing.
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::PIN_OR_KEY_MISSING);
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+
+  std::optional<uint16_t> pin_code;
+  pairing_state.OnPinCodeRequest(
+      [&pin_code](std::optional<uint16_t> pin) { pin_code = pin; });
+  ASSERT_TRUE(pin_code.has_value());
+
+  const UInt128 kNewLinkKeyValue{
+      9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+  connection()->set_encryption_key_size(7);
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(kNewLinkKeyValue,
+                                                  kTestLegacyLinkKeyType));
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  connection()->set_encryption_status(pw::bluetooth::emboss::EncryptionStatus::
+                                          ON_WITH_E0_FOR_BREDR_OR_AES_FOR_LE);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  ASSERT_TRUE(status_handler.status().has_value());
+  EXPECT_EQ(fit::ok(), *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  ASSERT_TRUE(initiator_handler.status().has_value());
+  EXPECT_EQ(fit::ok(), *initiator_handler.status());
+
+  EXPECT_EQ(7u, pairing_state.security_properties().enc_key_size());
+  ASSERT_TRUE(peer()->bredr()->link_key().has_value());
+  EXPECT_EQ(kNewLinkKeyValue, peer()->bredr()->link_key()->key().value());
+  EXPECT_EQ(hci_spec::kBrEdrLinkKeySize,
+            peer()->bredr()->link_key()->security().enc_key_size());
 }
 
 TEST_F(LegacyPairingStateTest, EncryptionDisableUpdatesSecurityProperties) {
@@ -2303,8 +2394,9 @@ TEST_F(LegacyPairingStateTest,
   EXPECT_FALSE(pairing_state.OnLinkKeyNotification(kTestChangedLinkKeyValue,
                                                    kTestChangedLinkKeyType));
 
-  ASSERT_TRUE(pairing_state.link_key().has_value());
-  EXPECT_EQ(kTestLinkKey, pairing_state.link_key().value());
+  EXPECT_FALSE(pairing_state.link_key().has_value());
+  ASSERT_TRUE(peer()->MutBrEdr().link_key().has_value());
+  EXPECT_EQ(kTestLinkKey, peer()->MutBrEdr().link_key()->key());
   EXPECT_FALSE(peer()->MutBrEdr().is_pairing());
 }
 
@@ -2946,6 +3038,135 @@ TEST_F(
   }
 }
 
+TEST_F(LegacyPairingStateTest, EncryptionFailureDoesNotStoreBond) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(/*confirm=*/true);
+      });
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  pairing_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                  kTestLegacyLinkKeyType));
+  EXPECT_FALSE(peer()->bredr()->bonded());
+
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  connection()->TriggerEncryptionChangeCallback(
+      ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE)
+          .take_error());
+
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(ToResult(pw::bluetooth::emboss::StatusCode::AUTHENTICATION_FAILURE),
+            *initiator_handler.status());
+  EXPECT_FALSE(peer()->bredr()->bonded());
+  EXPECT_EQ(sm::SecurityProperties(), pairing_state.security_properties());
+}
+
+TEST_F(LegacyPairingStateTest,
+       UnknownEncryptionKeySizeFailsAndDoesNotStoreBond) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  TestStatusHandler status_handler;
+
+  LegacyPairingState pairing_state(peer()->GetWeakPtr(),
+                                   pairing_delegate.GetWeakPtr(),
+                                   connection()->GetWeakPtr(),
+                                   /*outgoing_connection=*/false,
+                                   &dispatcher(),
+                                   MakeAuthRequestCallback(),
+                                   status_handler.MakeStatusCallback());
+
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(/*confirm=*/true);
+      });
+
+  TestStatusHandler initiator_handler;
+  pairing_state.InitiatePairing(initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(std::nullopt, pairing_state.OnLinkKeyRequest());
+  pairing_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+  EXPECT_TRUE(pairing_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                  kTestLegacyLinkKeyType));
+  pairing_state.OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  connection()->set_encryption_status(pw::bluetooth::emboss::EncryptionStatus::
+                                          ON_WITH_E0_FOR_BREDR_OR_AES_FOR_LE);
+  ASSERT_FALSE(connection()->encryption_key_size().has_value());
+  pairing_state.OnEncryptionChange(fit::ok(true));
+
+  EXPECT_EQ(1, status_handler.call_count());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *status_handler.status());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(ToResult(HostError::kInsufficientSecurity),
+            *initiator_handler.status());
+  EXPECT_FALSE(peer()->bredr()->bonded());
+  EXPECT_EQ(sm::SecurityProperties(), pairing_state.security_properties());
+}
+
+TEST_F(LegacyPairingStateTest,
+       StoreBondCallbackDestroyingPairingStateDuringEncryptionChangeIsSafe) {
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
+  TestStatusHandler status_handler;
+  TestStatusHandler initiator_handler;
+
+  auto pairing_state =
+      std::make_unique<LegacyPairingState>(peer()->GetWeakPtr(),
+                                           pairing_delegate.GetWeakPtr(),
+                                           connection()->GetWeakPtr(),
+                                           /*outgoing_connection=*/false,
+                                           &dispatcher(),
+                                           MakeAuthRequestCallback(),
+                                           status_handler.MakeStatusCallback());
+
+  pairing_delegate.SetDisplayPasskeyCallback(
+      [](PeerId, uint32_t, PairingDelegate::DisplayMethod, auto cb) {
+        cb(/*confirm=*/true);
+      });
+
+  bool callback_ran = false;
+  peer_cache()->set_peer_bonded_callback([&](const Peer&) {
+    callback_ran = true;
+    EXPECT_EQ(sm::kMaxEncryptionKeySize,
+              pairing_state->security_properties().enc_key_size());
+    pairing_state.reset();
+  });
+
+  pairing_state->InitiatePairing(initiator_handler.MakeStatusCallback());
+  EXPECT_EQ(std::nullopt, pairing_state->OnLinkKeyRequest());
+  pairing_state->OnPinCodeRequest(NoOpUserPinCodeCallback);
+  EXPECT_TRUE(pairing_state->OnLinkKeyNotification(kTestLinkKeyValue,
+                                                   kTestLegacyLinkKeyType));
+  pairing_state->OnAuthenticationComplete(
+      pw::bluetooth::emboss::StatusCode::SUCCESS);
+  connection()->set_encryption_key_size(sm::kMaxEncryptionKeySize);
+  connection()->TriggerEncryptionChangeCallback(fit::ok(true));
+
+  EXPECT_TRUE(callback_ran);
+  EXPECT_FALSE(pairing_state);
+  EXPECT_TRUE(peer()->bredr()->bonded());
+  EXPECT_EQ(0, status_handler.call_count());
+  EXPECT_EQ(1, initiator_handler.call_count());
+  EXPECT_EQ(ToResult(HostError::kLinkDisconnected),
+            *initiator_handler.status());
+}
+
 TEST_F(LegacyPairingStateTest,
        SecureConnectionsOnlyIgnoresPreAclCombinationRecalledKey) {
   FakePairingDelegate pairing_delegate(sm::IOCapability::kDisplayOnly);
@@ -3190,6 +3411,39 @@ TEST_F(LegacyPairingStateTest,
   EXPECT_EQ(1, fast_path_handler.call_count());
   EXPECT_EQ(fit::ok(), *fast_path_handler.status());
 }
+
+#ifndef NINSPECT
+TEST_F(LegacyPairingStateTest,
+       DiscardingPreAclAcceptedLinkKeyIncrementsBondFailureMetric) {
+  inspect::Inspector inspector;
+  peer_cache()->AttachInspect(inspector.GetRoot(), "peers");
+
+  FakePairingDelegate pairing_delegate(sm::IOCapability::kKeyboardDisplay);
+  pairing_delegate.SetRequestPasskeyCallback(
+      [](PeerId, auto cb) { cb(/*passkey=*/0); });
+
+  {
+    LegacyPairingState pre_acl_state(peer()->GetWeakPtr(),
+                                     pairing_delegate.GetWeakPtr(),
+                                     /*outgoing_connection=*/false,
+                                     &dispatcher());
+    pre_acl_state.OnPinCodeRequest(NoOpUserPinCodeCallback);
+    EXPECT_TRUE(pre_acl_state.OnLinkKeyNotification(kTestLinkKeyValue,
+                                                    kTestLegacyLinkKeyType));
+  }
+
+  inspect::Hierarchy hierarchy = bt::testing::ReadInspect(inspector);
+  const inspect::Hierarchy* bredr_metrics =
+      hierarchy.GetByPath({"peers", "metrics", "bredr"});
+  ASSERT_NE(bredr_metrics, nullptr);
+  const auto* failure_prop =
+      bredr_metrics->node().get_property<inspect::UintPropertyValue>(
+          "bond_failure_events");
+  ASSERT_NE(failure_prop, nullptr);
+  EXPECT_EQ(1u, failure_prop->value());
+  EXPECT_FALSE(peer()->bredr()->bonded());
+}
+#endif  // NINSPECT
 
 }  // namespace
 }  // namespace bt::gap

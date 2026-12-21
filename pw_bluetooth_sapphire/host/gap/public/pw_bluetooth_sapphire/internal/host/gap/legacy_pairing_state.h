@@ -167,6 +167,9 @@ class LegacyPairingState final {
   bool outgoing_connection() const { return outgoing_connection_; }
 
   sm::SecurityProperties& security_properties() { return bredr_security_; }
+  const sm::SecurityProperties& security_properties() const {
+    return bredr_security_;
+  }
 
   void set_security_mode(gap::BrEdrSecurityMode mode) { security_mode_ = mode; }
 
@@ -179,6 +182,13 @@ class LegacyPairingState final {
 
   // True if a pairing procedure is currently in progress.
   bool is_pairing() const { return current_pairing_ != nullptr; }
+
+  // True if a newly paired link key was received and is awaiting link
+  // encryption before being stored as a bond.
+  bool awaiting_new_link_key_encryption() const {
+    return is_pairing() && state_ == State::kWaitEncryption &&
+           current_pairing_->security_properties.has_value();
+  }
 
  private:
   enum class State : uint8_t {
@@ -268,6 +278,10 @@ class LegacyPairingState final {
     // Security properties of the link key received from the controller.
     std::optional<sm::SecurityProperties> security_properties;
 
+    // True once OnLinkKeyNotification accepted a newly generated link key that
+    // has not yet been passed to StoreBond or discarded.
+    bool has_uncommitted_link_key = false;
+
     // If the preferred security is greater than the existing link key, a new
     // link key will be negotiated (which may still have insufficient security
     // properties).
@@ -310,7 +324,17 @@ class LegacyPairingState final {
   // key and/or status and removes them from the queue. If any pairing requests
   // were not completed, starts a new pairing procedure. Returns a list of
   // closures that call the status callbacks of completed pairing requests.
-  std::vector<fit::closure> CompletePairingRequests(hci::Result<> status);
+  std::vector<fit::closure> CompletePairingRequests(hci::Result<>& status);
+
+  // Persists |bond| on |peer_|. If the peer refuses the key (for example
+  // because it is weaker than the bond already stored), the existing bond is
+  // kept and pairing still succeeds: the link is already encrypted. Returns
+  // false if a synchronous listener destroyed this object.
+  [[nodiscard]] bool StoreBond(const sm::LTK& bond);
+
+  // Logs a warning and records a bond failure metric if an accepted link key on
+  // |current_pairing_| is discarded before reaching StoreBond.
+  void DiscardUncommittedLinkKey(const char* reason);
 
   // Called when an event is received while in a state that doesn't expect that
   // event. Invokes |status_callback_| with |HostError::kFailed| and sets

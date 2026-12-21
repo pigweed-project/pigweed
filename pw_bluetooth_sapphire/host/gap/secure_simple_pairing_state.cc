@@ -388,6 +388,10 @@ void SecureSimplePairingState::OnIoCapabilityResponse(IoCapability peer_iocap) {
       ResetSupersededAuth();
       superseded_auth_ = {.auth_complete = true};
     } else {
+      if (awaiting_new_link_key_encryption()) {
+        DiscardUncommittedLinkKey("superseded by peer SSP");
+        link_->ClearLinkKey();
+      }
       superseded_auth_.replied_with_new_key = false;
     }
     // Keep the old PairingToken alive until MakeResponder registers the new one
@@ -1049,12 +1053,17 @@ bool SecureSimplePairingState::OnLinkKeyNotification(
 
   link_->set_link_key(hci_spec::LinkKey(link_key, 0, 0), key_type);
   if (initiator()) {
+    current_pairing_->has_uncommitted_link_key = true;
     state_ = State::kInitiatorWaitAuthComplete;
     return true;
   }
   // Responders enable encryption now. If that fails, pairing has failed and
   // this object may have been destroyed, so the key must not be bonded.
-  return EnableEncryption();
+  if (!EnableEncryption()) {
+    return false;
+  }
+  current_pairing_->has_uncommitted_link_key = true;
+  return true;
 }
 
 void SecureSimplePairingState::ClearMissingKeyIfBondReplaced() {
@@ -1289,6 +1298,37 @@ SecureSimplePairingState::GetActionOnError(
   return ActionOnError::kFail;
 }
 
+bool SecureSimplePairingState::StoreBond(const sm::LTK& bond) {
+  const auto self = weak_self_.GetWeakPtr();
+  if (peer_.is_alive() && !peer_->MutBrEdr().StoreBond(bond)) {
+    // The peer refused the key (typically because it is weaker than the bond
+    // already stored). The link is encrypted with the new key and the user
+    // consented to this pairing, so let the session proceed with the existing
+    // bond rather than disconnect; StoreBond already logged and recorded the
+    // failure.
+    bt_log(WARN,
+           "gap-bredr",
+           "keeping existing bond; new link key not stored (peer: %s)",
+           bt_str(peer_id()));
+  }
+  return self.is_alive();
+}
+
+void SecureSimplePairingState::DiscardUncommittedLinkKey(const char* reason) {
+  if (!current_pairing_ || !current_pairing_->has_uncommitted_link_key) {
+    return;
+  }
+  current_pairing_->has_uncommitted_link_key = false;
+  bt_log(WARN,
+         "gap-bredr",
+         "discarding unbonded link key (%s, peer: %s)",
+         reason,
+         bt_str(peer_id()));
+  if (peer_.is_alive()) {
+    peer_->MutBrEdr().RecordBondFailure();
+  }
+}
+
 void SecureSimplePairingState::OnEncryptionChange(hci::Result<bool> result) {
   if (!link_.is_alive()) {
     bt_log(
@@ -1368,6 +1408,58 @@ void SecureSimplePairingState::OnEncryptionChange(hci::Result<bool> result) {
         state_ = State::kFailed;
         SignalStatus(result.take_error(), __func__);
         return;
+    }
+  }
+
+  if (!link_->encryption_key_size().has_value()) {
+    bt_log(ERROR, "gap", "encryption key size unknown in OnEncryptionChange");
+    bredr_security_ = sm::SecurityProperties();
+    state_ = State::kFailed;
+    SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+    return;
+  }
+  if (security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly &&
+      link_->encryption_key_size().value() != sm::kMaxEncryptionKeySize) {
+    bt_log(WARN,
+           "gap",
+           "negotiated encryption key size (%hhu) insufficient for Secure "
+           "Connections Only mode",
+           link_->encryption_key_size().value());
+    bredr_security_ = sm::SecurityProperties();
+    state_ = State::kFailed;
+    SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+    return;
+  }
+  if (link_->use_secure_connections() &&
+      link_->encryption_status() !=
+          pw::bluetooth::emboss::EncryptionStatus::ON_WITH_AES_FOR_BREDR) {
+    bt_log(WARN,
+           "gap",
+           "Secure Connections link does not have AES encryption enabled "
+           "(status: %hhu)",
+           static_cast<unsigned char>(link_->encryption_status()));
+    bredr_security_ = sm::SecurityProperties();
+    state_ = State::kFailed;
+    SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+    return;
+  }
+  if (link_->ltk_type().has_value()) {
+    // Update the stored security properties for the connection before StoreBond
+    // so synchronous peer-updated/peer-bonded listeners see the encrypted link.
+    bredr_security_ = sm::SecurityProperties(
+        link_->ltk_type().value(), link_->encryption_key_size().value());
+  }
+  if (current_pairing_->received_link_key_security_properties.has_value()) {
+    PW_CHECK(link_->ltk().has_value());
+    PW_CHECK(link_->ltk_type().has_value());
+    // BR/EDR link keys are always 16 bytes (Core Spec v6.2, Vol 2, Part H,
+    // Sections 3.1 and 7.7.3; Vol 4, Part E, Section 7.7.24); the negotiated
+    // session encryption key size is tracked on the active connection above.
+    const sm::SecurityProperties bond_security(link_->ltk_type().value(),
+                                               hci_spec::kBrEdrLinkKeySize);
+    current_pairing_->has_uncommitted_link_key = false;
+    if (!StoreBond(sm::LTK(bond_security, link_->ltk().value()))) {
+      return;
     }
   }
 
@@ -1537,6 +1629,8 @@ void SecureSimplePairingState::SignalStatus(hci::Result<> status,
          caller,
          bt_str(status));
 
+  const auto self = weak_self_.GetWeakPtr();
+
   // Collect the callbacks before invoking them so that
   // CompletePairingRequests() can safely access members.
   auto callbacks_to_signal = CompletePairingRequests(status);
@@ -1544,7 +1638,7 @@ void SecureSimplePairingState::SignalStatus(hci::Result<> status,
   // This SecureSimplePairingState may be destroyed by these callbacks (e.g. if
   // signaling an error causes a disconnection), so care must be taken not to
   // access any members.
-  if (link_.is_alive()) {
+  if (self.is_alive() && link_.is_alive()) {
     status_callback_(handle(), status);
   }
   for (auto& cb : callbacks_to_signal) {
@@ -1556,37 +1650,10 @@ std::vector<fit::closure> SecureSimplePairingState::CompletePairingRequests(
     hci::Result<>& status) {
   std::vector<fit::closure> callbacks_to_signal;
 
-  if (status.is_ok() && is_pairing()) {
-    if (!link_.is_alive()) {
-      status = ToResult(HostError::kLinkDisconnected);
-    } else if (!link_->encryption_key_size().has_value()) {
-      bt_log(ERROR,
-             "gap",
-             "encryption key size unknown in CompletePairingRequests");
-      status = ToResult(HostError::kInsufficientSecurity);
-    } else if (security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly &&
-               link_->encryption_key_size().value() !=
-                   sm::kMaxEncryptionKeySize) {
-      bt_log(WARN,
-             "gap",
-             "negotiated encryption key size (%hhu) insufficient for Secure "
-             "Connections Only mode",
-             link_->encryption_key_size().value());
-      status = ToResult(HostError::kInsufficientSecurity);
-    } else if (link_->use_secure_connections() &&
-               link_->encryption_status() !=
-                   pw::bluetooth::emboss::EncryptionStatus::
-                       ON_WITH_AES_FOR_BREDR) {
-      bt_log(WARN,
-             "gap",
-             "Secure Connections link does not have AES encryption enabled "
-             "(status: %hhu)",
-             static_cast<unsigned char>(link_->encryption_status()));
-      status = ToResult(HostError::kInsufficientSecurity);
-    }
-    if (status.is_error()) {
-      state_ = State::kFailed;
-    }
+  if (status.is_ok() && is_pairing() && !link_.is_alive()) {
+    status = ToResult(HostError::kLinkDisconnected);
+    bredr_security_ = sm::SecurityProperties();
+    state_ = State::kFailed;
   }
 
   if (!is_pairing() || status.is_error()) {
@@ -1604,6 +1671,11 @@ std::vector<fit::closure> SecureSimplePairingState::CompletePairingRequests(
     request_queue_.clear();
     peer_missing_key_ = false;
     missing_link_key_.reset();
+    DiscardUncommittedLinkKey(
+        status.is_error() &&
+                status.error_value().is(HostError::kLinkDisconnected)
+            ? "link disconnected"
+            : "pairing failed");
     if (state_ == State::kFailed ||
         superseded_auth_.saw_post_request_missing_key) {
       ResetSupersededAuth();
@@ -1615,21 +1687,6 @@ std::vector<fit::closure> SecureSimplePairingState::CompletePairingRequests(
   }
 
   PW_CHECK(state_ == State::kIdle);
-  if (link_->ltk_type().has_value()) {
-    sm::SecurityProperties security_properties(
-        link_->ltk_type().value(), link_->encryption_key_size().value());
-
-    // Update the stored security properties for the connection.
-    bredr_security_ = security_properties;
-
-    // Update the peer cache with the corrected security properties.
-    if (peer_.is_alive()) {
-      if (!peer_->MutBrEdr().UpdateBondSecurityProperties(
-              security_properties)) {
-        bt_log(ERROR, "gap", "Failed to update bond security properties");
-      }
-    }
-  }
 
   // If a new link key was received, notify all callbacks because we always
   // negotiate the best security possible. Even though pairing succeeded, send
@@ -1638,7 +1695,7 @@ std::vector<fit::closure> SecureSimplePairingState::CompletePairingRequests(
   // TODO(fxbug.dev/42075714): Only notify failure to callbacks of requests that
   // inclusive-language: ignore
   // have the same (or none) MITM requirements as the current pairing.
-  bool link_key_received =
+  const bool link_key_received =
       current_pairing_->received_link_key_security_properties.has_value();
   if (link_key_received) {
     for (auto& request : request_queue_) {

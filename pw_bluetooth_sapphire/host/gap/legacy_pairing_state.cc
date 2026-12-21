@@ -80,20 +80,21 @@ LegacyPairingState::LegacyPairingState(
 LegacyPairingState::~LegacyPairingState() {
   if (link_.is_alive()) {
     link_->set_encryption_change_callback(nullptr);
+  }
+  if (!status_callback_) {
+    DiscardUncommittedLinkKey("ACL connection incomplete");
+  }
+  hci::Result<> status = ToResult(HostError::kLinkDisconnected);
+  auto callbacks_to_signal = CompletePairingRequests(status);
 
-    // Pairing requests are only initiated after |link_| is established
-    auto callbacks_to_signal =
-        CompletePairingRequests(ToResult(HostError::kLinkDisconnected));
+  bt_log(TRACE,
+         "gap-bredr",
+         "Signaling %zu unresolved pairing listeners for peer %s",
+         callbacks_to_signal.size(),
+         bt_str(peer_id_));
 
-    bt_log(TRACE,
-           "gap-bredr",
-           "Signaling %zu unresolved pairing listeners for link %#.4x",
-           callbacks_to_signal.size(),
-           handle());
-
-    for (auto& cb : callbacks_to_signal) {
-      cb();
-    }
+  for (auto& cb : callbacks_to_signal) {
+    cb();
   }
 }
 
@@ -108,11 +109,45 @@ void LegacyPairingState::BuildEstablishedLink(
   link_->set_encryption_change_callback(
       fit::bind_member<&LegacyPairingState::OnEncryptionChange>(this));
 
-  if (link_key_.has_value()) {
+  if (state_ != State::kFailed && link_key_.has_value()) {
     link_->set_link_key(link_key_->key(),
                         link_key_->security().GetLinkKeyType());
     link_->set_use_secure_connections(
         link_key_->security().secure_connections());
+    if (is_pairing() && current_pairing_->security_properties.has_value()) {
+      EnableEncryption();
+    }
+  }
+}
+
+bool LegacyPairingState::StoreBond(const sm::LTK& bond) {
+  const auto self = weak_self_.GetWeakPtr();
+  if (peer_.is_alive() && !peer_->MutBrEdr().StoreBond(bond)) {
+    // The peer refused the key (typically because it is weaker than the bond
+    // already stored). The link is encrypted with the new key and the user
+    // consented to this pairing, so let the session proceed with the existing
+    // bond rather than disconnect; StoreBond already logged and recorded the
+    // failure.
+    bt_log(WARN,
+           "gap-bredr",
+           "keeping existing bond; new link key not stored (peer: %s)",
+           bt_str(peer_id_));
+  }
+  return self.is_alive();
+}
+
+void LegacyPairingState::DiscardUncommittedLinkKey(const char* reason) {
+  if (!current_pairing_ || !current_pairing_->has_uncommitted_link_key) {
+    return;
+  }
+  current_pairing_->has_uncommitted_link_key = false;
+  bt_log(WARN,
+         "gap-bredr",
+         "discarding unbonded link key (%s, peer: %s)",
+         reason,
+         bt_str(peer_id_));
+  if (peer_.is_alive()) {
+    peer_->MutBrEdr().RecordBondFailure();
   }
 }
 
@@ -561,20 +596,16 @@ bool LegacyPairingState::OnLinkKeyNotification(const UInt128& link_key,
       sm::SecurityProperties(key_type, /*enc_key_size=*/std::nullopt);
   current_pairing_->security_properties = sec_props;
 
-  // Set security properties for this BR/EDR connection
-  bredr_security_ = sec_props;
-
   // Link keys resulting from legacy pairing are assigned lowest security level.
   PW_CHECK(sec_props.level() == sm::SecurityLevel::kNoSecurity);
 
   if (!link_.is_alive()) {
     // Connection is not complete yet so temporarily store this to later give
-    // to HCI link on the HCI_Connection_Complete event.
+    // to HCI link and enable encryption on the HCI_Connection_Complete event.
     link_key_ =
         sm::LTK(sec_props, hci_spec::LinkKey(link_key, /*rand=*/0, /*ediv=*/0));
-
-    state_ = State::kIdle;
-    SignalStatus(hci::Result<>(fit::ok()), __func__);
+    current_pairing_->has_uncommitted_link_key = true;
+    state_ = State::kWaitEncryption;
     return true;
   }
 
@@ -593,13 +624,18 @@ bool LegacyPairingState::OnLinkKeyNotification(const UInt128& link_key,
                       key_type);
   if (initiator()) {
     // Initiators will receive a HCI_Authentication_Complete event
+    current_pairing_->has_uncommitted_link_key = true;
     state_ = State::kInitiatorWaitAuthComplete;
     return true;
   }
   // Responders can now enable encryption after generating a valid link key. If
   // that fails, pairing has failed and this object may have been destroyed, so
   // the key must not be bonded.
-  return EnableEncryption();
+  if (!EnableEncryption()) {
+    return false;
+  }
+  current_pairing_->has_uncommitted_link_key = true;
+  return true;
 }
 
 void LegacyPairingState::OnAuthenticationComplete(
@@ -831,19 +867,48 @@ void LegacyPairingState::OnEncryptionChange(hci::Result<bool> result) {
     return;
   }
 
-  if (security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly) {
-    const sm::SecurityProperties sec_props(
-        link_->ltk_type().value_or(hci_spec::LinkKeyType::kCombination),
-        link_->encryption_key_size());
-    if (sec_props.level() != sm::SecurityLevel::kSecureAuthenticated) {
-      bt_log(WARN,
-             "gap-bredr",
-             "Encrypted link for peer %s has insufficient security for Secure "
-             "Connections Only mode",
-             bt_str(peer_id_));
-      bredr_security_ = sm::SecurityProperties();
-      state_ = State::kFailed;
-      SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+  if (!link_->encryption_key_size().has_value()) {
+    bt_log(ERROR,
+           "gap-bredr",
+           "Encryption key size unknown on link %#.4x",
+           handle());
+    bredr_security_ = sm::SecurityProperties();
+    state_ = State::kFailed;
+    SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+    return;
+  }
+
+  const sm::SecurityProperties sec_props(
+      link_->ltk_type().value_or(hci_spec::LinkKeyType::kCombination),
+      link_->encryption_key_size().value());
+  if (security_mode_ == BrEdrSecurityMode::SecureConnectionsOnly &&
+      sec_props.level() != sm::SecurityLevel::kSecureAuthenticated) {
+    bt_log(WARN,
+           "gap-bredr",
+           "Encrypted link for peer %s has insufficient security for Secure "
+           "Connections Only mode",
+           bt_str(peer_id_));
+    bredr_security_ = sm::SecurityProperties();
+    state_ = State::kFailed;
+    SignalStatus(ToResult(HostError::kInsufficientSecurity), __func__);
+    return;
+  }
+
+  // Update active connection security properties before StoreBond so
+  // synchronous peer-updated/peer-bonded listeners see the encrypted link.
+  bredr_security_ = sec_props;
+
+  if (current_pairing_->security_properties.has_value()) {
+    PW_CHECK(link_->ltk().has_value());
+    // BR/EDR link keys are always 16 bytes (Core Spec v6.2, Vol 2, Part H,
+    // Sections 3.1 and 7.7.3; Vol 4, Part E, Section 7.7.24); the negotiated
+    // session encryption key size is tracked on the active connection above.
+    const sm::LTK bond(
+        sm::SecurityProperties(hci_spec::LinkKeyType::kCombination,
+                               hci_spec::kBrEdrLinkKeySize),
+        link_->ltk().value());
+    current_pairing_->has_uncommitted_link_key = false;
+    if (!StoreBond(bond)) {
       return;
     }
   }
@@ -928,11 +993,16 @@ void LegacyPairingState::SignalStatus(hci::Result<> status,
          caller,
          bt_str(status));
 
+  const auto self = weak_self_.GetWeakPtr();
+  if (state_ == State::kFailed) {
+    link_key_.reset();
+  }
+
   // Collect the callbacks before invoking them so that
   // |CompletePairingRequests()| can safely access members.
   auto callbacks_to_signal = CompletePairingRequests(status);
 
-  if (link_.is_alive()) {
+  if (self.is_alive() && link_.is_alive()) {
     // This LegacyPairingState may be destroyed by these callbacks (e.g. if
     // signaling an error causes a disconnection), so care must be taken not to
     // access any members.
@@ -990,22 +1060,18 @@ void LegacyPairingState::InitiateNextPairingRequest() {
 }
 
 std::vector<fit::closure> LegacyPairingState::CompletePairingRequests(
-    hci::Result<> status) {
+    hci::Result<>& status) {
   std::vector<fit::closure> callbacks_to_signal;
 
-  if (status.is_ok() && is_pairing()) {
-    if (!link_.is_alive()) {
-      status = ToResult(HostError::kLinkDisconnected);
-    } else if (!link_->encryption_key_size().has_value()) {
-      bt_log(ERROR,
-             "gap",
-             "encryption key size unknown in CompletePairingRequests");
-      status = ToResult(HostError::kInsufficientSecurity);
-    }
+  if (status.is_ok() && is_pairing() && !link_.is_alive()) {
+    status = ToResult(HostError::kLinkDisconnected);
+    bredr_security_ = sm::SecurityProperties();
+    state_ = State::kFailed;
   }
 
   if (!is_pairing() || status.is_error()) {
-    // On pairing failure, signal all requests
+    // On pairing failure, or when idle with rejected queued requests, signal
+    // and clear all queued requests.
     const hci_spec::ConnectionHandle conn_handle =
         link_.is_alive() ? handle() : hci_spec::ConnectionHandle{0};
     for (auto& request : request_queue_) {
@@ -1016,18 +1082,16 @@ std::vector<fit::closure> LegacyPairingState::CompletePairingRequests(
     }
     request_queue_.clear();
     peer_missing_key_ = false;
+    DiscardUncommittedLinkKey(
+        status.is_error() &&
+                status.error_value().is(HostError::kLinkDisconnected)
+            ? "link disconnected"
+            : "pairing failed");
     current_pairing_ = nullptr;
     return callbacks_to_signal;
   }
 
   PW_CHECK(state_ == State::kIdle);
-
-  sm::SecurityProperties security_properties(
-      link_->ltk_type().value_or(hci_spec::LinkKeyType::kCombination),
-      link_->encryption_key_size().value());
-
-  // Update the stored security properties for the connection.
-  bredr_security_ = security_properties;
 
   // If a new link key was received, notify all callbacks because we always
   // negotiate the best security possible. Even though pairing succeeded,
@@ -1040,7 +1104,7 @@ std::vector<fit::closure> LegacyPairingState::CompletePairingRequests(
   if (link_key_received) {
     for (auto& request : request_queue_) {
       auto sec_props_satisfied = SecurityPropertiesMeetRequirements(
-          security_properties, request.security_requirements);
+          bredr_security_, request.security_requirements);
       auto request_status = sec_props_satisfied
                                 ? status
                                 : ToResult(HostError::kInsufficientSecurity);
@@ -1060,7 +1124,7 @@ std::vector<fit::closure> LegacyPairingState::CompletePairingRequests(
     // pairing requests are satisfied by the existing key, notify them.
     auto it = request_queue_.begin();
     while (it != request_queue_.end()) {
-      if (!SecurityPropertiesMeetRequirements(security_properties,
+      if (!SecurityPropertiesMeetRequirements(bredr_security_,
                                               it->security_requirements)) {
         it++;
         continue;
