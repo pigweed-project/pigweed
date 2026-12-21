@@ -324,8 +324,8 @@ class LowEnergyScanner : public LocalAddressClient {
   // Since a passive scan involves no scan request/response, all advertisements
   // are reported immediately without waiting for a scan response.
   //
-  // (For more information about passive and active scanning, see Core Spec.
-  // v5.2, Vol 6, Part B, 4.4.3.1 and 4.4.3.2).
+  // (For more information about passive and active scanning, see Core Spec
+  // v5.2, Vol 6, Part B, Sections 4.4.3.1 and 4.4.3.2).
   using ScanStatusCallback = fit::function<void(ScanStatus)>;
   virtual bool StartScan(const ScanOptions& options,
                          ScanStatusCallback callback);

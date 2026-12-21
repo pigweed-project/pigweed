@@ -141,7 +141,7 @@ class LowEnergyAdvertiser : public LocalAddressClient {
     // Include the controller's TX power level in the advertising data payload
     // (and in the extended header on extended PDUs). On a scannable extended
     // advertising set, AUX_ADV_IND cannot carry advertising data (Core Spec
-    // Version 5.4, Volume 4, Part E, Section 7.8.54 and Volume 6, Part B,
+    // v5.4, Vol 4, Part E, Section 7.8.54 and Core Spec v5.4, Vol 6, Part B,
     // Section 2.3.1.6), so this adds no AD structure to the advertising data
     // payload, though TX power is still requested in the extended header.
     bool include_adv_tx_power_level;
@@ -160,7 +160,7 @@ class LowEnergyAdvertiser : public LocalAddressClient {
     bool anonymous;
   };
 
-  // Core Spec Version 5.4, Volume 4, Part E, Section 7.8.53: These fields are
+  // Core Spec v5.4, Vol 4, Part E, Section 7.8.53: These fields are
   // the same as those defined in advertising event properties.
   //
   // TODO(fxbug.dev/333129711): LEAdvertisingEventProperties is

@@ -1592,7 +1592,7 @@ TEST_F(ScoConnectionManagerTest,
       &reject_status);
   RunUntilIdle();
 
-  // Per BT Core Spec §7.1.28 the controller now emits
+  // Per Core Spec v7.0, Vol 4, Part E, Section 7.1.28, the controller now emits
   // HCI_Synchronous_Connection_Complete carrying the rejection status.
   auto conn_complete = testing::SynchronousConnectionCompletePacket(
       kScoConnectionHandle,

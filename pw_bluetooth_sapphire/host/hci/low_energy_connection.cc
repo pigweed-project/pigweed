@@ -109,8 +109,9 @@ bool LowEnergyConnection::StartEncryption() {
 void LowEnergyConnection::HandleEncryptionStatus(Result<bool> result,
                                                  bool /*key_refreshed*/) {
   // "On an authentication failure, the connection shall be automatically
-  // disconnected by the Link Layer." (HCI_LE_Start_Encryption, Vol 2, Part E,
-  // 7.8.24). We make sure of this by telling the controller to disconnect.
+  // disconnected by the Link Layer." (HCI_LE_Enable_Encryption, Core Spec v7.0,
+  // Vol 4, Part E, Section 7.8.24). We make sure of this by telling the
+  // controller to disconnect.
   // We also disconnect if a peer successfully disables encryption
   // (!result.value()) on an established LE link: upper layers (L2CAP, GAP) do
   // not re-evaluate channel security on encryption change, so allowing the link

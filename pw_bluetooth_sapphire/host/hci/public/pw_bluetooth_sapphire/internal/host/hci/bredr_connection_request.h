@@ -58,8 +58,8 @@ class BrEdrConnectionRequest final {
   // Send the CreateConnection command over |command_channel| and begin the
   // create connection procedure. If the command status returns an error, then
   // |on_command_fail| called. The |clock_offset| and |page_scan_repetition|
-  // parameters are standard parameters found in Core Spec 5.0, Vol 2, Part E,
-  // section 7.1.5
+  // parameters are standard parameters found in Core Spec v5.0, Vol 2, Part E,
+  // Section 7.1.5.
   // |timeout| is the command timeout; this is how long we give from the point
   // we receive the CommandStatus response from the controller until we cancel
   // the procedure if we have not received ConnectionComplete

@@ -70,7 +70,7 @@ class IsoDataChannel {
   // credits can be reused. This must be called on the
   // HCI_Disconnection_Complete event to notify IsoDataChannel that packets in
   // the controller's buffer for |handle| have been flushed. See Core Spec
-  // v6.0, Vol 4, Part E, Secion 4.3. This must be called after
+  // v6.0, Vol 4, Part E, Section 4.3. This must be called after
   // |UnregisterConnection|.
   virtual void ClearControllerPacketCount(
       hci_spec::ConnectionHandle handle) = 0;

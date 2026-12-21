@@ -519,8 +519,9 @@ TEST_F(ExtendedLowEnergyAdvertiserTest,
             actual_scan_rsp.value().tx_power());
 }
 
-// Per Core Spec Vol 4, Part E, §7.8.54 and Vol 6, Part B, §2.3.1.6, scannable
-// extended advertising sets cannot carry advertising data in AUX_ADV_IND. When
+// Per Core Spec v7.0, Vol 4, Part E, Section 7.8.54 and Core Spec v7.0, Vol 6,
+// Part B, Section 2.3.1.6, scannable extended advertising sets cannot carry
+// advertising data in AUX_ADV_IND. When
 // data is empty on a scannable extended set and include_adv_tx_power_level is
 // true, verify that ExtendedLowEnergyAdvertiser does not synthesize an
 // advertising data payload (TX power is still requested via the extended header
@@ -867,7 +868,7 @@ TEST_F(ExtendedLowEnergyAdvertiserTest, ExtendedPDUsScannable) {
   ASSERT_EQ(fit::ok(), actual_scan_rsp);
 }
 
-// Core Spec Version 5.4, Volume 5, Part E, Section 7.8.53: If extended
+// Core Spec v5.4, Vol 4, Part E, Section 7.8.53: If extended
 // advertising PDU types are being used then the advertisement shall not be both
 // connectable and scannable.
 TEST_F(ExtendedLowEnergyAdvertiserTest, ExtendedPDUsConnectableAndScannable) {

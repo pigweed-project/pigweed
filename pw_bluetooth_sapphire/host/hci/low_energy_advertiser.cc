@@ -44,7 +44,7 @@ size_t LowEnergyAdvertiser::GetSizeLimit(
     return max_advertising_data_length_;
   }
 
-  // Core Spec Version 5.4, Volume 6, Part B, Section 2.3.1.2: legacy
+  // Core Spec v5.4, Vol 6, Part B, Section 2.3.1.2: legacy
   // advertising PDUs that use directed advertising (ADV_DIRECT_IND) don't
   // have an advertising data field in their payloads.
   if (properties.IsDirected()) {
@@ -53,7 +53,7 @@ size_t LowEnergyAdvertiser::GetSizeLimit(
 
   uint16_t size_limit = hci_spec::kMaxLEAdvertisingDataLength;
 
-  // Core Spec Version 5.4, Volume 6, Part B, Section 2.3, Figure 2.5: Legacy
+  // Core Spec v5.4, Vol 6, Part B, Section 2.3 (Figure 2.5): Legacy
   // advertising PDUs headers don't have a predesignated field for tx power.
   // Instead, we include it in the Host advertising data itself. Subtract the
   // size it will take up from the allowable remaining data size.
@@ -101,7 +101,7 @@ fit::result<HostError> LowEnergyAdvertiser::CanStartAdvertising(
   AdvertisingEventProperties properties =
       GetAdvertisingEventProperties(data, scan_rsp, options, connect_callback);
 
-  // Core Spec Version 5.4, Volume 5, Part E, Section 7.8.53: If extended
+  // Core Spec v5.4, Vol 4, Part E, Section 7.8.53: If extended
   // advertising PDU types are being used then the advertisement shall not be
   // both connectable and scannable.
   if (!properties.use_legacy_pdus && properties.connectable &&
@@ -113,7 +113,7 @@ fit::result<HostError> LowEnergyAdvertiser::CanStartAdvertising(
     return fit::error(HostError::kNotSupported);
   }
 
-  // Core Spec Version 5.4, Volume 4, Part E, Section 7.8.54 and Volume 6,
+  // Core Spec v5.4, Vol 4, Part E, Section 7.8.54 and Core Spec v5.4, Vol 6,
   // Part B, Section 2.3.1.6: Scannable extended advertising sets cannot carry
   // advertising data in AUX_ADV_IND.
   if (!properties.use_legacy_pdus && properties.scannable &&
@@ -185,7 +185,7 @@ GetExtendedAdvertisingEventProperties(
     properties.anonymous_advertising = true;
   }
 
-  // Core Spec Version 5.4, Volume 4, Part E, Section 7.8.53 and Volume 6,
+  // Core Spec v5.4, Vol 4, Part E, Section 7.8.53 and Core Spec v5.4, Vol 6,
   // Part B, Section 2.3.4.5: Include TxPower applies to the advertising PDU
   // extended header (AUX_ADV_IND / ADV_EXT_IND). The controller always reports
   // Selected_TX_Power in the command complete event regardless of this bit.

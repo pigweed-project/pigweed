@@ -415,7 +415,8 @@ void LowEnergyConnector::OnConnectionCompleteEvent(const EventPacket& event) {
     return;
   }
 
-  // Per Core Spec v6.3, Vol 4, Part E, 4.5.1 (Table 4.1), other fields are
+  // Per Core Spec v6.3, Vol 4, Part E, Section 4.5.1 (Table 4.1), other fields
+  // are
   // invalid on error, so check status before reading peer_address_type/address.
   // Attributing errors without matching peer_address assumes directed
   // advertising (DIRECTED_ADVERTISING_TIMEOUT) is unsupported.

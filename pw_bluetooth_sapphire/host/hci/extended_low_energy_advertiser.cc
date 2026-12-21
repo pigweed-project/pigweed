@@ -135,7 +135,7 @@ ExtendedLowEnergyAdvertiser::BuildSetAdvertisingParams(
   // advertising interval, NOTE: LE advertising parameters allow for up to 3
   // octets (10 ms to 10428 s) to configure an advertising interval. However, we
   // expose only the recommended advertising interval configurations to users,
-  // as specified in the Bluetooth Spec Volume 3, Part C, Appendix A. These
+  // as specified in Core Spec v7.0, Vol 3, Part C, Appendix A. These
   // values are expressed as uint16_t so we simply copy them (taking care of
   // endianness) into the 3 octets as is.
   view.primary_advertising_interval_min().Write(interval.min());
@@ -250,7 +250,7 @@ std::vector<CommandPacket> ExtendedLowEnergyAdvertiser::BuildSetAdvertisingData(
     hci::AdvertisementId advertisement_id,
     const AdvertisingData& data,
     AdvFlags flags) const {
-  // Core Spec Version 5.4, Volume 4, Part E, Section 7.8.54 and Volume 6,
+  // Core Spec v5.4, Vol 4, Part E, Section 7.8.54 and Core Spec v5.4, Vol 6,
   // Part B, Section 2.3.1.6: Scannable extended advertising sets cannot carry
   // advertising data in AUX_ADV_IND. When advertising data is empty on a
   // scannable extended set, skip synthesizing a TX power AD TLV here; TX power
@@ -571,7 +571,7 @@ void ExtendedLowEnergyAdvertiser::StartAdvertising(
     cb(result.take_value());
   };
 
-  // Core Spec, Volume 4, Part E, Section 7.8.58: "the number of advertising
+  // Core Spec v7.0, Vol 4, Part E, Section 7.8.58: "the number of advertising
   // sets that can be supported is not fixed and the Controller can change it at
   // any time. The memory used to store advertising sets can also be used for
   // other purposes."
@@ -629,7 +629,7 @@ void ExtendedLowEnergyAdvertiser::OnIncomingConnection(
     pwemb::ConnectionRole role,
     const DeviceAddress& peer_address,
     const hci_spec::LEConnectionParameters& conn_params) {
-  // Core Spec Volume 4, Part E, Section 7.8.56: Incoming connections to LE
+  // Core Spec v7.0, Vol 4, Part E, Section 7.8.56: Incoming connections to LE
   // Extended Advertising occur through two events: HCI_LE_Connection_Complete
   // and HCI_LE_Advertising_Set_Terminated. This method is called as a result of
   // the HCI_LE_Connection_Complete event. At this point, we only have a

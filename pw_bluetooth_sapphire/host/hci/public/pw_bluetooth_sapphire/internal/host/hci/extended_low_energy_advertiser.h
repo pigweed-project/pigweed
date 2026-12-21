@@ -34,7 +34,7 @@ class ExtendedLowEnergyAdvertiser final : public LowEnergyAdvertiser {
   // Attempt to start advertising. See LowEnergyAdvertiser::StartAdvertising for
   // full documentation.
   //
-  // According to the Bluetooth Spec, Volume 4, Part E, Section 7.8.58, "the
+  // According to Core Spec v7.0, Vol 4, Part E, Section 7.8.58, "the
   // number of advertising sets that can be supported is not fixed and the
   // Controller can change it at any time. The memory used to store advertising
   // sets can also be used for other purposes."
@@ -155,7 +155,7 @@ class ExtendedLowEnergyAdvertiser final : public LowEnergyAdvertiser {
   std::queue<fit::closure> op_queue_;
   StagedAdvertisingParameters staged_advertising_parameters_;
 
-  // Core Spec Volume 4, Part E, Section 7.8.56: Incoming connections to LE
+  // Core Spec v7.0, Vol 4, Part E, Section 7.8.56: Incoming connections to LE
   // Extended Advertising occur through two events: HCI_LE_Connection_Complete
   // and HCI_LE_Advertising_Set_Terminated. The HCI_LE_Connection_Complete event
   // provides the connection handle along with some other connection related

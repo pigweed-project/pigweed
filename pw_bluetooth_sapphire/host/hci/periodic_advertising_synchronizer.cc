@@ -747,7 +747,7 @@ void PeriodicAdvertisingSynchronizer::OnSyncEstablished(
            "malformed Sync Established event, failing advertiser list "
            "requests");
     // Any Sync Established event, even a malformed one, ends the pending
-    // Create Sync (Core Spec v6.3, Vol 4, Part E, 7.8.68). Reset before
+    // Create Sync (Core Spec v6.3, Vol 4, Part E, Section 7.8.68). Reset before
     // failing requests, which may re-enter CreateSync.
     state_ = State::kIdle;
     FailRequestsWithEntriesInAdvertiserList(Error(HostError::kPacketMalformed));

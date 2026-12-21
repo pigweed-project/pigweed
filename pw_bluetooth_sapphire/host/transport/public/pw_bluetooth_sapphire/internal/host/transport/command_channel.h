@@ -133,7 +133,7 @@ class CommandChannel final {
   // order. If strict ordering of commands is required, use
   // SequentialCommandRunner or callbacks for sequencing.
   //
-  // See Bluetooth Core Spec v5.0, Volume 2, Part E, Section 4.4 "Command Flow
+  // See Core Spec v5.0, Vol 2, Part E, Section 4.4 "Command Flow
   // Control" for more information about the HCI command flow control.
   using CommandCallback =
       fit::function<void(TransactionId id, const EventPacket& event_packet)>;
@@ -145,7 +145,7 @@ class CommandChannel final {
 
   // As SendCommand, but the transaction completes on the LE Meta Event.
   // |le_meta_subevent_code| is a LE Meta Event subevent code as described in
-  // Core Spec v5.2, Vol 4, Part E, Sec 7.7.65.
+  // Core Spec v5.2, Vol 4, Part E, Section 7.7.65.
   //
   // |le_meta_subevent_code| cannot be a code that has been registered for
   // events via AddLEMetaEventHandler.
