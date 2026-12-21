@@ -440,8 +440,7 @@ TEST_P(AclPriorityTest, RequestAclPriority) {
             std::get<pw::bluetooth::SetAclPriorityCommandParameters>(cb_params);
         connection = params.connection_handle;
         priority = params.priority;
-        cb(pw::span(reinterpret_cast<const std::byte*>(kEncodedCommand.data()),
-                    kEncodedCommand.size()));
+        cb(kEncodedCommand.subspan());
       });
 
   auto cmd_complete = bt::testing::CommandCompletePacket(

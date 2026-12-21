@@ -34,6 +34,7 @@
 #include "pw_bluetooth_sapphire/internal/host/sm/types.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/util.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_helpers.h"
+#include "pw_span/span.h"
 #include "pw_unit_test/framework.h"
 
 namespace bt::sm {
@@ -159,8 +160,7 @@ class Phase2LegacyTest : public l2cap::testing::FakeChannelTest {
   };
   MatchingPair GenerateMatchingConfirmAndRandom(uint32_t tk) {
     MatchingPair pair;
-    random_generator()->Get(
-        {reinterpret_cast<std::byte*>(pair.random.data()), pair.random.size()});
+    random_generator()->Get(pw::as_writable_bytes(pw::span(pair.random)));
     pair.confirm = GenerateConfirmValue(pair.random, tk);
     return pair;
   }

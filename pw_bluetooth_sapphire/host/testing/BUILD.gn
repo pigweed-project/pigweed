@@ -200,6 +200,7 @@ pw_test("tests") {
     ":fake_controller",
     ":test_helpers",
     ":testing",
+    "$dir_pw_bluetooth:emboss_util",
     "$dir_pw_bluetooth_sapphire/host/l2cap:testing",
   ]
 }

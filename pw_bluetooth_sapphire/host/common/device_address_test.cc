@@ -22,6 +22,7 @@
 #include <optional>
 #include <unordered_map>
 
+#include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_unit_test/framework.h"
 
 namespace bt {
@@ -53,15 +54,15 @@ TEST(DeviceAddressBytesTest, ToString) {
 }
 
 TEST(DeviceAddressBytesTest, CastFromBytes) {
-  std::array<uint8_t, 7> bytes{{10, 1, 15, 2, 255, 127, 3}};
+  const StaticByteBuffer bytes(10, 1, 15, 2, 255, 127, 3);
   EXPECT_EQ(bytes.size(), sizeof(TestPayload));
 
-  auto* bdaddr = reinterpret_cast<DeviceAddressBytes*>(bytes.data());
-  EXPECT_EQ("7F:FF:02:0F:01:0A", bdaddr->ToString());
+  auto bdaddr = bytes.To<DeviceAddressBytes>();
+  EXPECT_EQ("7F:FF:02:0F:01:0A", bdaddr.ToString());
 
-  auto* test_payload = reinterpret_cast<TestPayload*>(bytes.data());
-  EXPECT_EQ(10, test_payload->arg0);
-  EXPECT_EQ("03:7F:FF:02:0F:01", test_payload->bdaddr.ToString());
+  auto test_payload = bytes.To<TestPayload>();
+  EXPECT_EQ(10, test_payload.arg0);
+  EXPECT_EQ("03:7F:FF:02:0F:01", test_payload.bdaddr.ToString());
 }
 
 TEST(DeviceAddressBytesTest, FromView) {

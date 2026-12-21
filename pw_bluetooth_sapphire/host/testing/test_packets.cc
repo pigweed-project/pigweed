@@ -1811,9 +1811,7 @@ DynamicByteBuffer RemoteNameRequestCompletePacket(DeviceAddress address,
       addr[4],
       addr[5]);
   header.Copy(&event);
-  event.Write(reinterpret_cast<const uint8_t*>(name.data()),
-              name.size(),
-              header.size());
+  event.Write(BufferView(name), header.size());
   return event;
 }
 

@@ -30,6 +30,7 @@
 #include <optional>
 #include <vector>
 
+#include "pw_bluetooth/emboss_util.h"
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_class.h"
@@ -52,36 +53,35 @@ TEST_F(FakeControllerTest, TestInquiryCommand) {
   FakeController controller(dispatcher());
 
   int event_cb_count = 0;
-  controller.SetEventFunction(
-      [&event_cb_count](pw::span<const std::byte> packet_bytes) {
-        auto header_view = pw::bluetooth::emboss::MakeEventHeaderView(
-            reinterpret_cast<const uint8_t*>(packet_bytes.data()),
-            packet_bytes.size());
+  controller.SetEventFunction([&event_cb_count](
+                                  pw::span<const std::byte> packet_bytes) {
+    PW_TEST_ASSERT_OK_AND_ASSIGN(
+        auto header_view,
+        pw::bluetooth::MakeEmbossView<pw::bluetooth::emboss::EventHeaderView>(
+            packet_bytes));
 
-        if (header_view.event_code_uint().Read() ==
-            hci_spec::kCommandStatusEventCode) {
-          auto command_status_view =
-              pw::bluetooth::emboss::MakeCommandStatusEventView(
-                  reinterpret_cast<const uint8_t*>(packet_bytes.data()),
-                  packet_bytes.size());
-          EXPECT_EQ(command_status_view.status().Read(),
-                    pw::bluetooth::emboss::StatusCode::SUCCESS);
-          ++event_cb_count;
-        } else if (header_view.event_code_uint().Read() ==
-                   hci_spec::kInquiryCompleteEventCode) {
-          auto inquiry_complete_view =
-              pw::bluetooth::emboss::MakeInquiryCompleteEventView(
-                  reinterpret_cast<const uint8_t*>(packet_bytes.data()),
-                  packet_bytes.size());
-          EXPECT_EQ(inquiry_complete_view.status().Read(),
-                    pw::bluetooth::emboss::StatusCode::SUCCESS);
-          ++event_cb_count;
-        }
-
-        else {
-          ADD_FAILURE() << "Unexpected Event packet received";
-        }
-      });
+    if (header_view.event_code_uint().Read() ==
+        hci_spec::kCommandStatusEventCode) {
+      PW_TEST_ASSERT_OK_AND_ASSIGN(
+          auto command_status_view,
+          pw::bluetooth::MakeEmbossView<
+              pw::bluetooth::emboss::CommandStatusEventView>(packet_bytes));
+      EXPECT_EQ(command_status_view.status().Read(),
+                pw::bluetooth::emboss::StatusCode::SUCCESS);
+      ++event_cb_count;
+    } else if (header_view.event_code_uint().Read() ==
+               hci_spec::kInquiryCompleteEventCode) {
+      PW_TEST_ASSERT_OK_AND_ASSIGN(
+          auto inquiry_complete_view,
+          pw::bluetooth::MakeEmbossView<
+              pw::bluetooth::emboss::InquiryCompleteEventView>(packet_bytes));
+      EXPECT_EQ(inquiry_complete_view.status().Read(),
+                pw::bluetooth::emboss::StatusCode::SUCCESS);
+      ++event_cb_count;
+    } else {
+      ADD_FAILURE() << "Unexpected Event packet received";
+    }
+  });
 
   auto inquiry =
       hci::CommandPacket::New<pw::bluetooth::emboss::InquiryCommandWriter>(

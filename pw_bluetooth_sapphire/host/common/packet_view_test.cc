@@ -45,7 +45,7 @@ TEST(PacketViewTest, EmptyPayload) {
   StaticByteBuffer<kBufferSize> buffer;
 
   // Assign some values to the header portion.
-  *reinterpret_cast<uint16_t*>(buffer.mutable_data()) = 512;
+  buffer.WriteObj<uint16_t>(512);
   buffer[2] = 255;
 
   PacketView<TestHeader> packet(&buffer);

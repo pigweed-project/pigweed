@@ -22,6 +22,7 @@
 #include "pw_bluetooth_sapphire/internal/host/testing/controller_test.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/mock_controller.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_packets.h"
+#include "pw_span/span.h"
 
 namespace bt::hci {
 
@@ -215,9 +216,7 @@ TEST_F(IsoDataChannelTests, ShortRxPacket) {
 
   // Send an undersized packet and verify that it gets dropped.
   std::vector<uint8_t> short_packet = {0x01};
-  test_device()->SendIsoDataChannelPacket(
-      pw::span(reinterpret_cast<const std::byte*>(short_packet.data()),
-               short_packet.size()));
+  test_device()->SendIsoDataChannelPacket(pw::as_bytes(pw::span(short_packet)));
   EXPECT_EQ(connection.received_packets()->size(), 0u);
 }
 

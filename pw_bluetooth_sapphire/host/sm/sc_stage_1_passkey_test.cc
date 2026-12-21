@@ -25,6 +25,7 @@
 #include "pw_bluetooth_sapphire/internal/host/sm/sc_stage_1.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/smp.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/util.h"
+#include "pw_span/span.h"
 #include "pw_unit_test/framework.h"
 
 namespace bt::sm {
@@ -97,8 +98,7 @@ class ScStage1PasskeyTest : public l2cap::testing::FakeChannelTest {
   };
   MatchingPair GenerateMatchingConfirmAndRandom(uint8_t r) {
     MatchingPair pair;
-    random_generator()->Get(
-        {reinterpret_cast<std::byte*>(pair.random.data()), pair.random.size()});
+    random_generator()->Get(pw::as_writable_bytes(pw::span(pair.random)));
     // If the args_ has Role::kResponder, then we are testing responder flow, so
     // the test code will act in the initiator role, and vice versa if args_ has
     // Role::kInitiator.

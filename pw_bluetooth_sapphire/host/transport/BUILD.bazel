@@ -124,5 +124,6 @@ pw_cc_test(
         "//pw_bluetooth_sapphire/host/testing:mock_controller",
         "//pw_bluetooth_sapphire/host/testing:test_helpers",
         "//pw_multibuf/v2:multibuf",
+        "//pw_span",
     ],
 )

@@ -40,8 +40,7 @@ bool ControllerTestDoubleBase::SendCommandChannelPacket(
       [self, buf = std::move(buffer)](pw::async::Context /*ctx*/,
                                       pw::Status status) {
         if (self.is_alive() && status.ok()) {
-          self->event_cb_(
-              {reinterpret_cast<const std::byte*>(buf.data()), buf.size()});
+          self->event_cb_(buf.subspan());
         }
       });
   return true;
@@ -60,8 +59,7 @@ bool ControllerTestDoubleBase::SendACLDataChannelPacket(
       [self, buf = std::move(buffer)](pw::async::Context /*ctx*/,
                                       pw::Status status) {
         if (self.is_alive() && status.ok()) {
-          self->acl_cb_(
-              {reinterpret_cast<const std::byte*>(buf.data()), buf.size()});
+          self->acl_cb_(buf.subspan());
         }
       });
   return true;
@@ -73,7 +71,7 @@ bool ControllerTestDoubleBase::SendScoDataChannelPacket(
     return false;
   }
 
-  sco_cb_({reinterpret_cast<const std::byte*>(packet.data()), packet.size()});
+  sco_cb_(packet.subspan());
   return true;
 }
 

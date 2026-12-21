@@ -23,6 +23,7 @@
 #include "pw_bluetooth_sapphire/internal/host/common/macros.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/gtest_helpers.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_helpers.h"
+#include "pw_bytes/alignment.h"
 #include "pw_unit_test/framework.h"
 
 namespace bt {
@@ -533,17 +534,17 @@ TEST(ByteBufferTest, ByteBufferToDoesNotReadUnaligned) {
   // Advance past the float alignment boundary
   const auto offset = static_cast<size_t>(std::distance(
       buf.begin(), std::find_if(buf.begin(), buf.end(), [](auto& b) {
-        return reinterpret_cast<uintptr_t>(&b) % alignof(float) != 0;
+        return !pw::IsAlignedAs<float>(&b);
       })));
   BufferView view = buf.view(offset, sizeof(float));
 
   // Prove that the data in the view isn't aligned for a float
-  ASSERT_NE(0U, reinterpret_cast<uintptr_t>(view.data()) % alignof(float));
+  ASSERT_FALSE(pw::IsAlignedAs<float>(view.data()));
 
   // This cref binds to a new object that ByteBuffer::To creates, so the
   // alignment is correct
   const float& to_object = view.To<float>();
-  EXPECT_EQ(0U, reinterpret_cast<uintptr_t>(&to_object) % alignof(float));
+  EXPECT_TRUE(pw::IsAlignedAs<float>(&to_object));
 }
 
 TEST(ByteBufferTest, ByteBufferReadMember) {
@@ -672,20 +673,18 @@ TEST(ByteBufferTest, ByteBufferReadMemberOfUnalignedArrayType) {
   // This branch (that the second field of |point| is unaligned) does get taken
   // in manual testing but there's no way to guarantee it, so make it run-time
   // conditional.
-  if (reinterpret_cast<uintptr_t>(&point.f) % alignof(float) != 0) {
+  if (!pw::IsAlignedAs<float>(&point.f)) {
     // Casting (which is UB here) a pointer into the buffer contents yields a
     // pointer that is not aligned to type requirements
     const float* unaligned_pointer =
         reinterpret_cast<const Point*>(view.data())->f;
-    ASSERT_NE(0U,
-              reinterpret_cast<uintptr_t>(unaligned_pointer) % alignof(float));
+    ASSERT_FALSE(pw::IsAlignedAs<float>(unaligned_pointer));
   }
 
   // The same cref binds to a temporary new object that ByteBuffer::ReadMember
   // creates, so the alignment is correct.
   const float& through_read_member = view.ReadMember<&Point::f>(0);
-  EXPECT_EQ(0U,
-            reinterpret_cast<uintptr_t>(&through_read_member) % alignof(float));
+  EXPECT_TRUE(pw::IsAlignedAs<float>(&through_read_member));
 }
 
 TEST(ByteBufferTest, MutableByteBufferAsMutableFundamental) {

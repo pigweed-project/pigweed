@@ -156,6 +156,7 @@ pw_cc_test(
         "//pw_bluetooth_sapphire/host/testing",
         "//pw_bluetooth_sapphire/host/testing:mock_controller",
         "//pw_bluetooth_sapphire/host/testing:test_helpers",
+        "//pw_span",
     ],
 )
 

@@ -614,7 +614,7 @@ TEST_F(Phase3Test, BadIdentityAddressType) {
   // The only valid address type values are 0 or 1 (Core Spec v5.0, Vol 3,
   // Part H, Section 3.6.5)
   const uint8_t kInvalidAddrType = 0xFF;
-  params->type = *reinterpret_cast<const AddressType*>(&kInvalidAddrType);
+  params->type = static_cast<AddressType>(kInvalidAddrType);
   params->bd_addr = DeviceAddressBytes({1, 2, 3, 4, 5, 6});
 
   const StaticByteBuffer<PacketSize<ErrorCode>()> kExpectedFailure{

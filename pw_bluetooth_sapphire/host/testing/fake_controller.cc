@@ -2498,9 +2498,9 @@ void FakeController::OnReadLocalName() {
           hci_spec::kCommandCompleteEventCode);
   auto view = event_packet.view_t();
   view.status().Write(pwemb::StatusCode::SUCCESS);
-  unsigned char* name_from_event = view.local_name().BackingStorage().data();
-  char* name_as_cstr = reinterpret_cast<char*>(name_from_event);
-  std::strncpy(name_as_cstr, local_name_.c_str(), hci_spec::kMaxNameLength);
+  auto local_name = view.local_name().BackingStorage();
+  MutableBufferView(local_name.data(), local_name.SizeInBytes())
+      .Write(BufferView(local_name_).view(0, local_name.SizeInBytes()));
   RespondWithCommandComplete(pwemb::OpCode::READ_LOCAL_NAME, &event_packet);
 }
 
@@ -2861,10 +2861,9 @@ void FakeController::OnReadRemoteNameRequestCommandReceived(
   auto view = response.view_t();
   view.status().Write(pwemb::StatusCode::SUCCESS);
   view.bd_addr().CopyFrom(params.bd_addr());
-  std::strncpy(
-      reinterpret_cast<char*>(view.remote_name().BackingStorage().data()),
-      peer->name().c_str(),
-      view.remote_name().SizeInBytes());
+  auto remote_name = view.remote_name().BackingStorage();
+  MutableBufferView(remote_name.data(), remote_name.SizeInBytes())
+      .Write(BufferView(peer->name()).view(0, remote_name.SizeInBytes()));
   SendEvent(hci_spec::kRemoteNameRequestCompleteEventCode, &response);
 }
 

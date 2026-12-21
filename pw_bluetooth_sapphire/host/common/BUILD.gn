@@ -148,6 +148,7 @@ pw_test("common_test") {
     "$dir_pw_bluetooth_sapphire/host/testing",
     "$dir_pw_bluetooth_sapphire/host/testing:gtest_helpers",
     "$dir_pw_bluetooth_sapphire/host/testing:test_helpers",
+    "$dir_pw_bytes:alignment",
   ]
 }
 

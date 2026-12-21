@@ -257,6 +257,7 @@ pw_cc_test(
         ":fake_controller",
         ":test_helpers",
         ":testing",
+        "//pw_bluetooth:emboss_util",
         "//pw_bluetooth_sapphire/host/l2cap:testing",
     ],
 )

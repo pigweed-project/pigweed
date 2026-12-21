@@ -339,8 +339,7 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
   ASSERT_TRUE(outbound_ack);
   ASSERT_EQ(sizeof(SimpleReceiverReadyFrame), outbound_ack->size());
 
-  auto ack_frame =
-      *reinterpret_cast<const SimpleReceiverReadyFrame*>(outbound_ack->data());
+  auto ack_frame = outbound_ack->To<SimpleReceiverReadyFrame>();
   EXPECT_EQ(SupervisoryFunction::ReceiverReady, ack_frame.function());
   EXPECT_EQ(1u, ack_frame.receive_seq_num());
 }
@@ -371,8 +370,7 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
   ASSERT_TRUE(last_ack);
   ASSERT_EQ(sizeof(SimpleReceiverReadyFrame), last_ack->size());
 
-  auto ack_frame =
-      *reinterpret_cast<const SimpleReceiverReadyFrame*>(last_ack->data());
+  auto ack_frame = last_ack->To<SimpleReceiverReadyFrame>();
   EXPECT_EQ(SupervisoryFunction::ReceiverReady, ack_frame.function());
   EXPECT_EQ(0u, ack_frame.receive_seq_num());
 }
@@ -443,8 +441,7 @@ TEST(EnhancedRetransmissionModeRxEngineTest,
   ASSERT_TRUE(last_outbound_frame);
   ASSERT_EQ(sizeof(SimpleSupervisoryFrame), last_outbound_frame->size());
 
-  auto sframe = *reinterpret_cast<const SimpleSupervisoryFrame*>(
-      last_outbound_frame->data());
+  auto sframe = last_outbound_frame->To<SimpleSupervisoryFrame>();
   EXPECT_EQ(SupervisoryFunction::ReceiverReady, sframe.function());
   EXPECT_EQ(1u, sframe.receive_seq_num());
   EXPECT_TRUE(sframe.is_poll_response());

@@ -27,6 +27,7 @@
 #include "pw_bluetooth_sapphire/internal/host/sm/sc_stage_1.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/smp.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/util.h"
+#include "pw_span/span.h"
 #include "pw_unit_test/framework.h"
 
 namespace bt::sm {
@@ -94,8 +95,7 @@ class ScStage1JustWorksNumericComparisonTest
   };
   MatchingPair GenerateMatchingConfirmAndRandom() {
     MatchingPair pair;
-    random_generator()->Get(
-        {reinterpret_cast<std::byte*>(pair.random.data()), pair.random.size()});
+    random_generator()->Get(pw::as_writable_bytes(pw::span(pair.random)));
     pair.confirm = GenerateConfirmValue(pair.random);
     return pair;
   }

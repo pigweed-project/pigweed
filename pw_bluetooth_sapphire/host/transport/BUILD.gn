@@ -106,6 +106,7 @@ pw_test("transport_test") {
     "$dir_pw_bluetooth_sapphire/host/testing:mock_controller",
     "$dir_pw_bluetooth_sapphire/host/testing:test_helpers",
     "$dir_pw_multibuf/v2:multibuf",
+    dir_pw_span,
   ]
 }
 
