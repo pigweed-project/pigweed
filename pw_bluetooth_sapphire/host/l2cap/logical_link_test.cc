@@ -97,6 +97,57 @@ class LogicalLinkTest : public TestingBase {
   LogicalLink* link() const { return link_.get(); }
   void DeleteLink() { link_ = nullptr; }
 
+  // Completes BR/EDR signaling info exchange and opens a single dynamic channel
+  // on |kFirstDynamicChannelId| -> |remote_cid|. Must be called on a fresh ACL
+  // link created with random_channel_ids = false.
+  Channel::WeakPtr OpenFirstBrEdrDynamicChannel(Psm psm, ChannelId remote_cid) {
+    transport()->acl_data_channel()->SetDataRxHandler(
+        fit::bind_member<&LogicalLink::HandleRxPacket>(link()));
+
+    constexpr ChannelParameters kParams;
+    const auto kExtFeaturesRsp = l2cap::testing::AclExtFeaturesInfoRsp(
+        1, kConnHandle, l2cap::kExtendedFeaturesBitEnhancedRetransmission);
+    EXPECT_ACL_PACKET_OUT(test_device(),
+                          l2cap::testing::AclExtFeaturesInfoReq(1, kConnHandle),
+                          &kExtFeaturesRsp);
+    const auto kFixedChannelsRsp =
+        l2cap::testing::AclFixedChannelsSupportedInfoRsp(
+            2,
+            kConnHandle,
+            kFixedChannelsSupportedBitSignaling | kFixedChannelsSupportedBitSM);
+    EXPECT_ACL_PACKET_OUT(
+        test_device(),
+        l2cap::testing::AclFixedChannelsSupportedInfoReq(2, kConnHandle),
+        &kFixedChannelsRsp);
+    RunUntilIdle();
+
+    const auto kConnRsp = l2cap::testing::AclConnectionRsp(
+        3, kConnHandle, kFirstDynamicChannelId, remote_cid);
+    EXPECT_ACL_PACKET_OUT(test_device(),
+                          l2cap::testing::AclConnectionReq(
+                              3, kConnHandle, kFirstDynamicChannelId, psm),
+                          &kConnRsp);
+    const auto kPeerConfigRsp = l2cap::testing::AclConfigRsp(
+        4, kConnHandle, kFirstDynamicChannelId, kParams);
+    const auto kPeerConfigReq = l2cap::testing::AclConfigReq(
+        1, kConnHandle, kFirstDynamicChannelId, kParams);
+    EXPECT_ACL_PACKET_OUT(
+        test_device(),
+        l2cap::testing::AclConfigReq(4, kConnHandle, remote_cid, kParams),
+        &kPeerConfigRsp,
+        &kPeerConfigReq);
+    EXPECT_ACL_PACKET_OUT(
+        test_device(),
+        l2cap::testing::AclConfigRsp(1, kConnHandle, remote_cid, kParams));
+
+    Channel::WeakPtr dyn_chan;
+    link()->OpenChannel(psm, kParams, [&](Channel::WeakPtr chan) {
+      dyn_chan = std::move(chan);
+    });
+    RunUntilIdle();
+    return dyn_chan;
+  }
+
  private:
   pw::bluetooth_sapphire::testing::FakeLeaseProvider lease_provider_;
   std::unique_ptr<LogicalLink> link_;
@@ -1181,6 +1232,215 @@ TEST_F(LogicalLinkTest,
   EXPECT_EQ(1, cb1_count);
   EXPECT_EQ(1, cb2_count);
   EXPECT_EQ(nullptr, link());
+}
+
+TEST_F(LogicalLinkTest,
+       SignalErrorSurvivesReentrantDestructionFromDynamicChannelClosedCb) {
+  ResetAndCreateNewLogicalLink(LinkType::kACL, /*random_channel_ids=*/false);
+
+  constexpr ChannelId kRemoteCid = 0x0041;
+  bool link_error_called = false;
+  link()->set_error_callback(
+      [&link_error_called] { link_error_called = true; });
+
+  Channel::WeakPtr dyn_chan = OpenFirstBrEdrDynamicChannel(kAVDTP, kRemoteCid);
+  ASSERT_TRUE(dyn_chan.is_alive());
+
+  bool dyn_closed = false;
+  ASSERT_TRUE(dyn_chan->Activate([](ByteBufferPtr) {},
+                                 [this, &dyn_closed] {
+                                   dyn_closed = true;
+                                   if (link()) {
+                                     link()->Close();
+                                     DeleteLink();
+                                   }
+                                 }));
+
+  Channel::WeakPtr smp_chan = link()->OpenFixedChannel(kSMPChannelId);
+  ASSERT_TRUE(smp_chan.is_alive());
+  ASSERT_TRUE(smp_chan->Activate([](ByteBufferPtr) {}, [] {}));
+
+  smp_chan->SignalLinkError();
+  RunUntilIdle();
+
+  EXPECT_TRUE(dyn_closed);
+  EXPECT_EQ(nullptr, link());
+  EXPECT_FALSE(link_error_called);
+}
+
+TEST_F(LogicalLinkTest, SignalErrorDoesNotInvokeErrorCallbackAfterClose) {
+  bool link_error_called = false;
+  link()->set_error_callback(
+      [&link_error_called] { link_error_called = true; });
+
+  Channel::WeakPtr att_chan = link()->OpenFixedChannel(kATTChannelId);
+  ASSERT_TRUE(att_chan.is_alive());
+  ASSERT_TRUE(att_chan->Activate([](ByteBufferPtr) {}, [] {}));
+
+  // Fixed channel removal completes synchronously and posts NotifyError().
+  // Closing the link before the posted task runs (while LogicalLink is still
+  // alive) must prevent link_error_cb_ from running.
+  att_chan->SignalLinkError();
+  link()->Close();
+  RunUntilIdle();
+
+  EXPECT_FALSE(link_error_called);
+  DeleteLink();
+}
+
+TEST_F(LogicalLinkTest,
+       SignalErrorNotifiesLinkErrorWhenClosedCbDeactivatesSibling) {
+  int link_error_count = 0;
+  link()->set_error_callback([&link_error_count] { link_error_count++; });
+
+  Channel::WeakPtr att_chan = link()->OpenFixedChannel(kATTChannelId);
+  ASSERT_TRUE(att_chan.is_alive());
+  Channel::WeakPtr smp_chan = link()->OpenFixedChannel(kLESMPChannelId);
+  ASSERT_TRUE(smp_chan.is_alive());
+
+  // Whichever channel closes first deactivates the sibling (as in
+  // ScopedChannel teardown), removing it from channels_ before SignalError()
+  // visits it.
+  bool att_closed = false;
+  bool smp_closed = false;
+  ASSERT_TRUE(att_chan->Activate([](ByteBufferPtr) {},
+                                 [&att_closed, smp_chan] {
+                                   att_closed = true;
+                                   if (smp_chan.is_alive()) {
+                                     smp_chan->Deactivate();
+                                   }
+                                 }));
+  ASSERT_TRUE(smp_chan->Activate([](ByteBufferPtr) {},
+                                 [&smp_closed, att_chan] {
+                                   smp_closed = true;
+                                   if (att_chan.is_alive()) {
+                                     att_chan->Deactivate();
+                                   }
+                                 }));
+
+  att_chan->SignalLinkError();
+  RunUntilIdle();
+
+  EXPECT_NE(att_closed, smp_closed);
+  EXPECT_FALSE(att_chan.is_alive());
+  EXPECT_FALSE(smp_chan.is_alive());
+  EXPECT_EQ(1, link_error_count);
+}
+
+TEST_F(LogicalLinkTest,
+       SignalErrorIgnoresSecondCallWhileDynamicChannelDisconnectPending) {
+  ResetAndCreateNewLogicalLink(LinkType::kACL, /*random_channel_ids=*/false);
+
+  constexpr ChannelId kRemoteCid = 0x0041;
+  int link_error_count = 0;
+  link()->set_error_callback([&link_error_count] { link_error_count++; });
+
+  Channel::WeakPtr dyn_chan = OpenFirstBrEdrDynamicChannel(kAVDTP, kRemoteCid);
+  ASSERT_TRUE(dyn_chan.is_alive());
+
+  bool dyn_closed = false;
+  ASSERT_TRUE(dyn_chan->Activate([](ByteBufferPtr) {},
+                                 [&dyn_closed] { dyn_closed = true; }));
+
+  Channel::WeakPtr smp_chan = link()->OpenFixedChannel(kSMPChannelId);
+  ASSERT_TRUE(smp_chan.is_alive());
+  ASSERT_TRUE(smp_chan->Activate([](ByteBufferPtr) {}, [] {}));
+
+  // Replenish controller ACL TX credits consumed by the 5 setup packets so the
+  // Disconnection Request below can be transmitted.
+  test_device()->SendCommandChannelPacket(
+      bt::testing::NumberOfCompletedPacketsPacket(kConnHandle, 5));
+  RunUntilIdle();
+
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      l2cap::testing::AclDisconnectionReq(
+          5, kConnHandle, kFirstDynamicChannelId, kRemoteCid));
+
+  smp_chan->SignalLinkError();
+  RunUntilIdle();
+  EXPECT_TRUE(dyn_closed);
+  EXPECT_EQ(0, link_error_count);
+
+  // A second SignalError() (triggered via the pending-PDU limit on
+  // kSMPChannelId after smp_chan was removed) while the dynamic channel
+  // disconnect response is still pending must be ignored instead of firing
+  // link_error_cb_ early or twice.
+  StaticByteBuffer payload('s', 'm', 'p');
+  for (size_t i = 0; i < LogicalLink::kMaxPendingPdusPerChannel + 1; ++i) {
+    test_device()->SendACLDataChannelPacket(
+        l2cap::testing::AclBFrame(kConnHandle, kSMPChannelId, payload));
+  }
+  RunUntilIdle();
+  EXPECT_EQ(0, link_error_count);
+
+  test_device()->SendACLDataChannelPacket(l2cap::testing::AclDisconnectionRsp(
+      5, kConnHandle, kFirstDynamicChannelId, kRemoteCid));
+  RunUntilIdle();
+  EXPECT_EQ(1, link_error_count);
+}
+
+TEST_F(LogicalLinkTest, SignalErrorIgnoresReentrantCallFromChannelClosedCb) {
+  ResetAndCreateNewLogicalLink(LinkType::kACL, /*random_channel_ids=*/false);
+
+  constexpr ChannelId kRemoteCid = 0x0041;
+  int link_error_count = 0;
+  link()->set_error_callback([&link_error_count] { link_error_count++; });
+
+  Channel::WeakPtr dyn_chan = OpenFirstBrEdrDynamicChannel(kAVDTP, kRemoteCid);
+  ASSERT_TRUE(dyn_chan.is_alive());
+
+  Channel::WeakPtr smp_chan = link()->OpenFixedChannel(kSMPChannelId);
+  ASSERT_TRUE(smp_chan.is_alive());
+
+  // Whichever channel closes first triggers SignalLinkError() on the other
+  // while that sibling is still active, reentering LogicalLink::SignalError().
+  bool dyn_closed = false;
+  bool smp_closed = false;
+  bool reentrant_call_attempted = false;
+  ASSERT_TRUE(dyn_chan->Activate(
+      [](ByteBufferPtr) {},
+      [&dyn_closed, &smp_closed, &reentrant_call_attempted, smp_chan] {
+        dyn_closed = true;
+        if (smp_chan.is_alive()) {
+          reentrant_call_attempted = true;
+          smp_chan->SignalLinkError();
+          EXPECT_FALSE(smp_closed);
+          EXPECT_TRUE(smp_chan.is_alive());
+        }
+      }));
+  ASSERT_TRUE(smp_chan->Activate(
+      [](ByteBufferPtr) {},
+      [&smp_closed, &dyn_closed, &reentrant_call_attempted, dyn_chan] {
+        smp_closed = true;
+        if (dyn_chan.is_alive()) {
+          reentrant_call_attempted = true;
+          dyn_chan->SignalLinkError();
+          EXPECT_FALSE(dyn_closed);
+          EXPECT_TRUE(dyn_chan.is_alive());
+        }
+      }));
+
+  test_device()->SendCommandChannelPacket(
+      bt::testing::NumberOfCompletedPacketsPacket(kConnHandle, 5));
+  RunUntilIdle();
+
+  EXPECT_ACL_PACKET_OUT(
+      test_device(),
+      l2cap::testing::AclDisconnectionReq(
+          5, kConnHandle, kFirstDynamicChannelId, kRemoteCid));
+
+  smp_chan->SignalLinkError();
+  RunUntilIdle();
+  EXPECT_TRUE(reentrant_call_attempted);
+  EXPECT_TRUE(dyn_closed);
+  EXPECT_TRUE(smp_closed);
+  EXPECT_EQ(0, link_error_count);
+
+  test_device()->SendACLDataChannelPacket(l2cap::testing::AclDisconnectionRsp(
+      5, kConnHandle, kFirstDynamicChannelId, kRemoteCid));
+  RunUntilIdle();
+  EXPECT_EQ(1, link_error_count);
 }
 
 }  // namespace

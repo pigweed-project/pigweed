@@ -551,8 +551,8 @@ void LogicalLink::RemoveChannel(Channel* chan, fit::closure removed_cb) {
 }
 
 void LogicalLink::SignalError() {
-  if (closed_) {
-    bt_log(DEBUG, "l2cap", "Ignore SignalError() on closed link");
+  if (closed_ || link_error_signaled_) {
+    bt_log(DEBUG, "l2cap", "Ignore SignalError() on closing/closed link");
     return;
   }
 
@@ -560,6 +560,8 @@ void LogicalLink::SignalError() {
          "l2cap",
          "Upper layer error on link %#.4x; closing all channels",
          handle());
+
+  link_error_signaled_ = true;
 
   size_t num_channels_to_close = channels_.size();
 
@@ -576,18 +578,22 @@ void LogicalLink::SignalError() {
   }
 
   // num_channels_closing is shared across all callbacks.
-  fit::closure channel_removed_cb =
-      [this, channels_remaining = num_channels_to_close]() mutable {
-        channels_remaining--;
-        if (channels_remaining != 0) {
-          return;
-        }
-        bt_log(TRACE,
-               "l2cap",
-               "Channels on link %#.4x closed; passing error to lower layer",
-               handle());
-        NotifyError();
-      };
+  fit::closure channel_removed_cb = [self = GetWeakPtr(),
+                                     channels_remaining =
+                                         num_channels_to_close]() mutable {
+    if (!self.is_alive() || self->closed_) {
+      return;
+    }
+    channels_remaining--;
+    if (channels_remaining != 0) {
+      return;
+    }
+    bt_log(TRACE,
+           "l2cap",
+           "Channels on link %#.4x closed; passing error to lower layer",
+           self->handle());
+    self->NotifyError();
+  };
 
   // Copy weak pointers to the channels to close to avoid iterator invalidation
   // if channels_ is mutated during iteration.
@@ -604,17 +610,18 @@ void LogicalLink::SignalError() {
 
   auto self = GetWeakPtr();
   for (auto& channel_weak : channels_to_close) {
-    if (!self.is_alive()) {
+    if (!self.is_alive() || closed_) {
       break;
     }
 
     if (!channel_weak.is_alive()) {
+      channel_removed_cb();
       continue;
     }
 
     channel_weak->OnClosed();
 
-    if (!self.is_alive()) {
+    if (!self.is_alive() || closed_) {
       break;
     }
 
@@ -622,6 +629,8 @@ void LogicalLink::SignalError() {
     // |channel|.
     if (channel_weak.is_alive()) {
       RemoveChannel(&channel_weak.get(), channel_removed_cb.share());
+    } else {
+      channel_removed_cb();
     }
   }
 }
@@ -630,7 +639,7 @@ void LogicalLink::NotifyError() {
   bt_log(DEBUG, "l2cap", "Posting link error task (handle: %#.4x)", handle_);
   pw::Status post_status = heap_dispatcher_.Post(
       [self = GetWeakPtr()](pw::async::Context, pw::Status status) {
-        if (status.ok() && self.is_alive()) {
+        if (status.ok() && self.is_alive() && !self->closed_) {
           bt_log(INFO,
                  "l2cap",
                  "Link error callback executing (handle: %#.4x)",

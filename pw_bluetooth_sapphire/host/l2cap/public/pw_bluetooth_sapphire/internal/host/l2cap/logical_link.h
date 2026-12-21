@@ -332,6 +332,9 @@ class LogicalLink : public hci::AclDataChannel::ConnectionInterface {
 
   LEConnectionParameterUpdateCallback connection_parameter_update_callback_;
 
+  // Set when SignalError() begins tearing down the link.
+  bool link_error_signaled_ = false;
+
   // No data packets are processed once this gets set to true.
   bool closed_;
 
