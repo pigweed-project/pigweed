@@ -200,6 +200,9 @@ void LeDynamicChannelRegistry::OnRxLeCreditBasedConnectionRequest(
 
   DynamicChannel* dyn_chan =
       OpenInbound(std::move(*service), psm, local_cid, remote_cid);
+  if (!dyn_chan) {
+    return;
+  }
 
   static_cast<LeDynamicChannel*>(dyn_chan)->CompleteInboundConnection(
       LeChannelConfig{

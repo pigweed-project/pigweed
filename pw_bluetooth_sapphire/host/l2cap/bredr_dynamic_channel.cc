@@ -185,6 +185,9 @@ void BrEdrDynamicChannelRegistry::OnRxConnReq(
   // on BR/EDR links.
   DynamicChannel* dyn_chan =
       OpenInbound(std::move(*service), psm, local_cid, remote_cid);
+  if (!dyn_chan) {
+    return;
+  }
 
   static_cast<BrEdrDynamicChannel*>(dyn_chan)->CompleteInboundConnection(
       responder);

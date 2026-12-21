@@ -128,6 +128,7 @@ cc_library(
         "//pw_bluetooth_sapphire/host/hci",
         "//pw_bluetooth_sapphire/host/sm:definitions",
         "//pw_bluetooth_sapphire/host/transport",
+        "//pw_function",
         "//pw_string",
         "//third_party/fuchsia:fit",
     ],

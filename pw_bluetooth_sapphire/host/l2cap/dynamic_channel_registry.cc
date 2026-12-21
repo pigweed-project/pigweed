@@ -50,7 +50,18 @@ void DynamicChannelRegistry::OpenOutbound(Psm psm,
   }
 
   auto iter = channels_.emplace(id, MakeOutbound(psm, id, params)).first;
-  ActivateChannel(iter->second.get(), std::move(open_cb), /*pass_failed=*/true);
+  DynamicChannel* channel = iter->second.get();
+  if (auto cb = channel_change_cb_) {
+    auto self = GetWeakPtr();
+    (*cb)(psm, /*added=*/true);
+    if (!self.is_alive() || FindChannelByLocalId(id) != channel) {
+      if (open_cb) {
+        open_cb(nullptr);
+      }
+      return;
+    }
+  }
+  ActivateChannel(channel, std::move(open_cb), /*pass_failed=*/true);
 }
 
 void DynamicChannelRegistry::CloseChannel(ChannelId local_cid,
@@ -107,10 +118,18 @@ DynamicChannel* DynamicChannelRegistry::OpenInbound(ServiceInfo&& service_info,
                    MakeInbound(
                        psm, local_cid, remote_cid, service_info.channel_params))
           .first;
-  ActivateChannel(iter->second.get(),
+  DynamicChannel* channel = iter->second.get();
+  if (auto cb = channel_change_cb_) {
+    auto self = GetWeakPtr();
+    (*cb)(psm, /*added=*/true);
+    if (!self.is_alive() || FindChannelByLocalId(local_cid) != channel) {
+      return nullptr;
+    }
+  }
+  ActivateChannel(channel,
                   std::move(service_info.channel_cb),
                   /*pass_failed=*/false);
-  return iter->second.get();
+  return channel;
 }
 
 ChannelId DynamicChannelRegistry::FindAvailableChannelId() {
@@ -240,7 +259,11 @@ void DynamicChannelRegistry::RemoveChannel(DynamicChannel* channel) {
   }
 
   pending_opens_.erase(channel->local_cid());
+  const Psm psm = iter->second->psm();
   channels_.erase(iter);
+  if (auto cb = channel_change_cb_) {
+    (*cb)(psm, /*added=*/false);
+  }
 }
 
 }  // namespace bt::l2cap::internal

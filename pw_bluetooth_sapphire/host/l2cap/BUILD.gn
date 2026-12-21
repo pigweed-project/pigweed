@@ -112,6 +112,7 @@ pw_source_set("l2cap") {
     "$dir_pw_bluetooth_sapphire/host/transport",
     "$pw_external_fuchsia:fit",
     dir_pw_bluetooth,
+    dir_pw_function,
     dir_pw_string,
   ]
   deps = [

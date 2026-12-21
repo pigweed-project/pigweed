@@ -14,7 +14,9 @@
 
 #pragma once
 #include <lib/fit/function.h>
+#include <pw_function/function.h>
 
+#include <memory>
 #include <unordered_map>
 
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
@@ -65,6 +67,16 @@ class DynamicChannelRegistry : public WeakSelf<DynamicChannelRegistry> {
   void OpenOutbound(Psm psm,
                     ChannelParameters params,
                     DynamicChannelCallback open_cb);
+
+  // Sets a callback invoked whenever a dynamic channel is added to (pending or
+  // open) or removed from this registry. Not invoked during Close() or registry
+  // destruction.
+  using ChannelChangeCallback = pw::Function<void(Psm psm, bool added)>;
+  void set_channel_change_callback(ChannelChangeCallback callback) {
+    channel_change_cb_ =
+        callback ? std::make_shared<ChannelChangeCallback>(std::move(callback))
+                 : nullptr;
+  }
 
   // Disconnect and remove the channel identified by |local_cid|. After this
   // call completes, incoming PDUs with |local_cid| should be discarded as in
@@ -178,6 +190,7 @@ class DynamicChannelRegistry : public WeakSelf<DynamicChannelRegistry> {
   // |DynamicChannel::opened|).
   DynamicChannelCallback close_cb_;
   ServiceRequestCallback service_request_cb_;
+  std::shared_ptr<ChannelChangeCallback> channel_change_cb_;
 
   // Maps local CIDs to alive dynamic channels on this logical link.
   using ChannelMap = std::unordered_map<ChannelId, DynamicChannelPtr>;

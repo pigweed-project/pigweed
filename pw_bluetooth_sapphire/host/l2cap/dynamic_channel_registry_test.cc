@@ -14,7 +14,10 @@
 
 #include "pw_bluetooth_sapphire/internal/host/l2cap/dynamic_channel_registry.h"
 
+#include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "pw_unit_test/framework.h"
 
@@ -685,6 +688,188 @@ TEST(DynamicChannelRegistryTest,
   EXPECT_FALSE(close_cb_called);
   EXPECT_EQ(0u, registry.AliveChannelCount());
   EXPECT_EQ(0u, registry.disconnect_count());
+}
+
+TEST(DynamicChannelRegistryTest, ChannelChangeCallbackNotifiesAddAndRemove) {
+  TestDynamicChannelRegistry registry(DoNothing, RejectAllServices);
+
+  std::vector<std::pair<Psm, bool>> events;
+  registry.set_channel_change_callback(
+      [&events](Psm psm, bool added) { events.emplace_back(psm, added); });
+
+  ChannelId local_cid = kInvalidChannelId;
+  registry.OpenOutbound(kPsm, kChannelParams, [&](const DynamicChannel* chan) {
+    ASSERT_NE(nullptr, chan);
+    local_cid = chan->local_cid();
+  });
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0], std::make_pair(kPsm, true));
+
+  registry.last_channel()->DoConnect(kRemoteCId);
+  registry.last_channel()->DoOpen();
+  ASSERT_NE(kInvalidChannelId, local_cid);
+
+  bool close_cb_called = false;
+  registry.CloseChannel(local_cid, [&] { close_cb_called = true; });
+  EXPECT_TRUE(close_cb_called);
+  ASSERT_EQ(events.size(), 2u);
+  EXPECT_EQ(events[1], std::make_pair(kPsm, false));
+}
+
+TEST(DynamicChannelRegistryTest, ChannelChangeCallbackNotNotifiedOnClose) {
+  TestDynamicChannelRegistry registry(DoNothing, RejectAllServices);
+
+  std::vector<std::pair<Psm, bool>> events;
+  registry.set_channel_change_callback(
+      [&events](Psm psm, bool added) { events.emplace_back(psm, added); });
+
+  registry.OpenOutbound(kPsm, kChannelParams, DoNothing);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0], std::make_pair(kPsm, true));
+
+  registry.Close();
+  EXPECT_EQ(events.size(), 1u);
+}
+
+TEST(DynamicChannelRegistryTest,
+     OpenOutboundChannelChangeCallbackRemovesChannelCallsOpenCbWithNullptr) {
+  TestDynamicChannelRegistry registry(DoNothing, RejectAllServices);
+
+  registry.set_channel_change_callback([&registry](Psm, bool added) {
+    if (added) {
+      registry.Close();
+    }
+  });
+
+  int open_cb_count = 0;
+  std::optional<const DynamicChannel*> open_result;
+  registry.OpenOutbound(kPsm, kChannelParams, [&](const DynamicChannel* chan) {
+    open_cb_count++;
+    open_result = chan;
+  });
+
+  EXPECT_EQ(1, open_cb_count);
+  ASSERT_TRUE(open_result.has_value());
+  EXPECT_EQ(nullptr, *open_result);
+  EXPECT_EQ(0u, registry.AliveChannelCount());
+}
+
+TEST(DynamicChannelRegistryTest,
+     OpenOutboundChannelChangeCallbackDestroysRegistryCallsOpenCbWithNullptr) {
+  auto registry = std::make_unique<TestDynamicChannelRegistry>(
+      DoNothing, RejectAllServices);
+
+  registry->set_channel_change_callback([&registry](Psm, bool added) {
+    if (added) {
+      registry.reset();
+    }
+  });
+
+  int open_cb_count = 0;
+  std::optional<const DynamicChannel*> open_result;
+  registry->OpenOutbound(kPsm, kChannelParams, [&](const DynamicChannel* chan) {
+    open_cb_count++;
+    open_result = chan;
+  });
+
+  EXPECT_EQ(nullptr, registry);
+  EXPECT_EQ(1, open_cb_count);
+  ASSERT_TRUE(open_result.has_value());
+  EXPECT_EQ(nullptr, *open_result);
+}
+
+TEST(DynamicChannelRegistryTest,
+     OpenInboundChannelChangeCallbackRemovesChannelReturnsNullptr) {
+  int inbound_open_cb_count = 0;
+  auto service_request_cb = [&inbound_open_cb_count](Psm) {
+    return DynamicChannelRegistry::ServiceInfo{
+        ChannelParameters(),
+        [&inbound_open_cb_count](const DynamicChannel*) {
+          inbound_open_cb_count++;
+        },
+        sm::SecurityLevel::kNoSecurity};
+  };
+
+  TestDynamicChannelRegistry registry(DoNothing, std::move(service_request_cb));
+  registry.set_channel_change_callback([&registry](Psm, bool added) {
+    if (added) {
+      registry.Close();
+    }
+  });
+
+  ChannelId local_cid = registry.FindAvailableChannelId();
+  ASSERT_NE(kInvalidChannelId, local_cid);
+  auto service = registry.FindService(kPsm);
+  ASSERT_TRUE(service);
+  DynamicChannel* channel =
+      registry.OpenInbound(std::move(*service), kPsm, local_cid, kRemoteCId);
+
+  EXPECT_EQ(nullptr, channel);
+  EXPECT_EQ(0, inbound_open_cb_count);
+  EXPECT_EQ(0u, registry.AliveChannelCount());
+}
+
+TEST(DynamicChannelRegistryTest,
+     OpenInboundChannelChangeCallbackDestroysRegistryReturnsNullptr) {
+  int inbound_open_cb_count = 0;
+  auto service_request_cb = [&inbound_open_cb_count](Psm) {
+    return DynamicChannelRegistry::ServiceInfo{
+        ChannelParameters(),
+        [&inbound_open_cb_count](const DynamicChannel*) {
+          inbound_open_cb_count++;
+        },
+        sm::SecurityLevel::kNoSecurity};
+  };
+
+  auto registry = std::make_unique<TestDynamicChannelRegistry>(
+      DoNothing, std::move(service_request_cb));
+  registry->set_channel_change_callback([&registry](Psm, bool added) {
+    if (added) {
+      registry.reset();
+    }
+  });
+
+  ChannelId local_cid = registry->FindAvailableChannelId();
+  ASSERT_NE(kInvalidChannelId, local_cid);
+  auto service = registry->FindService(kPsm);
+  ASSERT_TRUE(service);
+  DynamicChannel* channel =
+      registry->OpenInbound(std::move(*service), kPsm, local_cid, kRemoteCId);
+
+  EXPECT_EQ(nullptr, registry);
+  EXPECT_EQ(nullptr, channel);
+  EXPECT_EQ(0, inbound_open_cb_count);
+}
+
+TEST(DynamicChannelRegistryTest,
+     ChannelChangeCallbackCanReplaceItselfDuringNotification) {
+  TestDynamicChannelRegistry registry(DoNothing, RejectAllServices);
+
+  std::vector<std::pair<Psm, bool>> first_events;
+  std::vector<std::pair<Psm, bool>> second_events;
+  registry.set_channel_change_callback([&](Psm psm, bool added) {
+    first_events.emplace_back(psm, added);
+    registry.set_channel_change_callback([&](Psm psm2, bool added2) {
+      second_events.emplace_back(psm2, added2);
+      registry.set_channel_change_callback(nullptr);
+    });
+  });
+
+  ChannelId local_cid = kInvalidChannelId;
+  registry.OpenOutbound(kPsm, kChannelParams, [&](const DynamicChannel* chan) {
+    ASSERT_NE(nullptr, chan);
+    local_cid = chan->local_cid();
+  });
+  registry.last_channel()->DoConnect(kRemoteCId);
+  registry.last_channel()->DoOpen();
+  ASSERT_NE(kInvalidChannelId, local_cid);
+
+  registry.CloseChannel(local_cid, [] {});
+
+  ASSERT_EQ(first_events.size(), 1u);
+  EXPECT_EQ(first_events[0], std::make_pair(kPsm, true));
+  ASSERT_EQ(second_events.size(), 1u);
+  EXPECT_EQ(second_events[0], std::make_pair(kPsm, false));
 }
 
 }  // namespace
