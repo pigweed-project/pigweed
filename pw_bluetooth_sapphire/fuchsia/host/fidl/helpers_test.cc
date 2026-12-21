@@ -876,8 +876,9 @@ std::string UuidToString(fbt::Uuid uuid) {
 // This also enables using the same `input` throughout the test.
 TEST(HelpersTest, AdvertisingDataFromFidlWithFieldsTooLong) {
   fble::AdvertisingData input;
-  // The length of the AD name field must be <= 248 bytes per v5.2, Vol 4, Part
-  // E, 7.3.11 and Vol 3, Part C, 12.1.`
+  // The length of the AD name field must be <= 248 bytes per Core Spec v5.2,
+  // Vol 4, Part E, Section 7.3.11 and Core Spec v5.2, Vol 3, Part C,
+  // Section 12.1.
   {
     std::string name_that_fits(bt::kMaxNameLength, 'a');
     std::string too_long_name(bt::kMaxNameLength + 1, 'b');

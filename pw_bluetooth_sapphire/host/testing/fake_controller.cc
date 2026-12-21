@@ -1226,7 +1226,7 @@ void FakeController::OnCreateConnectionCommandReceived(
     });
 
     // Default page timeout of 5.12s
-    // See Core Spec v5.0 Vol 2, Part E, Section 6.6
+    // See Core Spec v5.0, Vol 2, Part E, Section 6.6
     constexpr pw::chrono::SystemClock::duration default_page_timeout =
         std::chrono::microseconds(static_cast<int64_t>(625) * 0x2000);
     bredr_connect_rsp_task_.PostAfter(default_page_timeout);
@@ -1940,10 +1940,10 @@ void FakeController::OnWriteLEHostSupportCommandReceived(
 
 void FakeController::OnWriteSecureConnectionsHostSupport(
     const pwemb::WriteSecureConnectionsHostSupportCommandView& params) {
-  // Core Spec Volume 4, Part E, Section 7.3.92: If the Host issues this command
-  // while the Controller is paging, has page scanning enabled, or has an ACL
-  // connection, the Controller shall return the error code Command Disallowed
-  // (0x0C).
+  // Core Spec v7.0, Vol 4, Part E, Section 7.3.92: If the Host issues this
+  // command while the Controller is paging, has page scanning enabled, or has
+  // an ACL connection, the Controller shall return the error code Command
+  // Disallowed (0x0C).
   bool has_acl_connection = false;
   for (auto& [_, peer] : peers_) {
     if (peer->connected()) {
@@ -2359,7 +2359,7 @@ void FakeController::OnWriteExtendedInquiryResponse(
 void FakeController::OnWriteSimplePairingMode(
     const pwemb::WriteSimplePairingModeCommandView& params) {
   // "A host shall not set the Simple Pairing Mode to 'disabled'"
-  // Spec 5.0 Vol 2 Part E Sec 7.3.59
+  // Core Spec v5.0, Vol 2, Part E, Section 7.3.59
   if (params.simple_pairing_mode().Read() !=
       pwemb::GenericEnableParam::ENABLE) {
     RespondWithCommandComplete(
@@ -2680,7 +2680,7 @@ void FakeController::OnLESetAdvertisingParameters(
   uint16_t interval_min = params.advertising_interval_min().UncheckedRead();
   uint16_t interval_max = params.advertising_interval_max().UncheckedRead();
 
-  // Core Spec Volume 4, Part E, Section 7.8.5: For high duty cycle directed
+  // Core Spec v7.0, Vol 4, Part E, Section 7.8.5: For high duty cycle directed
   // advertising, the Advertising_Interval_Min and Advertising_Interval_Max
   // parameters are not used and shall be ignored.
   if (params.adv_type().Read() !=
@@ -3433,7 +3433,7 @@ void FakeController::OnLESetExtendedAdvertisingParameters(
       return;
     }
 
-    // Core spec Volume 4, Part E, Section 7.8.53: if legacy advertising PDUs
+    // Core Spec v7.0, Vol 4, Part E, Section 7.8.53: if legacy advertising PDUs
     // are being used, the Primary_Advertising_PHY shall indicate the LE 1M PHY.
     if (params.primary_advertising_phy().Read() !=
         pwemb::LEPrimaryAdvertisingPHY::LE_1M) {
@@ -3446,8 +3446,8 @@ void FakeController::OnLESetExtendedAdvertisingParameters(
       return;
     }
   } else {
-    // Core spec Volume 4, Part E, Section 7.8.53: If extended advertising PDU
-    // types are being used (bit 4 = 0) then: The advertisement shall not be
+    // Core Spec v7.0, Vol 4, Part E, Section 7.8.53: If extended advertising
+    // PDU types are being used (bit 4 = 0) then: The advertisement shall not be
     // both connectable and scannable.
     if (connectable && scannable) {
       bt_log(
@@ -3460,8 +3460,8 @@ void FakeController::OnLESetExtendedAdvertisingParameters(
       return;
     }
 
-    // Core spec Volume 4, Part E, Section 7.8.53: If extended advertising PDU
-    // types are being used (bit 4 = 0) then: High duty cycle directed
+    // Core Spec v7.0, Vol 4, Part E, Section 7.8.53: If extended advertising
+    // PDU types are being used (bit 4 = 0) then: High duty cycle directed
     // connectable advertising (≤ 3.75 ms advertising interval) shall not be
     // used (bit 3 = 0).
     if (high_duty_cycle_directed_connectable) {
@@ -3965,7 +3965,7 @@ void FakeController::OnLESetExtendedAdvertisingEnable(
       return;
     }
 
-    // Core Spec v7.0, Volume 4, Part E, Section 7.8.56:
+    // Core Spec v7.0, Vol 4, Part E, Section 7.8.56:
     // If the advertising set's Own_Address_Type parameter is set to 0x01 and
     // the random address for the advertising set has not been initialized using
     // the HCI_LE_Set_Advertising_Set_Random_Address command, the Controller

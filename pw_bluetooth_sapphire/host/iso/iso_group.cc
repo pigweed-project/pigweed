@@ -66,7 +66,7 @@ class IsoGroupImpl final : public IsoGroup {
   // A finite state machine that enforces only valid transitions by preventing
   // any value updates besides those defined in the spec.
   //
-  // See BT Core spec v6.0 | Vol 6, Part B, Sec 4.5.14.3 - States of a CIG.
+  // See Core Spec v6.0, Vol 6, Part B, Section 4.5.14.3 - States of a CIG.
   class Fsm {
    public:
     // Enum-like state tag.
@@ -301,7 +301,7 @@ void IsoGroupImpl::SetParams(CigParams cig_params,
       pw::bluetooth::emboss::LESetCIGParametersCommandWriter>(
       hci_spec::kLESetCIGParameters, packet_size);
 
-  // From Bluetooth Core Spec v6.2, Vol 4, Part E, 7.8.97:
+  // From Core Spec v6.2, Vol 4, Part E, Section 7.8.97:
   // If the Host cannot get the sleep clock accuracy from all the Peripherals,
   // it shall set the Worst_Case_SCA parameter to zero.
   worst_case_sca_ = cig_params.worst_case_sca;

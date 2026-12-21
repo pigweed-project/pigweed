@@ -1374,8 +1374,8 @@ std::optional<bt::sm::LTK> BredrKeyFromFidl(const fsys::BredrBondData& data) {
 
   // While the BR/EDR link key itself is 16 bytes (Core Spec v6.0, Vol 2,
   // Part H, Section 3.1), SecurityProperties::enc_key_size() records the
-  // negotiated session encryption key size (7-16 bytes, Vol 2, Part C,
-  // Section 4.2.5.2). Default to 16 bytes only when 0 (unset).
+  // negotiated session encryption key size (7-16 bytes, Core Spec v7.0, Vol 2,
+  // Part C, Section 4.2.5.2). Default to 16 bytes only when 0 (unset).
   size_t enc_key_size = key.security().enc_key_size() == 0
                             ? bt::hci_spec::kBrEdrLinkKeySize
                             : key.security().enc_key_size();

@@ -41,14 +41,14 @@ constexpr size_t kFrameHeaderSize =
 // The next few functions are helpers for determining the size of packets and
 // the buffer space required to send them.
 //
-// BT Core spec v5.4, Vol 4, Part E
+// Core Spec v5.4, Vol 4, Part E
 //
-// Sec 4.1.1
+// Section 4.1.1
 //   The ISO_Data_Packet_Length parameter [...] specifies the maximum buffer
 //   size for each HCI ISO Data packet (excluding the header but including
 //   optional fields such as ISO_SDU_Length).
 //
-// Sec 5.4.5
+// Section 5.4.5
 //   In the Host to Controller direction, Data_Total_Length shall be less than
 //   or equal to the size of the buffer supported by the Controller (which is
 //   returned using the ISO_Data_Packet_Length return parameter [...].
@@ -606,7 +606,7 @@ DynamicByteBuffer IsoStreamImpl::BuildPacketForSending(
     view.packet_sequence_number().Write(sdu_header->packet_sequence_number);
     view.iso_sdu_length().Write(sdu_header->iso_sdu_length);
     // This flag is RFU when sending to controller, the valid data flag is all
-    // zeros as required (see BT Core spec v5.4, Vol 4, Part E, Sec 5.4.5).
+    // zeros as required (see Core Spec v5.4, Vol 4, Part E, Section 5.4.5).
     view.packet_status_flag().Write(
         pw::bluetooth::emboss::IsoDataPacketStatus::VALID_DATA);
   }

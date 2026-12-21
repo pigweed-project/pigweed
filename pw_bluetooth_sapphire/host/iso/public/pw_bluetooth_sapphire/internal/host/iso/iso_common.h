@@ -28,7 +28,7 @@
 namespace bt::iso {
 
 // Maximum possible size of an Isochronous data packet.
-// See Core Spec v5.4, Volume 4, Part E, Section 5.4.5
+// See Core Spec v5.4, Vol 4, Part E, Section 5.4.5
 inline constexpr size_t kMaxIsochronousDataPacketSize =
     pw::bluetooth::emboss::IsoDataFrameHeader::MaxSizeInBytes() +
     hci_spec::kMaxIsochronousDataPacketPayloadSize;
@@ -83,7 +83,7 @@ struct CisEstablishedParameters {
   uint8_t max_subevents;
 
   // The "Iso Interval" is represented in units of 1.25ms.
-  // (Core Spec v5.4, Vol 4, Part E, Sec 7.7.65.25)
+  // (Core Spec v5.4, Vol 4, Part E, Section 7.7.65.25)
   static constexpr size_t kIsoIntervalToMicroseconds = 1250;
 
   // The time between two consecutive CIS anchor points.

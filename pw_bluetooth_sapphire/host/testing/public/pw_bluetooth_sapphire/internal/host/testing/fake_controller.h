@@ -615,7 +615,7 @@ class FakeController final : public ControllerTestDoubleBase,
       hci_spec::AdvertisingHandle adv_handle);
 
   // The maximum number of advertising sets supported by the controller. Core
-  // Spec Volume 4, Part E, Section 7.8.58: the memory used to store
+  // Spec v7.0, Vol 4, Part E, Section 7.8.58: the memory used to store
   // advertising sets can also be used for other purposes. This value can
   // change over time.
   uint8_t num_supported_advertising_sets() const {
