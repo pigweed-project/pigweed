@@ -221,11 +221,12 @@ class CopyMethod {
     }
   }
 
-  /// Like `Copy(request)` for a unary method, but gives up after `timeout`,
-  /// as measured by `time_provider`: the call is cancelled and the future
-  /// resolves to `kDeadlineExceeded`.
-  template <MethodType kMethodType = kType,
-            typename = std::enable_if_t<kMethodType == MethodType::kUnary>>
+  /// Like `Copy(request)`, but gives up after `timeout`, as measured by
+  /// `time_provider`, and resolves to `kDeadlineExceeded`.
+  ///
+  /// For a unary method, the timeout covers the whole call, which is
+  /// cancelled. For a server-streaming method, it covers only starting the
+  /// call: sending the request.
   [[nodiscard]] auto Copy(
       ConstBuf&& request,
       chrono::SystemClock::duration timeout,

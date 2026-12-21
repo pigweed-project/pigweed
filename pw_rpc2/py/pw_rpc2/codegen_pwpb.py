@@ -34,6 +34,7 @@ from pw_rpc2.codegen_common import (
     generate_headers,
     hex_id,
     write_reserve_method,
+    write_start_timeout_method,
 )
 
 
@@ -113,7 +114,6 @@ class PwpbCodeGenerator(CodeGenerator):
 
     def includes(self, services: Sequence[Service]) -> Iterable[str]:
         yield '"pw_rpc2/internal/pwpb_serialize.h"'
-        yield '"pw_rpc2/timeout.h"'
         for message in self._used_messages(services):
             yield message.header
 
@@ -195,8 +195,7 @@ class PwpbCodeGenerator(CodeGenerator):
             output.write_line('}')
             output.write_line()
 
-            if method.type is MethodType.UNARY:
-                _write_unary_timeout_method(output, name, req)
+            _write_request_timeout_methods(output, name, req)
 
             write_reserve_method(output, self, method)
             return
@@ -216,17 +215,26 @@ class PwpbCodeGenerator(CodeGenerator):
                 output.write_line(f'{req},')
                 output.write_line(f'{resp}>({method_id});')
         output.write_line('}')
+        output.write_line()
+
+        write_start_timeout_method(output, name)
 
 
-def _write_unary_timeout_method(
+def _write_request_timeout_methods(
     output: OutputFile, name: str, req: str
 ) -> None:
-    """Writes the unary client method overloads that take a timeout.
+    """Writes the overloads of a single-request method that take a timeout.
 
     The overloads wrap the regular call in `pw::rpc2::WithTimeout`, so the
-    future resolves to `kDeadlineExceeded` (and cancels the call) if the server
-    does not respond in time. The time provider defaults to the system clock.
-    As with the regular call, one overload copies the request and one moves it.
+    future resolves to `kDeadlineExceeded` if it does not complete in time. For
+    a unary method that covers the whole call, which is cancelled. For a
+    server-streaming method it covers only starting the call. The time provider
+    defaults to the system clock. As with the regular call, one overload copies
+    the request and one moves it.
+
+    The calls are qualified with `this->`, since a method may have the same
+    name as a parameter (`request`, `timeout` or `time_provider`), which would
+    hide it.
     """
 
     def write_params(request_param: str) -> None:

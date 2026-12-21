@@ -30,6 +30,7 @@ from pw_rpc2.codegen_common import (
     generate_headers,
     hex_id,
     write_reserve_method,
+    write_start_timeout_method,
 )
 
 _CONST_BUF = '::pw::ConstBuf'
@@ -98,6 +99,9 @@ class RawCodeGenerator(CodeGenerator):
             output.write_line(f'return {CLIENT_BASE}::{call}<')
             output.write_line(f'    {types}>({method_id});')
         output.write_line('}')
+        output.write_line()
+
+        write_start_timeout_method(output, name)
 
 
 def process_proto_file(

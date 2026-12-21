@@ -127,9 +127,12 @@ the logs to debug.
      - Nothing fixes it at runtime: reconnecting and retrying won't help. Log
        or report it; it needs a code or deployment fix.
    * - ``kDeadlineExceeded``
-     - The client's timeout for the call expired, so the client cancelled it.
-       The method may have partly run.
-     - Retry only if the method is idempotent, possibly with a longer timeout.
+     - A timeout expired before the operation completed. Unary calls and
+       client-stream responses cancel the call (the method may have partly run);
+       a stream start timeout leaves the call unstarted; a read or write timeout
+       gives up only that operation and leaves the call open.
+     - Retry unary calls only if idempotent, or call ``Read()`` / ``Write()``
+       again (or cancel the call) on a stream, possibly with a longer timeout.
 
 Codes that look similar call for different responses:
 
@@ -189,8 +192,86 @@ several steps, so it takes no timeout argument. Wrap its response future with
 or ``WithTimeout(future, time_provider, timeout)`` (where ``time_provider`` is
 the second argument and may use any clock type).
 
-Currently, only unary calls accept a timeout. This will soon be expanded to all
-RPC types.
+A streaming call has three separate timeouts: one for starting the call, one
+for its reads and writes, and one for the response to a client stream. Each is
+set on its own. Setting one does not set the others.
+
+Starting a streaming call
+-------------------------
+The methods that start a streaming call take a timeout too.
+
+.. code-block:: c++
+
+   // Server streaming: request, then timeout.
+   auto reader = co_await echo_client.EchoMany({.msg = "hi"}, kTimeout);
+
+   // Client and bidirectional streaming: only the timeout.
+   auto call = co_await echo_client.Upload(kTimeout);
+   if (call.status().IsDeadlineExceeded()) {
+     // Could not send the start packet in time; the call was never started.
+   }
+
+This timeout covers only starting the call. Starting a call sends one packet
+and does not wait for the server to answer, so the timeout expires only if the
+client cannot send, for example because the transport is full. It cannot detect
+a server that is unreachable or silent. If it expires, the future resolves to
+``kDeadlineExceeded`` and the call is never started.
+
+Reads and writes
+----------------
+A ``Reader`` or ``Writer`` waits as long as it takes. To bound each read or
+write, wrap the reader or writer with :cc:`WithTimeout <pw::rpc2::WithTimeout>`.
+It returns a :cc:`TimeoutReader <pw::rpc2::TimeoutReader>` or
+:cc:`TimeoutWriter <pw::rpc2::TimeoutWriter>`, which owns the reader or writer
+and has the same methods.
+
+.. code-block:: c++
+
+   auto reader = pw::rpc2::WithTimeout(std::move(plain_reader), kTimeout);
+   auto response = co_await reader.Read();
+   if (response.status().IsDeadlineExceeded()) {
+     // Only this Read() timed out; the stream stays open.
+     // Call reader.Read() again, or reader.Cancel() to end the call.
+   }
+
+   auto writer = pw::rpc2::WithTimeout(std::move(plain_writer), kTimeout);
+   pw::rpc2::RpcStatus status = co_await writer.Write({.msg = "hi"});
+
+The timeout applies to each read or write separately, and starts when
+``Read()``, ``Write()``, ``WriteCopy()``, ``ReserveWrite()``, or ``Finish()`` is
+called. Pass a duration as the last argument to any of those methods to override
+the wrapper's timeout for a single call without changing its default or clock
+provider. Stream timeouts always use
+:cc:`chrono::SystemClock <pw::chrono::SystemClock>`. An operation that takes
+too long resolves to ``kDeadlineExceeded``.
+Only that operation is given up. The call is not cancelled:
+
+* After a read times out, call ``Read()`` again. A message that arrives later
+  is not lost.
+* After a write times out, nothing was sent. The writer can write again.
+* After ``Finish()`` times out, the stream is not finished. Call ``Finish()``
+  again.
+
+To end the call after a timeout, call ``Cancel()`` or, on a client, destroy the
+reader.
+
+A read timeout is how to detect a server that has gone silent. A write timeout
+expires only if the client cannot send.
+
+The response to a client stream
+-------------------------------
+A client-streaming call's ``response()`` is a future. Wrap it with
+:cc:`WithTimeout <pw::rpc2::WithTimeout>`, like the response of a unary call.
+If the timeout expires first, the call is cancelled and the future resolves to
+``kDeadlineExceeded``.
+
+.. code-block:: c++
+
+   auto response =
+       co_await pw::rpc2::WithTimeout(std::move(plain_call.response()), kTimeout);
+   if (response.status().IsDeadlineExceeded()) {
+     // Timed out; the call was cancelled.
+   }
 
 Errors from the peer
 ====================

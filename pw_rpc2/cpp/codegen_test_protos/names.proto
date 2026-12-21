@@ -87,6 +87,22 @@ service ClientApiNames {
   rpc Request(Ping) returns (Pong);
 }
 
+// Methods named after the parameters of the client overloads that take a
+// timeout (`request`, `timeout`, `time_provider`). Inside such an overload, the
+// parameter hides the method of the same name.
+service TimeoutParameterNames {
+  rpc request(Ping) returns (Pong);
+  rpc timeout(Ping) returns (stream Pong);
+  rpc time_provider(stream Ping) returns (stream Pong);
+}
+
+// The same names with the other method kinds.
+service OtherTimeoutParameterNames {
+  rpc request(Ping) returns (stream Pong);
+  rpc timeout(stream Ping) returns (Pong);
+  rpc time_provider(Ping) returns (Pong);
+}
+
 // Methods whose request and response messages contain `pw_protobuf` `Callback`
 // fields, directly or in a nested submessage.
 service Callbacks {

@@ -331,6 +331,7 @@ _COMMON_INCLUDES = (
     '"pw_rpc2/reader.h"',
     '"pw_rpc2/service.h"',
     '"pw_rpc2/service_client.h"',
+    '"pw_rpc2/timeout.h"',
     '"pw_rpc2/writer.h"',
 )
 
@@ -365,6 +366,30 @@ def _write_method_tags(output: OutputFile, service: Service) -> None:
         with output.indent():
             output.write_line(f'{name}() = delete;')
         output.write_line('};')
+
+
+def write_start_timeout_method(output: OutputFile, name: str) -> None:
+    """Writes `Client::Method(timeout)` for a method with a request stream.
+
+    The overload wraps `Client::Method()` in `pw::rpc2::WithTimeout`, so the
+    future resolves to `kDeadlineExceeded` if the call cannot be started in
+    time. The time provider defaults to the system clock.
+
+    The call is qualified with `this->`, since a method may have the same name
+    as a parameter (`timeout` or `time_provider`), which would hide it.
+    """
+    output.write_line(f'[[nodiscard]] auto {name}(')
+    with output.indent(4):
+        output.write_line('::pw::chrono::SystemClock::duration timeout,')
+        output.write_line(
+            '::pw::async2::TimeProvider<::pw::chrono::SystemClock>& '
+            'time_provider ='
+        )
+        output.write_line('    ::pw::async2::GetSystemTimeProvider()) const {')
+    with output.indent():
+        output.write_line('return ::pw::rpc2::WithTimeout(')
+        output.write_line(f'    this->{name}(), time_provider, timeout);')
+    output.write_line('}')
 
 
 def write_reserve_method(

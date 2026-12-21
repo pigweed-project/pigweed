@@ -49,6 +49,7 @@
 #include "pw_rpc2/method_type.h"
 #include "pw_rpc2/reader.h"
 #include "pw_rpc2/server.h"
+#include "pw_rpc2/timeout.h"
 #include "pw_rpc2/write_reservation.h"
 #include "pw_rpc2/writer.h"
 #include "pw_transport/forwarding_socket.h"
@@ -308,7 +309,8 @@ static_assert(kServerStreamCopyAccepts<pw::ConstBuf&&>);
 static_assert(!kServerStreamCopyAccepts<pw::ConstBuf&>);
 static_assert(!kServerStreamCopyAccepts<const pw::ConstBuf&>);
 
-// Only unary methods have a `Copy()` overload that takes a timeout.
+// Unary and server-streaming methods have a `Copy()` overload that takes a
+// timeout.
 template <typename Timeout, typename = void>
 constexpr bool kPingCopyAcceptsTimeout = false;
 template <typename Timeout>
@@ -330,7 +332,40 @@ constexpr bool kServerStreamCopyAcceptsTimeout<
 
 static_assert(kPingCopyAcceptsTimeout<::pw::chrono::SystemClock::duration>);
 static_assert(
-    !kServerStreamCopyAcceptsTimeout<::pw::chrono::SystemClock::duration>);
+    kServerStreamCopyAcceptsTimeout<::pw::chrono::SystemClock::duration>);
+
+// Methods with a request stream take a timeout for starting the call. Their
+// only other overload takes no arguments.
+template <typename Client, typename Arg, typename = void>
+constexpr bool kClientStreamAccepts = false;
+template <typename Client, typename Arg>
+constexpr bool kClientStreamAccepts<
+    Client,
+    Arg,
+    std::void_t<decltype(std::declval<const Client&>().ClientStream(
+        std::declval<Arg>()))>> = true;
+
+template <typename Client, typename Arg, typename = void>
+constexpr bool kBidiAccepts = false;
+template <typename Client, typename Arg>
+constexpr bool
+    kBidiAccepts<Client,
+                 Arg,
+                 std::void_t<decltype(std::declval<const Client&>().Bidi(
+                     std::declval<Arg>()))>> = true;
+
+static_assert(kClientStreamAccepts<names_raw::Kinds::Client,
+                                   ::pw::chrono::SystemClock::duration>);
+static_assert(kClientStreamAccepts<names_pwpb::Kinds::Client,
+                                   ::pw::chrono::SystemClock::duration>);
+static_assert(!kClientStreamAccepts<names_raw::Kinds::Client, size_t>);
+static_assert(!kClientStreamAccepts<names_pwpb::Kinds::Client, size_t>);
+static_assert(kBidiAccepts<names_raw::Kinds::Client,
+                           ::pw::chrono::SystemClock::duration>);
+static_assert(kBidiAccepts<names_pwpb::Kinds::Client,
+                           ::pw::chrono::SystemClock::duration>);
+static_assert(!kBidiAccepts<names_raw::Kinds::Client, size_t>);
+static_assert(!kBidiAccepts<names_pwpb::Kinds::Client, size_t>);
 
 // Raw clients copy requests from a `ConstBuf` with `client.Method::Copy()`.
 static_assert(
@@ -486,6 +521,24 @@ static_assert(kDirectServerStreamAccepts<WithCallbackMsg&&>);
 static_assert(!kDirectServerStreamAccepts<const WithCallbackMsg&>);
 static_assert(!kDirectServerStreamAccepts<WithCallbackMsg&>);
 static_assert(kDirectServerStreamAccepts<size_t>);
+
+// As for unary methods, the overloads that take a timeout move a message with
+// callbacks in and never copy it.
+template <typename Arg, typename = void>
+constexpr bool kDirectServerStreamWithTimeoutAccepts = false;
+template <typename Arg>
+constexpr bool kDirectServerStreamWithTimeoutAccepts<
+    Arg,
+    std::void_t<decltype(std::declval<const names_pwpb::Callbacks::Client&>()
+                             .DirectServerStream(
+                                 std::declval<Arg>(),
+                                 std::declval<::pw::chrono::SystemClock::
+                                                  duration>()))>> = true;
+
+static_assert(kDirectServerStreamWithTimeoutAccepts<WithCallbackMsg>);
+static_assert(kDirectServerStreamWithTimeoutAccepts<WithCallbackMsg&&>);
+static_assert(!kDirectServerStreamWithTimeoutAccepts<const WithCallbackMsg&>);
+static_assert(!kDirectServerStreamWithTimeoutAccepts<WithCallbackMsg&>);
 static_assert(
     std::is_same_v<decltype(std::declval<const names_pwpb::Callbacks::Client&>()
                                 .DirectServerStream({})),
@@ -610,6 +663,76 @@ static_assert(std::is_same_v<decltype(std::declval<const api_raw::Client&>()
 static_assert(std::is_same_v<decltype(std::declval<const api_raw::Client&>()
                                           .CallUnary::Copy(pw::ConstBuf())),
                              UnaryFuture<>>);
+
+// Methods may be named after the parameters of the overloads that take a
+// timeout: `request`, `timeout`, and `time_provider`. Inside such an overload,
+// the parameter hides the method. Each overload returns `auto`, so naming the
+// type it returns instantiates its body, which calls the hidden method.
+template <typename Future>
+constexpr bool kIsTimeoutFuture = false;
+template <typename Future>
+constexpr bool kIsTimeoutFuture<::pw::rpc2::TimeoutFuture<Future>> = true;
+
+using Timeout = ::pw::chrono::SystemClock::duration;
+
+namespace timeout_pwpb = names_pwpb::TimeoutParameterNames;
+namespace timeout_raw = names_raw::TimeoutParameterNames;
+namespace other_timeout_pwpb = names_pwpb::OtherTimeoutParameterNames;
+namespace other_timeout_raw = names_raw::OtherTimeoutParameterNames;
+
+// Unary and server-streaming pwpb methods: the overload that copies the
+// request, then the one that moves it.
+static_assert(kIsTimeoutFuture<
+              decltype(std::declval<const timeout_pwpb::Client&>().request(
+                  std::declval<const PingMsg&>(), Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const timeout_pwpb::Client&>()
+                                  .request(PingMsg{}, Timeout()))>);
+static_assert(kIsTimeoutFuture<
+              decltype(std::declval<const timeout_pwpb::Client&>().timeout(
+                  std::declval<const PingMsg&>(), Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const timeout_pwpb::Client&>()
+                                  .timeout(PingMsg{}, Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const other_timeout_pwpb::Client&>()
+                                  .request(std::declval<const PingMsg&>(),
+                                           Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const other_timeout_pwpb::Client&>()
+                                  .request(PingMsg{}, Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const other_timeout_pwpb::Client&>()
+                                  .time_provider(std::declval<const PingMsg&>(),
+                                                 Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const other_timeout_pwpb::Client&>()
+                                  .time_provider(PingMsg{}, Timeout()))>);
+
+// Client-streaming and bidirectional-streaming methods, pwpb and raw.
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const timeout_pwpb::Client&>()
+                                  .time_provider(Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const timeout_raw::Client&>()
+                                  .time_provider(Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const other_timeout_pwpb::Client&>()
+                                  .timeout(Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const other_timeout_raw::Client&>()
+                                  .timeout(Timeout()))>);
+
+// Raw unary and server-streaming methods take the timeout in `Copy()`.
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const timeout_raw::Client&>()
+                                  .request::Copy(pw::ConstBuf(), Timeout()))>);
+static_assert(
+    kIsTimeoutFuture<decltype(std::declval<const timeout_raw::Client&>()
+                                  .timeout::Copy(pw::ConstBuf(), Timeout()))>);
+static_assert(kIsTimeoutFuture<
+              decltype(std::declval<const other_timeout_raw::Client&>()
+                           .time_provider::Copy(pw::ConstBuf(), Timeout()))>);
 
 // `client.Method()` reserves a buffer for writing the request in
 // place, for both raw and pwpb clients.

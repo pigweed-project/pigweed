@@ -493,6 +493,14 @@ _EXPECTED_PWPB_CLIENT_STREAM_METHODS = """\
         ::pkg::pwpb::Response::Message>({client_stream_id});
   }}
 
+  [[nodiscard]] auto ClientStream(
+      ::pw::chrono::SystemClock::duration timeout,
+      ::pw::async2::TimeProvider<::pw::chrono::SystemClock>& time_provider =
+          ::pw::async2::GetSystemTimeProvider()) const {{
+    return ::pw::rpc2::WithTimeout(
+        this->ClientStream(), time_provider, timeout);
+  }}
+
   [[nodiscard]] ::pw::rpc2::BidiStreamFuture<
       ::pkg::pwpb::Request::Message,
       ::pkg::pwpb::Response::Message>
@@ -500,6 +508,14 @@ _EXPECTED_PWPB_CLIENT_STREAM_METHODS = """\
     return ::pw::rpc2::internal::GeneratedServiceClient::CallBidiStream<
         ::pkg::pwpb::Request::Message,
         ::pkg::pwpb::Response::Message>({bidi_id});
+  }}
+
+  [[nodiscard]] auto Bidi(
+      ::pw::chrono::SystemClock::duration timeout,
+      ::pw::async2::TimeProvider<::pw::chrono::SystemClock>& time_provider =
+          ::pw::async2::GetSystemTimeProvider()) const {{
+    return ::pw::rpc2::WithTimeout(
+        this->Bidi(), time_provider, timeout);
   }}
 """.format(
     client_stream_id=f'{rpc_id("ClientStream"):#010x}',
@@ -1114,6 +1130,55 @@ class PwpbCodegenTest(unittest.TestCase):
         self.assertIn(_EXPECTED_PWPB_CLIENT_METHODS, header)
         self.assertIn(_EXPECTED_PWPB_SERVER_STREAM_METHODS, header)
         self.assertIn(_EXPECTED_PWPB_CLIENT_STREAM_METHODS, header)
+
+    def test_timeout_overloads_qualify_the_call(self) -> None:
+        """Tests methods named after a timeout overload's parameters.
+
+        In the overloads that take a timeout, a parameter with the method's
+        name hides the method, so the overloads call it as `this->method()`.
+        """
+        parameters = ('request', 'timeout', 'time_provider')
+        for server_streaming in (False, True):
+            methods = [
+                _method(name, server_streaming=server_streaming)
+                for name in parameters
+            ]
+            header, _ = _pwpb(_file(services=[_service('Svc', methods)]))
+            for name in parameters:
+                with self.subTest(name=name, server_streaming=server_streaming):
+                    self.assertIn(
+                        f'WithTimeout(this->{name}('
+                        'static_cast<const PwInternal_Request&>(request)), ',
+                        header,
+                    )
+                    self.assertIn(
+                        f'WithTimeout(this->{name}(::std::move(request)), ',
+                        header,
+                    )
+                    self.assertNotIn(f'WithTimeout({name}(', header)
+
+        for process in (_raw, _pwpb):
+            for server_streaming in (False, True):
+                methods = [
+                    _method(
+                        name,
+                        client_streaming=True,
+                        server_streaming=server_streaming,
+                    )
+                    for name in parameters
+                ]
+                header, _ = process(_file(services=[_service('Svc', methods)]))
+                for name in parameters:
+                    with self.subTest(
+                        process=process.__name__,
+                        name=name,
+                        server_streaming=server_streaming,
+                    ):
+                        self.assertIn(
+                            '    return ::pw::rpc2::WithTimeout(\n'
+                            f'        this->{name}(), time_provider, timeout);',
+                            header,
+                        )
 
     def test_service_and_stubs(self) -> None:
         """Generated Service<Impl> and stub classes use pwpb message types."""
