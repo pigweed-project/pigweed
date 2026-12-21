@@ -25,7 +25,7 @@ namespace bt::sm {
 
 // Phase2Legacy encapsulates Phase 2 of LE Legacy Pairing, which takes care of
 // authentication and shared encryption key generation using the Legacy Protocol
-// (see V5.1 Vol. 3 Part H Section 2.3.5.2-2.3.5.5)
+// (see Core Spec v5.1, Vol 3, Part H, Sections 2.3.5.2–2.3.5.5)
 //
 // This class is not thread safe and is meant to be accessed on the thread it
 // was created on. All callbacks will be run by the default dispatcher of a

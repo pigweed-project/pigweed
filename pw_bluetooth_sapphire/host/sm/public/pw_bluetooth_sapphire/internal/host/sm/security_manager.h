@@ -28,8 +28,9 @@
 namespace bt::sm {
 
 // SecurityManager provides a per-peer interface to Security Manager Protocol
-// functionality in v5.2 Vol. 3 Part H. The peer device must be a LE or
-// BR/EDR/LE device. SecurityManager is an abstract class so that SM-dependent
+// functionality in Core Spec v5.2, Vol 3, Part H. The peer device must be a LE
+// or BR/EDR/LE device. SecurityManager is an abstract class so that
+// SM-dependent
 // code can dependency-inject test doubles in unit tests.
 //
 // The production implementation of SecurityManager is the SecurityManagerImpl
@@ -51,9 +52,9 @@ class SecurityManager {
   // |delegate|: Delegate which handles SMP interactions with the rest of the
   // Bluetooth stack.
   // |bondable_mode|: the operating bondable mode of the device
-  // (see v5.2, Vol. 3, Part C 9.4).
-  // |security_mode|: the security mode of this SecurityManager (see v5.2, Vol.
-  // 3, Part C 10.2).
+  // (see Core Spec v5.2, Vol 3, Part C, Section 9.4).
+  // |security_mode|: the security mode of this SecurityManager (see Core Spec
+  // v5.2, Vol 3, Part C, Section 10.2).
   // |peer|: The peer that the SMP fixed channel corresponds to.
   static std::unique_ptr<SecurityManager> CreateLE(
       hci::LowEnergyConnection::WeakPtr link,
@@ -161,7 +162,7 @@ class SecurityManager {
   // The operating bondable mode of the device.
   BondableMode low_energy_bondable_mode_ = BondableMode::Bondable;
 
-  // The current GAP security mode of the device (v5.2 Vol. 3 Part C
+  // The current GAP security mode of the device (Core Spec v5.2, Vol 3, Part C,
   // Section 10.2)
   gap::LESecurityMode low_energy_security_mode_ = gap::LESecurityMode::Mode1;
 

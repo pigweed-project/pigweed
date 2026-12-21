@@ -355,7 +355,8 @@ class SecurityManagerImpl final : public SecurityManager,
   // treat encryption with a pre-existing LTK as Phase 2 completion.
   bool phase_2_encryption_key_ready_ = false;
 
-  // Repeated attempts backoff state (Core Spec Vol 3, Part H, §2.3.6).
+  // Repeated attempts backoff state (Core Spec v7.0, Vol 3, Part H,
+  // Section 2.3.6).
   // Tracks the next waiting interval and when the current backoff expires.
   pw::chrono::SystemClock::duration next_pairing_waiting_interval_ =
       kRepeatedAttemptsMinTimeout;
@@ -451,7 +452,7 @@ bool SecurityManagerImpl::Init() {
 }
 
 void SecurityManagerImpl::OnSecurityRequest(AuthReqField auth_req) {
-  // Core Spec 6.0, Vol 3, Part H, Section 2.3.6: a waiting interval shall pass
+  // Core Spec v6.0, Vol 3, Part H, Section 2.3.6: a waiting interval shall pass
   // before responding to a Security Request initiated by a peer claiming the
   // same identity as the failed device.
   if (pw_dispatcher_.now() < pairing_backoff_expiry_) {
@@ -523,7 +524,8 @@ void SecurityManagerImpl::OnSecurityRequest(AuthReqField auth_req) {
 
   // If we already have a LTK and its security properties satisfy the request,
   // then we start link layer encryption (which will either encrypt the link or
-  // perform a key refresh). See Vol. 3, Part H, Figure 2.7 for the algorithm.
+  // perform a key refresh). See Core Spec v7.0, Vol 3, Part H, Section 2.4.6
+  // (Figure 2.7) for the algorithm.
   if (ltk_ && (ltk_->security().level() >= requested_level) &&
       (!(auth_req & AuthReq::kSC) || ltk_->security().secure_connections())) {
     if (bt_is_error(
@@ -537,13 +539,14 @@ void SecurityManagerImpl::OnSecurityRequest(AuthReqField auth_req) {
     return;
   }
 
-  // V5.1 Vol. 3 Part H Section 3.4: "Upon [...] reception of the Security
-  // Request command, the Security Manager Timer shall be [...] restarted."
+  // Core Spec v5.1, Vol 3, Part H, Section 3.4: "Upon [...] reception of the
+  // Security Request command, the Security Manager Timer shall be [...]
+  // restarted."
   StartNewTimer();
   if (fit::result result = RequestSecurityUpgrade(requested_level);
       result.is_error()) {
-    // Per v5.3 Vol. 3 Part H 2.4.6, "When a Central receives a Security Request
-    // command it may
+    // Per Core Spec v5.3, Vol 3, Part H, Section 2.4.6, "When a Central
+    // receives a Security Request command it may
     // [...] reject the request.", which we do here as we know we are unable to
     // fulfill it.
     sm_chan_->SendMessageNoTimerReset(kPairingFailed, result.error_value());
@@ -600,8 +603,9 @@ void SecurityManagerImpl::UpgradeSecurity(SecurityLevel level,
 
 void SecurityManagerImpl::OnPairingRequest(
     const PairingRequestParams& req_params) {
-  // Core Spec 6.0, Vol 3, Part H, Section 2.3.6: "a waiting interval shall pass
-  // before the verifier [...] will respond to a Pairing Request command [...]
+  // Core Spec v6.0, Vol 3, Part H, Section 2.3.6: "a waiting interval shall
+  // pass before the verifier [...] will respond to a Pairing Request command
+  // [...]
   // initiated by a device claiming the same identity as the failed device."
   if (pw_dispatcher_.now() < pairing_backoff_expiry_) {
     bt_log(WARN,
@@ -612,7 +616,8 @@ void SecurityManagerImpl::OnPairingRequest(
     return;
   }
 
-  // Only the initiator may send the Pairing Request (V5.0 Vol. 3 Part H 3.5.1).
+  // Only the initiator may send the Pairing Request (Core Spec v5.0, Vol 3,
+  // Part H, Section 3.5.1).
   if (role() != Role::kResponder) {
     bt_log(INFO, "sm", "rejecting \"Pairing Request\" as initiator");
     sm_chan_->SendMessageNoTimerReset(kPairingFailed,
@@ -686,8 +691,9 @@ void SecurityManagerImpl::OnPairingRequest(
     }
   }
 
-  // V5.1 Vol. 3 Part H Section 3.4: "Upon [...] reception of the Pairing
-  // Request command, the Security Manager Timer shall be reset and started."
+  // Core Spec v5.1, Vol 3, Part H, Section 3.4: "Upon [...] reception of the
+  // Pairing Request command, the Security Manager Timer shall be reset and
+  // started."
   StartNewTimer();
 
   // prevent an attacker from bypassing authentication using a previously known
@@ -716,7 +722,7 @@ void SecurityManagerImpl::UpgradeSecurityInternal() {
 
   // "If a BR/EDR/LE device supports LE Secure Connections, then it shall
   // initiate pairing on only one transport at a time to the same remote
-  // device." (v6.0, Vol 3, Part C, Sec. 14.2)
+  // device." (Core Spec v6.0, Vol 3, Part C, Section 14.2)
   if (peer_->bredr() && peer_->bredr()->is_pairing()) {
     bt_log(DEBUG,
            "sm",
@@ -777,7 +783,7 @@ fit::result<ErrorCode> SecurityManagerImpl::RequestSecurityUpgrade(
     SecurityLevel level) {
   PW_CHECK(!bredr_link_.is_alive());
 
-  // Core Spec 6.0, Vol 3, Part H, Section 2.3.6: a waiting interval shall pass
+  // Core Spec v6.0, Vol 3, Part H, Section 2.3.6: a waiting interval shall pass
   // before responding to a Security Request initiated by a peer claiming the
   // same identity as the failed device.
   if (pw_dispatcher_.now() < pairing_backoff_expiry_) {
@@ -911,7 +917,8 @@ void SecurityManagerImpl::OnPhase2EncryptionKey(const UInt128& new_key) {
   PW_CHECK(InPhase2());
   phase_2_encryption_key_ready_ = true;
   // EDiv and Rand values are 0 for Phase 2 keys generated by Legacy or Secure
-  // Connections (Vol 3, Part H, 2.4.4 / 2.4.4.1). Secure Connections generates
+  // Connections (Core Spec v7.0, Vol 3, Part H, Sections 2.4.4 and 2.4.4.1).
+  // Secure Connections generates
   // an LTK, while Legacy generates an STK.
   if (features_->secure_connections) {
     unmasked_sc_ltk_ = new_key;
@@ -1133,7 +1140,7 @@ void SecurityManagerImpl::OnLowEnergyPairingComplete(PairingData pairing_data) {
   WeakSelf<SecurityManagerImpl>::WeakPtr self = weak_self_.GetWeakPtr();
   const PairingFeatures features = *features_;
 
-  // Core Spec v6.0, Volume 3, Part H, Section 2.3.6: The waiting interval shall
+  // Core Spec v6.0, Vol 3, Part H, Section 2.3.6: The waiting interval shall
   // be reset to its initial value if a pairing attempt succeeds.
   ResetRepeatedAttemptsBackoff();
 
@@ -1305,7 +1312,7 @@ void SecurityManagerImpl::OnBrEdrPairingComplete(PairingData pairing_data) {
   CrossTransportKeyDerivationResultCallback ctkd_cb =
       std::move(bredr_cross_transport_key_derivation_callback_);
 
-  // Core Spec Volume 3, Part H, Section 2.3.6: The waiting interval shall be
+  // Core Spec v7.0, Vol 3, Part H, Section 2.3.6: The waiting interval shall be
   // reset to its initial value if a pairing attempt succeeds.
   ResetRepeatedAttemptsBackoff();
   std::optional<PairingToken> token = std::move(pairing_token_);
@@ -1679,7 +1686,8 @@ void SecurityManagerImpl::OnPairingFailed(Error error) {
   }
 
   if (error.is(HostError::kTimedOut)) {
-    // Per v5.2 Vol. 3 Part H 3.4, after a pairing timeout "No further SMP
+    // Per Core Spec v5.2, Vol 3, Part H, Section 3.4, after a pairing timeout
+    // "No further SMP
     // commands shall be sent over the L2CAP Security Manager Channel. A new
     // Pairing process shall only be performed when a new physical link has been
     // established."
@@ -1689,7 +1697,7 @@ void SecurityManagerImpl::OnPairingFailed(Error error) {
 }
 
 void SecurityManagerImpl::UpdateRepeatedAttemptsBackoff() {
-  // Core Spec 6.0, Vol 3, Part H, Section 2.3.6: For each subsequent failure,
+  // Core Spec v6.0, Vol 3, Part H, Section 2.3.6: For each subsequent failure,
   // the waiting interval shall be increased exponentially [...] twice as long
   // as the waiting interval prior to the previous attempt [...] limited to a
   // maximum.
@@ -1894,7 +1902,8 @@ std::optional<sm::LTK> SecurityManagerImpl::GetExistingLtkFromPeerCache() {
     // Legacy pairing allows both devices to generate and exchange LTKs. "The
     // Central must have the security information (LTK, EDIV, and Rand)
     // distributed by the Peripheral in LE legacy [...] to setup an encrypted
-    // session" (v5.3, Vol. 3 Part H 2.4.4.2). For Secure Connections peer_ltk
+    // session" (Core Spec v5.3, Vol 3, Part H, Section 2.4.4.2). For Secure
+    // Connections peer_ltk
     // and local_ltk will be equal, so this check is unnecessary but correct.
     if (low_energy_link_->role() ==
         pw::bluetooth::emboss::ConnectionRole::CENTRAL) {

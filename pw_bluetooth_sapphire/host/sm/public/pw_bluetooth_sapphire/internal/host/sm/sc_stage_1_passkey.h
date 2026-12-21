@@ -26,7 +26,7 @@
 namespace bt::sm {
 // ScStage1Passkey encapsulates Stage 1 of LE Secure Connections Pairing Phase
 // 2, which takes care of authentication using the Passkey Entry method as in
-// V5.0 Vol. 3 Part H 2.3.5.6.3.
+// Core Spec v5.0, Vol 3, Part H, Section 2.3.5.6.3.
 //
 // This class is not thread safe and is meant to be accessed on the thread it
 // was created on. All callbacks will be run by the default dispatcher of a

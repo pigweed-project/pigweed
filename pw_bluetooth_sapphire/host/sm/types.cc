@@ -98,7 +98,7 @@ SecurityProperties::SecurityProperties(SecurityLevel level,
                          secure_connections,
                          enc_key_size) {}
 // All BR/EDR link keys, even those from legacy pairing or based on 192-bit EC
-// points, are stored in 128 bits, according to Core Spec v5.0, Vol 2, Part H
+// points, are stored in 128 bits, according to Core Spec v5.0, Vol 2, Part H,
 // Section 3.1 "Key Types."
 SecurityProperties::SecurityProperties(hci_spec::LinkKeyType lk_type,
                                        std::optional<size_t> enc_key_size)

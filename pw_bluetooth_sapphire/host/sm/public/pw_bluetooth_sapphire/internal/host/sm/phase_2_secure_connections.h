@@ -30,8 +30,9 @@
 namespace bt::sm {
 // Phase2SecureConnections encapsulates Phase 2 of LE Secure Connections
 // Pairing, which takes care of authentication and shared encryption key
-// generation using FIPS approved ECDH key protocols (see V5.1 Vol. 3 Part H
-// Section 2.3.5.6). Each Phase2SecureConnections instance generates a new
+// generation using FIPS approved ECDH key protocols (see Core Spec v5.1,
+// Vol 3, Part H, Section 2.3.5.6). Each Phase2SecureConnections instance
+// generates a new
 // public-private ECDH key pair, i.e. each Secure Connections pairing uses a
 // unique ECDH key pair.
 //
@@ -74,17 +75,17 @@ class Phase2SecureConnections final : public PairingPhase,
   void Start() final;
 
  private:
-  // The devices exchange ECDH Public Keys using the below methods (SMP
-  // Section 2.3.5.6.1).
+  // The devices exchange ECDH Public Keys using the below methods (Core Spec
+  // v7.0, Vol 3, Part H, Section 2.3.5.6.1).
   void SendLocalPublicKey();
   fit::result<ErrorCode> CanReceivePeerPublicKey() const;
   void OnPeerPublicKey(PairingPublicKeyParams peer_pub_key);
 
   // After exchanging ECDH Public Keys, the devices perform one of four possible
   // authentication protocols to prove who they are to each other in Stage 1.
-  // (SMP Section 2.3.5.6.2-3).
-  // TODO(fxbug.dev/42138242): Implement Stage 1 OOB pairing (SMP
-  // Section 2.3.6.5.4).
+  // (Core Spec v7.0, Vol 3, Part H, Sections 2.3.5.6.2 and 2.3.5.6.3).
+  // TODO(fxbug.dev/42138242): Implement Stage 1 OOB pairing (Core Spec v7.0,
+  // Vol 3, Part H, Section 2.3.5.6.4).
   void StartAuthenticationStage1();
   void OnAuthenticationStage1Complete(
       fit::result<ErrorCode, ScStage1::Output> result);
@@ -93,7 +94,8 @@ class Phase2SecureConnections final : public PairingPhase,
   void OnPairingRandom(PairingRandomValue rand);
 
   // If Stage 1 completes successfully, this uses the results to perform Stage 2
-  // (i.e. computing the LTK and exchanging DHKey, SMP Section 2.3.5.6.5).
+  // (i.e. computing the LTK and exchanging DHKey, Core Spec v7.0, Vol 3,
+  // Part H, Section 2.3.5.6.5).
   void StartAuthenticationStage2();
   void SendDhKeyCheckE();
   // Receives and stores the peer DH Key check

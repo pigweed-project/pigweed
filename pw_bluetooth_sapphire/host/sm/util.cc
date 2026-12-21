@@ -145,7 +145,7 @@ pw::bluetooth::emboss::IoCapability IOCapabilityForHci(
 
     // There's no dedicated HCI "Keyboard w/ Display" IO Capability. Use
     // DisplayYesNo for devices with keyboard input and numeric output. See Core
-    // Spec v5.0 Vol 3, Part C, Section 5.2.2.5 (Table 5.5).
+    // Spec v5.0, Vol 3, Part C, Section 5.2.2.5 (Table 5.5).
     case IOCapability::kKeyboardDisplay:
       return pw::bluetooth::emboss::IoCapability::DISPLAY_YES_NO;
     default:
@@ -291,8 +291,8 @@ void Encrypt(const UInt128& key,
   // Swap the bytes since "the most significant octet of key corresponds to
   // key[0], the most significant octet of plaintextData corresponds to in[0]
   // and the most significant octet of encryptedData corresponds to out[0] using
-  // the notation specified in FIPS-197" for the security function "e" (Vol 3,
-  // Part H, 2.2.1).
+  // the notation specified in FIPS-197" for the security function "e" (Core
+  // Spec v7.0, Vol 3, Part H, Section 2.2.1).
   UInt128 be_key, be_plaintext, be_encrypt;
   Swap128(key, &be_key);
   Swap128(plaintext_data, &be_plaintext);
@@ -449,11 +449,12 @@ DeviceAddress GenerateRandomAddress(bool is_static) {
   random_generator()->Get(addr_bytes.mutable_subspan());
 
   if (is_static) {
-    // The highest two bits of a static random address are both 1 (see Vol 3,
-    // Part B, 1.3.2.1).
+    // The highest two bits of a static random address are both 1 (see Core Spec
+    // v7.0, Vol 6, Part B, Section 1.3.2.1).
     addr_bytes[kDeviceAddressSize - 1] |= 0b11000000;
   } else {
-    // The highest two bits of a NRPA are both 0 (see Vol 3, Part B, 1.3.2.2).
+    // The highest two bits of a NRPA are both 0 (see Core Spec v7.0, Vol 6,
+    // Part B, Section 1.3.2.2).
     addr_bytes[kDeviceAddressSize - 1] &= ~0b11000000;
   }
 
@@ -638,8 +639,8 @@ std::optional<UInt128> LeLtkToBrEdrLinkKey(
                           0x00};
     intermediate_key = H7(salt, le_ltk);
   } else if (hash_function == CrossTransportKeyAlgo::kUseH6) {
-    // The string "tmp1" mapped into extended ASCII per spec v5.2 Vol. 3 Part
-    // H 2.4.2.4.
+    // The string "tmp1" mapped into extended ASCII per Core Spec v5.2, Vol 3,
+    // Part H, Section 2.4.2.4.
     const uint32_t tmp1_key_id = 0x746D7031;
     intermediate_key = H6(le_ltk, tmp1_key_id);
   } else {
@@ -650,8 +651,8 @@ std::optional<UInt128> LeLtkToBrEdrLinkKey(
   if (!intermediate_key.has_value()) {
     return std::nullopt;
   }
-  // The string "lebr" mapped into extended ASCII per spec v5.2 Vol. 3 Part
-  // H 2.4.2.4.
+  // The string "lebr" mapped into extended ASCII per Core Spec v5.2, Vol 3,
+  // Part H, Section 2.4.2.4.
   const uint32_t lebr_key_id = 0x6C656272;
   return H6(*intermediate_key, lebr_key_id);
 }
@@ -660,8 +661,8 @@ std::optional<UInt128> BrEdrLinkKeyToLeLtk(
     const UInt128& link_key, CrossTransportKeyAlgo hash_function) {
   std::optional<UInt128> intermediate_ltk;
   if (hash_function == CrossTransportKeyAlgo::kUseH6) {
-    // The string "tmp2" mapped into ASCII per spec v6.0 Vol. 3 Part
-    // H 2.4.2.5.
+    // The string "tmp2" mapped into ASCII per Core Spec v6.0, Vol 3, Part H,
+    // Section 2.4.2.5.
     const uint32_t tmp2_key_id = 0x746D7032;
     intermediate_ltk = H6(link_key, tmp2_key_id);
   } else if (hash_function == CrossTransportKeyAlgo::kUseH7) {
@@ -690,8 +691,8 @@ std::optional<UInt128> BrEdrLinkKeyToLeLtk(
   if (!intermediate_ltk.has_value()) {
     return std::nullopt;
   }
-  // The string "brle" mapped into ASCII per spec v6.0 Vol. 3 Part
-  // H 2.4.2.5.
+  // The string "brle" mapped into ASCII per Core Spec v6.0, Vol 3, Part H,
+  // Section 2.4.2.5.
   const uint32_t brle_key_id = 0x62726C65;
   return H6(*intermediate_ltk, brle_key_id);
 }

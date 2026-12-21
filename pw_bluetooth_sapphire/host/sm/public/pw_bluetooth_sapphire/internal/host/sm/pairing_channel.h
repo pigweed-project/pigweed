@@ -101,8 +101,9 @@ class PairingChannel {
   // channel.
   l2cap::ScopedChannel chan_;
 
-  // Per v5.2 Vol. 3 Part H 3.4, "The Security Manager Timer shall be reset when
-  // an L2CAP SMP command is queued for transmission". This closure signals this
+  // Per Core Spec v5.2, Vol 3, Part H, Section 3.4, "The Security Manager
+  // Timer shall be reset when an L2CAP SMP command is queued for transmission".
+  // This closure signals this
   // reset to occur.
   fit::closure reset_timer_;
 

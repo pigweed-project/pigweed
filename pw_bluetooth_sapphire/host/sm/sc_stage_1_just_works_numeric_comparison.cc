@@ -51,7 +51,7 @@ ScStage1JustWorksNumericComparison::ScStage1JustWorksNumericComparison(
 void ScStage1JustWorksNumericComparison::Run() {
   // The responder sends the Pairing Confirm message to start Stage 1, so as
   // initiator there is nothing to do besides wait for the peer's Confirm value
-  // (Vol 3, Part H, 2.3.5.6.2).
+  // (Core Spec v7.0, Vol 3, Part H, Section 2.3.5.6.2).
   if (role_ == Role::kResponder) {
     std::optional<UInt128> maybe_confirm =
         util::F4(local_public_key_x_, peer_public_key_x_, local_rand_, 0);
@@ -68,8 +68,8 @@ void ScStage1JustWorksNumericComparison::Run() {
 
 void ScStage1JustWorksNumericComparison::OnPairingConfirm(
     PairingConfirmValue confirm) {
-  // Only the responder can send the confirm value to the initiator (Vol 3, Part
-  // H, 2.3.5.6.2).
+  // Only the responder can send the confirm value to the initiator (Core Spec
+  // v7.0, Vol 3, Part H, Section 2.3.5.6.2).
   if (role_ == Role::kResponder) {
     bt_log(WARN,
            "sm",
@@ -93,8 +93,8 @@ void ScStage1JustWorksNumericComparison::OnPairingConfirm(
 }
 
 void ScStage1JustWorksNumericComparison::SendPairingRandom() {
-  // The random value is always sent after the confirm exchange (Vol 3, Part
-  // H, 2.3.5.6.2).
+  // The random value is always sent after the confirm exchange (Core Spec v7.0,
+  // Vol 3, Part H, Section 2.3.5.6.2).
   PW_CHECK(responder_confirm_.has_value());
   PW_CHECK(!sent_local_rand_);
   if (role_ == Role::kResponder) {

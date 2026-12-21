@@ -28,8 +28,8 @@ namespace bt::sm {
 // will use the abstract OnPairingConfirm and OnPairingRandom methods of this
 // class to handle any inbound Pairing Confirm / Random values. Concrete Stage 1
 // classes are responsible for tracking the state associated with their Pairing
-// Method. See spec V5.0 Vol. 3 Part H 2.3.5.6.2-4 (aka "the spec section") for
-// more details.
+// Method. See Core Spec v5.0, Vol 3, Part H, Sections 2.3.5.6.2–2.3.5.6.4
+// (aka "the spec section") for more details.
 class ScStage1 {
  public:
   // This object contains the values generated/exchanged during Stage 1 which

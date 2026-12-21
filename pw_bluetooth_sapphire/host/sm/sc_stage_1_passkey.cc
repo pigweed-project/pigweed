@@ -34,8 +34,8 @@ const size_t kMaxPasskeyBitLocation = 19;
 
 uint8_t GetPasskeyBit(uint32_t passkey, size_t passkey_bit_location) {
   uint32_t masked_passkey = passkey & (1 << passkey_bit_location);
-  // These values come from the spec f4 section (V5.1 Vol. 3 Part H
-  // Section 2.2.7)
+  // These values come from the spec f4 section (Core Spec v7.0, Vol 3, Part H,
+  // Section 2.2.6)
   return (masked_passkey == 0) ? 0x80 : 0x81;
 }
 

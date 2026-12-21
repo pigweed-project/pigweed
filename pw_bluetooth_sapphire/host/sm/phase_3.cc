@@ -152,7 +152,8 @@ void Phase3::OnCentralIdentification(
     return;
   }
 
-  // EDIV and Rand must be sent AFTER the LTK (Vol 3, Part H, 3.6.1).
+  // EDIV and Rand must be sent AFTER the LTK (Core Spec v7.0, Vol 3, Part H,
+  // Section 3.6.1).
   if (!peer_ltk_bytes_.has_value()) {
     bt_log(WARN, "sm", "received EDIV and Rand before LTK!");
     Abort(ErrorCode::kUnspecifiedReason);
@@ -209,7 +210,8 @@ void Phase3::OnIdentityAddressInformation(
     return;
   }
 
-  // The identity address must be sent after the IRK (Vol 3, Part H, 3.6.1).
+  // The identity address must be sent after the IRK (Core Spec v7.0, Vol 3,
+  // Part H, Section 3.6.1).
   if (!irk_.has_value()) {
     bt_log(WARN, "sm", "received identity address before the IRK!");
     Abort(ErrorCode::kUnspecifiedReason);

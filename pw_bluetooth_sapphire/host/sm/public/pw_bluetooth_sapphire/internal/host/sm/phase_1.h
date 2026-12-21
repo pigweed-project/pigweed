@@ -74,8 +74,9 @@ class Phase1 final : public PairingPhase, public PairingChannelHandler {
   //   pairing.
   //           If present, the device is in the responder role, and will respond
   //           to |preq|, the peer initiator's pairing request.
-  //   |bondable_mode|: the bondable mode of the local device (see V5.1 Vol. 3
-  //   Part C Section 9.4). |requested_level|: The minimum security level
+  //   |bondable_mode|: the bondable mode of the local device (see Core Spec
+  //   v5.1, Vol 3, Part C, Section 9.4). |requested_level|: The minimum
+  //   security level
   //   required by the local device for this pairing.
   //                      Must be at least SecurityLevel::kEncrypted. If
   //                      authenticated, |io_capability| must support
@@ -91,11 +92,12 @@ class Phase1 final : public PairingPhase, public PairingChannelHandler {
          CompleteCallback on_complete);
 
   // Start the feature exchange by sending the Pairing Request. The local device
-  // must be in the SMP initiator role (V5.1 Vol 3, Part H, 2.3).
+  // must be in the SMP initiator role (Core Spec v5.1, Vol 3, Part H,
+  // Section 2.3).
   void InitiateFeatureExchange();
 
   // Handle the peer-initiated feature exchange. The local device must be in the
-  // SMP responder role (V5.1 Vol 3, Part H, 2.3).
+  // SMP responder role (Core Spec v5.1, Vol 3, Part H, Section 2.3).
   void RespondToPairingRequest(const PairingRequestParams& req_params);
 
   // The returned `LocalPairingParams` contains the locally-preferred pairing

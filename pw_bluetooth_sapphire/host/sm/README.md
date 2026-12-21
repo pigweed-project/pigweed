@@ -1,5 +1,5 @@
 # Security Manager (SM)
-This directory contains Fuchsia's implementation of the Security Manager Protocol (SMP) from the Bluetooth Core Specification v5.2 Volume 3 Part H. At a high level, SM works to ensure the integrity and privacy of sensitive communication over Bluetooth. Internally, this is done through the generation, distribution, and usage of Bluetooth security keys. SMP is the standard protocol for security management of Bluetooth LE transports. For dual-mode devices, SMP also provides means for managing BR/EDR transport security.
+This directory contains Fuchsia's implementation of the Security Manager Protocol (SMP) from Core Spec v5.2, Vol 3, Part H. At a high level, SM works to ensure the integrity and privacy of sensitive communication over Bluetooth. Internally, this is done through the generation, distribution, and usage of Bluetooth security keys. SMP is the standard protocol for security management of Bluetooth LE transports. For dual-mode devices, SMP also provides means for managing BR/EDR transport security.
 
 
 ## Feature support
@@ -18,7 +18,7 @@ Connection Signature Resolving Key (CSRK) Exchange         | Not Supported
 Cross-Transport Key Generation                             | Not Supported
 SMP Security Request                                       | Supported
 
-See Core Specification v5.2 Volume 3 Part C Section 10.2 for more information about the GAP LE Security Modes.
+See Core Spec v5.2, Vol 3, Part C, Section 10.2 for more information about the GAP LE Security Modes.
 
 ## Library interface
 The Fuchsia SMP library exposes its functionality through the [`SecurityManager`](/src/connectivity/bluetooth/core/bt-host/sm/security_manager.h) abstract class. Each Bluetooth connection is expected to instantiate its own `SecurityManager`, i.e. there is no singleton which manages security for all of Fuchsia Bluetooth. For production, this is done through the `SecurityManagerImpl::Create` factory function, as `SecurityManagerImpl` provides the production implementation of the `SecurityManager` interface. **The SM library expects that clients will only directly instantiate `SecurityManagers`, not any other internal classes. All callbacks related to SMP, including HCI link and L2CAP channel callbacks, must be run on the same thread as the instantiated SecurityManager.** The public interface of SecurityManager is the intended public interface for the SM library as a whole. Documentation can be found in the [`SecurityManager` header](/src/connectivity/bluetooth/core/bt-host/sm/security_manager.h).

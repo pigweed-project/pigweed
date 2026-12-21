@@ -28,8 +28,8 @@ namespace bt::sm {
 
 // ScStage1JustWorksNumericComparison encapsulates Stage 1 of LE Secure
 // Connections Pairing Phase 2, which handles authentication using the Just
-// Works or Numeric Comparison methods described in Spec V5.0 Vol. 3 Part
-// H 2.3.5.6.2.
+// Works or Numeric Comparison methods described in Core Spec v5.0, Vol 3,
+// Part H, Section 2.3.5.6.2.
 //
 // This class is not thread safe and is meant to be accessed on the thread it
 // was created on. All callbacks will be run by the default dispatcher of a
@@ -63,7 +63,8 @@ class ScStage1JustWorksNumericComparison final : public ScStage1 {
   PairingMethod method_;
 
   // In Just Works/Numeric Comparison SC pairing, only the responder sends the
-  // Pairing Confirm (see V5.0 Vol. 3 Part H 2.3.5.6.2, Figure 2.3). This member
+  // Pairing Confirm (see Core Spec v5.0, Vol 3, Part H, Section 2.3.5.6.2,
+  // Figure 2.3). This member
   // stores the locally generated Pairing Confirm when acting as responder, or
   // the received Pairing Confirm when acting as initiator.
   std::optional<PairingConfirmValue> responder_confirm_;

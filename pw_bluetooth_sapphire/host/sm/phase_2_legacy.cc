@@ -300,8 +300,8 @@ fit::result<ErrorCode> Phase2Legacy::CanReceivePairingConfirm() const {
     return fit::error(ErrorCode::kCommandNotSupported);
   }
 
-  // Per the message sequence charts in V5.1 Vol. 3 Part H Appendix C.2.1,
-  // reject the pairing confirm value and abort if
+  // Per the message sequence charts in Core Spec v5.1, Vol 3, Part H,
+  // Appendix C.2.1, reject the pairing confirm value and abort if
   //    a. we are the initiator, and have not yet sent our confirm value.
   //    b. we are the responder, and have already sent our confirm value.
   if ((role() == Role::kInitiator && !sent_local_confirm_) ||
@@ -317,9 +317,9 @@ fit::result<ErrorCode> Phase2Legacy::CanReceivePairingConfirm() const {
     return fit::error(ErrorCode::kUnspecifiedReason);
   }
 
-  // The confirm value shouldn't be sent after the random value. (See spec V5.0
-  // Vol 3, Part H, 2.3.5.5 and Appendix C.2.1.1 for the specific order of
-  // events).
+  // The confirm value shouldn't be sent after the random value. (See Core Spec
+  // v5.0, Vol 3, Part H, Section 2.3.5.5 and Appendix C.2.1.1 for the specific
+  // order of events).
   if (peer_rand_.has_value() || sent_local_rand_) {
     bt_log(
         WARN, "sm", "\"Pairing Confirm\" must come before \"Pairing Random\"");
@@ -342,15 +342,17 @@ fit::result<ErrorCode> Phase2Legacy::CanReceivePairingRandom() const {
     return fit::error(ErrorCode::kUnspecifiedReason);
   }
 
-  // V5.0 Vol 3, Part H, 2.3.5.5 dictates that there should be exactly one
-  // pairing random value received by each peer in Legacy Pairing Phase 2.
+  // Core Spec v5.0, Vol 3, Part H, Section 2.3.5.5 dictates that there should
+  // be exactly one pairing random value received by each peer in Legacy Pairing
+  // Phase 2.
   if (peer_rand_.has_value()) {
     bt_log(WARN, "sm", "already received random value! aborting");
     return fit::error(ErrorCode::kUnspecifiedReason);
   }
 
-  // The random value shouldn't be sent before the confirm value. See V5.0 Vol
-  // 3, Part H, 2.3.5.5 and Appendix C.2.1.1 for the specific order of events.
+  // The random value shouldn't be sent before the confirm value. See Core Spec
+  // v5.0, Vol 3, Part H, Section 2.3.5.5 and Appendix C.2.1.1 for the specific
+  // order of events.
   if (!peer_confirm_.has_value()) {
     bt_log(WARN, "sm", "\"Pairing Rand\" expected after \"Pairing Confirm\"");
     return fit::error(ErrorCode::kUnspecifiedReason);

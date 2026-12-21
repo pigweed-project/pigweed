@@ -116,8 +116,9 @@ class TestSecurityManagerFactory {
   // |io_capability|: The initial I/O capability.
   // |delegate|: Delegate which handles SMP interactions with the rest of the
   // Bluetooth stack. |bondable_mode|: the operating bondable mode of the device
-  // (see v5.2, Vol. 3, Part C 9.4). |security_mode|: the security mode this
-  // SecurityManager is in (see v5.2, Vol. 3, Part C 10.2).
+  // (see Core Spec v5.2, Vol 3, Part C, Section 9.4). |security_mode|: the
+  // security mode this SecurityManager is in (see Core Spec v5.2, Vol 3,
+  // Part C, Section 10.2).
   std::unique_ptr<SecurityManager> CreateSm(
       hci::LowEnergyConnection::WeakPtr link,
       l2cap::Channel::WeakPtr smp,

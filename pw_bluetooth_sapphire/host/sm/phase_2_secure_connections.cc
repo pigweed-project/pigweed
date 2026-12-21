@@ -133,7 +133,7 @@ void Phase2SecureConnections::OnPeerPublicKey(
     // in ScStage1Passkey are the two public keys, our nonce, and one bit of our
     // passkey, so if the peer uses the same (or negated) public key then it can
     // easily brute force for the passkey bit. Checking matching X coordinate
-    // covers both cases. See Core Spec v6.2, Vol 3, Part H, 2.3.5.6.1.
+    // covers both cases. See Core Spec v6.2, Vol 3, Part H, Section 2.3.5.6.1.
     bt_log(WARN,
            "sm",
            "peer public ECDH key mirrors local public ECDH key "
@@ -224,8 +224,9 @@ void Phase2SecureConnections::StartAuthenticationStage2() {
     return;
   }
 
-  // Ea & Eb are the DHKey Check values used/defined in V5.0 Vol. 3 Part H
-  // Section 2.3.5.6.5/3.5.7. (Ea/Eb) is sent by the (initiator/responder) to be
+  // Ea & Eb are the DHKey Check values used/defined in Core Spec v5.0, Vol 3,
+  // Part H, Sections 2.3.5.6.5 and 3.5.7. (Ea/Eb) is sent by the
+  // (initiator/responder) to be
   // verified by the (responder/initiator). This exchange verifies that each
   // device knows the private key associated with its public key.
   std::optional<PairingDHKeyCheckValueE> ea =

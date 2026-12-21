@@ -37,8 +37,8 @@ class EcdhKey final {
   EcdhKey(EcdhKey&& other) noexcept;
   EcdhKey& operator=(EcdhKey&& other) noexcept;
 
-  // Returns a representation of the public key for SMP (Vol. 3 Part H
-  // Section 3.5.6).
+  // Returns a representation of the public key for SMP (Core Spec v7.0, Vol 3,
+  // Part H, Section 3.5.6).
   sm::PairingPublicKeyParams GetSerializedPublicKey() const;
 
   // Returns the X/Y value of the public key as std::array wrappers for e.g.
@@ -76,8 +76,8 @@ class LocalEcdhKey final {
   UInt256 GetPublicKeyX() const;
   UInt256 GetPublicKeyY() const;
 
-  // Returns a representation of the public key for SMP (Vol. 3 Part H
-  // Section 3.5.6).
+  // Returns a representation of the public key for SMP (Core Spec v7.0, Vol 3,
+  // Part H, Section 3.5.6).
   sm::PairingPublicKeyParams GetSerializedPublicKey() const;
 
   // Returns a 256-bit DHKey calculated from our private key and the peer public

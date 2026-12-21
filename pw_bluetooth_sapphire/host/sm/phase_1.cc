@@ -190,9 +190,9 @@ std::optional<LocalPairingParams> Phase1::BuildPairingParameters() {
     local_params.auth_req |= AuthReq::kMITM;
   }
 
-  // If we are in non-bondable mode there will be no key distribution per V5.1
-  // Vol 3 Part C Section 9.4.2.2, so we use the default "no keys" value for
-  // LocalPairingParams.
+  // If we are in non-bondable mode there will be no key distribution per Core
+  // Spec v5.1, Vol 3, Part C, Section 9.4.2.2, so we use the default "no keys"
+  // value for LocalPairingParams.
   // BR/EDR CTKD is always "bondable".
   if (bondable_mode_ == BondableMode::Bondable) {
     // On BR/EDR, BondingFlag bit is RFU.
@@ -218,14 +218,15 @@ std::optional<LocalPairingParams> Phase1::BuildPairingParameters() {
     // LE: For the current connection, the responder-generated encryption keys
     // (LTK) is always used. As device roles may change in future connections,
     // Fuchsia supports distribution and generation of LTKs by both the local
-    // and peer device (V5.0 Vol. 3 Part H 2.4.2.3).
+    // and peer device (Core Spec v5.0, Vol 3, Part H, Section 2.4.2.3).
     // BR/EDR: EncKey indicates the intent to derive the LE LTK, which is always
     // the case for us.
     local_params.peer_keys |= KeyDistGen::kEncKey;
     local_params.local_keys |= KeyDistGen::kEncKey;
 
     // If we support SC over LE, we always try to generate the cross-transport
-    // BR/EDR key by setting the link key bit (V5.0 Vol. 3 Part H 3.6.1).
+    // BR/EDR key by setting the link key bit (Core Spec v5.0, Vol 3, Part H,
+    // Section 3.6.1).
     // On BR/EDR, LinkKey is RFU.
     if (local_params.auth_req & AuthReq::kSC) {
       local_params.local_keys |= KeyDistGen::kLinkKey;
@@ -234,7 +235,8 @@ std::optional<LocalPairingParams> Phase1::BuildPairingParameters() {
   }
 
   // The CT2 bit indicates support for the 2nd Cross-Transport Key Derivation
-  // hashing function, a.k.a. H7 (v5.2 Vol. 3 Part H 3.5.1 and 2.4.2.4).
+  // hashing function, a.k.a. H7 (Core Spec v5.2, Vol 3, Part H, Sections 3.5.1
+  // and 2.4.2.4).
   // This is used for both LE and BR/EDR CTKD.
   local_params.auth_req |= AuthReq::kCT2;
 
@@ -252,7 +254,7 @@ fit::result<ErrorCode, PairingFeatures> Phase1::ResolveFeatures(
     const PairingRequestParams& preq,
     const PairingResponseParams& pres) {
   // Select the smaller of the initiator and responder max. encryption key size
-  // values (Vol 3, Part H, 2.3.4).
+  // values (Core Spec v7.0, Vol 3, Part H, Section 2.3.4).
   uint8_t enc_key_size =
       std::min(preq.max_encryption_key_size, pres.max_encryption_key_size);
   uint8_t min_allowed_enc_key_size =
@@ -319,8 +321,9 @@ fit::result<ErrorCode, PairingFeatures> Phase1::ResolveFeatures(
     local_keys = pres.initiator_key_dist_gen;
     peer_keys = pres.responder_key_dist_gen;
 
-    // v5.1, Vol 3, Part H Section 3.6.1 requires that the responder shall not
-    // set to one any flag in the key dist gen fields that the initiator has set
+    // Core Spec v5.1, Vol 3, Part H, Section 3.6.1 requires that the responder
+    // shall not set to one any flag in the key dist gen fields that the
+    // initiator has set
     // to zero. Hence we reject the pairing if the responder requests keys that
     // we don't support.
     if ((preq.initiator_key_dist_gen & local_keys) != local_keys ||
@@ -335,8 +338,9 @@ fit::result<ErrorCode, PairingFeatures> Phase1::ResolveFeatures(
     PW_CHECK((preq.initiator_key_dist_gen & peer_keys) == peer_keys);
     PW_CHECK((preq.responder_key_dist_gen & local_keys) == local_keys);
   }
-  // v5.1 Vol 3 Part C Section 9.4.2.2 says that bonding information shall not
-  // be exchanged or stored in non-bondable mode. This check ensures that we
+  // Core Spec v5.1, Vol 3, Part C, Section 9.4.2.2 says that bonding
+  // information shall not be exchanged or stored in non-bondable mode. This
+  // check ensures that we
   // avoid a situation where, if we were in bondable mode and a peer requested
   // non-bondable mode with a non-zero keydistgen field, we pair in non-bondable
   // mode but also attempt to distribute keys.
@@ -346,7 +350,7 @@ fit::result<ErrorCode, PairingFeatures> Phase1::ResolveFeatures(
 
   // "If both [...] devices support [LE] Secure Connections [...] the devices
   // may optionally generate the BR/EDR key [..] as part of the LE pairing
-  // procedure" (v5.2 Vol. 3 Part C 14.1).
+  // procedure" (Core Spec v5.2, Vol 3, Part C, Section 14.1).
   std::optional<CrossTransportKeyAlgo> generate_ct_key = std::nullopt;
   CrossTransportKeyAlgo ct_algo =
       (preq.auth_req & AuthReq::kCT2) && (pres.auth_req & AuthReq::kCT2)
@@ -358,14 +362,15 @@ fit::result<ErrorCode, PairingFeatures> Phase1::ResolveFeatures(
     // the BR/EDR Link Key. When EncKey is set to 1 by both devices in the
     // initiator and responder Key Distribution / Generation fields, the
     // procedures for calculating the LTK from the BR/EDR Link Key shall be
-    // used." (v6.0 Vol. 3, Part H, 3.6.1).
+    // used." (Core Spec v6.0, Vol 3, Part H, Section 3.6.1).
     if (local_keys & peer_keys & KeyDistGen::kEncKey) {
       generate_ct_key = ct_algo;
     }
   } else if (sc) {
     // "In LE Secure Connections pairing, when SMP is running on the LE
-    // transport, then the EncKey field is ignored" (V5.0 Vol. 3 Part
-    // H 3.6.1). We ignore the Encryption Key bit here to allow for uniform
+    // transport, then the EncKey field is ignored" (Core Spec v5.0, Vol 3,
+    // Part H, Section 3.6.1). We ignore the Encryption Key bit here to allow
+    // for uniform
     // handling of it later.
     local_keys &= ~KeyDistGen::kEncKey;
     peer_keys &= ~KeyDistGen::kEncKey;
@@ -373,7 +378,8 @@ fit::result<ErrorCode, PairingFeatures> Phase1::ResolveFeatures(
     // "When hci_spec::LinkKey is set to 1 by both devices in the initiator and
     // responder [KeyDistGen] fields, the procedures for calculating the BR/EDR
     // link key from the LTK shall be used". The chosen procedure depends on the
-    // CT2 bit of the AuthReq (v5.2 Vol. 3 Part H 3.5.1 and 3.6.1).
+    // CT2 bit of the AuthReq (Core Spec v5.2, Vol 3, Part H, Sections 3.5.1
+    // and 3.6.1).
     if (local_keys & peer_keys & KeyDistGen::kLinkKey) {
       generate_ct_key = ct_algo;
     }

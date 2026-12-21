@@ -43,8 +43,8 @@ class SecurityRequestPhase final : public PairingPhase,
   //   - |desired_level|: The level of security requested by the SM client to
   //   cause this Security
   //                      Request.
-  //   - |bondable_mode|: The operating bondable mode of the device (v5.2 Vol. 3
-  //   Part C 9.4).
+  //   - |bondable_mode|: The operating bondable mode of the device (Core Spec
+  //   v5.2, Vol 3, Part C, Section 9.4).
   //   - |on_pairing_req|: Used to signal the owning class of an inbound Pairing
   //   Request triggered
   //                       by this Security Request.
@@ -64,7 +64,8 @@ class SecurityRequestPhase final : public PairingPhase,
   }
 
  private:
-  // Makes a Security Request to the peer per V5.0 Vol. 3 Part H 2.4.6.
+  // Makes a Security Request to the peer per Core Spec v5.0, Vol 3, Part H,
+  // Section 2.4.6.
   // Providing SecurityLevel::kNoSecurity as |desired_level| is a client error
   // and will assert.
   void MakeSecurityRequest(SecurityLevel desired_level,

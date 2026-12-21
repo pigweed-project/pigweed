@@ -25,7 +25,7 @@
 namespace bt::sm {
 
 // Abstract class representing one of the four in-progress phases of pairing
-// described in Vol. 3 Part H 2.1.
+// described in Core Spec v7.0, Vol 3, Part H, Section 2.1.
 //
 // After a PairingPhase fails (i.e. through calling OnFailure), it is invalid to
 // make any further method calls on the phase.
