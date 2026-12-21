@@ -713,7 +713,7 @@ std::optional<LockedL2capChannel> L2capChannelManager::FindChannelByRemoteCid(
 }
 
 L2capChannel* L2capChannelManager::FindChannelByLocalCidLocked(
-    uint16_t connection_handle, uint16_t local_cid) PW_NO_LOCK_SAFETY_ANALYSIS {
+    uint16_t connection_handle, uint16_t local_cid) {
   uint32_t key = L2capChannel::MakeKey(connection_handle, local_cid);
   auto it = channels_by_local_cid_.find(key);
   if (it == channels_by_local_cid_.end() || it->second.IsClosed()) {
@@ -723,8 +723,7 @@ L2capChannel* L2capChannelManager::FindChannelByLocalCidLocked(
 }
 
 L2capChannel* L2capChannelManager::FindChannelByRemoteCidLocked(
-    uint16_t connection_handle,
-    uint16_t remote_cid) PW_NO_LOCK_SAFETY_ANALYSIS {
+    uint16_t connection_handle, uint16_t remote_cid) {
   uint32_t key = L2capChannel::MakeKey(connection_handle, remote_cid);
   auto it = channels_by_remote_cid_.find(key);
   if (it == channels_by_remote_cid_.end() || it->second->IsClosed()) {

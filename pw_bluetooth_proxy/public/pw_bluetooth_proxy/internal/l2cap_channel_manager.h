@@ -149,14 +149,6 @@ class L2capChannelManager final : public L2capChannelManagerInterface {
       uint16_t connection_handle, uint16_t remote_cid)
       PW_LOCKS_EXCLUDED(channels_mutex());
 
-  L2capChannel* FindChannelByLocalCidLocked(uint16_t connection_handle,
-                                            uint16_t local_cid)
-      PW_EXCLUSIVE_LOCKS_REQUIRED(channels_mutex());
-
-  L2capChannel* FindChannelByRemoteCidLocked(uint16_t connection_handle,
-                                             uint16_t remote_cid)
-      PW_EXCLUSIVE_LOCKS_REQUIRED(channels_mutex());
-
   // Register for notifications of connection and disconnection for a
   // particular L2cap service identified by its PSM.
   void RegisterStatusDelegate(L2capStatusDelegate& delegate);
@@ -299,6 +291,14 @@ class L2capChannelManager final : public L2capChannelManagerInterface {
       PW_LOCK_RETURNED(internal::L2capChannelManagerImpl::channels_mutex()) {
     return internal::L2capChannelManagerImpl::channels_mutex();
   }
+
+  L2capChannel* FindChannelByLocalCidLocked(uint16_t connection_handle,
+                                            uint16_t local_cid)
+      PW_EXCLUSIVE_LOCKS_REQUIRED(channels_mutex());
+
+  L2capChannel* FindChannelByRemoteCidLocked(uint16_t connection_handle,
+                                             uint16_t remote_cid)
+      PW_EXCLUSIVE_LOCKS_REQUIRED(channels_mutex());
 
   // Circularly advance `it`, wrapping around to front if `it` reaches the
   // end.
