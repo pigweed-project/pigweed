@@ -35,6 +35,7 @@
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_class.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/constants.h"
+#include "pw_bluetooth_sapphire/internal/host/hci-spec/defaults.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/vendor_protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/fake_peer.h"
@@ -271,8 +272,12 @@ namespace {
 
 const DeviceAddress kLeAddr1(DeviceAddress::Type::kLEPublic,
                              {0x01, 0x02, 0x03, 0x04, 0x05, 0x06});
+const DeviceAddress kLeAddr2(DeviceAddress::Type::kLEPublic,
+                             {0x11, 0x12, 0x13, 0x14, 0x15, 0x16});
 const DeviceAddress kBrEdrAddr1(DeviceAddress::Type::kBREDR,
                                 {0x21, 0x22, 0x23, 0x24, 0x25, 0x26});
+const DeviceAddress kBrEdrAddr2(DeviceAddress::Type::kBREDR,
+                                {0x31, 0x32, 0x33, 0x34, 0x35, 0x36});
 
 void SendEmptyCmd(FakeController& controller, hci_spec::OpCode opcode) {
   controller.SendCommand(EmptyCommandPacket(opcode).subspan());
@@ -390,6 +395,28 @@ hci::CommandPacket MakeInquiryCommand(uint8_t inquiry_length,
   cmd.view_t().lap().Write(pwemb::InquiryAccessCode::GIAC);
   cmd.view_t().inquiry_length().Write(inquiry_length);
   cmd.view_t().num_responses().Write(num_responses);
+  return cmd;
+}
+
+hci::CommandPacket MakeLeCreateConnectionCommand(const DeviceAddress& addr) {
+  auto cmd = hci::CommandPacket::New<pwemb::LECreateConnectionCommandWriter>(
+      hci_spec::kLECreateConnection);
+  cmd.view_t().le_scan_interval().Write(0x0020);
+  cmd.view_t().le_scan_window().Write(0x0010);
+  cmd.view_t().initiator_filter_policy().Write(
+      pwemb::GenericEnableParam::DISABLE);
+  cmd.view_t().peer_address_type().Write(pwemb::LEAddressType::PUBLIC);
+  cmd.view_t().peer_address().CopyFrom(addr.value().view());
+  cmd.view_t().own_address_type().Write(pwemb::LEOwnAddressType::PUBLIC);
+  cmd.view_t().connection_interval_min().Write(
+      hci_spec::defaults::kLEConnectionIntervalMin);
+  cmd.view_t().connection_interval_max().Write(
+      hci_spec::defaults::kLEConnectionIntervalMax);
+  cmd.view_t().max_latency().Write(0);
+  cmd.view_t().supervision_timeout().Write(
+      hci_spec::defaults::kLESupervisionTimeout);
+  cmd.view_t().min_connection_event_length().Write(0);
+  cmd.view_t().max_connection_event_length().Write(0);
   return cmd;
 }
 
@@ -837,6 +864,125 @@ TEST_F(FakeControllerTest, ResetClearsBrEdrStateAndCancelsPendingInquiry) {
       pwemb::OpCode::READ_INQUIRY_MODE);
   ASSERT_TRUE(inq_view.has_value());
   EXPECT_EQ(inq_view->inquiry_mode().Read(), pwemb::InquiryMode::STANDARD);
+}
+
+TEST_F(FakeControllerTest,
+       ResetDisconnectsPeersSilentlyAndCancelsPendingLeConnection) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.le_connection_delay = std::chrono::seconds(5);
+  controller.set_settings(settings);
+
+  EventRecorder recorder(controller);
+  int conn_state_cb_count = 0;
+  controller.set_connection_state_callback(
+      [&](const DeviceAddress&, hci_spec::ConnectionHandle, bool, bool) {
+        ++conn_state_cb_count;
+      });
+
+  controller.AddPeer(std::make_unique<FakePeer>(kLeAddr1, dispatcher()));
+  controller.AddPeer(std::make_unique<FakePeer>(kLeAddr2, dispatcher()));
+
+  controller.ConnectLowEnergy(kLeAddr1);
+  RunUntilIdle();
+  FakePeer* peer1 = controller.FindPeer(kLeAddr1);
+  FakePeer* peer2 = controller.FindPeer(kLeAddr2);
+  ASSERT_NE(peer1, nullptr);
+  ASSERT_NE(peer2, nullptr);
+  ASSERT_TRUE(peer1->connected());
+  const int conn_cb_before_reset = conn_state_cb_count;
+
+  SendCmd(controller, MakeLeCreateConnectionCommand(kLeAddr2).data());
+  RunUntilIdle();
+  ASSERT_TRUE(controller.le_connect_params().has_value());
+
+  // Send HCI_Reset and advance past the delayed LE connection completion.
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunFor(std::chrono::seconds(10));
+
+  EXPECT_EQ(recorder.events().size(), 1u);
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_FALSE(
+      recorder.HasEventCode(hci_spec::kDisconnectionCompleteEventCode));
+  EXPECT_FALSE(recorder.HasEventCode(hci_spec::kLEMetaEventCode));
+  EXPECT_EQ(conn_state_cb_count, conn_cb_before_reset);
+
+  // Peers remain registered in the RF environment, but are disconnected.
+  EXPECT_EQ(controller.FindPeer(kLeAddr1), peer1);
+  EXPECT_EQ(controller.FindPeer(kLeAddr2), peer2);
+  EXPECT_FALSE(peer1->connected());
+  EXPECT_TRUE(peer1->logical_links().empty());
+  EXPECT_FALSE(peer2->connected());
+  EXPECT_FALSE(controller.le_connect_params().has_value());
+
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kLECreateConnectionCancel);
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::LE_CREATE_CONNECTION_CANCEL),
+            pwemb::StatusCode::COMMAND_DISALLOWED);
+
+  recorder.Clear();
+  SendCmd(controller, MakeLeCreateConnectionCommand(kLeAddr1).data());
+  RunFor(std::chrono::seconds(10));
+  EXPECT_EQ(recorder.LastCommandStatus(pwemb::OpCode::LE_CREATE_CONNECTION),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_TRUE(peer1->connected());
+  EXPECT_TRUE(peer1->HasLink(1));
+}
+
+TEST_F(FakeControllerTest,
+       ResetCancelsPendingBrEdrConnectionAndClearsIncomingRequest) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+
+  controller.AddPeer(std::make_unique<FakePeer>(
+      kBrEdrAddr1, dispatcher(), /*connectable=*/false));
+  controller.AddPeer(std::make_unique<FakePeer>(
+      kBrEdrAddr2, dispatcher(), /*connectable=*/true));
+
+  SendCmd(controller, CreateConnectionPacket(kBrEdrAddr1));
+  controller.SendConnectionRequest(kBrEdrAddr2, pwemb::LinkType::ESCO);
+  RunUntilIdle();
+  ASSERT_EQ(recorder.LastCommandStatus(pwemb::OpCode::CREATE_CONNECTION),
+            pwemb::StatusCode::SUCCESS);
+
+  // Send HCI_Reset and advance past the 5.12s BR/EDR page timeout.
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunFor(std::chrono::seconds(10));
+
+  EXPECT_EQ(recorder.events().size(), 1u);
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_FALSE(recorder.HasEventCode(hci_spec::kConnectionCompleteEventCode));
+
+  // Cancel reports no pending connection, incoming request is cleared, and a
+  // new BR/EDR connection succeeds.
+  recorder.Clear();
+  SendCmd(controller, CreateConnectionCancelPacket(kBrEdrAddr1));
+  auto accept_sco = hci::CommandPacket::New<
+      pwemb::EnhancedAcceptSynchronousConnectionRequestCommandWriter>(
+      hci_spec::kEnhancedAcceptSynchronousConnectionRequest);
+  accept_sco.view_t().bd_addr().CopyFrom(kBrEdrAddr2.value().view());
+  SendCmd(controller, accept_sco.data());
+  RunUntilIdle();
+
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::CREATE_CONNECTION_CANCEL),
+            pwemb::StatusCode::UNKNOWN_CONNECTION_ID);
+  EXPECT_EQ(recorder.LastCommandStatus(
+                pwemb::OpCode::ENHANCED_ACCEPT_SYNCHRONOUS_CONNECTION_REQUEST),
+            pwemb::StatusCode::UNKNOWN_CONNECTION_ID);
+
+  recorder.Clear();
+  SendCmd(controller, CreateConnectionPacket(kBrEdrAddr2));
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandStatus(pwemb::OpCode::CREATE_CONNECTION),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_TRUE(controller.FindPeer(kBrEdrAddr2)->connected());
 }
 
 TEST_F(FakeControllerTest,

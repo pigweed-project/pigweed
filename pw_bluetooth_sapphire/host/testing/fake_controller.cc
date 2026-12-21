@@ -1975,6 +1975,8 @@ void FakeController::OnWriteSecureConnectionsHostSupport(
 
 void FakeController::OnReset() {
   // Cancel pending async tasks before clearing controller state.
+  le_connect_rsp_task_.Cancel();
+  bredr_connect_rsp_task_.Cancel();
   inquiry_complete_task_.Cancel();
 
   // Reset host-configurable settings while preserving controller hardware
@@ -1994,8 +1996,20 @@ void FakeController::OnReset() {
   inquiry_mode_ = pwemb::InquiryMode::STANDARD;
   inquiry_num_responses_left_ = 0;
 
-  // TODO(fxbug.dev/42159137): Reset connections, LE, periodic, and vendor
-  // state.
+  // Clear active links and pending connection attempts silently (HCI_Reset
+  // does not emit DisconnectionComplete events).
+  for (auto& [_, peer] : peers_) {
+    peer->Disconnect();
+    peer->set_last_connection_request_link_type(std::nullopt);
+  }
+  next_conn_handle_ = 0u;
+  le_connect_pending_ = false;
+  le_connect_params_.reset();
+  bredr_connect_pending_ = false;
+  pending_bredr_connect_addr_ = DeviceAddress();
+  next_le_sig_id_ = 1u;
+
+  // TODO(fxbug.dev/42159137): Reset LE, periodic, and vendor state.
   RespondWithCommandComplete(pwemb::OpCode::RESET, pwemb::StatusCode::SUCCESS);
 }
 
