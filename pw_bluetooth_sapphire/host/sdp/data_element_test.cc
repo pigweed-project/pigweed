@@ -15,6 +15,7 @@
 #include "pw_bluetooth_sapphire/internal/host/sdp/data_element.h"
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
+#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/sdp/sdp.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_helpers.h"
 #include "pw_unit_test/framework.h"
@@ -472,6 +473,47 @@ TEST(DataElementTest, ToString) {
   EXPECT_EQ("Boolean(true)", DataElement(true).ToString());
   EXPECT_EQ("UnsignedInt:1(27)", DataElement(uint8_t{27}).ToString());
   EXPECT_EQ("SignedInt:4(-54321)", DataElement(int32_t{-54321}).ToString());
+  const UInt128 kUInt128Le{0x10,
+                           0x0F,
+                           0x0E,
+                           0x0D,
+                           0x0C,
+                           0x0B,
+                           0x0A,
+                           0x09,
+                           0x08,
+                           0x07,
+                           0x06,
+                           0x05,
+                           0x04,
+                           0x03,
+                           0x02,
+                           0x01};
+  DataElement uint128_elem(uint64_t{99});
+  uint128_elem.Set(kUInt128Le);
+  EXPECT_EQ("UnsignedInt:16(0x0102030405060708090a0b0c0d0e0f10)",
+            uint128_elem.ToString());
+  EXPECT_EQ("UnsignedInt:16(0x00000000000000000000000000000001)",
+            DataElement(UInt128{1}).ToString());
+  DataElement int128_elem(int64_t{-99});
+  int128_elem.Set(Int128{{0x01,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x00,
+                          0x80}});
+  EXPECT_EQ("SignedInt:16(0x80000000000000000000000000000001)",
+            int128_elem.ToString());
   EXPECT_EQ("UUID(00000100-0000-1000-8000-00805f9b34fb)",
             DataElement(protocol::kL2CAP).ToString());
   EXPECT_EQ("String(fuchsia💖)",
@@ -625,6 +667,461 @@ TEST(DataElementTest, SetAndGetStrings) {
 
   EXPECT_EQ(elem_set_buffer.Get<DynamicByteBuffer>(), buffer_set_buffer);
   EXPECT_EQ(elem_set_buffer.Get<std::string>(), string_set_buffer);
+}
+
+TEST(DataElementTest, SetAndGetUInt128) {
+  const UInt128 kValue{0x10,
+                       0x0F,
+                       0x0E,
+                       0x0D,
+                       0x0C,
+                       0x0B,
+                       0x0A,
+                       0x09,
+                       0x08,
+                       0x07,
+                       0x06,
+                       0x05,
+                       0x04,
+                       0x03,
+                       0x02,
+                       0x01};
+  DataElement elem(kValue);
+  EXPECT_EQ(DataElement::Type::kUnsignedInt, elem.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, elem.size());
+  ASSERT_TRUE(elem.Get<UInt128>().has_value());
+  EXPECT_EQ(kValue, *elem.Get<UInt128>());
+
+  // Smaller integer and mismatched type getters must return std::nullopt.
+  EXPECT_FALSE(elem.Get<uint8_t>().has_value());
+  EXPECT_FALSE(elem.Get<uint16_t>().has_value());
+  EXPECT_FALSE(elem.Get<uint32_t>().has_value());
+  EXPECT_FALSE(elem.Get<uint64_t>().has_value());
+  EXPECT_FALSE(elem.Get<int8_t>().has_value());
+  EXPECT_FALSE(elem.Get<int16_t>().has_value());
+  EXPECT_FALSE(elem.Get<int32_t>().has_value());
+  EXPECT_FALSE(elem.Get<int64_t>().has_value());
+  EXPECT_FALSE(elem.Get<Int128>().has_value());
+  EXPECT_FALSE(elem.Get<UUID>().has_value());
+  EXPECT_FALSE(elem.Get<bool>().has_value());
+  EXPECT_FALSE(elem.Get<std::nullptr_t>().has_value());
+  EXPECT_FALSE(elem.Get<std::string>().has_value());
+
+  // Smaller unsigned integers must not match Get<UInt128>().
+  elem.Set(uint64_t{42});
+  EXPECT_FALSE(elem.Get<UInt128>().has_value());
+  EXPECT_EQ(42u, elem.Get<uint64_t>());
+
+  // Default Null element must not match Get<UInt128>().
+  DataElement null_elem;
+  EXPECT_FALSE(null_elem.Get<UInt128>().has_value());
+}
+
+TEST(DataElementTest, SetAndGetInt128) {
+  const Int128 kNegValue{{0xF0,
+                          0xF1,
+                          0xF2,
+                          0xF3,
+                          0xF4,
+                          0xF5,
+                          0xF6,
+                          0xF7,
+                          0xF8,
+                          0xF9,
+                          0xFA,
+                          0xFB,
+                          0xFC,
+                          0xFD,
+                          0xFE,
+                          0xFF}};
+  DataElement elem(kNegValue);
+  EXPECT_EQ(DataElement::Type::kSignedInt, elem.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, elem.size());
+  ASSERT_TRUE(elem.Get<Int128>().has_value());
+  EXPECT_EQ(kNegValue, *elem.Get<Int128>());
+
+  // Smaller signed/unsigned getters and Get<UInt128>() must return nullopt.
+  EXPECT_FALSE(elem.Get<UInt128>().has_value());
+  EXPECT_FALSE(elem.Get<int8_t>().has_value());
+  EXPECT_FALSE(elem.Get<int16_t>().has_value());
+  EXPECT_FALSE(elem.Get<int32_t>().has_value());
+  EXPECT_FALSE(elem.Get<int64_t>().has_value());
+  EXPECT_FALSE(elem.Get<uint8_t>().has_value());
+  EXPECT_FALSE(elem.Get<uint16_t>().has_value());
+  EXPECT_FALSE(elem.Get<uint32_t>().has_value());
+  EXPECT_FALSE(elem.Get<uint64_t>().has_value());
+
+  // Smaller signed integers must not match Get<Int128>().
+  elem.Set(int64_t{-7});
+  EXPECT_FALSE(elem.Get<Int128>().has_value());
+  EXPECT_EQ(-7, elem.Get<int64_t>());
+}
+
+TEST(DataElementTest, ReadInt128) {
+  // Type 1 (UnsignedInt), Size 4 (16 bytes): header 0x0C.
+  // Big-endian wire value: 0x0102030405060708090A0B0C0D0E0F10.
+  StaticByteBuffer uint_buf(0x0C,
+                            0x01,
+                            0x02,
+                            0x03,
+                            0x04,
+                            0x05,
+                            0x06,
+                            0x07,
+                            0x08,
+                            0x09,
+                            0x0A,
+                            0x0B,
+                            0x0C,
+                            0x0D,
+                            0x0E,
+                            0x0F,
+                            0x10,
+                            0xDE,
+                            0xAD);  // Trailing data ignored.
+  const UInt128 kExpectedLe{0x10,
+                            0x0F,
+                            0x0E,
+                            0x0D,
+                            0x0C,
+                            0x0B,
+                            0x0A,
+                            0x09,
+                            0x08,
+                            0x07,
+                            0x06,
+                            0x05,
+                            0x04,
+                            0x03,
+                            0x02,
+                            0x01};
+
+  DataElement elem;
+  EXPECT_EQ(17u, DataElement::Read(&elem, uint_buf));
+  EXPECT_EQ(DataElement::Type::kUnsignedInt, elem.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, elem.size());
+  EXPECT_EQ(kExpectedLe, elem.Get<UInt128>());
+  EXPECT_FALSE(elem.Get<Int128>().has_value());
+
+  // Type 2 (SignedInt), Size 4 (16 bytes): header 0x14.
+  // Big-endian wire value: 0xFFEEDDCCBBAA99887766554433221100.
+  StaticByteBuffer sint_buf(0x14,
+                            0xFF,
+                            0xEE,
+                            0xDD,
+                            0xCC,
+                            0xBB,
+                            0xAA,
+                            0x99,
+                            0x88,
+                            0x77,
+                            0x66,
+                            0x55,
+                            0x44,
+                            0x33,
+                            0x22,
+                            0x11,
+                            0x00,
+                            0xBE,
+                            0xEF);
+  const Int128 kExpectedSignedLe{{0x00,
+                                  0x11,
+                                  0x22,
+                                  0x33,
+                                  0x44,
+                                  0x55,
+                                  0x66,
+                                  0x77,
+                                  0x88,
+                                  0x99,
+                                  0xAA,
+                                  0xBB,
+                                  0xCC,
+                                  0xDD,
+                                  0xEE,
+                                  0xFF}};
+
+  EXPECT_EQ(17u, DataElement::Read(&elem, sint_buf));
+  EXPECT_EQ(DataElement::Type::kSignedInt, elem.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, elem.size());
+  EXPECT_EQ(kExpectedSignedLe, elem.Get<Int128>());
+  EXPECT_FALSE(elem.Get<UInt128>().has_value());
+}
+
+TEST(DataElementTest, ReadInt128TruncatedAndInvalidSizes) {
+  DataElement sentinel(uint16_t{0xABCD});
+
+  // Only header bytes or 15 payload bytes (1 byte short).
+  EXPECT_EQ(0u, DataElement::Read(&sentinel, StaticByteBuffer(0x0C)));
+  EXPECT_EQ(0u, DataElement::Read(&sentinel, StaticByteBuffer(0x14)));
+  EXPECT_EQ(0u,
+            DataElement::Read(&sentinel,
+                              StaticByteBuffer(0x0C,
+                                               0x01,
+                                               0x02,
+                                               0x03,
+                                               0x04,
+                                               0x05,
+                                               0x06,
+                                               0x07,
+                                               0x08,
+                                               0x09,
+                                               0x0A,
+                                               0x0B,
+                                               0x0C,
+                                               0x0D,
+                                               0x0E,
+                                               0x0F)));
+  EXPECT_EQ(0u,
+            DataElement::Read(&sentinel,
+                              StaticByteBuffer(0x14,
+                                               0x01,
+                                               0x02,
+                                               0x03,
+                                               0x04,
+                                               0x05,
+                                               0x06,
+                                               0x07,
+                                               0x08,
+                                               0x09,
+                                               0x0A,
+                                               0x0B,
+                                               0x0C,
+                                               0x0D,
+                                               0x0E,
+                                               0x0F)));
+
+  // Variable size descriptors (5=kNextOne, 6=kNextTwo, 7=kNextFour) are invalid
+  // for integer data elements per SDP spec Vol 3, Part B, Sec 3.2 & 3.3.
+  EXPECT_EQ(0u,
+            DataElement::Read(&sentinel, StaticByteBuffer(0x0D, 0x01, 0x00)));
+  EXPECT_EQ(
+      0u,
+      DataElement::Read(&sentinel, StaticByteBuffer(0x0E, 0x00, 0x01, 0x00)));
+  EXPECT_EQ(
+      0u,
+      DataElement::Read(&sentinel,
+                        StaticByteBuffer(0x0F, 0x00, 0x00, 0x00, 0x01, 0x00)));
+  EXPECT_EQ(0u,
+            DataElement::Read(&sentinel, StaticByteBuffer(0x15, 0x01, 0x00)));
+  EXPECT_EQ(
+      0u,
+      DataElement::Read(&sentinel, StaticByteBuffer(0x16, 0x00, 0x01, 0x00)));
+  EXPECT_EQ(
+      0u,
+      DataElement::Read(&sentinel,
+                        StaticByteBuffer(0x17, 0x00, 0x00, 0x00, 0x01, 0x00)));
+
+  // Target element must remain unmodified after failed reads.
+  EXPECT_EQ(DataElement::Type::kUnsignedInt, sentinel.type());
+  EXPECT_EQ(0xABCDu, sentinel.Get<uint16_t>());
+}
+
+TEST(DataElementTest, WriteInt128RoundTrip) {
+  const UInt128 kUnsignedLe{0x10,
+                            0x0F,
+                            0x0E,
+                            0x0D,
+                            0x0C,
+                            0x0B,
+                            0x0A,
+                            0x09,
+                            0x08,
+                            0x07,
+                            0x06,
+                            0x05,
+                            0x04,
+                            0x03,
+                            0x02,
+                            0x01};
+  const StaticByteBuffer kExpectedUnsignedWire(0x0C,
+                                               0x01,
+                                               0x02,
+                                               0x03,
+                                               0x04,
+                                               0x05,
+                                               0x06,
+                                               0x07,
+                                               0x08,
+                                               0x09,
+                                               0x0A,
+                                               0x0B,
+                                               0x0C,
+                                               0x0D,
+                                               0x0E,
+                                               0x0F,
+                                               0x10);
+  DataElement u_elem(kUnsignedLe);
+  EXPECT_EQ(17u, u_elem.WriteSize());
+
+  DynamicByteBuffer too_small(16);
+  EXPECT_EQ(0u, u_elem.Write(&too_small));
+
+  DynamicByteBuffer wire_buf(17);
+  EXPECT_EQ(17u, u_elem.Write(&wire_buf));
+  EXPECT_TRUE(ContainersEqual(kExpectedUnsignedWire, wire_buf));
+
+  DataElement u_read;
+  EXPECT_EQ(17u, DataElement::Read(&u_read, wire_buf));
+  EXPECT_EQ(DataElement::Type::kUnsignedInt, u_read.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, u_read.size());
+  EXPECT_EQ(kUnsignedLe, u_read.Get<UInt128>());
+
+  const Int128 kSignedLe{{0x01,
+                          0x23,
+                          0x45,
+                          0x67,
+                          0x89,
+                          0xAB,
+                          0xCD,
+                          0xEF,
+                          0xFE,
+                          0xDC,
+                          0xBA,
+                          0x98,
+                          0x76,
+                          0x54,
+                          0x32,
+                          0x80}};
+  const StaticByteBuffer kExpectedSignedWire(0x14,
+                                             0x80,
+                                             0x32,
+                                             0x54,
+                                             0x76,
+                                             0x98,
+                                             0xBA,
+                                             0xDC,
+                                             0xFE,
+                                             0xEF,
+                                             0xCD,
+                                             0xAB,
+                                             0x89,
+                                             0x67,
+                                             0x45,
+                                             0x23,
+                                             0x01);
+  DataElement s_elem(kSignedLe);
+  EXPECT_EQ(17u, s_elem.WriteSize());
+  EXPECT_EQ(0u, s_elem.Write(&too_small));
+  EXPECT_EQ(17u, s_elem.Write(&wire_buf));
+  EXPECT_TRUE(ContainersEqual(kExpectedSignedWire, wire_buf));
+
+  DataElement s_read;
+  EXPECT_EQ(17u, DataElement::Read(&s_read, wire_buf));
+  EXPECT_EQ(DataElement::Type::kSignedInt, s_read.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, s_read.size());
+  EXPECT_EQ(kSignedLe, s_read.Get<Int128>());
+}
+
+TEST(DataElementTest, CloneInt128) {
+  const UInt128 kUnsigned{0xAA,
+                          0x01,
+                          0x02,
+                          0x03,
+                          0x04,
+                          0x05,
+                          0x06,
+                          0x07,
+                          0x08,
+                          0x09,
+                          0x0A,
+                          0x0B,
+                          0x0C,
+                          0x0D,
+                          0x0E,
+                          0xBB};
+  const Int128 kSigned{{0xCC,
+                        0x10,
+                        0x20,
+                        0x30,
+                        0x40,
+                        0x50,
+                        0x60,
+                        0x70,
+                        0x80,
+                        0x90,
+                        0xA0,
+                        0xB0,
+                        0xC0,
+                        0xD0,
+                        0xE0,
+                        0xFF}};
+
+  DataElement u_orig(kUnsigned);
+  DataElement u_copy = u_orig.Clone();
+  u_orig.Set(uint8_t{1});
+  EXPECT_EQ("UnsignedInt:1(1)", u_orig.ToString());
+  EXPECT_EQ(DataElement::Type::kUnsignedInt, u_copy.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, u_copy.size());
+  EXPECT_EQ(kUnsigned, u_copy.Get<UInt128>());
+
+  DataElement s_orig(kSigned);
+  DataElement s_copy = s_orig.Clone();
+  s_orig.Set(int8_t{-1});
+  EXPECT_EQ("SignedInt:1(-1)", s_orig.ToString());
+  EXPECT_EQ(DataElement::Type::kSignedInt, s_copy.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, s_copy.size());
+  EXPECT_EQ(kSigned, s_copy.Get<Int128>());
+}
+
+TEST(DataElementTest, Int128NestedInSequenceAndAlternative) {
+  const UInt128 kUnsigned{0x01, 0x02};
+  const Int128 kSigned{{0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF,
+                        0xFF}};
+
+  DataElement signed_elem(kSigned);
+
+  std::vector<DataElement> alt_items;
+  alt_items.emplace_back(kUnsigned);
+  alt_items.emplace_back(signed_elem.Clone());
+  DataElement alt_elem;
+  alt_elem.SetAlternative(std::move(alt_items));
+
+  std::vector<DataElement> seq_items;
+  seq_items.emplace_back(kUnsigned);
+  seq_items.emplace_back(std::move(signed_elem));
+  seq_items.emplace_back(std::move(alt_elem));
+  DataElement seq_elem(std::move(seq_items));
+
+  // Inner alt = 2-byte hdr + 17 + 17 = 36; outer seq = 2-byte hdr + 17 + 17 +
+  // 36 = 72 bytes.
+  EXPECT_EQ(72u, seq_elem.WriteSize());
+  DynamicByteBuffer buf(seq_elem.WriteSize());
+  EXPECT_EQ(buf.size(), seq_elem.Write(&buf));
+
+  DataElement read_seq;
+  EXPECT_EQ(buf.size(), DataElement::Read(&read_seq, buf));
+  ASSERT_EQ(DataElement::Type::kSequence, read_seq.type());
+  ASSERT_EQ(3u, read_seq.ElementCount());
+  EXPECT_EQ(kUnsigned, read_seq.At(0)->Get<UInt128>());
+  EXPECT_EQ(kSigned, read_seq.At(1)->Get<Int128>());
+
+  const DataElement* read_alt = read_seq.At(2);
+  ASSERT_EQ(DataElement::Type::kAlternative, read_alt->type());
+  ASSERT_EQ(2u, read_alt->ElementCount());
+  EXPECT_EQ(kUnsigned, read_alt->At(0)->Get<UInt128>());
+  EXPECT_EQ(kSigned, read_alt->At(1)->Get<Int128>());
+
+  // Also verify Get<std::vector<DataElement>>() clones nested 128-bit values.
+  auto cloned_vec = read_alt->Get<std::vector<DataElement>>();
+  ASSERT_TRUE(cloned_vec.has_value());
+  ASSERT_EQ(2u, cloned_vec->size());
+  EXPECT_EQ(kUnsigned, cloned_vec->at(0).Get<UInt128>());
+  EXPECT_EQ(kSigned, cloned_vec->at(1).Get<Int128>());
 }
 
 }  // namespace

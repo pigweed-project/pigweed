@@ -15,9 +15,11 @@
 #pragma once
 #include <pw_assert/check.h>
 
+#include <optional>
 #include <vector>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
+#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/uuid.h"
 
 namespace bt::sdp {
@@ -129,13 +131,19 @@ class DataElement {
   // Defined specializations:
   //    typename                                     - type()
   //    std::nullptr_t                               - kNull
-  //    uint8_t, .., uint64_t                        - kUnsignedInt
-  //    int8_t .. int64_t                            - kSignedInt
+  //    uint8_t, .., uint64_t, UInt128               - kUnsignedInt
+  //    int8_t, .., int64_t, Int128                  - kSignedInt
   //    const UUID&                                  - kUuid
   //    const bt::DynamicByteBuffer or std::string   - kString
   //    bool                                         - kBoolean
   //    std::vector<DataElement>                     - kSequence
+  //    (Use SetAlternative())                       - kAlternative
   //    (Use SetUrl())                               - kUrl
+  //
+  // 128-bit integers use little-endian byte order (index 0 is the least
+  // significant byte and index 15 is the most significant byte), matching
+  // bt::UUID and other UInt128 values across Sapphire. Read() and Write()
+  // convert between little-endian storage and SDP big-endian wire order.
   template <typename T>
   void Set(T value);
   void Set(const bt::DynamicByteBuffer& value);
@@ -196,12 +204,29 @@ class DataElement {
   Size size_;
 
   // Various types for the stored value. These are only valid if the type_ is
-  // set correctly.
-  int64_t int_value_;
-  uint64_t uint_value_;
+  // set correctly (and size_ is kSixteenBytes for uint128_value_ and
+  // int128_value_).
+  union {
+    int64_t int_value_;
+    uint64_t uint_value_;
+    UInt128 uint128_value_ = {};
+    Int128 int128_value_;
+  };
   UUID uuid_;
   bt::DynamicByteBuffer bytes_;
   std::vector<DataElement> aggregate_;
 };
+
+template <>
+void DataElement::Set<UInt128>(UInt128 value);
+
+template <>
+void DataElement::Set<Int128>(Int128 value);
+
+template <>
+std::optional<UInt128> DataElement::Get<UInt128>() const;
+
+template <>
+std::optional<Int128> DataElement::Get<Int128>() const;
 
 }  // namespace bt::sdp

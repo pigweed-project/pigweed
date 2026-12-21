@@ -4319,6 +4319,126 @@ TEST_F(ProfileServerTestFakeAdapter,
 }
 
 TEST_F(ProfileServerTestFakeAdapter,
+       SearchResultWith128BitIntAttributesAreSkippedWithoutCrashing) {
+  fidlbredr::SearchResultsHandle search_results_handle;
+  FakeSearchResults search_results(search_results_handle.NewRequest(),
+                                   dispatcher());
+
+  fidlbredr::ServiceClassProfileIdentifier search_uuid =
+      fidlbredr::ServiceClassProfileIdentifier::AUDIO_SINK;
+
+  fidlbredr::ProfileSearchRequest request;
+  request.set_service_uuid(search_uuid);
+  request.set_attr_ids({});
+  request.set_results(std::move(search_results_handle));
+  client()->Search(std::move(request));
+  RunLoopUntilIdle();
+
+  bt::PeerId peer_id = bt::PeerId{10};
+  bt::UUID uuid(static_cast<uint32_t>(search_uuid));
+
+  const bt::UInt128 kInt128Value{0x10,
+                                 0x0F,
+                                 0x0E,
+                                 0x0D,
+                                 0x0C,
+                                 0x0B,
+                                 0x0A,
+                                 0x09,
+                                 0x08,
+                                 0x07,
+                                 0x06,
+                                 0x05,
+                                 0x04,
+                                 0x03,
+                                 0x02,
+                                 0x01};
+  bt::sdp::DataElement signed_128(bt::Int128{kInt128Value});
+
+  std::vector<bt::sdp::DataElement> l2cap_desc;
+  l2cap_desc.emplace_back(bt::sdp::protocol::kL2CAP);
+  l2cap_desc.emplace_back(uint16_t{0x0003});
+
+  std::vector<bt::sdp::DataElement> rfcomm_desc;
+  rfcomm_desc.emplace_back(bt::sdp::protocol::kRFCOMM);
+  rfcomm_desc.emplace_back(kInt128Value);
+
+  std::vector<bt::sdp::DataElement> prot_list;
+  prot_list.emplace_back(std::move(l2cap_desc));
+  prot_list.emplace_back(std::move(rfcomm_desc));
+
+  std::vector<bt::sdp::DataElement> seq_elems;
+  seq_elems.emplace_back(uint16_t{7});
+  seq_elems.emplace_back(kInt128Value);
+  seq_elems.emplace_back(signed_128.Clone());
+
+  std::vector<bt::sdp::DataElement> alt_elems;
+  alt_elems.emplace_back(uint16_t{9});
+  alt_elems.emplace_back(kInt128Value);
+  alt_elems.emplace_back(signed_128.Clone());
+  bt::sdp::DataElement alt_elem;
+  alt_elem.SetAlternative(std::move(alt_elems));
+
+  std::map<bt::sdp::AttributeId, bt::sdp::DataElement> attributes;
+  attributes.emplace(bt::sdp::kProtocolDescriptorList,
+                     bt::sdp::DataElement(std::move(prot_list)));
+  attributes.emplace(0x0200, bt::sdp::DataElement(kInt128Value));
+  attributes.emplace(0x0201, std::move(signed_128));
+  attributes.emplace(0x0202, bt::sdp::DataElement(uint16_t{0x5678}));
+  attributes.emplace(0x0203, bt::sdp::DataElement(std::move(seq_elems)));
+  attributes.emplace(0x0204, std::move(alt_elem));
+  adapter()->fake_bredr()->TriggerServiceFound(
+      peer_id, uuid, std::move(attributes));
+
+  RunLoopUntilIdle();
+
+  EXPECT_FALSE(search_results.closed());
+  EXPECT_EQ(search_results.service_found_count(), 1u);
+  ASSERT_TRUE(search_results.protocol().has_value());
+  ASSERT_EQ(search_results.protocol()->size(), 1u);
+  ASSERT_TRUE(search_results.protocol()->at(0).has_protocol());
+  EXPECT_EQ(search_results.protocol()->at(0).protocol(),
+            fidlbredr::ProtocolIdentifier::L2CAP);
+
+  ASSERT_TRUE(search_results.attributes().has_value());
+  const auto& attrs = *search_results.attributes();
+  ASSERT_EQ(attrs.size(), 4u);
+
+  ASSERT_TRUE(attrs[0].has_id());
+  EXPECT_EQ(attrs[0].id(), bt::sdp::kProtocolDescriptorList);
+
+  ASSERT_TRUE(attrs[1].has_id());
+  EXPECT_EQ(attrs[1].id(), 0x0202u);
+  ASSERT_TRUE(attrs[1].has_element());
+  ASSERT_TRUE(attrs[1].element().is_uint16());
+  EXPECT_EQ(attrs[1].element().uint16(), 0x5678u);
+
+  ASSERT_TRUE(attrs[2].has_id());
+  EXPECT_EQ(attrs[2].id(), 0x0203u);
+  ASSERT_TRUE(attrs[2].has_element());
+  const auto& seq = attrs[2].element();
+  ASSERT_TRUE(seq.is_sequence());
+  ASSERT_EQ(seq.sequence().size(), 3u);
+  ASSERT_NE(seq.sequence()[0], nullptr);
+  ASSERT_TRUE(seq.sequence()[0]->is_uint16());
+  EXPECT_EQ(seq.sequence()[0]->uint16(), 7u);
+  EXPECT_EQ(seq.sequence()[1], nullptr);
+  EXPECT_EQ(seq.sequence()[2], nullptr);
+
+  ASSERT_TRUE(attrs[3].has_id());
+  EXPECT_EQ(attrs[3].id(), 0x0204u);
+  ASSERT_TRUE(attrs[3].has_element());
+  const auto& alt = attrs[3].element();
+  ASSERT_TRUE(alt.is_alternatives());
+  ASSERT_EQ(alt.alternatives().size(), 3u);
+  ASSERT_NE(alt.alternatives()[0], nullptr);
+  ASSERT_TRUE(alt.alternatives()[0]->is_uint16());
+  EXPECT_EQ(alt.alternatives()[0]->uint16(), 9u);
+  EXPECT_EQ(alt.alternatives()[1], nullptr);
+  EXPECT_EQ(alt.alternatives()[2], nullptr);
+}
+
+TEST_F(ProfileServerTestFakeAdapter,
        SearchResultWithNullElementInSequenceAndAlternative) {
   fidlbredr::SearchResultsHandle search_results_handle;
   FakeSearchResults search_results(search_results_handle.NewRequest(),

@@ -30,6 +30,7 @@
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/fake_adapter_test_fixture.h"
 #include "pw_bluetooth_sapphire/internal/host/common/advertising_data.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
+#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/uuid.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/gap.h"
 #include "pw_bluetooth_sapphire/internal/host/iso/iso_common.h"
@@ -1808,6 +1809,29 @@ TEST(HelpersTest, InvalidServiceRecordToServiceDefinitionIsError) {
                               std::move(invalid_protocol_descriptor));
   auto invalid_protocol_rec = ServiceRecordToServiceDefinition(invalid_record);
   EXPECT_FALSE(invalid_protocol_rec.is_ok());
+  invalid_record.RemoveAttribute(bt::sdp::kProtocolDescriptorList);
+
+  // Confirm the cleaned baseline record converts cleanly before adding
+  // unrepresentable 128-bit attributes.
+  ASSERT_TRUE(ServiceRecordToServiceDefinition(invalid_record).is_ok());
+
+  // 128-bit integer additional attributes cannot be represented in FIDL.
+  const bt::UInt128 kUInt128{0x01, 0x02};
+  invalid_record.SetAttribute(0x0200, bt::sdp::DataElement(kUInt128));
+  EXPECT_FALSE(ServiceRecordToServiceDefinition(invalid_record).is_ok());
+  invalid_record.RemoveAttribute(0x0200);
+
+  const bt::Int128 kInt128{kUInt128};
+  invalid_record.SetAttribute(0x0200, bt::sdp::DataElement(kInt128));
+  EXPECT_FALSE(ServiceRecordToServiceDefinition(invalid_record).is_ok());
+  invalid_record.RemoveAttribute(0x0200);
+
+  // Nested 128-bit integer inside a sequence attribute is also rejected.
+  std::vector<bt::sdp::DataElement> seq;
+  seq.emplace_back(uint16_t{1});
+  seq.emplace_back(kUInt128);
+  invalid_record.SetAttribute(0x0200, bt::sdp::DataElement(std::move(seq)));
+  EXPECT_FALSE(ServiceRecordToServiceDefinition(invalid_record).is_ok());
 }
 
 TEST(HelpersTest, FidlToBrEdrSecurityRequirements) {

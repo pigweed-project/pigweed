@@ -106,11 +106,21 @@ DataElement::DataElement(const DataElement& other)
     case Type::kNull:
       return;
     case Type::kUnsignedInt:
-      uint_value_ = other.uint_value_;
+      if (size_ == Size::kSixteenBytes) {
+        uint128_value_ = other.uint128_value_;
+      } else {
+        uint_value_ = other.uint_value_;
+      }
       return;
     case Type::kBoolean:
-    case Type::kSignedInt:
       int_value_ = other.int_value_;
+      return;
+    case Type::kSignedInt:
+      if (size_ == Size::kSixteenBytes) {
+        int128_value_ = other.int128_value_;
+      } else {
+        int_value_ = other.int_value_;
+      }
       return;
     case Type::kUuid:
       uuid_ = other.uuid_;
@@ -157,6 +167,13 @@ void DataElement::Set<uint64_t>(uint64_t value) {
 }
 
 template <>
+void DataElement::Set<UInt128>(UInt128 value) {
+  type_ = Type::kUnsignedInt;
+  size_ = SizeToSizeType(sizeof(UInt128));
+  uint128_value_ = value;
+}
+
+template <>
 void DataElement::Set<int8_t>(int8_t value) {
   type_ = Type::kSignedInt;
   size_ = SizeToSizeType(sizeof(int8_t));
@@ -182,6 +199,13 @@ void DataElement::Set<int64_t>(int64_t value) {
   type_ = Type::kSignedInt;
   size_ = SizeToSizeType(sizeof(int64_t));
   int_value_ = value;
+}
+
+template <>
+void DataElement::Set<Int128>(Int128 value) {
+  type_ = Type::kSignedInt;
+  size_ = SizeToSizeType(sizeof(Int128));
+  int128_value_ = value;
 }
 
 template <>
@@ -279,6 +303,15 @@ std::optional<uint64_t> DataElement::Get<uint64_t>() const {
 }
 
 template <>
+std::optional<UInt128> DataElement::Get<UInt128>() const {
+  if (type_ == Type::kUnsignedInt && size_ == SizeToSizeType(sizeof(UInt128))) {
+    return uint128_value_;
+  }
+
+  return std::nullopt;
+}
+
+template <>
 std::optional<int8_t> DataElement::Get<int8_t>() const {
   if (type_ == Type::kSignedInt && size_ == SizeToSizeType(sizeof(int8_t))) {
     return static_cast<int8_t>(int_value_);
@@ -310,6 +343,15 @@ template <>
 std::optional<int64_t> DataElement::Get<int64_t>() const {
   if (type_ == Type::kSignedInt && size_ == SizeToSizeType(sizeof(int64_t))) {
     return static_cast<int64_t>(int_value_);
+  }
+
+  return std::nullopt;
+}
+
+template <>
+std::optional<Int128> DataElement::Get<Int128>() const {
+  if (type_ == Type::kSignedInt && size_ == SizeToSizeType(sizeof(Int128))) {
+    return int128_value_;
   }
 
   return std::nullopt;
@@ -486,8 +528,10 @@ size_t DataElement::ReadInternal(DataElement* elem,
       } else if (size_desc == Size::kEightBytes) {
         elem->Set(pw::bytes::ConvertOrderFrom(cpp20::endian::big,
                                               cursor.To<uint64_t>()));
+      } else if (size_desc == Size::kSixteenBytes) {
+        PW_DCHECK(data_bytes == kUInt128Size);
+        elem->Set(ReadBigEndianUInt128(cursor));
       } else {
-        // TODO(fxbug.dev/42078670): support 128-bit uints
         // Invalid size.
         return 0;
       }
@@ -505,8 +549,10 @@ size_t DataElement::ReadInternal(DataElement* elem,
       } else if (size_desc == Size::kEightBytes) {
         elem->Set(pw::bytes::ConvertOrderFrom(cpp20::endian::big,
                                               cursor.To<int64_t>()));
+      } else if (size_desc == Size::kSixteenBytes) {
+        PW_DCHECK(data_bytes == kUInt128Size);
+        elem->Set(ReadBigEndianInt128(cursor));
       } else {
-        // TODO(fxbug.dev/42078670): support 128-bit uints
         // Invalid size.
         return 0;
       }
@@ -651,6 +697,8 @@ size_t DataElement::Write(MutableByteBuffer* buffer) const {
             pw::bytes::ConvertOrderTo(cpp20::endian::big, uint_value_);
         cursor.Write(reinterpret_cast<uint8_t*>(&val), sizeof(val));
         pos += sizeof(val);
+      } else if (size_ == Size::kSixteenBytes) {
+        pos += WriteBigEndianUInt128(&cursor, uint128_value_);
       }
       return pos;
     }
@@ -672,6 +720,8 @@ size_t DataElement::Write(MutableByteBuffer* buffer) const {
             cpp20::endian::big, static_cast<int64_t>(int_value_));
         cursor.Write(reinterpret_cast<uint8_t*>(&val), sizeof(val));
         pos += sizeof(val);
+      } else if (size_ == Size::kSixteenBytes) {
+        pos += WriteBigEndianInt128(&cursor, int128_value_);
       }
       return pos;
     }
@@ -733,9 +783,17 @@ std::string DataElement::ToString() const {
       return bt_lib_cpp_string::StringPrintf("Boolean(%s)",
                                              int_value_ ? "true" : "false");
     case Type::kUnsignedInt:
+      if (size_ == Size::kSixteenBytes) {
+        return bt_lib_cpp_string::StringPrintf(
+            "UnsignedInt:16(%s)", UInt128ToString(uint128_value_).c_str());
+      }
       return bt_lib_cpp_string::StringPrintf(
           "UnsignedInt:%zu(%" PRIu64 ")", WriteSize() - 1, uint_value_);
     case Type::kSignedInt:
+      if (size_ == Size::kSixteenBytes) {
+        return bt_lib_cpp_string::StringPrintf(
+            "SignedInt:16(%s)", int128_value_.ToString().c_str());
+      }
       return bt_lib_cpp_string::StringPrintf(
           "SignedInt:%zu(%" PRId64 ")", WriteSize() - 1, int_value_);
     case Type::kUuid:

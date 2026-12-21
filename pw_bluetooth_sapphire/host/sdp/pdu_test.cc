@@ -18,6 +18,7 @@
 #include <pw_bytes/endian.h>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
+#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/sdp/sdp.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_helpers.h"
 #include "pw_unit_test/framework.h"
@@ -2399,6 +2400,224 @@ TEST(PDUTest, ServiceAttributeResponseUrlAttributesRoundTrip) {
   ASSERT_NE(parsed.attributes().end(), icon_it);
   EXPECT_EQ(DataElement::Type::kUrl, icon_it->second.type());
   EXPECT_EQ(icon_url_str, icon_it->second.GetUrl());
+}
+
+TEST(PDUTest, ServiceAttributeResponseParse128BitIntegers) {
+  // Attribute list: 0x0000 (uint32, 8B) + 0x0200 (uint128, 20B) +
+  // 0x0201 (int128, 20B) = 48 (0x30) bytes inside the sequence (50 = 0x32
+  // bytes total).
+  // clang-format off
+  const StaticByteBuffer kResponse(
+      0x00, 0x32,  // AttributeListByteCount (50 bytes)
+      0x35, 0x30,  // Sequence uint8 (48 bytes)
+      0x09, 0x00, 0x00,  // Attr ID: 0x0000 (kServiceRecordHandle)
+      0x0A, 0xFE, 0xED, 0xBE, 0xEF,  // uint32_t: 0xFEEDBEEF
+      0x09, 0x02, 0x00,  // Attr ID: 0x0200
+      0x0C,              // uint128 (big-endian on wire)
+      0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+      0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10,
+      0x09, 0x02, 0x01,  // Attr ID: 0x0201
+      0x14,              // int128 (big-endian two's-complement on wire)
+      0xFF, 0xFE, 0xFD, 0xFC, 0xFB, 0xFA, 0xF9, 0xF8,
+      0xF7, 0xF6, 0xF5, 0xF4, 0xF3, 0xF2, 0xF1, 0xF0,
+      0x00  // No continuation state
+  );
+  // clang-format on
+
+  ServiceAttributeResponse resp;
+  EXPECT_EQ(fit::ok(), resp.Parse(kResponse));
+  EXPECT_TRUE(resp.complete());
+  ASSERT_EQ(3u, resp.attributes().size());
+
+  const UInt128 kExpectedUnsigned{0x10,
+                                  0x0F,
+                                  0x0E,
+                                  0x0D,
+                                  0x0C,
+                                  0x0B,
+                                  0x0A,
+                                  0x09,
+                                  0x08,
+                                  0x07,
+                                  0x06,
+                                  0x05,
+                                  0x04,
+                                  0x03,
+                                  0x02,
+                                  0x01};
+  const Int128 kExpectedSigned{{0xF0,
+                                0xF1,
+                                0xF2,
+                                0xF3,
+                                0xF4,
+                                0xF5,
+                                0xF6,
+                                0xF7,
+                                0xF8,
+                                0xF9,
+                                0xFA,
+                                0xFB,
+                                0xFC,
+                                0xFD,
+                                0xFE,
+                                0xFF}};
+
+  auto it = resp.attributes().find(0x0000);
+  ASSERT_NE(resp.attributes().end(), it);
+  EXPECT_EQ(0xFEEDBEEFu, it->second.Get<uint32_t>());
+
+  it = resp.attributes().find(0x0200);
+  ASSERT_NE(resp.attributes().end(), it);
+  EXPECT_EQ(DataElement::Type::kUnsignedInt, it->second.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, it->second.size());
+  EXPECT_EQ(kExpectedUnsigned, it->second.Get<UInt128>());
+
+  it = resp.attributes().find(0x0201);
+  ASSERT_NE(resp.attributes().end(), it);
+  EXPECT_EQ(DataElement::Type::kSignedInt, it->second.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, it->second.size());
+  EXPECT_EQ(kExpectedSigned, it->second.Get<Int128>());
+
+  // Round-trip serialization via GetPDU() matches the wire payload.
+  auto pdu = resp.GetPDU(0xFFFF, 0x1234, kDefaultMaxSize, BufferView());
+  ASSERT_TRUE(pdu);
+  EXPECT_TRUE(ContainersEqual(kResponse, pdu->view(sizeof(Header))));
+}
+
+TEST(PDUTest, ServiceSearchAttributeResponseParse128BitIntegers) {
+  // Wrapping sequence (50 = 0x32 bytes payload -> 52 = 0x34 bytes total)
+  // containing one attribute list (48 = 0x30 bytes payload).
+  // clang-format off
+  const StaticByteBuffer kResponse(
+      0x00, 0x34,  // AttributeListsByteCount (52 bytes)
+      0x35, 0x32,  // Outer Sequence uint8 (50 bytes)
+      0x35, 0x30,  // Attribute List Sequence uint8 (48 bytes)
+      0x09, 0x00, 0x00,  // Attr ID: 0x0000 (kServiceRecordHandle)
+      0x0A, 0xFE, 0xED, 0xBE, 0xEF,  // uint32_t: 0xFEEDBEEF
+      0x09, 0x02, 0x00,  // Attr ID: 0x0200
+      0x0C,              // uint128 (big-endian on wire)
+      0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+      0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10,
+      0x09, 0x02, 0x01,  // Attr ID: 0x0201
+      0x14,              // int128 (big-endian two's-complement on wire)
+      0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+      0x00  // No continuation state
+  );
+  // clang-format on
+
+  ServiceSearchAttributeResponse resp;
+  EXPECT_EQ(fit::ok(), resp.Parse(kResponse));
+  EXPECT_TRUE(resp.complete());
+  ASSERT_EQ(1u, resp.num_attribute_lists());
+  const auto& attrs = resp.attributes(0);
+  ASSERT_EQ(3u, attrs.size());
+
+  const UInt128 kExpectedUnsigned{0x10,
+                                  0x0F,
+                                  0x0E,
+                                  0x0D,
+                                  0x0C,
+                                  0x0B,
+                                  0x0A,
+                                  0x09,
+                                  0x08,
+                                  0x07,
+                                  0x06,
+                                  0x05,
+                                  0x04,
+                                  0x03,
+                                  0x02,
+                                  0x01};
+  const Int128 kExpectedSigned{{0x01,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x00,
+                                0x80}};
+
+  auto it = attrs.find(0x0000);
+  ASSERT_NE(attrs.end(), it);
+  EXPECT_EQ(0xFEEDBEEFu, it->second.Get<uint32_t>());
+
+  it = attrs.find(0x0200);
+  ASSERT_NE(attrs.end(), it);
+  EXPECT_EQ(DataElement::Type::kUnsignedInt, it->second.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, it->second.size());
+  EXPECT_EQ(kExpectedUnsigned, it->second.Get<UInt128>());
+
+  it = attrs.find(0x0201);
+  ASSERT_NE(attrs.end(), it);
+  EXPECT_EQ(DataElement::Type::kSignedInt, it->second.type());
+  EXPECT_EQ(DataElement::Size::kSixteenBytes, it->second.size());
+  EXPECT_EQ(kExpectedSigned, it->second.Get<Int128>());
+
+  // Round-trip serialization via GetPDU() matches the wire payload.
+  auto pdu = resp.GetPDU(0xFFFF, 0x5678, kDefaultMaxSize, BufferView());
+  ASSERT_TRUE(pdu);
+  EXPECT_TRUE(ContainersEqual(kResponse, pdu->view(sizeof(Header))));
+}
+
+TEST(PDUTest, ServiceAttributeRequestRejects128BitIntAttributeId) {
+  // clang-format off
+  const StaticByteBuffer kInvalidRequest(
+      0x00, 0x00, 0x00, 0x01,  // ServiceRecordHandle
+      0x00, 0x10,              // MaximumAttributeByteCount
+      0x35, 0x11,              // AttributeIDList: Sequence uint8 (17 bytes)
+      0x0C,                    // Invalid attribute ID type: uint128
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+      0x00  // No continuation state
+  );
+  // clang-format on
+  ServiceAttributeRequest req(kInvalidRequest);
+  EXPECT_FALSE(req.valid());
+}
+
+TEST(PDUTest, ServiceAttributeResponseRejects128BitIntAttributeId) {
+  // Inner sequence = 17B (uint128 ID) + 2B (uint8 value) = 19 (0x13) bytes.
+  // clang-format off
+  const StaticByteBuffer kInvalidAttrResponse(
+      0x00, 0x15,  // AttributeListByteCount (21 bytes)
+      0x35, 0x13,  // Sequence uint8 (19 bytes)
+      0x0C,        // Invalid attribute ID type: uint128
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x08, 0x01,  // Attribute value: uint8(1)
+      0x00         // No continuation state
+  );
+  // clang-format on
+  ServiceAttributeResponse attr_resp;
+  EXPECT_EQ(ToResult(HostError::kPacketMalformed),
+            attr_resp.Parse(kInvalidAttrResponse));
+}
+
+TEST(PDUTest, ServiceSearchAttributeResponseRejects128BitIntAttributeId) {
+  // clang-format off
+  const StaticByteBuffer kInvalidSearchAttrResponse(
+      0x00, 0x17,  // AttributeListsByteCount (23 bytes)
+      0x35, 0x15,  // Outer sequence uint8 (21 bytes)
+      0x35, 0x13,  // Inner sequence uint8 (19 bytes)
+      0x0C,        // Invalid attribute ID type: uint128
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x08, 0x01,  // Attribute value: uint8(1)
+      0x00         // No continuation state
+  );
+  // clang-format on
+  ServiceSearchAttributeResponse search_attr_resp;
+  EXPECT_EQ(ToResult(HostError::kPacketMalformed),
+            search_attr_resp.Parse(kInvalidSearchAttrResponse));
 }
 
 }  // namespace
