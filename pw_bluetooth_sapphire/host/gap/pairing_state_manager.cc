@@ -214,40 +214,88 @@ void PairingStateManager::OnEncryptionChange(hci::Result<bool> result) {
 
 void PairingStateManager::CreateOrUpdatePairingState(
     PairingStateType type, PairingDelegate::WeakPtr pairing_delegate) {
-  if (type == PairingStateType::kSecureSimplePairing &&
-      !secure_simple_pairing_state_) {
-    secure_simple_pairing_state_ = std::make_unique<SecureSimplePairingState>(
-        peer_,
-        std::move(pairing_delegate),
-        link_,
-        outgoing_connection_,
-        auth_cb_.share(),
-        status_cb_.share(),
-        low_energy_address_delegate_,
-        controller_remote_public_key_validation_supported_,
-        security_manager_factory_,
-        *dispatcher_);
+  if (type == PairingStateType::kSecureSimplePairing) {
+    if (!secure_simple_pairing_state_) {
+      std::optional<sm::SecurityProperties> prev_security;
+      std::optional<Peer::PairingToken> handoff_token;
+      if (legacy_pairing_state_) {
+        prev_security = legacy_pairing_state_->security_properties();
+        // A recalled bond answered before interrogation is still waiting for
+        // the peer's Encryption Change; acquire the replacement PairingToken
+        // before resetting the old state so Peer::pairing_tokens_count_ never
+        // drops to zero and triggers OnPairingMaybeComplete prematurely.
+        if (legacy_pairing_state_->awaiting_recalled_bond_encryption() &&
+            peer_.is_alive()) {
+          handoff_token = peer_->MutBrEdr().RegisterPairing();
+        }
+        // Release any pre-ACL LegacyPairingState (and its encryption-change
+        // callback and Peer::PairingToken) now that interrogation selected
+        // Secure Simple Pairing.
+        legacy_pairing_state_.reset();
+      }
+      secure_simple_pairing_state_ = std::make_unique<SecureSimplePairingState>(
+          peer_,
+          std::move(pairing_delegate),
+          link_,
+          outgoing_connection_,
+          auth_cb_.share(),
+          status_cb_.share(),
+          low_energy_address_delegate_,
+          controller_remote_public_key_validation_supported_,
+          security_manager_factory_,
+          *dispatcher_);
+      if (prev_security.has_value()) {
+        secure_simple_pairing_state_->security_properties() = *prev_security;
+      }
+      if (handoff_token.has_value()) {
+        secure_simple_pairing_state_->AdoptBondedResponderWaitEncryption(
+            std::move(*handoff_token));
+      }
 
-    secure_simple_pairing_state_->AttachInspect(
-        inspect_node_, kInspectSecureSimplePairingStateNodeName);
-  } else if (type == PairingStateType::kLegacyPairing &&
-             !legacy_pairing_state_) {
-    legacy_pairing_state_ =
-        std::make_unique<LegacyPairingState>(peer_,
-                                             std::move(pairing_delegate),
-                                             link_,
-                                             outgoing_connection_,
-                                             dispatcher_,
-                                             auth_cb_.share(),
-                                             status_cb_.share());
-
-    legacy_pairing_state_->AttachInspect(inspect_node_,
-                                         kInspectLegacyPairingStateNodeName);
-  }
-  if (secure_simple_pairing_state_) {
+      secure_simple_pairing_state_->AttachInspect(
+          inspect_node_, kInspectSecureSimplePairingStateNodeName);
+    } else {
+      secure_simple_pairing_state_->SetPairingDelegate(
+          std::move(pairing_delegate));
+    }
     secure_simple_pairing_state_->set_security_mode(security_mode_);
-  }
-  if (legacy_pairing_state_) {
+  } else if (type == PairingStateType::kLegacyPairing) {
+    if (!legacy_pairing_state_) {
+      std::optional<sm::SecurityProperties> prev_security;
+      std::optional<Peer::PairingToken> handoff_token;
+      if (secure_simple_pairing_state_) {
+        prev_security = secure_simple_pairing_state_->security_properties();
+        // Mirror of the Legacy -> SSP handoff above.
+        if (secure_simple_pairing_state_->awaiting_recalled_bond_encryption() &&
+            peer_.is_alive()) {
+          handoff_token = peer_->MutBrEdr().RegisterPairing();
+        }
+        // Release any pre-interrogation SecureSimplePairingState (and its
+        // encryption-change callback and Peer::PairingToken) before
+        // constructing LegacyPairingState.
+        secure_simple_pairing_state_.reset();
+      }
+      legacy_pairing_state_ =
+          std::make_unique<LegacyPairingState>(peer_,
+                                               std::move(pairing_delegate),
+                                               link_,
+                                               outgoing_connection_,
+                                               dispatcher_,
+                                               auth_cb_.share(),
+                                               status_cb_.share());
+      if (prev_security.has_value()) {
+        legacy_pairing_state_->security_properties() = *prev_security;
+      }
+      if (handoff_token.has_value()) {
+        legacy_pairing_state_->AdoptBondedResponderWaitEncryption(
+            std::move(*handoff_token));
+      }
+
+      legacy_pairing_state_->AttachInspect(inspect_node_,
+                                           kInspectLegacyPairingStateNodeName);
+    } else {
+      legacy_pairing_state_->SetPairingDelegate(std::move(pairing_delegate));
+    }
     legacy_pairing_state_->set_security_mode(security_mode_);
   }
   pairing_state_type_ = type;

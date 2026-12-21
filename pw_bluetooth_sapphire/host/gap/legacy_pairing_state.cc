@@ -120,6 +120,15 @@ void LegacyPairingState::BuildEstablishedLink(
   }
 }
 
+void LegacyPairingState::AdoptBondedResponderWaitEncryption(
+    Peer::PairingToken&& token) {
+  PW_CHECK(!is_pairing());
+  PW_CHECK(state_ == State::kIdle);
+  current_pairing_ =
+      Pairing::MakeResponderForBonded(std::move(token), dispatcher_);
+  state_ = State::kWaitEncryption;
+}
+
 bool LegacyPairingState::StoreBond(const sm::LTK& bond) {
   const auto self = weak_self_.GetWeakPtr();
   if (peer_.is_alive() && !peer_->MutBrEdr().StoreBond(bond)) {
@@ -843,6 +852,9 @@ void LegacyPairingState::OnEncryptionChange(hci::Result<bool> result) {
   }
 
   if (link_->use_secure_connections()) {
+    // A pre-ACL recalled Secure Connections bond may complete encryption before
+    // interrogation hands off to SecureSimplePairingState; require AES-CCM
+    // (Core Spec v5.4, Vol 2, Part C, 4.2.5).
     if (encryption_status !=
         pw::bluetooth::emboss::EncryptionStatus::ON_WITH_AES_FOR_BREDR) {
       bt_log(WARN,
@@ -1018,6 +1030,13 @@ void LegacyPairingState::InitiateNextPairingRequest() {
   PW_CHECK(state_ == State::kIdle);
   PW_CHECK(!is_pairing());
 
+  // CompletePairingRequests calls this unconditionally after pre-interrogation
+  // recalled-bond encryption completes; return before checking SSP support so
+  // an empty queue does not fail if interrogation already discovered SSP.
+  if (request_queue_.empty()) {
+    return;
+  }
+
   if (!link_.is_alive()) {
     bt_log(WARN,
            "gap-bredr",
@@ -1037,10 +1056,6 @@ void LegacyPairingState::InitiateNextPairingRequest() {
            "Do not use Legacy Pairing when peer actually supports SSP");
     state_ = State::kFailed;
     SignalStatus(ToResult(HostError::kFailed), __func__);
-    return;
-  }
-
-  if (request_queue_.empty()) {
     return;
   }
 

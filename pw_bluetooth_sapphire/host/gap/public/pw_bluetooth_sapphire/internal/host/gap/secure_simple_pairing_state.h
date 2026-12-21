@@ -234,6 +234,17 @@ class SecureSimplePairingState final {
            current_pairing_->received_link_key_security_properties.has_value();
   }
 
+  // True if a stored bond was recalled as responder and is awaiting link
+  // encryption.
+  bool awaiting_recalled_bond_encryption() const {
+    return is_pairing() && state_ == State::kWaitEncryption && !initiator() &&
+           !current_pairing_->received_link_key_security_properties.has_value();
+  }
+
+  // Transitions an idle state into responder kWaitEncryption for an in-flight
+  // recalled-bond authentication handed off across interrogation completion.
+  void AdoptBondedResponderWaitEncryption(Peer::PairingToken&& token);
+
   // Set a handler for user-interactive authentication challenges. If not set or
   // set to nullptr, all pairing requests will be rejected. Changing or clearing
   // the delegate while awaiting a user confirmation or passkey response rejects

@@ -182,8 +182,10 @@ class PairingStateManager final {
   void OnEncryptionChange(hci::Result<bool> result);
 
   // Create a SecureSimplePairingState or LegacyPairingState object based on
-  // |type|. If the object for corresponding |type| has already been created,
-  // this method does nothing.
+  // |type|. If the object for |type| already exists, updates its pairing
+  // delegate. When switching from the other pairing type, tears down the
+  // superseded state and carries over its security properties and any in-flight
+  // recalled-bond encryption wait.
   void CreateOrUpdatePairingState(PairingStateType type,
                                   PairingDelegate::WeakPtr pairing_delegate);
 

@@ -717,6 +717,15 @@ void SecureSimplePairingState::OnSimplePairingComplete(
   }
 }
 
+void SecureSimplePairingState::AdoptBondedResponderWaitEncryption(
+    Peer::PairingToken&& token) {
+  PW_CHECK(!is_pairing());
+  PW_CHECK(state_ == State::kIdle);
+  current_pairing_ =
+      Pairing::MakeResponderForBonded(std::move(token), dispatcher_);
+  state_ = State::kWaitEncryption;
+}
+
 std::optional<hci_spec::LinkKey> SecureSimplePairingState::OnLinkKeyRequest() {
   if (superseded_auth_.link_key_request && !initiator() &&
       state_ != State::kFailed) {

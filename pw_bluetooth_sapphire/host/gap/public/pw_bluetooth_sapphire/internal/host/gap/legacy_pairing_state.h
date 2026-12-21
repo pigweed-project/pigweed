@@ -190,6 +190,18 @@ class LegacyPairingState final {
            current_pairing_->security_properties.has_value();
   }
 
+  // True if a stored bond was recalled as responder and is awaiting link
+  // encryption.
+  bool awaiting_recalled_bond_encryption() const {
+    return is_pairing() && state_ == State::kWaitEncryption &&
+           !current_pairing_->initiator &&
+           !current_pairing_->security_properties.has_value();
+  }
+
+  // Transitions an idle state into responder kWaitEncryption for an in-flight
+  // recalled-bond authentication handed off across interrogation completion.
+  void AdoptBondedResponderWaitEncryption(Peer::PairingToken&& token);
+
  private:
   enum class State : uint8_t {
     // Either waiting to locally initiate pairing, or for the pairing
