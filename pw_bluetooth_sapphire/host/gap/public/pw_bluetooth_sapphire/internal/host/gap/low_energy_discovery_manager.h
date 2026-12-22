@@ -196,7 +196,9 @@ class LowEnergyDiscoveryManager final
 
   // Creates and stores a new session object and returns it.
   std::unique_ptr<LowEnergyDiscoverySession> AddSession(
-      bool active, std::vector<hci::DiscoveryFilter> discovery_filters);
+      uint16_t scan_id,
+      bool active,
+      const std::vector<hci::DiscoveryFilter>& discovery_filters);
 
   // Called by LowEnergyDiscoverySession to stop a session that it was assigned
   // to.
@@ -269,7 +271,9 @@ class LowEnergyDiscoveryManager final
 
   // The list of currently pending calls to start discovery.
   struct DiscoveryRequest {
+    uint16_t scan_id;
     bool active;
+    bool filters_registered = false;
     std::vector<hci::DiscoveryFilter> filters;
     SessionCallback callback;
   };

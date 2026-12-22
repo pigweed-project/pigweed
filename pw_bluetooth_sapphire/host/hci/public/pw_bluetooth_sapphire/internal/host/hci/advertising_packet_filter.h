@@ -67,8 +67,7 @@ class AdvertisingPacketFilter {
   // Set the packet filters for a given scan id. This updates the configured
   // filters for the scan id synchronously. To push the updated filter
   // configuration to the Controller, call ApplyPacketFilters().
-  void SetPacketFilters(ScanId scan_id,
-                        const std::vector<DiscoveryFilter>& filters);
+  void SetPacketFilters(ScanId scan_id, std::vector<DiscoveryFilter> filters);
 
   // Remove the packet filters for a given scan id. This updates the configured
   // filters synchronously. To push the updated filter configuration to the
@@ -76,9 +75,11 @@ class AdvertisingPacketFilter {
   void UnsetPacketFilters(ScanId scan_id);
 
   // Apply the currently configured packet filters to the Controller (or fall
-  // back to Host level filtering if Controller offloading is not supported or
-  // out of memory). |callback| will be invoked with the result of the HCI
-  // command sequence once all commands have finished running.
+  // back to Host level filtering if Controller offloading is not supported, no
+  // filters are registered, Controller memory is insufficient, or offloading
+  // the current filter set previously failed). |callback| will be invoked with
+  // the result of the HCI command sequence once all commands have finished
+  // running.
   void ApplyPacketFilters(ResultFunction<> callback = ResultFunction<>());
 
   // Clear all configured packet filters and reset the Controller to Host level
@@ -99,6 +100,14 @@ class AdvertisingPacketFilter {
 
   bool IsUsingOffloadedFiltering() const {
     return filtering_state_ == FilteringState::kOffloadedFiltering;
+  }
+
+  // True if controller offloaded filtering is supported, at least one filter is
+  // registered, and all registered filters fit within controller memory without
+  // a prior offload error.
+  bool WantsOffloadedFiltering() const {
+    return !offload_failed_ && !scan_id_to_filters_.empty() &&
+           MemoryAvailable();
   }
 
   // True if packet filters are currently registered for at least one scan id.
@@ -219,6 +228,10 @@ class AdvertisingPacketFilter {
   // Tracks whether we are currently using Host filtering or Controller
   // offloaded filtering.
   FilteringState filtering_state_ = FilteringState::kHostFiltering;
+
+  // True if offloading the current filter set failed and fell back to host
+  // filtering. Reset whenever registered filters are modified or cleared.
+  bool offload_failed_ = false;
 
   // Packet filter configuration that controls how this class behaves
   // (e.g. Controller offloading enabled, etc).

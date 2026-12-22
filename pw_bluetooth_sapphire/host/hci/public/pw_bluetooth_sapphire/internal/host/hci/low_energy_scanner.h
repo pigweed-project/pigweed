@@ -252,6 +252,12 @@ class LowEnergyScanner : public LocalAddressClient {
   bool IsUsingOffloadedFiltering() const {
     return packet_filter_.IsUsingOffloadedFiltering();
   }
+  // True if controller offloaded filtering is supported, at least one filter is
+  // registered, and all registered filters fit within controller memory without
+  // a prior offload error.
+  bool WantsOffloadedFiltering() const {
+    return packet_filter_.WantsOffloadedFiltering();
+  }
   bool HasRegisteredFilters() const {
     return packet_filter_.HasRegisteredFilters();
   }

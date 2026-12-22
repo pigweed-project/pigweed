@@ -144,7 +144,7 @@ void LowEnergyDiscoveryManager::StartDiscovery(
       StopScan();
     }
 
-    auto session = AddSession(active, std::move(discovery_filters));
+    auto session = AddSession(next_scan_id_++, active, discovery_filters);
 
     // Post the callback instead of calling it synchronously to avoid bugs
     // caused by client code not expecting this.
@@ -164,7 +164,8 @@ void LowEnergyDiscoveryManager::StartDiscovery(
     // ongoing scan, we need to stop the scan, update Controller filters (done
     // in AddSession(...) above), and then restart the scan (via
     // OnScanStatus() later).
-    if (scanner_->IsUsingOffloadedFiltering()) {
+    if (scanner_->IsUsingOffloadedFiltering() ||
+        scanner_->WantsOffloadedFiltering()) {
       bt_log(INFO,
              "gap-le",
              "offloaded filtering enabled, adding new scan session requires "
@@ -180,7 +181,8 @@ void LowEnergyDiscoveryManager::StartDiscovery(
   //   started.
   // - Prior requests are already queued in pending_, so this request must wait
   //   its turn.
-  pending_.push_back({.active = active,
+  pending_.push_back({.scan_id = next_scan_id_++,
+                      .active = active,
                       .filters = std::move(discovery_filters),
                       .callback = std::move(callback)});
 
@@ -330,7 +332,9 @@ std::string LowEnergyDiscoveryManager::StateToString(State state) {
 
 std::unique_ptr<LowEnergyDiscoverySession>
 LowEnergyDiscoveryManager::AddSession(
-    bool active, std::vector<hci::DiscoveryFilter> discovery_filters) {
+    uint16_t scan_id,
+    bool active,
+    const std::vector<hci::DiscoveryFilter>& discovery_filters) {
   auto on_stop_cb = [this](LowEnergyDiscoverySession* session) {
     RemoveSession(session);
   };
@@ -339,7 +343,6 @@ LowEnergyDiscoveryManager::AddSession(
     scanner_->NotifyCachedPeers(session->scan_id());
   };
 
-  uint16_t scan_id = next_scan_id_++;
   auto session = std::make_unique<LowEnergyDiscoverySession>(
       scan_id,
       active,
@@ -367,10 +370,12 @@ void LowEnergyDiscoveryManager::RemoveSession(
                                   [](auto& s) { return s.second->active(); });
 
   // Stop scanning if the session count has dropped to zero or the scan type
-  // needs to be downgraded to passive. If offloaded filtering is enabled,
-  // stop scanning so offloaded filters are updated when scanning is stopped.
+  // needs to be downgraded to passive. If offloaded filtering is enabled or can
+  // now be enabled because filter memory was freed, stop scanning so offloaded
+  // filters are updated when scanning is stopped.
   if (sessions_.empty() || last_active ||
-      scanner_->IsUsingOffloadedFiltering()) {
+      scanner_->IsUsingOffloadedFiltering() ||
+      scanner_->WantsOffloadedFiltering()) {
     bt_log(TRACE,
            "gap-le",
            "Last %sdiscovery session removed (or reconfiguring offloaded "
@@ -533,6 +538,7 @@ void LowEnergyDiscoveryManager::OnScanFailed() {
   while (!pending_.empty()) {
     auto request = std::move(pending_.back());
     pending_.pop_back();
+    scanner_->UnsetPacketFilters(request.scan_id);
     request.callback(nullptr);
   }
 
@@ -602,24 +608,40 @@ void LowEnergyDiscoveryManager::NotifyPending() {
   // before the callbacks execute, to prevent a potential case in which a
   // callback stops its session immediately which could cause the reference
   // count to drop the zero before all clients receive their session object.
-  if (!pending_.empty()) {
-    size_t count = pending_.size();
-    std::vector<std::unique_ptr<LowEnergyDiscoverySession>> new_sessions(count);
-    std::generate(new_sessions.begin(),
-                  new_sessions.end(),
-                  [this, i = size_t{0}]() mutable {
-                    bool active = pending_[i].active;
-                    std::vector<hci::DiscoveryFilter> filters =
-                        std::move(pending_[i].filters);
-                    i++;
-                    return AddSession(active, filters);
-                  });
+  if (pending_.empty()) {
+    return;
+  }
 
-    for (size_t i = count; i > 0; i--) {
-      auto cb = std::move(pending_.back().callback);
-      pending_.pop_back();
-      cb(std::move(new_sessions[i - 1]));
+  // Drain pending_ into a local vector before invoking client callbacks so
+  // re-entrant StartDiscovery() calls do not mutate the batch being notified.
+  std::vector<DiscoveryRequest> pending = std::move(pending_);
+  pending_.clear();
+
+  bool has_unregistered_filters = false;
+  std::vector<std::unique_ptr<LowEnergyDiscoverySession>> new_sessions;
+  new_sessions.reserve(pending.size());
+  for (DiscoveryRequest& req : pending) {
+    has_unregistered_filters |= !req.filters_registered;
+    new_sessions.push_back(AddSession(req.scan_id, req.active, req.filters));
+  }
+
+  auto self = GetWeakPtr();
+  for (size_t i = pending.size(); i > 0; i--) {
+    auto cb = std::move(pending[i - 1].callback);
+    cb(std::move(new_sessions[i - 1]));
+    if (!self.is_alive()) {
+      return;
     }
+  }
+
+  if (has_unregistered_filters && !sessions_.empty() &&
+      (scanner_->IsUsingOffloadedFiltering() ||
+       scanner_->WantsOffloadedFiltering())) {
+    bt_log(INFO,
+           "gap-le",
+           "offloaded filtering enabled, pending scan session added during "
+           "scan startup requires reloading filters");
+    StopScan();
   }
 }
 
@@ -664,6 +686,10 @@ void LowEnergyDiscoveryManager::StartScan(bool active) {
   // scan period for general discovery (by default; |scan_period_| can be
   // modified, e.g. by unit tests).
   state_.Set(State::kStarting);
+  for (DiscoveryRequest& req : pending_) {
+    scanner_->SetPacketFilters(req.scan_id, req.filters);
+    req.filters_registered = true;
+  }
   scanner_->ApplyPacketFilters([self = GetWeakPtr(),
                                 options,
                                 status_cb =
@@ -701,8 +727,12 @@ void LowEnergyDiscoveryManager::StartScan(bool active) {
 }
 
 void LowEnergyDiscoveryManager::StopScan() {
+  if (state_.value() == State::kStopping) {
+    return;
+  }
   state_.Set(State::kStopping);
-  if (scanner_->StopScan()) {
+  if (scanner_->StopScan() ||
+      scanner_->state() == hci::LowEnergyScanner::State::kStopping) {
     return;
   }
 

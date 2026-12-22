@@ -909,4 +909,124 @@ TEST_F(AdvertisingPacketFilterTest, OffloadingDisabledIfMaxFiltersIsZero) {
   EXPECT_FALSE(packet_filter.IsUsingOffloadedFiltering());
   EXPECT_FALSE(test_device()->packet_filter_state().enabled);
 }
+
+TEST_F(AdvertisingPacketFilterTest,
+       WantsOffloadedFilteringTracksFailuresAndResets) {
+  AdvertisingPacketFilter packet_filter(
+      {/*offloading_supported=*/true,
+       /*max_filters=*/2,
+       /*peer_delivery_mode=*/
+       AdvertisingPacketFilter::Config::DeliveryMode::kImmediate},
+      transport()->GetWeakPtr());
+  EXPECT_FALSE(packet_filter.WantsOffloadedFiltering());
+
+  DiscoveryFilter filter_a;
+  filter_a.set_name_substring("alpha");
+  packet_filter.SetPacketFilters(0, {filter_a});
+  EXPECT_TRUE(packet_filter.WantsOffloadedFiltering());
+
+  // Fail APCF offloading so the filter falls back to host filtering and marks
+  // offload_failed_.
+  test_device()->SetDefaultResponseStatus(
+      hci_spec::vendor::android::kLEApcf,
+      pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE);
+  packet_filter.ApplyPacketFilters();
+  RunUntilIdle();
+  test_device()->ClearDefaultResponseStatus(hci_spec::vendor::android::kLEApcf);
+
+  EXPECT_FALSE(packet_filter.IsUsingOffloadedFiltering());
+  EXPECT_FALSE(packet_filter.WantsOffloadedFiltering());
+
+  // Re-setting identical filters or unsetting an unknown scan_id preserves
+  // offload_failed_.
+  packet_filter.SetPacketFilters(0, {filter_a});
+  EXPECT_FALSE(packet_filter.WantsOffloadedFiltering());
+  packet_filter.UnsetPacketFilters(99);
+  EXPECT_FALSE(packet_filter.WantsOffloadedFiltering());
+
+  // Modifying a registered filter resets offload_failed_.
+  DiscoveryFilter filter_b;
+  filter_b.set_name_substring("beta");
+  packet_filter.SetPacketFilters(0, {filter_b});
+  EXPECT_TRUE(packet_filter.WantsOffloadedFiltering());
+
+  // Fail again, then verify unsetting a registered scan_id and re-adding a
+  // filter resets offload_failed_.
+  test_device()->SetDefaultResponseStatus(
+      hci_spec::vendor::android::kLEApcf,
+      pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE);
+  packet_filter.ApplyPacketFilters();
+  RunUntilIdle();
+  test_device()->ClearDefaultResponseStatus(hci_spec::vendor::android::kLEApcf);
+  ASSERT_FALSE(packet_filter.WantsOffloadedFiltering());
+
+  packet_filter.UnsetPacketFilters(0);
+  packet_filter.SetPacketFilters(0, {filter_b});
+  EXPECT_TRUE(packet_filter.WantsOffloadedFiltering());
+}
+
+TEST_F(AdvertisingPacketFilterTest,
+       ApplyPacketFiltersUsesHostFilteringAfterOffloadFailure) {
+  AdvertisingPacketFilter packet_filter(
+      {/*offloading_supported=*/true,
+       /*max_filters=*/2,
+       /*peer_delivery_mode=*/
+       AdvertisingPacketFilter::Config::DeliveryMode::kImmediate},
+      transport()->GetWeakPtr());
+
+  DiscoveryFilter filter_a;
+  filter_a.set_name_substring("alpha");
+  packet_filter.SetPacketFilters(0, {filter_a});
+
+  test_device()->SetDefaultResponseStatus(
+      hci_spec::vendor::android::kLEApcf,
+      pw::bluetooth::emboss::StatusCode::HARDWARE_FAILURE);
+  packet_filter.ApplyPacketFilters();
+  RunUntilIdle();
+  test_device()->ClearDefaultResponseStatus(hci_spec::vendor::android::kLEApcf);
+
+  EXPECT_FALSE(packet_filter.IsUsingOffloadedFiltering());
+  EXPECT_FALSE(packet_filter.WantsOffloadedFiltering());
+
+  bool cb_called = false;
+  packet_filter.ApplyPacketFilters([&](Result<> result) {
+    cb_called = true;
+    EXPECT_TRUE(result.is_ok());
+  });
+  RunUntilIdle();
+
+  EXPECT_TRUE(cb_called);
+  EXPECT_FALSE(packet_filter.IsUsingOffloadedFiltering());
+  EXPECT_FALSE(packet_filter.WantsOffloadedFiltering());
+  {
+    uint8_t filter_index = packet_filter.last_filter_index();
+    ASSERT_EQ(1u, test_device()->packet_filter_state().filters.size());
+    const FakeController::PacketFilter& controller_filter =
+        test_device()->packet_filter_state().filters.at(filter_index);
+    ASSERT_FALSE(controller_filter.broadcast_address.has_value());
+    ASSERT_FALSE(controller_filter.service_uuid.has_value());
+    ASSERT_FALSE(controller_filter.solicitation_uuid.has_value());
+    ASSERT_FALSE(controller_filter.local_name.has_value());
+    ASSERT_FALSE(controller_filter.manufacturer_data.has_value());
+    ASSERT_FALSE(controller_filter.manufacturer_data_mask.has_value());
+    ASSERT_FALSE(controller_filter.service_data.has_value());
+    ASSERT_FALSE(controller_filter.service_data_mask.has_value());
+  }
+
+  DiscoveryFilter filter_b;
+  filter_b.set_name_substring("beta");
+  packet_filter.SetPacketFilters(0, {filter_b});
+  packet_filter.ApplyPacketFilters();
+  RunUntilIdle();
+
+  EXPECT_TRUE(packet_filter.IsUsingOffloadedFiltering());
+  {
+    uint8_t filter_index = packet_filter.last_filter_index();
+    ASSERT_EQ(1u, test_device()->packet_filter_state().filters.size());
+    const FakeController::PacketFilter& controller_filter =
+        test_device()->packet_filter_state().filters.at(filter_index);
+    ASSERT_EQ(controller_filter.local_name, "beta");
+  }
+}
+
 }  // namespace bt::hci

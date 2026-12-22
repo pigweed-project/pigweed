@@ -1314,23 +1314,15 @@ TEST_F(LowEnergyDiscoveryManagerTest, StartScanDuringOffloadedFilters) {
   auto session_a = StartDiscoverySession(false, {filter_a});
   RunUntilIdle();
   ASSERT_TRUE(test_device()->le_scan_state().enabled);
-
-  // During initial scan startup from idle, host filtering is used.
-  EXPECT_FALSE(scanner()->IsUsingOffloadedFiltering());
+  ASSERT_TRUE(scanner()->IsUsingOffloadedFiltering());
   ASSERT_EQ(1u, scan_states().size());
   EXPECT_TRUE(scan_states()[0]);
-
-  // Advance past the initial scan period to activate offloaded filtering.
-  RunFor(kTestScanPeriod);
-  ASSERT_TRUE(scanner()->IsUsingOffloadedFiltering());
-  EXPECT_THAT(scan_states(), ::testing::ElementsAre(true, false, true));
 
   hci::DiscoveryFilter filter_b;
   filter_b.set_name_substring("bort");
   auto session_b = StartDiscoverySession(false, {filter_b});
 
-  EXPECT_THAT(scan_states(),
-              ::testing::ElementsAre(true, false, true, false, true));
+  EXPECT_THAT(scan_states(), ::testing::ElementsAre(true, false, true));
 }
 
 // Verifies that removing a discovery session while another session remains
@@ -1353,10 +1345,8 @@ TEST_F(LowEnergyDiscoveryManagerTest,
   filter_b.set_name_substring("beta");
   auto session_b = StartDiscoverySession(false, {filter_b});
   RunUntilIdle();
-
-  // Advance past the initial scan period to activate offloaded filtering.
-  RunFor(kTestScanPeriod);
   ASSERT_TRUE(scanner()->IsUsingOffloadedFiltering());
+  ASSERT_THAT(scan_states(), ::testing::ElementsAre(true, false, true));
 
   session_b = nullptr;
   RunUntilIdle();
@@ -1381,9 +1371,6 @@ TEST_F(LowEnergyDiscoveryManagerTest, ScanStopClearsOffloadedPacketFilters) {
   filter.set_name_substring("test");
   auto session = StartDiscoverySession(false, {filter});
   RunUntilIdle();
-
-  // Advance past the initial scan period to activate offloaded filtering.
-  RunFor(kTestScanPeriod);
   ASSERT_TRUE(scanner()->IsUsingOffloadedFiltering());
 
   session = nullptr;
@@ -1442,7 +1429,6 @@ TEST_F(LowEnergyDiscoveryManagerTest,
         first_session = std::move(cb_session);
       });
   RunUntilIdle();
-  RunFor(kTestScanPeriod);
   ASSERT_TRUE(scanner()->IsUsingOffloadedFiltering());
   ASSERT_TRUE(scan_enabled());
 
@@ -1490,7 +1476,6 @@ TEST_F(LowEnergyDiscoveryManagerTest,
         first_session = std::move(cb_session);
       });
   RunUntilIdle();
-  RunFor(kTestScanPeriod);
   ASSERT_TRUE(scanner()->IsUsingOffloadedFiltering());
   ASSERT_TRUE(scan_enabled());
 
@@ -1534,7 +1519,6 @@ TEST_F(LowEnergyDiscoveryManagerTest,
         session = std::move(cb_session);
       });
   RunUntilIdle();
-  RunFor(kTestScanPeriod);
   ASSERT_TRUE(scanner()->IsUsingOffloadedFiltering());
 
   auto pause_token = discovery_manager()->PauseDiscovery();
@@ -2490,6 +2474,132 @@ TEST_F(LowEnergyDiscoveryManagerTest,
 
   EXPECT_EQ(1u, callbacks_invoked);
   EXPECT_EQ(nullptr, peer_cache()->FindByAddress(kAddress0));
+}
+
+TEST_F(LowEnergyDiscoveryManagerTest,
+       RemoveSessionRestoresOffloadedFiltersWhenMemoryFreed) {
+  SetupDiscoveryManager(
+      /*extended=*/false,
+      {/*offloading_supported=*/true,
+       /*max_filters=*/1,
+       hci::AdvertisingPacketFilter::Config::DeliveryMode::kImmediate});
+
+  hci::DiscoveryFilter filter_a;
+  filter_a.set_name_substring("alpha");
+  auto session_a = StartDiscoverySession(false, {filter_a});
+  RunUntilIdle();
+  ASSERT_TRUE(scanner()->IsUsingOffloadedFiltering());
+
+  // Adding a second session exceeds max_filters (1) and falls back to host
+  // filtering.
+  hci::DiscoveryFilter filter_b;
+  filter_b.set_name_substring("beta");
+  auto session_b = StartDiscoverySession(false, {filter_b});
+  RunUntilIdle();
+  ASSERT_FALSE(scanner()->IsUsingOffloadedFiltering());
+
+  // Removing the second session frees filter memory and restarts scanning with
+  // offloaded filtering restored.
+  session_b = nullptr;
+  RunUntilIdle();
+  EXPECT_TRUE(scan_enabled());
+  EXPECT_TRUE(scanner()->IsUsingOffloadedFiltering());
+}
+
+TEST_F(LowEnergyDiscoveryManagerTest,
+       PendingSessionAddedDuringOffloadedStartupReloadsFilters) {
+  SetupDiscoveryManager(
+      /*extended=*/false,
+      {/*offloading_supported=*/true,
+       /*max_filters=*/8,
+       hci::AdvertisingPacketFilter::Config::DeliveryMode::kImmediate});
+
+  hci::DiscoveryFilter filter_a;
+  filter_a.set_name_substring("alpha");
+  std::unique_ptr<LowEnergyDiscoverySession> session_a;
+  discovery_manager()->StartDiscovery(
+      /*active=*/false, {filter_a}, [&](auto cb_session) {
+        session_a = std::move(cb_session);
+      });
+
+  // Queue a second request while ApplyPacketFilters for the first request is
+  // already in flight.
+  hci::DiscoveryFilter filter_b;
+  filter_b.set_name_substring("beta");
+  std::unique_ptr<LowEnergyDiscoverySession> session_b;
+  discovery_manager()->StartDiscovery(
+      /*active=*/false, {filter_b}, [&](auto cb_session) {
+        session_b = std::move(cb_session);
+      });
+
+  RunUntilIdle();
+  EXPECT_TRUE(session_a);
+  EXPECT_TRUE(session_b);
+  EXPECT_TRUE(scan_enabled());
+  EXPECT_TRUE(scanner()->IsUsingOffloadedFiltering());
+  EXPECT_EQ(2u, test_device()->packet_filter_state().filters.size());
+}
+
+TEST_F(LowEnergyDiscoveryManagerTest,
+       StartActiveScanDuringPassiveOffloadedScanUpgradesCleanly) {
+  SetupDiscoveryManager(
+      /*extended=*/false,
+      {/*offloading_supported=*/true,
+       /*max_filters=*/8,
+       hci::AdvertisingPacketFilter::Config::DeliveryMode::kImmediate});
+
+  hci::DiscoveryFilter filter_a;
+  filter_a.set_name_substring("alpha");
+  auto passive_session = StartDiscoverySession(/*active=*/false, {filter_a});
+  RunUntilIdle();
+  ASSERT_TRUE(scan_enabled());
+  ASSERT_TRUE(scanner()->IsUsingOffloadedFiltering());
+  ASSERT_EQ(pw::bluetooth::emboss::LEScanType::PASSIVE,
+            test_device()->le_scan_state().scan_type);
+
+  // Starting an active session while passive offloaded scanning is running
+  // upgrades to active mode and reloads offloaded filters in a single
+  // stop-apply-start cycle.
+  hci::DiscoveryFilter filter_b;
+  filter_b.set_name_substring("beta");
+  auto active_session = StartDiscoverySession(/*active=*/true, {filter_b});
+  RunUntilIdle();
+
+  EXPECT_TRUE(scan_enabled());
+  EXPECT_TRUE(scanner()->IsUsingOffloadedFiltering());
+  EXPECT_EQ(pw::bluetooth::emboss::LEScanType::ACTIVE,
+            test_device()->le_scan_state().scan_type);
+  EXPECT_EQ(2u, test_device()->packet_filter_state().filters.size());
+  EXPECT_THAT(scan_states(), ::testing::ElementsAre(true, false, true));
+}
+
+TEST_F(LowEnergyDiscoveryManagerTest,
+       ReentrantStartDiscoveryInPendingCallbackWithMultiplePending) {
+  std::unique_ptr<LowEnergyDiscoverySession> session_0;
+  std::unique_ptr<LowEnergyDiscoverySession> session_1;
+  std::unique_ptr<LowEnergyDiscoverySession> session_2;
+
+  discovery_manager()->StartDiscovery(
+      /*active=*/true, {}, [&](auto cb_session) {
+        session_0 = std::move(cb_session);
+      });
+  discovery_manager()->StartDiscovery(
+      /*active=*/true, {}, [&](auto cb_session) {
+        session_1 = std::move(cb_session);
+        discovery_manager()->StartDiscovery(
+            /*active=*/true, {}, [&](auto nested_session) {
+              session_2 = std::move(nested_session);
+            });
+      });
+
+  RunUntilIdle();
+  ASSERT_TRUE(session_0);
+  ASSERT_TRUE(session_1);
+  ASSERT_TRUE(session_2);
+  EXPECT_EQ(0u, session_0->scan_id());
+  EXPECT_EQ(1u, session_1->scan_id());
+  EXPECT_EQ(2u, session_2->scan_id());
+  EXPECT_TRUE(scan_enabled());
 }
 
 }  // namespace

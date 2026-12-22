@@ -44,16 +44,8 @@ AdvertisingPacketFilter::AdvertisingPacketFilter(
 }
 
 void AdvertisingPacketFilter::SetPacketFilters(
-    ScanId scan_id, const std::vector<DiscoveryFilter>& filters_in) {
-  scan_id_to_filters_.erase(scan_id);
-
-  bt_log(INFO,
-         "hci",
-         "setting packet filters for scan id: %d, filters: %zu",
-         scan_id,
-         filters_in.size());
-
-  std::vector<DiscoveryFilter> filters = filters_in;
+    ScanId scan_id, std::vector<DiscoveryFilter> filters) {
+  const size_t num_filters = filters.size();
   if (filters.empty()) {
     // If no filters are provided, we insert a default constructed, allow all,
     // filter. This ensures that whenever we enable offloaded packet filtering,
@@ -64,15 +56,29 @@ void AdvertisingPacketFilter::SetPacketFilters(
     filters.emplace_back();
   }
 
-  scan_id_to_filters_[scan_id] = filters;
+  auto existing = scan_id_to_filters_.find(scan_id);
+  if (existing != scan_id_to_filters_.end() && existing->second == filters) {
+    return;
+  }
+
+  bt_log(INFO,
+         "hci",
+         "setting packet filters for scan id: %d, filters: %zu",
+         scan_id,
+         num_filters);
+
+  offload_failed_ = false;
+  scan_id_to_filters_[scan_id] = std::move(filters);
 }
 
 void AdvertisingPacketFilter::UnsetPacketFilters(ScanId scan_id) {
-  scan_id_to_filters_.erase(scan_id);
+  if (scan_id_to_filters_.erase(scan_id) > 0) {
+    offload_failed_ = false;
+  }
 }
 
 void AdvertisingPacketFilter::ApplyPacketFilters(ResultFunction<> callback) {
-  if (scan_id_to_filters_.empty() || !MemoryAvailable()) {
+  if (!WantsOffloadedFiltering()) {
     UseHostFiltering(std::move(callback));
     return;
   }
@@ -81,6 +87,7 @@ void AdvertisingPacketFilter::ApplyPacketFilters(ResultFunction<> callback) {
 }
 
 void AdvertisingPacketFilter::ClearPacketFilters(ResultFunction<> callback) {
+  offload_failed_ = false;
   scan_id_to_filters_.clear();
   UseHostFiltering(std::move(callback));
 }
@@ -112,6 +119,7 @@ void AdvertisingPacketFilter::UseOffloadedFiltering(ResultFunction<> callback) {
       bool success = QueueOffloadFilterCommands(scan_id, filter);
       if (!success) {
         bt_log(WARN, "hci-le", "filter offload failed, using host filtering");
+        offload_failed_ = true;
         UseHostFiltering(std::move(callback));
         return;
       }
@@ -131,9 +139,13 @@ void AdvertisingPacketFilter::UseOffloadedFiltering(ResultFunction<> callback) {
                                WARN,
                                "hci-le",
                                "failed switching to offloaded filtering")) {
+          offload_failed_ = true;
           UseHostFiltering(std::move(cb));
-        } else if (cb) {
-          cb(result);
+        } else {
+          offload_failed_ = false;
+          if (cb) {
+            cb(result);
+          }
         }
       });
 }
