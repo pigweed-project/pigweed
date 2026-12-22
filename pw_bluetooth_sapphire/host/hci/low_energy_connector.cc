@@ -265,8 +265,6 @@ CommandPacket LowEnergyConnector::BuildExtendedCreateConnectionPacket(
     params.initiator_filter_policy().Write(GenericEnableParam::DISABLE);
   }
 
-  // TODO(b/328311582): Use the resolved address types for <5.0 LE
-  // Privacy.
   if (peer_address.IsPublic()) {
     params.peer_address_type().Write(LEPeerAddressTypeNoAnon::PUBLIC);
   } else {
@@ -326,8 +324,6 @@ CommandPacket LowEnergyConnector::BuildCreateConnectionPacket(
     params.initiator_filter_policy().Write(GenericEnableParam::DISABLE);
   }
 
-  // TODO(b/328311582): Use the resolved address types for <5.0 LE
-  // Privacy.
   if (peer_address.IsPublic()) {
     params.peer_address_type().Write(LEAddressType::PUBLIC);
   } else {
