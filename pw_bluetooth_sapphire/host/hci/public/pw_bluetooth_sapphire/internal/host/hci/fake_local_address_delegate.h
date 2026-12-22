@@ -15,6 +15,7 @@
 #pragma once
 #include "pw_async/heap_dispatcher.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
+#include "pw_bluetooth_sapphire/internal/host/common/weak_self.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/local_address_delegate.h"
 
 namespace bt::hci {
@@ -32,6 +33,8 @@ class FakeLocalAddressDelegate : public LocalAddressDelegate {
 
   std::optional<UInt128> irk() const override { return std::nullopt; }
   DeviceAddress identity_address() const override { return identity_address_; }
+  std::optional<DeviceAddress> CurrentLocalAddress(
+      std::optional<DeviceAddress::Type> address_type) const override;
   void EnsureLocalAddress(std::optional<DeviceAddress::Type> address_type,
                           AddressCallback callback) override;
 
@@ -76,6 +79,7 @@ class FakeLocalAddressDelegate : public LocalAddressDelegate {
       DeviceAddress(DeviceAddress::Type::kLERandom, {0});
 
   pw::async::HeapDispatcher heap_dispatcher_;
+  WeakSelf<FakeLocalAddressDelegate> weak_self_{this};
 };
 
 }  // namespace bt::hci

@@ -36,6 +36,13 @@ class LocalAddressDelegate {
   // Returns the identity address.
   virtual DeviceAddress identity_address() const = 0;
 
+  // Returns the active, up-to-date local LE controller address for
+  // |address_type| (following the same |address_type| rules as
+  // EnsureLocalAddress()), or std::nullopt if the request is invalid or a
+  // random address refresh is pending or in progress.
+  virtual std::optional<DeviceAddress> CurrentLocalAddress(
+      std::optional<DeviceAddress::Type> address_type) const = 0;
+
   // Asynchronously returns the local LE controller address used by all LE link
   // layer procedures with the exception of 5.0 advertising sets. These include:
   //   - Legacy and extended scan requests;

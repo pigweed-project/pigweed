@@ -113,6 +113,7 @@ pw_test("hci_test") {
     "discovery_filter_test.cc",
     "extended_low_energy_advertiser_test.cc",
     "extended_low_energy_scanner_test.cc",
+    "fake_local_address_delegate_test.cc",
     "legacy_low_energy_advertiser_test.cc",
     "legacy_low_energy_scanner_test.cc",
     "low_energy_advertiser_test.cc",
@@ -125,6 +126,7 @@ pw_test("hci_test") {
   test_main = "$dir_pw_bluetooth_sapphire/host/testing:gtest_main"
   deps = [
     ":testing",
+    "$dir_pw_async:fake_dispatcher_fixture",
     "$dir_pw_bluetooth:emboss_hci_test",
     "$dir_pw_bluetooth_sapphire/host/testing",
     "$dir_pw_bluetooth_sapphire/host/testing:fake_controller",

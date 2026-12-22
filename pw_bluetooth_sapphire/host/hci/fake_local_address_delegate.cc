@@ -23,9 +23,18 @@
 namespace bt::hci {
 
 void FakeLocalAddressDelegate::EnablePrivacy(bool enabled) {
+  if (enabled == privacy_enabled_) {
+    return;
+  }
+
   privacy_enabled_ = enabled;
 
-  if (!enabled && random_.has_value()) {
+  if (enabled) {
+    random_.reset();
+    return;
+  }
+
+  if (random_.has_value()) {
     random_.reset();
 
     // Notify the callback about the change in address.
@@ -33,6 +42,28 @@ void FakeLocalAddressDelegate::EnablePrivacy(bool enabled) {
       address_changed_callback_();
     }
   }
+}
+
+std::optional<DeviceAddress> FakeLocalAddressDelegate::CurrentLocalAddress(
+    std::optional<DeviceAddress::Type> address_type) const {
+  if (stalled_) {
+    return std::nullopt;
+  }
+
+  if (!privacy_enabled_ && address_type.has_value() &&
+      address_type.value() == DeviceAddress::Type::kLERandom) {
+    return std::nullopt;
+  }
+
+  if (address_type == DeviceAddress::Type::kLEPublic || !privacy_enabled_) {
+    return identity_address_;
+  }
+
+  if (!random_.has_value() || *random_ != local_address_) {
+    return std::nullopt;
+  }
+
+  return *random_;
 }
 
 void FakeLocalAddressDelegate::EnsureLocalAddress(
@@ -52,30 +83,34 @@ void FakeLocalAddressDelegate::EnsureLocalAddress(
     return;
   }
 
-  DeviceAddress address = local_address_;
-  if (address_type == DeviceAddress::Type::kLEPublic || !privacy_enabled_) {
-    address = identity_address_;
-  }
-
-  if (privacy_enabled_) {
-    random_ = local_address_;
-  }
+  const bool update_random =
+      privacy_enabled_ && address_type != DeviceAddress::Type::kLEPublic;
+  DeviceAddress address = update_random ? local_address_ : identity_address_;
 
   if (!async_) {
+    if (update_random) {
+      random_ = local_address_;
+    }
     callback(fit::ok(address));
     return;
   }
 
   (void)heap_dispatcher_.Post(
-      [cb = std::move(callback), addr = std::move(address)](
-          pw::async::Context /*ctx*/, pw::Status status) {
+      [self = weak_self_.GetWeakPtr(),
+       cb = std::move(callback),
+       addr = std::move(address),
+       update_random](pw::async::Context /*ctx*/, pw::Status status) {
         if (status.ok()) {
+          if (update_random && self.is_alive() && self->privacy_enabled_) {
+            self->random_ = addr;
+          }
           cb(fit::ok(addr));
         }
       });
 }
 
 void FakeLocalAddressDelegate::UpdateRandomAddress(DeviceAddress& address) {
+  local_address_ = address;
   random_ = address;
 
   // Notify the callback about the change in address.

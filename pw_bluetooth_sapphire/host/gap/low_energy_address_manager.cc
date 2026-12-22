@@ -65,12 +65,31 @@ void LowEnergyAddressManager::EnablePrivacy(bool enabled) {
   TryRefreshRandomAddress();
 }
 
+std::optional<DeviceAddress> LowEnergyAddressManager::CurrentLocalAddress(
+    std::optional<DeviceAddress::Type> address_type) const {
+  // Reject explicit random address requests when privacy is disabled.
+  if (!IsAddressTypeAllowed(address_type)) {
+    return std::nullopt;
+  }
+
+  if (address_type == DeviceAddress::Type::kLEPublic || !privacy_enabled_) {
+    return public_address();
+  }
+
+  // A random address is required, so return std::nullopt while a refresh is
+  // pending, in progress, or has not yet configured a controller address.
+  if (needs_refresh_ || refreshing_ || !random_.has_value()) {
+    return std::nullopt;
+  }
+
+  return *random_;
+}
+
 void LowEnergyAddressManager::EnsureLocalAddress(
     std::optional<DeviceAddress::Type> address_type, AddressCallback callback) {
   PW_DCHECK(callback);
 
-  if (!privacy_enabled_ && address_type.has_value() &&
-      address_type.value() == DeviceAddress::Type::kLERandom) {
+  if (!IsAddressTypeAllowed(address_type)) {
     bt_log(WARN,
            "hci-le",
            "Cannot advertise a random address while privacy is disabled");
@@ -181,6 +200,11 @@ void LowEnergyAddressManager::CancelExpiry() {
 bool LowEnergyAddressManager::CanUpdateRandomAddress() const {
   PW_DCHECK(delegate_);
   return delegate_();
+}
+
+bool LowEnergyAddressManager::IsAddressTypeAllowed(
+    std::optional<DeviceAddress::Type> address_type) const {
+  return privacy_enabled_ || address_type != DeviceAddress::Type::kLERandom;
 }
 
 void LowEnergyAddressManager::ResolveAddressRequests() {

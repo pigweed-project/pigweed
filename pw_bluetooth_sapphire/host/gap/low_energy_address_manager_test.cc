@@ -19,6 +19,7 @@
 #include "pw_bluetooth_sapphire/internal/host/sm/util.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/controller_test.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/mock_controller.h"
+#include "pw_bluetooth_sapphire/internal/host/testing/test_packets.h"
 
 namespace bt::gap {
 namespace {
@@ -551,6 +552,73 @@ TEST_F(LowEnergyAddressManagerTest, EnsureLocalAddressReturnsPublic) {
   // requesting the public address type, even if privacy is enabled.
   EXPECT_EQ(DeviceAddress::Type::kLEPublic,
             EnsureLocalAddress(DeviceAddress::Type::kLEPublic)->type());
+}
+
+TEST_F(LowEnergyAddressManagerTest, CurrentLocalAddressTracksRefreshState) {
+  EXPECT_EQ(kPublic, addr_mgr()->CurrentLocalAddress(std::nullopt));
+  EXPECT_EQ(std::nullopt,
+            addr_mgr()->CurrentLocalAddress(DeviceAddress::Type::kLERandom));
+
+  // Disallow address changes while privacy is enabled so refresh stays
+  // deferred.
+  set_random_address_change_allowed(false);
+  addr_mgr()->EnablePrivacy(true);
+  EXPECT_EQ(std::nullopt, addr_mgr()->CurrentLocalAddress(std::nullopt));
+  EXPECT_EQ(std::nullopt,
+            addr_mgr()->CurrentLocalAddress(DeviceAddress::Type::kLERandom));
+  EXPECT_EQ(kPublic,
+            addr_mgr()->CurrentLocalAddress(DeviceAddress::Type::kLEPublic));
+
+  // Allow address changes and refresh the random address.
+  const DynamicByteBuffer kResponse = testing::CommandCompletePacket(
+      pw::bluetooth::emboss::OpCode::LE_SET_RANDOM_ADDRESS);
+  EXPECT_CMD_PACKET_OUT(
+      test_device(), hci_spec::kLESetRandomAddress, &kResponse);
+  set_random_address_change_allowed(true);
+  std::optional<DeviceAddress> random_addr = EnsureLocalAddress();
+  ASSERT_TRUE(random_addr.has_value());
+  EXPECT_EQ(random_addr, addr_mgr()->CurrentLocalAddress(std::nullopt));
+  EXPECT_EQ(random_addr,
+            addr_mgr()->CurrentLocalAddress(DeviceAddress::Type::kLERandom));
+
+  // Disallow address changes again and let the random address expire.
+  set_random_address_change_allowed(false);
+  RunFor(kPrivateAddressTimeout);
+  EXPECT_EQ(std::nullopt, addr_mgr()->CurrentLocalAddress(std::nullopt));
+  EXPECT_EQ(std::nullopt,
+            addr_mgr()->CurrentLocalAddress(DeviceAddress::Type::kLERandom));
+
+  // Disabling privacy immediately resolves back to the public address.
+  addr_mgr()->EnablePrivacy(false);
+  EXPECT_EQ(kPublic, addr_mgr()->CurrentLocalAddress(std::nullopt));
+}
+
+TEST_F(LowEnergyAddressManagerTest,
+       CurrentLocalAddressNulloptWhileRefreshInFlight) {
+  const DynamicByteBuffer kResponse = testing::CommandCompletePacket(
+      pw::bluetooth::emboss::OpCode::LE_SET_RANDOM_ADDRESS);
+  EXPECT_CMD_PACKET_OUT(test_device(), hci_spec::kLESetRandomAddress);
+
+  addr_mgr()->EnablePrivacy(true);
+  RunUntilIdle();
+
+  // While HCI_LE_Set_Random_Address is in flight, random address queries
+  // report no active address while explicit public queries still resolve.
+  EXPECT_EQ(std::nullopt, addr_mgr()->CurrentLocalAddress(std::nullopt));
+  EXPECT_EQ(std::nullopt,
+            addr_mgr()->CurrentLocalAddress(DeviceAddress::Type::kLERandom));
+  EXPECT_EQ(kPublic,
+            addr_mgr()->CurrentLocalAddress(DeviceAddress::Type::kLEPublic));
+
+  test_device()->SendCommandChannelPacket(kResponse);
+  RunUntilIdle();
+
+  std::optional<DeviceAddress> current =
+      addr_mgr()->CurrentLocalAddress(std::nullopt);
+  ASSERT_TRUE(current.has_value());
+  EXPECT_TRUE(current->IsNonResolvablePrivate());
+  EXPECT_EQ(current,
+            addr_mgr()->CurrentLocalAddress(DeviceAddress::Type::kLERandom));
 }
 
 }  // namespace

@@ -101,6 +101,8 @@ class LowEnergyAddressManager final : public hci::LocalAddressDelegate {
   // LocalAddressDelegate overrides:
   std::optional<UInt128> irk() const override { return irk_; }
   DeviceAddress identity_address() const override { return public_; }
+  std::optional<DeviceAddress> CurrentLocalAddress(
+      std::optional<DeviceAddress::Type> address_type) const override;
   void EnsureLocalAddress(std::optional<DeviceAddress::Type> address_type,
                           AddressCallback callback) override;
 
@@ -127,6 +129,8 @@ class LowEnergyAddressManager final : public hci::LocalAddressDelegate {
 
   void CancelExpiry();
   bool CanUpdateRandomAddress() const;
+  bool IsAddressTypeAllowed(
+      std::optional<DeviceAddress::Type> address_type) const;
   void ResolveAddressRequests();
 
   // Notifies all address changed listeners of the change in device address.

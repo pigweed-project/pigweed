@@ -122,6 +122,7 @@ pw_cc_test(
         "discovery_filter_test.cc",
         "extended_low_energy_advertiser_test.cc",
         "extended_low_energy_scanner_test.cc",
+        "fake_local_address_delegate_test.cc",
         "legacy_low_energy_advertiser_test.cc",
         "legacy_low_energy_scanner_test.cc",
         "low_energy_advertiser_test.cc",
@@ -139,6 +140,7 @@ pw_cc_test(
     deps = [
         ":hci",
         ":testing",
+        "//pw_async:fake_dispatcher_fixture",
         "//pw_bluetooth:emboss_hci_test",
         "//pw_bluetooth_sapphire/host/testing",
         "//pw_bluetooth_sapphire/host/testing:fake_controller",

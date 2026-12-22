@@ -1107,6 +1107,11 @@ class BrEdrConnectionManagerTest : public TestingBase,
  private:
   std::optional<UInt128> irk() const override { return kIrk; }
   DeviceAddress identity_address() const override { return kLocalDevLEAddr; }
+  std::optional<DeviceAddress> CurrentLocalAddress(
+      std::optional<DeviceAddress::Type>) const override {
+    ADD_FAILURE();
+    return std::nullopt;
+  }
   void EnsureLocalAddress(std::optional<DeviceAddress::Type>,
                           AddressCallback) override {
     ADD_FAILURE();
