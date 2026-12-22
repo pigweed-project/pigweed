@@ -70,11 +70,26 @@ fit::result<HostError> LowEnergyAdvertiser::CanStartAdvertising(
     const AdvertisingData& scan_rsp,
     const AdvertisingOptions& options,
     const ConnectionCallback& connect_callback) const {
-  PW_CHECK(address.type() != DeviceAddress::Type::kBREDR);
+  if (!options.anonymous) {
+    if (address.type() == DeviceAddress::Type::kBREDR) {
+      bt_log(WARN,
+             "hci-le",
+             "BR/EDR address type not supported for LE advertising");
+      return fit::error(HostError::kInvalidParameters);
+    }
+    if (address.type() == DeviceAddress::Type::kLEAnonymous) {
+      bt_log(WARN,
+             "hci-le",
+             "kLEAnonymous address type requires anonymous advertising");
+      return fit::error(HostError::kInvalidParameters);
+    }
+  }
 
-  if (options.anonymous) {
-    bt_log(WARN, "hci-le", "anonymous advertising not supported");
-    return fit::error(HostError::kNotSupported);
+  if (options.anonymous && !options.extended_pdu) {
+    bt_log(WARN,
+           "hci-le",
+           "anonymous advertising cannot use legacy advertising PDUs");
+    return fit::error(HostError::kInvalidParameters);
   }
 
   uint32_t limit_min = hci_spec::kLEAdvertisingIntervalMin;
@@ -100,6 +115,17 @@ fit::result<HostError> LowEnergyAdvertiser::CanStartAdvertising(
 
   AdvertisingEventProperties properties =
       GetAdvertisingEventProperties(data, scan_rsp, options, connect_callback);
+
+  // Core Spec v7.0, Volume 4, Part E, Section 7.8.53 and Volume 6, Part B,
+  // Section 2.3.1.6: Anonymous extended advertising PDUs cannot be
+  // connectable or scannable.
+  if (properties.anonymous_advertising &&
+      (properties.connectable || properties.scannable)) {
+    bt_log(WARN,
+           "hci-le",
+           "anonymous advertisements cannot be connectable or scannable");
+    return fit::error(HostError::kInvalidParameters);
+  }
 
   // Core Spec v5.4, Vol 4, Part E, Section 7.8.53: If extended
   // advertising PDU types are being used then the advertisement shall not be
@@ -128,7 +154,8 @@ fit::result<HostError> LowEnergyAdvertiser::CanStartAdvertising(
   size_t adv_size_limit = GetSizeLimit(
       properties,
       options.include_adv_tx_power_level && !data.tx_power().has_value());
-  if (size_t size = data.CalculateBlockSize(/*include_flags=*/true);
+  if (size_t size =
+          data.CalculateBlockSize(/*include_flags=*/options.flags.has_value());
       size > adv_size_limit) {
     bt_log(WARN,
            "hci-le",
@@ -279,18 +306,33 @@ void LowEnergyAdvertiser::StartAdvertisingInternal(
   data.Copy(&staged_parameters_.data);
   scan_rsp.Copy(&staged_parameters_.scan_rsp);
 
-  std::optional<pwemb::LEOwnAddressType> own_address_type =
-      DeviceAddress::DeviceAddrToLeOwnAddr(address.type());
-  PW_CHECK(own_address_type.has_value());
+  // Core Spec v7.0, Volume 4, Part E, Section 7.8.53: Own_Address_Type is
+  // ignored for undirected anonymous advertising. Use PUBLIC (0x00) rather
+  // than RANDOM so controllers enforcing Section 7.8.56 literally do not
+  // require LE_Set_Advertising_Set_Random_Address before enabling the set.
+  pwemb::LEOwnAddressType own_address_type = pwemb::LEOwnAddressType::PUBLIC;
+  DeviceAddress effective_address(DeviceAddress::Type::kLEAnonymous, {0});
+  if (!options.anonymous) {
+    std::optional<pwemb::LEOwnAddressType> converted_address_type =
+        DeviceAddress::DeviceAddrToLeOwnAddr(address.type());
+    PW_CHECK(converted_address_type.has_value());
+    own_address_type = *converted_address_type;
+    effective_address = address;
+  }
 
   AdvertisingEventProperties properties =
       GetAdvertisingEventProperties(data, scan_rsp, options, connect_callback);
   std::optional<SetAdvertisingParams> set_adv_params =
-      BuildSetAdvertisingParams(
-          address, properties, options, *own_address_type, options.interval);
+      BuildSetAdvertisingParams(effective_address,
+                                properties,
+                                options,
+                                own_address_type,
+                                options.interval);
   if (!set_adv_params.has_value()) {
-    bt_log(
-        WARN, "hci-le", "failed to start advertising for %s", bt_str(address));
+    bt_log(WARN,
+           "hci-le",
+           "failed to start advertising for %s",
+           bt_str(effective_address));
     result_callback(fit::error(
         std::make_tuple(Error(HostError::kFailed),
                         std::optional<hci_spec::AdvertisingHandle>())));
@@ -309,7 +351,7 @@ void LowEnergyAdvertiser::StartAdvertisingInternal(
   hci_cmd_runner_->RunCommands(
       [self = weak_self_.GetWeakPtr(),
        advertisement_id = set_adv_params->advertisement_id,
-       address,
+       effective_address,
        options,
        result_cb = std::move(result_callback),
        connect_cb = std::move(connect_callback)](hci::Result<> result) mutable {
@@ -321,7 +363,7 @@ void LowEnergyAdvertiser::StartAdvertisingInternal(
                 WARN,
                 "hci-le",
                 "failed to start advertising (addr: %s, advertisement_id: %s)",
-                bt_str(address),
+                bt_str(effective_address),
                 bt_str(advertisement_id))) {
           result_cb(fit::error(std::make_tuple(
               result.error_value(), std::optional(advertisement_id))));
@@ -332,7 +374,7 @@ void LowEnergyAdvertiser::StartAdvertisingInternal(
         }
 
         self->StartAdvertisingInternalStep2(advertisement_id,
-                                            address,
+                                            effective_address,
                                             options,
                                             std::move(connect_cb),
                                             std::move(result_cb));
@@ -345,7 +387,7 @@ void LowEnergyAdvertiser::StartAdvertisingInternalStep2(
     const AdvertisingOptions& options,
     ConnectionCallback connect_callback,
     StartAdvertisingInternalCallback result_callback) {
-  if (address.type() == DeviceAddress::Type::kLERandom) {
+  if (!options.anonymous && address.type() == DeviceAddress::Type::kLERandom) {
     std::optional<CommandPacket> set_random_addr_packet =
         BuildSetAdvertisingRandomAddr(advertisement_id);
     if (set_random_addr_packet.has_value()) {

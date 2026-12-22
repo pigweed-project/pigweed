@@ -107,6 +107,11 @@ class FakeLowEnergyAdvertiser final : public hci::LowEnergyAdvertiser {
       return;
     }
 
+    if (!extended_ && options.extended_pdu) {
+      result_callback(fit::error(HostError::kNotSupported));
+      return;
+    }
+
     fit::result<HostError> result =
         CanStartAdvertising(address, data, scan_rsp, options, connect_callback);
     if (result.is_error()) {
@@ -199,7 +204,9 @@ class FakeLowEnergyAdvertiser final : public hci::LowEnergyAdvertiser {
   }
 
   std::vector<hci::CommandPacket> BuildSetAdvertisingData(
-      AdvertisementId, const AdvertisingData&, AdvFlags) const override {
+      AdvertisementId,
+      const AdvertisingData&,
+      std::optional<AdvFlags>) const override {
     hci::CommandPacket packet =
         hci::CommandPacket::New<pwemb::LESetAdvertisingDataCommandWriter>(
             hci_spec::kLESetAdvertisingData);
@@ -538,6 +545,7 @@ TEST_F(LowEnergyAdvertisingManagerTest, Success) {
 }
 
 TEST_F(LowEnergyAdvertisingManagerTest, DataSize) {
+  advertiser()->set_extended(true);
   adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
                               AdvertisingData(),
                               /*connect_callback=*/nullptr,
@@ -1330,6 +1338,7 @@ TEST_F(LowEnergyAdvertisingManagerTest, InspectInitialState) {
 
 TEST_F(LowEnergyAdvertisingManagerTest,
        InspectConnectableFast1ExtendedAdvertisement) {
+  advertiser()->set_extended(true);
   inspect::Inspector inspector;
   adv_mgr()->AttachInspect(inspector.GetRoot(),
                            "low_energy_advertising_manager");

@@ -114,7 +114,7 @@ class ExtendedLowEnergyAdvertiser final : public LowEnergyAdvertiser {
   std::vector<CommandPacket> BuildSetAdvertisingData(
       AdvertisementId advertisement_id,
       const AdvertisingData& data,
-      AdvFlags flags) const override;
+      std::optional<AdvFlags> flags) const override;
 
   CommandPacket BuildUnsetAdvertisingData(
       AdvertisementId advertisement_id) const override;

@@ -1295,7 +1295,7 @@ TYPED_TEST(LowEnergyAdvertiserTest, StopAdvertisingSingleAdvertisement) {
   }
 }
 
-// - Rejects anonymous advertisement (unsupported)
+// Rejects anonymous advertisement when using legacy PDUs.
 TYPED_TEST(LowEnergyAdvertiserTest, NoAnonymous) {
   AdvertisingData ad = this->GetExampleData();
   AdvertisingData scan_data = this->GetExampleData();
@@ -1313,7 +1313,11 @@ TYPED_TEST(LowEnergyAdvertiserTest, NoAnonymous) {
                                        options,
                                        nullptr,
                                        this->MakeExpectErrorCallback());
-  EXPECT_TRUE(this->TakeLastStatus());
+  auto status = this->TakeLastStatus();
+  ASSERT_TRUE(status);
+  ASSERT_TRUE(status->is_error());
+  EXPECT_TRUE(status->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(this->advertiser()->IsAdvertising());
   EXPECT_FALSE(this->GetControllerAdvertisingState().enabled);
 }
 
@@ -1998,6 +2002,98 @@ TYPED_TEST(LowEnergyAdvertiserTest, StopAllClearsQueuedStartBeforeCancel) {
 
   EXPECT_FALSE(queued_start_called);
   EXPECT_FALSE(this->advertiser()->IsAdvertising());
+}
+
+// Rejects kLEAnonymous address when anonymous advertising is not enabled.
+TYPED_TEST(LowEnergyAdvertiserTest, NonAnonymousWithAnonymousAddressRejected) {
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData empty_scan_rsp;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  this->advertiser()->StartAdvertising(
+      DeviceAddress(DeviceAddress::Type::kLEAnonymous, {0}),
+      ad,
+      empty_scan_rsp,
+      options,
+      nullptr,
+      this->MakeExpectErrorCallback());
+  this->RunUntilIdle();
+  auto status = this->TakeLastStatus();
+  ASSERT_TRUE(status);
+  ASSERT_TRUE(status->is_error());
+  EXPECT_TRUE(status->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(this->advertiser()->IsAdvertising());
+  EXPECT_FALSE(this->GetControllerAdvertisingState().enabled);
+}
+
+// Rejects BR/EDR address types with kInvalidParameters instead of crashing.
+TYPED_TEST(LowEnergyAdvertiserTest, BredrAddressRejected) {
+  AdvertisingData ad = this->GetExampleData();
+  AdvertisingData empty_scan_rsp;
+  AdvertisingOptions options(kTestInterval,
+                             kDefaultNoAdvFlags,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+
+  this->advertiser()->StartAdvertising(
+      DeviceAddress(DeviceAddress::Type::kBREDR, {1}),
+      ad,
+      empty_scan_rsp,
+      options,
+      nullptr,
+      this->MakeExpectErrorCallback());
+  this->RunUntilIdle();
+  auto status = this->TakeLastStatus();
+  ASSERT_TRUE(status);
+  ASSERT_TRUE(status->is_error());
+  EXPECT_TRUE(status->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(this->advertiser()->IsAdvertising());
+  EXPECT_FALSE(this->GetControllerAdvertisingState().enabled);
+}
+
+// Omitting flags (std::nullopt) skips the 3-byte Flags TLV and allows a full
+// 31-byte advertising payload across all advertiser implementations.
+TYPED_TEST(LowEnergyAdvertiserTest,
+           NulloptFlagsOmitsFlagsTlvAndAllowsMaxDataLength) {
+  AdvertisingData ad = this->MakeDataOfSize(
+      hci_spec::kMaxLEAdvertisingDataLength, /*include_flags=*/false);
+  AdvertisingData empty_scan_rsp;
+  AdvertisingOptions options(kTestInterval,
+                             /*init_flags=*/std::nullopt,
+                             /*extended_pdu=*/false,
+                             /*anonymous=*/false,
+                             /*include_adv_tx_power_level=*/false,
+                             /*include_scan_rsp_tx_power_level=*/false);
+  this->SetRandomAddress(kRandomAddress);
+
+  this->advertiser()->StartAdvertising(kRandomAddress,
+                                       ad,
+                                       empty_scan_rsp,
+                                       options,
+                                       nullptr,
+                                       this->MakeExpectSuccessCallback());
+  this->RunUntilIdle();
+  auto status = this->TakeLastStatus();
+  ASSERT_TRUE(status);
+  ASSERT_TRUE(status->is_ok());
+
+  const FakeController::LEAdvertisingState& state =
+      this->GetControllerAdvertisingState();
+  EXPECT_TRUE(state.enabled);
+  EXPECT_EQ(hci_spec::kMaxLEAdvertisingDataLength, state.data_length);
+
+  AdvertisingData::ParseResult actual_ad =
+      AdvertisingData::FromBytes(state.advertised_view());
+  ASSERT_EQ(fit::ok(), actual_ad);
+  EXPECT_FALSE(actual_ad.value().flags().has_value());
+  EXPECT_EQ(ad, actual_ad.value());
 }
 
 }  // namespace

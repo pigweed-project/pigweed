@@ -155,7 +155,7 @@ std::vector<CommandPacket>
 AndroidExtendedLowEnergyAdvertiser::BuildSetAdvertisingData(
     AdvertisementId advertisement_id,
     const AdvertisingData& data,
-    AdvFlags flags) const {
+    std::optional<AdvFlags> flags) const {
   if (data.CalculateBlockSize() == 0) {
     std::vector<CommandPacket> packets;
     return packets;
@@ -166,8 +166,8 @@ AndroidExtendedLowEnergyAdvertiser::BuildSetAdvertisingData(
           android_hci::kLEMultiAdvt);
   auto view = packet.view_t();
 
-  uint8_t adv_data_length =
-      static_cast<uint8_t>(data.CalculateBlockSize(/*include_flags=*/true));
+  uint8_t adv_data_length = static_cast<uint8_t>(
+      data.CalculateBlockSize(/*include_flags=*/flags.has_value()));
   view.vendor_command().sub_opcode().Write(
       android_hci::kLEMultiAdvtSetAdvtDataSubopcode);
   view.adv_data_length().Write(adv_data_length);

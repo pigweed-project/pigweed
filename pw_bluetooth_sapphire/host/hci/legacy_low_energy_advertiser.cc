@@ -57,7 +57,9 @@ LegacyLowEnergyAdvertiser::BuildSetAdvertisingRandomAddr(
 }
 
 std::vector<CommandPacket> LegacyLowEnergyAdvertiser::BuildSetAdvertisingData(
-    AdvertisementId, const AdvertisingData& data, AdvFlags flags) const {
+    AdvertisementId,
+    const AdvertisingData& data,
+    std::optional<AdvFlags> flags) const {
   if (data.CalculateBlockSize() == 0) {
     std::vector<CommandPacket> packets;
     return packets;
@@ -66,8 +68,8 @@ std::vector<CommandPacket> LegacyLowEnergyAdvertiser::BuildSetAdvertisingData(
   auto packet = CommandPacket::New<pwemb::LESetAdvertisingDataCommandWriter>(
       hci_spec::kLESetAdvertisingData);
   auto params = packet.view_t();
-  const uint8_t data_length =
-      static_cast<uint8_t>(data.CalculateBlockSize(/*include_flags=*/true));
+  const uint8_t data_length = static_cast<uint8_t>(
+      data.CalculateBlockSize(/*include_flags=*/flags.has_value()));
   params.advertising_data_length().Write(data_length);
 
   MutableBufferView adv_view(params.advertising_data().BackingStorage().data(),

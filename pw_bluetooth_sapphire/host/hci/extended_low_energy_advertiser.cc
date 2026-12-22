@@ -249,7 +249,7 @@ CommandPacket ExtendedLowEnergyAdvertiser::BuildScanResponseDataFragmentPacket(
 std::vector<CommandPacket> ExtendedLowEnergyAdvertiser::BuildSetAdvertisingData(
     hci::AdvertisementId advertisement_id,
     const AdvertisingData& data,
-    AdvFlags flags) const {
+    std::optional<AdvFlags> flags) const {
   // Core Spec v5.4, Vol 4, Part E, Section 7.8.54 and Core Spec v5.4, Vol 6,
   // Part B, Section 2.3.1.6: Scannable extended advertising sets cannot carry
   // advertising data in AUX_ADV_IND. When advertising data is empty on a
@@ -272,7 +272,8 @@ std::vector<CommandPacket> ExtendedLowEnergyAdvertiser::BuildSetAdvertisingData(
     adv_data.SetTxPower(staged_advertising_parameters_.selected_tx_power_level);
   }
 
-  size_t block_size = adv_data.CalculateBlockSize(/*include_flags=*/true);
+  size_t block_size =
+      adv_data.CalculateBlockSize(/*include_flags=*/flags.has_value());
   DynamicByteBuffer buffer(block_size);
   adv_data.WriteBlock(&buffer, flags);
 

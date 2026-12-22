@@ -16,6 +16,7 @@
 #include <pw_assert/assert.h>
 
 #include <memory>
+#include <optional>
 
 #include "pw_async/dispatcher.h"
 #include "pw_bluetooth_sapphire/internal/host/common/weak_self.h"
@@ -119,7 +120,7 @@ class LowEnergyAdvertiser : public LocalAddressClient {
   // will be generated.
   struct AdvertisingOptions {
     AdvertisingOptions(AdvertisingIntervalRange init_interval,
-                       AdvFlags init_flags,
+                       std::optional<AdvFlags> init_flags,
                        bool init_extended_pdu,
                        bool init_anonymous,
                        bool init_include_adv_tx_power_level,
@@ -135,7 +136,10 @@ class LowEnergyAdvertiser : public LocalAddressClient {
           anonymous(init_anonymous) {}
 
     AdvertisingIntervalRange interval;
-    AdvFlags flags;
+    // Flags AD type value to include in advertising data. Pass std::nullopt to
+    // omit the Flags AD type entirely (e.g. for anonymous Broadcast mode
+    // advertisements where no flag bits are set, per CSS v9 Part A Sec 1.3.1).
+    std::optional<AdvFlags> flags;
     bool extended_pdu;
 
     // Include the controller's TX power level in the advertising data payload
@@ -156,7 +160,11 @@ class LowEnergyAdvertiser : public LocalAddressClient {
 
     int8_t max_tx_power;
 
-    // TODO(b/42157563): anonymous advertising is currently not supported
+    // Omit the advertiser's address from all PDUs (Core Spec v7.0, Vol 4,
+    // Part E, Section 7.8.53). Requires extended advertising support and
+    // |extended_pdu| = true, and cannot be combined with connectable or
+    // scannable advertising. When true, the |address| parameter to
+    // StartAdvertising is ignored.
     bool anonymous;
   };
 
@@ -289,7 +297,7 @@ class LowEnergyAdvertiser : public LocalAddressClient {
   virtual std::vector<CommandPacket> BuildSetAdvertisingData(
       AdvertisementId advertisement_id,
       const AdvertisingData& data,
-      AdvFlags flags) const = 0;
+      std::optional<AdvFlags> flags) const = 0;
 
   // Build the HCI command packet to delete the advertising parameters from the
   // controller for the flavor of low energy advertising being implemented. This
