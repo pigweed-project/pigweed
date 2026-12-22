@@ -41,6 +41,13 @@ import (
 // "autoXsubmit" be voted as though it submitted the change.
 var autoSubmitLabelPattern = regexp.MustCompile(`(?i)auto[-_ ]?submit`)
 
+// offPeakLabelPattern matches deferred / off-peak auto-submit labels such as
+// Off-Peak-Auto-Submit. These labels defer submission to an off-peak window
+// rather than requesting immediate auto-submission, so they must not be
+// selected by FindAutoSubmitLabel or cause ambiguity alongside the host's
+// standard auto-submit label.
+var offPeakLabelPattern = regexp.MustCompile(`(?i)off[-_ ]?peak`)
+
 // commitQueueLabelPattern matches a Commit Queue label. Unlike the auto-submit
 // label the name is near-universal, but the separator varies (Commit-Queue,
 // CommitQueue), so it is matched by shape for the same reasons.
@@ -113,7 +120,9 @@ func DecideAutoSubmit(labels map[string]LabelInfo, subject string) (AutoSubmitDe
 }
 
 // FindAutoSubmitLabel picks the auto-submit label out of the labels a host
-// reports, along with the vote that requests submission.
+// reports, along with the vote that requests submission. Deferred/off-peak
+// auto-submit labels (e.g., Off-Peak-*) are excluded so they neither cause
+// ambiguity alongside the standard label nor get selected on their own.
 //
 // labels comes from ChangeInfo.Labels or a project's label list, both of which
 // enumerate every label that applies -- so a label missing from it is a label
@@ -123,7 +132,13 @@ func DecideAutoSubmit(labels map[string]LabelInfo, subject string) (AutoSubmitDe
 // than a pick: the labels are not interchangeable, and choosing wrong votes a
 // label that does not submit anything.
 func FindAutoSubmitLabel(labels map[string]LabelInfo) (LabelVote, bool, error) {
-	matches := matchingLabels(labels, autoSubmitLabelPattern)
+	var matches []string
+	for _, name := range matchingLabels(labels, autoSubmitLabelPattern) {
+		if offPeakLabelPattern.MatchString(name) {
+			continue
+		}
+		matches = append(matches, name)
+	}
 	if len(matches) == 0 {
 		return LabelVote{}, false, nil
 	}

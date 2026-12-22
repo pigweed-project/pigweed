@@ -154,6 +154,28 @@ func TestFindAutoSubmitLabel_AmbiguousIsAnError(t *testing.T) {
 	}
 }
 
+// Off-peak auto-submit labels defer submission to an off-peak window and must
+// not be treated as ambiguous with the standard label or selected on their own.
+func TestFindAutoSubmitLabel_IgnoresOffPeakLabels(t *testing.T) {
+	got, ok, err := FindAutoSubmitLabel(map[string]LabelInfo{
+		"Fuchsia-Auto-Submit":  {},
+		"Off-Peak-Auto-Submit": {},
+	})
+	if err != nil || !ok || got != (LabelVote{Name: "Fuchsia-Auto-Submit", Value: 1}) {
+		t.Fatalf("FindAutoSubmitLabel() = %+v, %v, %v; want Fuchsia-Auto-Submit=1, true, nil", got, ok, err)
+	}
+
+	for _, name := range []string{
+		"Off-Peak-Auto-Submit",
+		"off_peak_auto_submit",
+		"OffPeak-Auto-Submit",
+	} {
+		if got, ok, err := FindAutoSubmitLabel(map[string]LabelInfo{name: {}}); ok || err != nil {
+			t.Errorf("FindAutoSubmitLabel(%q) = %+v, %v, %v; want no match and no error", name, got, ok, err)
+		}
+	}
+}
+
 func TestDecideAutoSubmit_UsesTheHostsLabel(t *testing.T) {
 	labels := map[string]LabelInfo{
 		"Code-Review": {},
