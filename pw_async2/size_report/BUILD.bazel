@@ -534,3 +534,69 @@ pw_size_table(
         ":channel_static_notification_row",
     ],
 )
+
+ONESHOT_DEPS = [
+    ":async2_baseline",
+    ":size_report",
+    "//pw_async2",
+    "//pw_async2:basic_dispatcher",
+    "//pw_async2:oneshot",
+    "//pw_bloat:bloat_this_binary",
+]
+
+pw_cc_size_binary(
+    name = "oneshot_inline_int",
+    srcs = ["oneshot_size_report.cc"],
+    defines = ["_PW_ASYNC2_SIZE_REPORT_ONESHOT_INLINE_INT=1"],
+    deps = ONESHOT_DEPS,
+)
+
+pw_cc_size_binary(
+    name = "oneshot_inline_int_and_unsigned",
+    srcs = ["oneshot_size_report.cc"],
+    defines = [
+        "_PW_ASYNC2_SIZE_REPORT_ONESHOT_INLINE_INT=1",
+        "_PW_ASYNC2_SIZE_REPORT_ONESHOT_INLINE_UNSIGNED=1",
+    ],
+    deps = ONESHOT_DEPS,
+)
+
+pw_cc_size_binary(
+    name = "oneshot_inline_int_and_move_only",
+    srcs = ["oneshot_size_report.cc"],
+    defines = [
+        "_PW_ASYNC2_SIZE_REPORT_ONESHOT_INLINE_INT=1",
+        "_PW_ASYNC2_SIZE_REPORT_ONESHOT_INLINE_MOVE_ONLY=1",
+    ],
+    deps = ONESHOT_DEPS,
+)
+
+pw_size_diff(
+    name = "oneshot_inline_int_row",
+    base = ":async2_core",
+    label = "Size of ``InlineOneshot<int>``",
+    target = ":oneshot_inline_int",
+)
+
+pw_size_diff(
+    name = "oneshot_inline_unsigned_row",
+    base = ":oneshot_inline_int",
+    label = "Cost of additional ``InlineOneshot<unsigned>`` instantiation",
+    target = ":oneshot_inline_int_and_unsigned",
+)
+
+pw_size_diff(
+    name = "oneshot_inline_move_only_row",
+    base = ":oneshot_inline_int",
+    label = "Cost of additional ``InlineOneshot<MoveOnly>`` instantiation",
+    target = ":oneshot_inline_int_and_move_only",
+)
+
+pw_size_table(
+    name = "oneshot_size_report",
+    reports = [
+        ":oneshot_inline_int_row",
+        ":oneshot_inline_unsigned_row",
+        ":oneshot_inline_move_only_row",
+    ],
+)

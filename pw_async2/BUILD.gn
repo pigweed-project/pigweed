@@ -513,6 +513,53 @@ pw_test("notification_test") {
   sources = [ "notification_test.cc" ]
 }
 
+pw_source_set("oneshot") {
+  public_configs = [ ":public_include_path" ]
+  public = [ "public/pw_async2/oneshot.h" ]
+  sources = [ "oneshot.cc" ]
+  public_deps = [
+    ":pw_async2",
+    "$dir_pw_assert:assert",
+    "$dir_pw_result",
+    "$dir_pw_status",
+    "$dir_pw_sync:interrupt_spin_lock",
+    "$dir_pw_sync:lock_annotations",
+  ]
+  deps = [
+    "$dir_pw_memory:no_destructor",
+    dir_pw_polyfill,
+  ]
+}
+
+pw_test("oneshot_test") {
+  enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != ""
+  deps = [
+    ":join",
+    ":oneshot",
+    ":pw_async2",
+    ":testing",
+    "$dir_pw_status",
+    dir_pw_polyfill,
+  ]
+  negative_compilation_tests = true
+  sources = [ "oneshot_test.cc" ]
+}
+
+pw_test("oneshot_thread_test") {
+  enable_if = pw_async2_DISPATCHER_FOR_TEST_BACKEND != "" &&
+              pw_thread_TEST_THREAD_CONTEXT_BACKEND != "" &&
+              pw_thread_YIELD_BACKEND != ""
+  deps = [
+    ":oneshot",
+    ":pw_async2",
+    ":testing",
+    "$dir_pw_thread:test_thread_context",
+    "$dir_pw_thread:thread",
+    "$dir_pw_thread:yield",
+  ]
+  sources = [ "oneshot_thread_test.cc" ]
+}
+
 if (pw_toolchain_CXX_STANDARD >= pw_toolchain_STANDARD.CXX20) {
   pw_source_set("coro") {
     public_configs = [ ":public_include_path" ]
@@ -898,6 +945,8 @@ pw_test_group("tests") {
     ":poll_test",
     ":func_task_test",
     ":notification_test",
+    ":oneshot_test",
+    ":oneshot_thread_test",
     ":select_test",
     ":simulated_time_provider_test",
     ":system_time_provider_test",

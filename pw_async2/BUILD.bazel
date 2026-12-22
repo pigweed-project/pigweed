@@ -698,6 +698,56 @@ pw_cc_test(
     ],
 )
 
+cc_library(
+    name = "oneshot",
+    srcs = [
+        "oneshot.cc",
+    ],
+    hdrs = [
+        "public/pw_async2/oneshot.h",
+    ],
+    strip_include_prefix = "public",
+    deps = [
+        ":pw_async2",
+        "//pw_assert:assert",
+        "//pw_result",
+        "//pw_status",
+        "//pw_sync:interrupt_spin_lock",
+        "//pw_sync:lock_annotations",
+    ],
+    implementation_deps = [
+        "//pw_memory:no_destructor",
+        "//pw_polyfill",
+    ],
+)
+
+pw_cc_test(
+    name = "oneshot_test",
+    srcs = ["oneshot_test.cc"],
+    has_nc_test = True,
+    deps = [
+        ":join",
+        ":oneshot",
+        ":pw_async2",
+        ":testing",
+        "//pw_polyfill",
+        "//pw_status",
+    ],
+)
+
+pw_cc_test(
+    name = "oneshot_thread_test",
+    srcs = ["oneshot_thread_test.cc"],
+    deps = [
+        ":oneshot",
+        ":pw_async2",
+        ":testing",
+        "//pw_thread:test_thread_context",
+        "//pw_thread:thread",
+        "//pw_thread:yield",
+    ],
+)
+
 pw_cc_test(
     name = "coro_test",
     srcs = ["coro_test.cc"],
@@ -1057,6 +1107,7 @@ sphinx_docs_library(
         "//pw_async2/examples:task_helpers.cc",
         "//pw_async2/size_report:channel_size_report",
         "//pw_async2/size_report:full_size_report",
+        "//pw_async2/size_report:oneshot_size_report",
         "//pw_async2/size_report:utilities_size_report",
         "//pw_async2/size_report:value_future_table",
     ],
@@ -1088,6 +1139,7 @@ filegroup(
         "public/pw_async2/join.h",
         "public/pw_async2/notification.h",
         "public/pw_async2/notified_dispatcher.h",
+        "public/pw_async2/oneshot.h",
         "public/pw_async2/poll.h",
         "public/pw_async2/runnable_dispatcher.h",
         "public/pw_async2/select.h",

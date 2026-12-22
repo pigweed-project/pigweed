@@ -91,3 +91,15 @@ channels, as well as the marginal cost of adding a new channel of a trivial or
 non-trivial type.
 
 .. include:: size_report/channel_size_report
+
+-------
+Oneshot
+-------
+Inline oneshots provide a lightweight alternative to full channels for
+single-shot request/reply communication.
+
+The following size report shows the base cost of using an inline oneshot, as
+well as the marginal cost of adding additional trivial or non-trivial value
+types.
+
+.. include:: size_report/oneshot_size_report

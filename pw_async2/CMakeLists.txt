@@ -440,6 +440,53 @@ pw_add_test(pw_async2.notification_test
     pw_async2
 )
 
+pw_add_library(pw_async2.oneshot STATIC
+  HEADERS
+    public/pw_async2/oneshot.h
+  SOURCES
+    oneshot.cc
+  PUBLIC_DEPS
+    pw_assert.assert
+    pw_async2
+    pw_result
+    pw_status
+    pw_sync.interrupt_spin_lock
+    pw_sync.lock_annotations
+  PRIVATE_DEPS
+    pw_memory.no_destructor
+    pw_polyfill
+  PUBLIC_INCLUDES
+    public
+)
+
+pw_add_test(pw_async2.oneshot_test
+  SOURCES
+    oneshot_test.cc
+  PRIVATE_DEPS
+    pw_async2.join
+    pw_async2.oneshot
+    pw_async2.testing
+    pw_async2
+    pw_compilation_testing._pigweed_only_negative_compilation
+    pw_polyfill
+    pw_status
+)
+
+if((NOT "${pw_thread.test_thread_context_BACKEND}" STREQUAL "") AND
+   (NOT "${pw_thread.yield_BACKEND}" STREQUAL ""))
+  pw_add_test(pw_async2.oneshot_thread_test
+    SOURCES
+      oneshot_thread_test.cc
+    PRIVATE_DEPS
+      pw_async2.oneshot
+      pw_async2.testing
+      pw_async2
+      pw_thread.test_thread_context
+      pw_thread.thread
+      pw_thread.yield
+  )
+endif()
+
 if("cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
   pw_add_library(pw_async2.coro STATIC
     HEADERS
