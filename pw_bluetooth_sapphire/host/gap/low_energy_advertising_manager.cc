@@ -377,9 +377,25 @@ void LowEnergyAdvertisingManager::StartAdvertising(
     bool include_scan_rsp_tx_power_level,
     std::optional<DeviceAddress::Type> address_type,
     AdvertisingStatusCallback status_callback) {
-  // Can't be anonymous and connectable
-  if (anonymous && connect_callback) {
-    bt_log(DEBUG, "gap-le", "can't advertise anonymously and connectable!");
+  // Anonymous advertisements omit the local device address, so requesting a
+  // specific non-anonymous address type is contradictory.
+  if (anonymous && address_type.has_value() &&
+      *address_type != DeviceAddress::Type::kLEAnonymous) {
+    bt_log(DEBUG,
+           "gap-le",
+           "Cannot specify a non-anonymous address type for anonymous "
+           "advertising");
+    failed_count_.Add();
+    status_callback(AdvertisementInstance(),
+                    ToResult(HostError::kInvalidParameters));
+    return;
+  }
+
+  if (!anonymous && address_type == DeviceAddress::Type::kLEAnonymous) {
+    bt_log(DEBUG,
+           "gap-le",
+           "Cannot use kLEAnonymous address type without anonymous "
+           "advertising");
     failed_count_.Add();
     status_callback(AdvertisementInstance(),
                     ToResult(HostError::kInvalidParameters));
@@ -413,9 +429,17 @@ void LowEnergyAdvertisingManager::StartAdvertising(
       break;
   }
 
+  // Core Spec v7.0, Vol 3, Part C, Section 9.1.1.2: Anonymous advertising is a
+  // Broadcast mode procedure and shall not set LE General Discoverable Mode or
+  // LE Limited Discoverable Mode in the Flags AD type. Per CSS v9, Part A,
+  // Section 1.3.1, all 0x00 octets after the last non-zero octet must be
+  // omitted, so omit the Flags AD type entirely when no flag bits are set.
+  std::optional<AdvFlags> flags =
+      anonymous ? std::nullopt
+                : std::optional<AdvFlags>(AdvFlag::kLEGeneralDiscoverableMode);
   hci::LowEnergyAdvertiser::AdvertisingOptions options(
       interval_range,
-      AdvFlag::kLEGeneralDiscoverableMode,
+      flags,
       extended_pdu,
       anonymous,
       include_adv_tx_power_level,
@@ -424,17 +448,7 @@ void LowEnergyAdvertisingManager::StartAdvertising(
 
   auto self = weak_self_.GetWeakPtr();
 
-  // TODO: https://fxbug.dev/42083437 - The address used for legacy advertising
-  // must be coordinated via |local_addr_delegate_| however a unique address can
-  // be generated and assigned to each advertising set when the controller
-  // supports 5.0 extended advertising. hci::LowEnergyAdvertiser needs to be
-  // revised to not use device addresses to distinguish between advertising
-  // instances especially since |local_addr_delegate_| is likely to return the
-  // same address if called frequently.
-  //
-  // Revisit this logic when multi-advertising is supported.
-  local_addr_delegate_->EnsureLocalAddress(
-      address_type,
+  auto start_advertising =
       [self,
        advertising_data = std::move(data),
        scan_response = std::move(scan_rsp),
@@ -535,7 +549,27 @@ void LowEnergyAdvertisingManager::StartAdvertising(
                                             options,
                                             std::move(adv_conn_cb),
                                             std::move(status_cb_wrapper));
-      });
+      };
+
+  // Anonymous advertisements omit the advertiser's address, so skip querying
+  // |local_addr_delegate_| to avoid unnecessary RPA refreshes.
+  if (anonymous) {
+    start_advertising(
+        fit::ok(DeviceAddress(DeviceAddress::Type::kLEAnonymous, {0})));
+    return;
+  }
+
+  // TODO: https://fxbug.dev/42083437 - The address used for legacy advertising
+  // must be coordinated via |local_addr_delegate_| however a unique address can
+  // be generated and assigned to each advertising set when the controller
+  // supports 5.0 extended advertising. hci::LowEnergyAdvertiser needs to be
+  // revised to not use device addresses to distinguish between advertising
+  // instances especially since |local_addr_delegate_| is likely to return the
+  // same address if called frequently.
+  //
+  // Revisit this logic when multi-advertising is supported.
+  local_addr_delegate_->EnsureLocalAddress(address_type,
+                                           std::move(start_advertising));
 }
 
 }  // namespace bt::gap

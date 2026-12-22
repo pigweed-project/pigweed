@@ -216,8 +216,20 @@ void FakeAdapter::FakeLowEnergy::StartAdvertising(
     return;
   }
 
-  fake_address_delegate_.EnsureLocalAddress(
-      address_type,
+  if (anonymous && address_type.has_value() &&
+      *address_type != DeviceAddress::Type::kLEAnonymous) {
+    status_callback(AdvertisementInstance(),
+                    fit::error(HostError::kInvalidParameters));
+    return;
+  }
+
+  if (!anonymous && address_type == DeviceAddress::Type::kLEAnonymous) {
+    status_callback(AdvertisementInstance(),
+                    fit::error(HostError::kInvalidParameters));
+    return;
+  }
+
+  auto register_advertisement =
       [this,
        adv_data = std::move(data),
        adv_scan_rsp = std::move(scan_rsp),
@@ -254,7 +266,16 @@ void FakeAdapter::FakeLowEnergy::StartAdvertising(
         };
         callback(AdvertisementInstance(adv_id, std::move(stop_advertising)),
                  fit::ok());
-      });
+      };
+
+  if (anonymous) {
+    register_advertisement(
+        fit::ok(DeviceAddress(DeviceAddress::Type::kLEAnonymous, {0})));
+    return;
+  }
+
+  fake_address_delegate_.EnsureLocalAddress(address_type,
+                                            std::move(register_advertisement));
 }
 
 void FakeAdapter::FakeLowEnergy::StartDiscovery(

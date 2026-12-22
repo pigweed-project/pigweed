@@ -109,8 +109,20 @@ class LowEnergyAdvertisingManager final {
   // the new connection, at which point the advertisement will have been
   // stopped.
   //
-  // Returns false if the parameters represent an invalid advertisement:
-  //  * if |anonymous| is true but |callback| is set
+  // Fails with HostError::kInvalidParameters if the parameters represent an
+  // invalid advertisement:
+  //  * if |anonymous| is true and |address_type| specifies a non-anonymous
+  //    address type
+  //  * if |anonymous| is false and |address_type| is kLEAnonymous
+  //  * if |anonymous| is true and |connect_callback| is set, |scan_rsp| or
+  //    |include_scan_rsp_tx_power_level| is set, or |extended_pdu| is false
+  //    (note: on controllers without extended advertising support,
+  //    HostError::kNotSupported takes precedence for these HCI-validated
+  //    checks)
+  //
+  // When |anonymous| is true, local address lookup via the LocalAddressDelegate
+  // is skipped and the Flags AD type is omitted (Broadcast mode, CSS v9 Part A
+  // Section 1.3.1).
   //
   // If |include_adv_tx_power_level| is true, the controller's TX power level
   // is included in the advertising data. If |include_scan_rsp_tx_power_level|

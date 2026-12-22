@@ -191,6 +191,13 @@ async2::OptionalValueFuture<Peripheral::AdvertiseResult> Peripheral::Advertise(
     extended_pdu = true;
 
     if (std::get_if<Anonymous>(&extended->configuration)) {
+      if (address_type.has_value()) {
+        bt_log(WARN,
+               "api",
+               "Cannot specify address_type for anonymous advertising");
+        return async2::OptionalValueFuture<AdvertiseResult>::Resolved(
+            pw::unexpected(AdvertiseError::kInvalidParameters));
+      }
       anonymous = true;
     } else if (const ScanResponse* scan_response_param =
                    std::get_if<ScanResponse>(&extended->configuration)) {

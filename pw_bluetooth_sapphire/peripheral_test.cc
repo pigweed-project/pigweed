@@ -411,7 +411,46 @@ TEST_F(PeripheralTest, StartAdvertisingAnonymous) {
   ASSERT_EQ(adapter().fake_le()->registered_advertisements().size(), 1u);
   auto& advertisement =
       adapter().fake_le()->registered_advertisements().begin()->second;
+  EXPECT_TRUE(advertisement.extended_pdu);
   EXPECT_TRUE(advertisement.anonymous);
+  EXPECT_EQ(advertisement.addr_type, bt::DeviceAddress::Type::kLEAnonymous);
+}
+
+TEST_F(PeripheralTest, StartAdvertisingAnonymousWithPublicAddressTypeFails) {
+  Peripheral2::AdvertisingParameters parameters;
+  parameters.address_type = pw::bluetooth::Address::Type::kPublic;
+  parameters.procedure = Peripheral2::ExtendedAdvertising{
+      .configuration = pw::bluetooth::low_energy::Peripheral2::
+          ExtendedAdvertising::Anonymous(),
+      .tx_power = std::nullopt,
+      .primary_phy = pw::bluetooth::low_energy::Phy::k1Megabit,
+      .secondary_phy = pw::bluetooth::low_energy::Phy::k1Megabit};
+
+  std::optional<Peripheral2::AdvertiseResult> result = Advertise(parameters);
+  ASSERT_TRUE(result.has_value());
+  ASSERT_FALSE(result.value().has_value());
+  EXPECT_EQ(result.value().error(), AdvertiseError::kInvalidParameters);
+  EXPECT_TRUE(adapter().fake_le()->registered_advertisements().empty());
+}
+
+TEST_F(PeripheralTest, StartAdvertisingAnonymousWithRandomAddressTypeFails) {
+  adapter().fake_le()->EnablePrivacy(true);
+
+  Peripheral2::AdvertisingParameters parameters;
+  parameters.address_type =
+      pw::bluetooth::Address::Type::kRandomResolvablePrivate;
+  parameters.procedure = Peripheral2::ExtendedAdvertising{
+      .configuration = pw::bluetooth::low_energy::Peripheral2::
+          ExtendedAdvertising::Anonymous(),
+      .tx_power = std::nullopt,
+      .primary_phy = pw::bluetooth::low_energy::Phy::k1Megabit,
+      .secondary_phy = pw::bluetooth::low_energy::Phy::k1Megabit};
+
+  std::optional<Peripheral2::AdvertiseResult> result = Advertise(parameters);
+  ASSERT_TRUE(result.has_value());
+  ASSERT_FALSE(result.value().has_value());
+  EXPECT_EQ(result.value().error(), AdvertiseError::kInvalidParameters);
+  EXPECT_TRUE(adapter().fake_le()->registered_advertisements().empty());
 }
 
 TEST_F(PeripheralTest, StartAdvertisingWithExtendedProcedureWithScanResponse) {

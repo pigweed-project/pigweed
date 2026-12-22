@@ -56,6 +56,7 @@ struct AdvertisementStatus {
   DeviceAddress address;
   AdvertisingData data;
   AdvertisingData scan_rsp;
+  std::optional<AdvFlags> flags;
   bool anonymous;
   uint32_t interval_min;
   uint32_t interval_max;
@@ -123,6 +124,7 @@ class FakeLowEnergyAdvertiser final : public hci::LowEnergyAdvertiser {
     data.Copy(&new_status.data);
     scan_rsp.Copy(&new_status.scan_rsp);
     new_status.address = address;
+    new_status.flags = options.flags;
     new_status.connect_cb = std::move(connect_callback);
     new_status.interval_min = options.interval.min();
     new_status.interval_max = options.interval.max();
@@ -502,6 +504,9 @@ class LowEnergyAdvertisingManagerTest : public TestingBase {
   std::optional<hci::Result<>> last_status() { return last_status_; }
 
   FakeLowEnergyAdvertiser* advertiser() const { return advertiser_.get(); }
+  hci::FakeLocalAddressDelegate* address_delegate() {
+    return &fake_address_delegate_;
+  }
 
  private:
   hci::FakeLocalAddressDelegate fake_address_delegate_{dispatcher()};
@@ -670,25 +675,6 @@ TEST_F(LowEnergyAdvertisingManagerTest, ConnectCallback) {
   EXPECT_EQ(peer_address, link->peer_address());
 }
 
-//  - Error: Connectable and Anonymous at the same time
-TEST_F(LowEnergyAdvertisingManagerTest, ConnectAdvertiseError) {
-  auto connect_cb = [](AdvertisementId,
-                       std::unique_ptr<hci::LowEnergyConnection>) {};
-
-  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
-                              AdvertisingData(),
-                              connect_cb,
-                              kTestInterval,
-                              /*extended_pdu=*/false,
-                              /*anonymous=*/true,
-                              /*include_adv_tx_power_level=*/false,
-                              /*include_scan_rsp_tx_power_level=*/false,
-                              /*address_type=*/std::nullopt,
-                              GetErrorCallback());
-
-  EXPECT_TRUE(last_status());
-}
-
 // Passes the values for the data on. (anonymous, data, scan_rsp)
 TEST_F(LowEnergyAdvertisingManagerTest, SendsCorrectData) {
   adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
@@ -714,6 +700,8 @@ TEST_F(LowEnergyAdvertisingManagerTest, SendsCorrectData) {
       CreateFakeAdvertisingData(/*packed_size=*/21);
   EXPECT_EQ(expected_ad, ad_status->data);
   EXPECT_EQ(expected_scan_rsp, ad_status->scan_rsp);
+  EXPECT_EQ(std::optional<AdvFlags>(AdvFlag::kLEGeneralDiscoverableMode),
+            ad_status->flags);
   EXPECT_EQ(false, ad_status->anonymous);
   EXPECT_EQ(nullptr, ad_status->connect_cb);
 }
@@ -1881,6 +1869,234 @@ TEST_F(LowEnergyAdvertisingManagerTest, InspectAttachAfterAdvertisementActive) {
               InspectAdvertisingMatcher(false, ::testing::IsEmpty()));
 }
 #endif  // NINSPECT
+
+TEST_F(LowEnergyAdvertisingManagerTest, AnonymousAdvertisingSuccess) {
+  advertiser()->set_extended(true);
+  // Stall local address lookup to verify anonymous advertising does not query
+  // LocalAddressDelegate.
+  address_delegate()->set_stalled(true);
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              kTestInterval,
+                              /*extended_pdu=*/true,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetSuccessCallback());
+  RunUntilIdle();
+
+  ASSERT_TRUE(last_status());
+  ASSERT_EQ(fit::ok(), *last_status());
+  ASSERT_TRUE(current_adv());
+  EXPECT_TRUE(current_adv()->anonymous);
+  EXPECT_TRUE(current_adv()->extended_pdu);
+  EXPECT_EQ(DeviceAddress(DeviceAddress::Type::kLEAnonymous, {0}),
+            current_adv()->address);
+  EXPECT_EQ(std::nullopt, current_adv()->flags);
+
+  DestroyAdvertisementInstance();
+  EXPECT_FALSE(adv_mgr()->advertising());
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       AnonymousAdvertisingWithAnonymousAddressTypeSuccess) {
+  advertiser()->set_extended(true);
+  address_delegate()->set_stalled(true);
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              kTestInterval,
+                              /*extended_pdu=*/true,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              DeviceAddress::Type::kLEAnonymous,
+                              GetSuccessCallback());
+  RunUntilIdle();
+
+  ASSERT_TRUE(last_status());
+  ASSERT_EQ(fit::ok(), *last_status());
+  ASSERT_TRUE(current_adv());
+  EXPECT_TRUE(current_adv()->anonymous);
+  EXPECT_EQ(DeviceAddress(DeviceAddress::Type::kLEAnonymous, {0}),
+            current_adv()->address);
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       AnonymousAdvertisingNotSupportedOnLegacyAdvertiser) {
+  advertiser()->set_extended(false);
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              kTestInterval,
+                              /*extended_pdu=*/true,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+
+  ASSERT_TRUE(last_status());
+  ASSERT_TRUE(last_status()->is_error());
+  EXPECT_TRUE(last_status()->error_value().is(HostError::kNotSupported));
+  EXPECT_FALSE(adv_mgr()->advertising());
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, AnonymousAdvertisingConnectableError) {
+  advertiser()->set_extended(true);
+  auto connect_cb = [](AdvertisementId,
+                       std::unique_ptr<hci::LowEnergyConnection>) {};
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              connect_cb,
+                              kTestInterval,
+                              /*extended_pdu=*/true,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+
+  ASSERT_TRUE(last_status());
+  ASSERT_TRUE(last_status()->is_error());
+  EXPECT_TRUE(last_status()->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(adv_mgr()->advertising());
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, AnonymousAdvertisingLegacyPduError) {
+  advertiser()->set_extended(true);
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              kTestInterval,
+                              /*extended_pdu=*/false,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+
+  ASSERT_TRUE(last_status());
+  ASSERT_TRUE(last_status()->is_error());
+  EXPECT_TRUE(last_status()->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(adv_mgr()->advertising());
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest, AnonymousAdvertisingScannableError) {
+  advertiser()->set_extended(true);
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              CreateFakeAdvertisingData(/*packed_size=*/10),
+                              /*connect_callback=*/nullptr,
+                              kTestInterval,
+                              /*extended_pdu=*/true,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+
+  ASSERT_TRUE(last_status());
+  ASSERT_TRUE(last_status()->is_error());
+  EXPECT_TRUE(last_status()->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(adv_mgr()->advertising());
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       AnonymousAdvertisingScanRspTxPowerError) {
+  advertiser()->set_extended(true);
+
+  adv_mgr()->StartAdvertising(AdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              kTestInterval,
+                              /*extended_pdu=*/true,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/true,
+                              /*address_type=*/std::nullopt,
+                              GetErrorCallback());
+  RunUntilIdle();
+
+  ASSERT_TRUE(last_status());
+  ASSERT_TRUE(last_status()->is_error());
+  EXPECT_TRUE(last_status()->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(adv_mgr()->advertising());
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       AnonymousAdvertisingPublicAddressTypeError) {
+  advertiser()->set_extended(true);
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              kTestInterval,
+                              /*extended_pdu=*/true,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              DeviceAddress::Type::kLEPublic,
+                              GetErrorCallback());
+
+  ASSERT_TRUE(last_status());
+  ASSERT_TRUE(last_status()->is_error());
+  EXPECT_TRUE(last_status()->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(adv_mgr()->advertising());
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       AnonymousAdvertisingRandomAddressTypeError) {
+  advertiser()->set_extended(true);
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              kTestInterval,
+                              /*extended_pdu=*/true,
+                              /*anonymous=*/true,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              DeviceAddress::Type::kLERandom,
+                              GetErrorCallback());
+
+  ASSERT_TRUE(last_status());
+  ASSERT_TRUE(last_status()->is_error());
+  EXPECT_TRUE(last_status()->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(adv_mgr()->advertising());
+}
+
+TEST_F(LowEnergyAdvertisingManagerTest,
+       NonAnonymousWithAnonymousAddressTypeError) {
+  advertiser()->set_extended(true);
+
+  adv_mgr()->StartAdvertising(CreateFakeAdvertisingData(),
+                              AdvertisingData(),
+                              /*connect_callback=*/nullptr,
+                              kTestInterval,
+                              /*extended_pdu=*/true,
+                              /*anonymous=*/false,
+                              /*include_adv_tx_power_level=*/false,
+                              /*include_scan_rsp_tx_power_level=*/false,
+                              DeviceAddress::Type::kLEAnonymous,
+                              GetErrorCallback());
+
+  ASSERT_TRUE(last_status());
+  ASSERT_TRUE(last_status()->is_error());
+  EXPECT_TRUE(last_status()->error_value().is(HostError::kInvalidParameters));
+  EXPECT_FALSE(adv_mgr()->advertising());
+}
 
 }  // namespace
 }  // namespace gap
