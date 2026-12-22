@@ -164,6 +164,35 @@ class RemoteServiceManagerTest : public pw::async::test::FakeDispatcherFixture {
     RunUntilIdle();
   }
 
+  static ServiceData GattProfileService() {
+    return ServiceData(
+        ServiceKind::PRIMARY, 1, 4, types::kGenericAttributeService);
+  }
+
+  void SetupServiceChangedClient(std::vector<ServiceData> extra_services) {
+    extra_services.insert(extra_services.begin(), GattProfileService());
+    fake_client()->set_services(std::move(extra_services));
+    fake_client()->set_characteristics(
+        {CharacteristicData(Property::kIndicate,
+                            std::nullopt,
+                            2,
+                            3,
+                            types::kServiceChangedCharacteristic)});
+    fake_client()->set_descriptors(
+        {DescriptorData(4, types::kClientCharacteristicConfig)});
+    fake_client()->set_write_request_callback(
+        [](att::Handle, const auto&, auto status_cb) { status_cb(fit::ok()); });
+  }
+
+  void SendServiceChangedIndication(att::Handle start, att::Handle end) {
+    StaticByteBuffer range(
+        LowerBits(start), UpperBits(start), LowerBits(end), UpperBits(end));
+    fake_client()->SendNotification(/*indicate=*/true,
+                                    /*handle=*/3,
+                                    range,
+                                    /*maybe_truncated=*/false);
+  }
+
   void DestroyServiceManager() {
     mgr_.reset();
     fake_client_ = nullptr;
@@ -240,12 +269,12 @@ TEST_F(RemoteServiceManagerTest, Initialize) {
 
 // Returns |count| one-handle primary services starting at |first_handle|.
 std::vector<ServiceData> MakeOneHandleServices(att::Handle first_handle,
-                                               size_t count) {
+                                               size_t count,
+                                               UUID uuid = kTestServiceUuid1) {
   std::vector<ServiceData> services;
   for (size_t i = 0; i < count; ++i) {
     const att::Handle handle = static_cast<att::Handle>(first_handle + i);
-    services.emplace_back(
-        ServiceKind::PRIMARY, handle, handle, kTestServiceUuid1);
+    services.emplace_back(ServiceKind::PRIMARY, handle, handle, uuid);
   }
   return services;
 }
@@ -6056,6 +6085,879 @@ TEST_F(RemoteServiceManagerServiceChangedTest,
   read_callback(fit::ok(), expected_value.view(), /*maybe_truncated=*/true);
   RunUntilIdle();
   EXPECT_EQ(read_long_cb_count, 0);
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesBeforeInitMergedIntoInitialDiscovery) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc3(ServiceKind::PRIMARY, 3, 3, kTestServiceUuid3);
+  fake_client()->set_services({svc1, svc2, svc3});
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  int watcher_calls = 0;
+  ServiceList watched_services;
+  mgr()->set_service_watcher([&](auto removed, ServiceList added, auto mod) {
+    watcher_calls++;
+    EXPECT_TRUE(removed.empty());
+    EXPECT_TRUE(mod.empty());
+    watched_services.insert(watched_services.end(), added.begin(), added.end());
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+
+  att::Result<> status = ToResult(HostError::kFailed);
+  mgr()->Initialize([&](att::Result<> val) { status = val; },
+                    NopMtuCallback,
+                    {kTestServiceUuid1});
+  RunUntilIdle();
+
+  EXPECT_EQ(fit::ok(), status);
+  // 1 GATT Profile discovery + 1 primary discovery + 1 secondary discovery.
+  EXPECT_EQ(3, discover_count);
+  EXPECT_EQ(1, watcher_calls);
+  std::vector<ServiceData> found;
+  for (const auto& svc : watched_services) {
+    found.push_back(svc->info());
+  }
+  EXPECT_THAT(found, UnorderedElementsAre(Eq(svc1), Eq(svc2)));
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesDuringExchangeMtuMergedIntoInitialDiscovery) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc3(ServiceKind::PRIMARY, 3, 3, kTestServiceUuid3);
+  fake_client()->set_services({svc1, svc2, svc3});
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  int watcher_calls = 0;
+  ServiceList watched_services;
+  mgr()->set_service_watcher([&](auto, ServiceList added, auto) {
+    watcher_calls++;
+    watched_services.insert(watched_services.end(), added.begin(), added.end());
+  });
+
+  att::Result<> status = ToResult(HostError::kFailed);
+  mgr()->Initialize([&](att::Result<> val) { status = val; },
+                    NopMtuCallback,
+                    {kTestServiceUuid1});
+  // Called while ExchangeMTU is still pending on the dispatcher.
+  mgr()->DiscoverServices({kTestServiceUuid2, kTestServiceUuid1});
+  RunUntilIdle();
+
+  EXPECT_EQ(fit::ok(), status);
+  // 1 GATT Profile discovery + 1 primary discovery + 1 secondary discovery.
+  EXPECT_EQ(3, discover_count);
+  EXPECT_EQ(1, watcher_calls);
+  std::vector<ServiceData> found;
+  for (const auto& svc : watched_services) {
+    found.push_back(svc->info());
+  }
+  EXPECT_THAT(found, UnorderedElementsAre(Eq(svc1), Eq(svc2)));
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesDuringInitialDiscoveryRunsFollowUpBeforeInitCompletes) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc3(ServiceKind::PRIMARY, 3, 3, kTestServiceUuid3);
+  fake_client()->set_services({svc1, svc2, svc3});
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    if (discover_count == 1) {
+      // Called during initial primary discovery (after GATT profile discovery).
+      mgr()->DiscoverServices({kTestServiceUuid1, kTestServiceUuid2});
+    }
+    discover_count++;
+    return fit::ok();
+  });
+
+  int watcher_calls = 0;
+  ServiceList watched_services;
+  mgr()->set_service_watcher([&](auto, ServiceList added, auto) {
+    watcher_calls++;
+    watched_services.insert(watched_services.end(), added.begin(), added.end());
+  });
+
+  ServiceList listed_services;
+  mgr()->ListServices({}, [&](att::Result<> cb_status, ServiceList services) {
+    EXPECT_EQ(fit::ok(), cb_status);
+    listed_services = std::move(services);
+  });
+
+  att::Result<> status = ToResult(HostError::kFailed);
+  mgr()->Initialize(
+      [&](att::Result<> val) {
+        status = val;
+        EXPECT_EQ(1, watcher_calls);
+      },
+      NopMtuCallback,
+      {kTestServiceUuid1});
+  RunUntilIdle();
+
+  EXPECT_EQ(fit::ok(), status);
+  // 1 GATT profile + 2 (initial primary+secondary) + 2 (follow-up).
+  EXPECT_EQ(5, discover_count);
+  EXPECT_EQ(1, watcher_calls);
+  ASSERT_EQ(2u, watched_services.size());
+  ASSERT_EQ(2u, listed_services.size());
+  EXPECT_EQ(svc1, watched_services[0]->info());
+  EXPECT_EQ(svc2, watched_services[1]->info());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesAfterInitDiscoversNewUuidAndSkipsAlreadyDiscovered) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc3(ServiceKind::PRIMARY, 3, 3, kTestServiceUuid3);
+  fake_client()->set_services({svc1, svc2, svc3});
+
+  std::vector<ServiceList> watcher_added;
+  mgr()->set_service_watcher([&](auto removed, ServiceList added, auto mod) {
+    EXPECT_TRUE(removed.empty());
+    EXPECT_TRUE(mod.empty());
+    watcher_added.push_back(std::move(added));
+  });
+
+  att::Result<> status = ToResult(HostError::kFailed);
+  mgr()->Initialize([&](att::Result<> val) { status = val; },
+                    NopMtuCallback,
+                    {kTestServiceUuid1});
+  RunUntilIdle();
+  ASSERT_EQ(fit::ok(), status);
+  ASSERT_EQ(1u, watcher_added.size());
+  ASSERT_EQ(1u, watcher_added[0].size());
+  EXPECT_EQ(svc1, watcher_added[0][0]->info());
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  // Already discovered UUID should not issue any ATT discovery requests.
+  mgr()->DiscoverServices({kTestServiceUuid1});
+  RunUntilIdle();
+  EXPECT_EQ(0, discover_count);
+  EXPECT_EQ(1u, watcher_added.size());
+
+  // Requesting an already-discovered UUID plus a new UUID discovers only the
+  // new UUID and notifies the watcher only with newly added services.
+  mgr()->DiscoverServices({kTestServiceUuid1, kTestServiceUuid2});
+  RunUntilIdle();
+  EXPECT_EQ(2, discover_count);
+  ASSERT_EQ(2u, watcher_added.size());
+  ASSERT_EQ(1u, watcher_added[1].size());
+  EXPECT_EQ(svc2, watcher_added[1][0]->info());
+
+  // Re-requesting the newly discovered UUID is also a no-op.
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  RunUntilIdle();
+  EXPECT_EQ(2, discover_count);
+  EXPECT_EQ(2u, watcher_added.size());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesAllAfterFilteredInitDiscoversRemainingWithoutDuplicate) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc3(ServiceKind::SECONDARY, 3, 3, kTestServiceUuid3);
+  fake_client()->set_services({svc1, svc2, svc3});
+
+  std::vector<ServiceList> watcher_added;
+  mgr()->set_service_watcher([&](auto removed, ServiceList added, auto mod) {
+    EXPECT_TRUE(removed.empty());
+    EXPECT_TRUE(mod.empty());
+    watcher_added.push_back(std::move(added));
+  });
+
+  att::Result<> status = ToResult(HostError::kFailed);
+  mgr()->Initialize([&](att::Result<> val) { status = val; },
+                    NopMtuCallback,
+                    {kTestServiceUuid1});
+  RunUntilIdle();
+  ASSERT_EQ(fit::ok(), status);
+  RemoteService::WeakPtr svc1_before = mgr()->FindService(1);
+  ASSERT_TRUE(svc1_before.is_alive());
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  // Upgrade from filtered discovery to discover-all.
+  mgr()->DiscoverServices({});
+  RunUntilIdle();
+  EXPECT_EQ(2, discover_count);
+  ASSERT_EQ(2u, watcher_added.size());
+  ASSERT_EQ(2u, watcher_added[1].size());
+  EXPECT_EQ(svc2, watcher_added[1][0]->info());
+  EXPECT_EQ(svc3, watcher_added[1][1]->info());
+
+  // Existing service was preserved (not replaced or duplicated).
+  EXPECT_TRUE(svc1_before.is_alive());
+  EXPECT_EQ(&svc1_before.get(), &mgr()->FindService(1).get());
+
+  // Further discovery requests are no-ops once all services are discovered.
+  mgr()->DiscoverServices({kTestServiceUuid3});
+  mgr()->DiscoverServices({});
+  RunUntilIdle();
+  EXPECT_EQ(2, discover_count);
+  EXPECT_EQ(2u, watcher_added.size());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesQueuedBehindInFlightDiscoverySerializes) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc3(ServiceKind::PRIMARY, 3, 3, kTestServiceUuid3);
+  fake_client()->set_services({svc1, svc2, svc3});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  EXPECT_EQ(1, discover_count);
+
+  // Queue another discovery while svc2 discovery is still in flight.
+  mgr()->DiscoverServices({kTestServiceUuid3});
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  EXPECT_EQ(1, discover_count);
+
+  RunUntilIdle();
+  EXPECT_EQ(4, discover_count);
+  ASSERT_TRUE(mgr()->FindService(2).is_alive());
+  EXPECT_EQ(svc2, mgr()->FindService(2)->info());
+  ASSERT_TRUE(mgr()->FindService(3).is_alive());
+  EXPECT_EQ(svc3, mgr()->FindService(3)->info());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       ServiceChangedDuringIncrementalDiscoverySerializesCleanly) {
+  const att::Handle kSvc1Handle(5);
+  const att::Handle kSvc2Handle(6);
+  const att::Handle kSvc3Handle(7);
+
+  ServiceData svc1(
+      ServiceKind::PRIMARY, kSvc1Handle, kSvc1Handle, kTestServiceUuid1);
+  ServiceData svc2(
+      ServiceKind::PRIMARY, kSvc2Handle, kSvc2Handle, kTestServiceUuid2);
+  ServiceData svc3(
+      ServiceKind::PRIMARY, kSvc3Handle, kSvc3Handle, kTestServiceUuid3);
+
+  SetupServiceChangedClient({svc1, svc2});
+
+  int watcher_calls = 0;
+  mgr()->set_service_watcher([&](auto, auto, auto) { watcher_calls++; });
+
+  att::Result<> init_status = ToResult(HostError::kFailed);
+  mgr()->Initialize([&](att::Result<> val) { init_status = val; },
+                    NopMtuCallback,
+                    {kTestServiceUuid1});
+  RunUntilIdle();
+  ASSERT_EQ(fit::ok(), init_status);
+  ASSERT_EQ(1, watcher_calls);
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  EXPECT_EQ(1, discover_count);
+
+  fake_client()->set_services({GattProfileService(), svc1, svc2, svc3});
+  SendServiceChangedIndication(kSvc3Handle, kSvc3Handle);
+  // Service Changed should not start until incremental discovery finishes.
+  EXPECT_EQ(1, discover_count);
+
+  RunUntilIdle();
+  // 2 for incremental discovery (svc2) + 2 for Service Changed (svc3).
+  EXPECT_EQ(4, discover_count);
+  EXPECT_TRUE(mgr()->FindService(kSvc2Handle).is_alive());
+  EXPECT_TRUE(mgr()->FindService(kSvc3Handle).is_alive());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       IncrementalDiscoveryDuringServiceChangedSerializesCleanly) {
+  const att::Handle kSvc1Handle(5);
+  const att::Handle kSvc2Handle(6);
+
+  ServiceData svc1(
+      ServiceKind::PRIMARY, kSvc1Handle, kSvc1Handle, kTestServiceUuid1);
+  ServiceData svc2(
+      ServiceKind::PRIMARY, kSvc2Handle, kSvc2Handle, kTestServiceUuid2);
+
+  SetupServiceChangedClient({svc1, svc2});
+
+  att::Result<> init_status = ToResult(HostError::kFailed);
+  mgr()->Initialize([&](att::Result<> val) { init_status = val; },
+                    NopMtuCallback,
+                    {kTestServiceUuid1});
+  RunUntilIdle();
+  ASSERT_EQ(fit::ok(), init_status);
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  SendServiceChangedIndication(kSvc1Handle, kSvc1Handle);
+  EXPECT_EQ(1, discover_count);
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  // Incremental discovery waits until Service Changed finishes.
+  EXPECT_EQ(1, discover_count);
+
+  RunUntilIdle();
+  // 2 for Service Changed (svc1) + 2 for incremental discovery (svc2).
+  EXPECT_EQ(4, discover_count);
+  EXPECT_TRUE(mgr()->FindService(kSvc2Handle).is_alive());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesPostInitAttErrorPreservesServices) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  fake_client()->set_services({svc1, svc2});
+
+  int fatal_errors = 0;
+  mgr()->set_fatal_error_callback([&](att::Error) { fatal_errors++; });
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+  RemoteService::WeakPtr svc1_ptr = mgr()->FindService(1);
+  ASSERT_TRUE(svc1_ptr.is_alive());
+
+  fake_client()->set_discover_services_callback([](ServiceKind kind) {
+    if (kind == ServiceKind::PRIMARY) {
+      return ToResult(att::ErrorCode::kUnlikelyError);
+    }
+    return att::Result<>(fit::ok());
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+
+  RunUntilIdle();
+  EXPECT_EQ(0, fatal_errors);
+  EXPECT_TRUE(svc1_ptr.is_alive());
+  EXPECT_FALSE(mgr()->FindService(2).is_alive());
+
+  // Failed UUID was not marked as discovered, so retrying succeeds.
+  fake_client()->set_discover_services_callback({});
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  RunUntilIdle();
+  EXPECT_TRUE(mgr()->FindService(2).is_alive());
+}
+
+TEST_F(
+    RemoteServiceManagerTest,
+    DiscoverServicesPostInitExceedingMaxRemoteServicesReportsFatalErrorAndPreservesServices) {
+  constexpr size_t kMaxServices = RemoteServiceManager::kMaxRemoteServices;
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  fake_client()->set_services({svc1});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+  RemoteService::WeakPtr svc1_ptr = mgr()->FindService(1);
+  ASSERT_TRUE(svc1_ptr.is_alive());
+
+  // Add kMaxServices services with kTestServiceUuid2 so total would be
+  // kMaxServices + 1.
+  std::vector<ServiceData> services =
+      MakeOneHandleServices(2, kMaxServices, kTestServiceUuid2);
+  services.insert(services.begin(), svc1);
+  fake_client()->set_services(std::move(services));
+
+  std::vector<ServiceKind> discovered_kinds;
+  fake_client()->set_discover_services_callback([&](ServiceKind kind) {
+    discovered_kinds.push_back(kind);
+    return fit::ok();
+  });
+
+  std::vector<att::Error> fatal_errors;
+  mgr()->set_fatal_error_callback(
+      [&](att::Error error) { fatal_errors.push_back(error); });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  RunUntilIdle();
+
+  ASSERT_EQ(1u, fatal_errors.size());
+  EXPECT_EQ(att::Error(HostError::kOutOfMemory), fatal_errors[0]);
+  EXPECT_TRUE(svc1_ptr.is_alive());
+  EXPECT_FALSE(mgr()->FindService(2).is_alive());
+  EXPECT_THAT(discovered_kinds, ElementsAre(ServiceKind::PRIMARY));
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesAfterFailedInitIsNoOpAndListServicesCompletes) {
+  fake_client()->set_exchange_mtu_status(
+      ToResult(att::ErrorCode::kUnlikelyError));
+
+  std::optional<att::Result<>> init_status;
+  mgr()->Initialize([&](att::Result<> val) { init_status = val; },
+                    NopMtuCallback);
+  RunUntilIdle();
+  ASSERT_TRUE(init_status.has_value());
+  EXPECT_EQ(ToResult(att::ErrorCode::kUnlikelyError), *init_status);
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid1});
+  RunUntilIdle();
+  EXPECT_EQ(0, discover_count);
+
+  std::optional<att::Result<>> list_status;
+  ServiceList listed;
+  mgr()->ListServices({}, [&](att::Result<> status, ServiceList services) {
+    list_status = status;
+    listed = std::move(services);
+  });
+  ASSERT_TRUE(list_status.has_value());
+  EXPECT_EQ(fit::ok(), *list_status);
+  EXPECT_TRUE(listed.empty());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       ServiceWatcherReentrantlyCallsDiscoverServicesWithQueuedServiceChanged) {
+  const att::Handle kSvc1Handle(5);
+  const att::Handle kSvc2Handle(6);
+  const att::Handle kSvc3Handle(7);
+  const att::Handle kSvc4Handle(8);
+
+  ServiceData svc1(
+      ServiceKind::PRIMARY, kSvc1Handle, kSvc1Handle, kTestServiceUuid1);
+  ServiceData svc2(
+      ServiceKind::PRIMARY, kSvc2Handle, kSvc2Handle, kTestServiceUuid2);
+  ServiceData svc3(
+      ServiceKind::PRIMARY, kSvc3Handle, kSvc3Handle, kTestServiceUuid3);
+  ServiceData svc4(ServiceKind::PRIMARY, kSvc4Handle, kSvc4Handle, kTestUuid4);
+
+  SetupServiceChangedClient({svc1, svc2, svc4});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+
+  std::vector<std::string> events;
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  bool in_watcher = false;
+  mgr()->set_service_watcher([&](auto, ServiceList added, auto) {
+    ASSERT_EQ(1u, added.size());
+    const UUID uuid = added[0]->uuid();
+    events.push_back("watcher:" + uuid.ToString());
+    if (uuid == kTestServiceUuid2) {
+      in_watcher = true;
+      int discover_before = discover_count;
+      mgr()->DiscoverServices({kTestUuid4});
+      // Re-entrant DiscoverServices must not dispatch Service Changed or
+      // incremental discovery synchronously inside svc_watcher_.
+      EXPECT_EQ(discover_before, discover_count);
+      in_watcher = false;
+    }
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  ASSERT_EQ(1, discover_count);
+
+  // Queue Service Changed while svc2 discovery is in flight.
+  fake_client()->set_services({GattProfileService(), svc1, svc2, svc3, svc4});
+  SendServiceChangedIndication(kSvc3Handle, kSvc3Handle);
+
+  RunUntilIdle();
+  EXPECT_FALSE(in_watcher);
+  EXPECT_TRUE(mgr()->FindService(kSvc3Handle).is_alive());
+  EXPECT_TRUE(mgr()->FindService(kSvc4Handle).is_alive());
+
+  // Order: svc2 watcher -> Service Changed (svc3) watcher -> svc4 watcher.
+  EXPECT_THAT(events,
+              ElementsAre("watcher:" + kTestServiceUuid2.ToString(),
+                          "watcher:" + kTestServiceUuid3.ToString(),
+                          "watcher:" + kTestUuid4.ToString()));
+}
+
+TEST_F(RemoteServiceManagerTest,
+       ServiceWatcherDestroyingManagerDuringIncrementalDiscovery) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  fake_client()->set_services({svc1, svc2});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+
+  int watcher_calls = 0;
+  mgr()->set_service_watcher([&](auto, ServiceList added, auto) {
+    watcher_calls++;
+    EXPECT_EQ(1u, added.size());
+    DestroyServiceManager();
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+
+  RunUntilIdle();
+  EXPECT_EQ(1, watcher_calls);
+}
+
+TEST_F(RemoteServiceManagerTest,
+       FatalErrorCallbackDestroyingManagerDuringIncrementalOom) {
+  constexpr size_t kMaxServices = RemoteServiceManager::kMaxRemoteServices;
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  fake_client()->set_services({svc1});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+
+  std::vector<ServiceData> services =
+      MakeOneHandleServices(2, kMaxServices, kTestServiceUuid2);
+  services.insert(services.begin(), svc1);
+  fake_client()->set_services(std::move(services));
+
+  int fatal_calls = 0;
+  mgr()->set_fatal_error_callback([&](att::Error error) {
+    fatal_calls++;
+    EXPECT_EQ(att::Error(HostError::kOutOfMemory), error);
+    DestroyServiceManager();
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  RunUntilIdle();
+  EXPECT_EQ(1, fatal_calls);
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesAfterPostInitFatalOomIsIgnored) {
+  constexpr size_t kMaxServices = RemoteServiceManager::kMaxRemoteServices;
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  fake_client()->set_services({svc1});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+
+  std::vector<ServiceData> services =
+      MakeOneHandleServices(2, kMaxServices, kTestServiceUuid2);
+  services.insert(services.begin(), svc1);
+  fake_client()->set_services(std::move(services));
+
+  int fatal_calls = 0;
+  mgr()->set_fatal_error_callback([&](att::Error error) {
+    fatal_calls++;
+    EXPECT_EQ(att::Error(HostError::kOutOfMemory), error);
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  RunUntilIdle();
+  ASSERT_EQ(1, fatal_calls);
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid3});
+  mgr()->DiscoverServices({});
+  RunUntilIdle();
+  EXPECT_EQ(0, discover_count);
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesSecondaryServiceErrorRollsBackPrimaryServices) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2_primary(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc2_secondary(ServiceKind::SECONDARY, 3, 3, kTestServiceUuid2);
+  fake_client()->set_services({svc1, svc2_primary, svc2_secondary});
+
+  int watcher_calls = 0;
+  mgr()->set_service_watcher([&](auto, auto, auto) { watcher_calls++; });
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+  ASSERT_EQ(1, watcher_calls);
+
+  fake_client()->set_discover_services_callback([](ServiceKind kind) {
+    if (kind == ServiceKind::SECONDARY) {
+      return ToResult(att::ErrorCode::kUnlikelyError);
+    }
+    return att::Result<>(fit::ok());
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+
+  RunUntilIdle();
+  // Primary service discovered before secondary error must not be committed.
+  EXPECT_EQ(1, watcher_calls);
+  EXPECT_FALSE(mgr()->FindService(2).is_alive());
+  EXPECT_FALSE(mgr()->FindService(3).is_alive());
+
+  // Retrying succeeds because kTestServiceUuid2 was not marked discovered.
+  fake_client()->set_discover_services_callback({});
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  RunUntilIdle();
+  EXPECT_EQ(2, watcher_calls);
+  EXPECT_TRUE(mgr()->FindService(2).is_alive());
+  EXPECT_TRUE(mgr()->FindService(3).is_alive());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesDuringPreInitServiceChangedRunsBeforeInitCompletes) {
+  const att::Handle kSvc1Handle(5);
+  const att::Handle kSvc2Handle(6);
+
+  ServiceData svc1(
+      ServiceKind::PRIMARY, kSvc1Handle, kSvc1Handle, kTestServiceUuid1);
+  ServiceData svc2(
+      ServiceKind::PRIMARY, kSvc2Handle, kSvc2Handle, kTestServiceUuid2);
+
+  SetupServiceChangedClient({svc1, svc2});
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    if (discover_count == 1) {
+      // Queue Service Changed during initial primary discovery.
+      SendServiceChangedIndication(kSvc1Handle, kSvc1Handle);
+    } else if (discover_count == 3) {
+      // During pre-init Service Changed discovery, request another UUID.
+      mgr()->DiscoverServices({kTestServiceUuid2});
+    }
+    discover_count++;
+    return fit::ok();
+  });
+
+  int watcher_calls = 0;
+  ServiceList watched;
+  mgr()->set_service_watcher([&](auto removed, ServiceList added, auto mod) {
+    watcher_calls++;
+    EXPECT_TRUE(removed.empty());
+    EXPECT_TRUE(mod.empty());
+    watched = std::move(added);
+  });
+
+  std::optional<att::Result<>> init_status;
+  mgr()->Initialize([&](att::Result<> status) { init_status = status; },
+                    NopMtuCallback,
+                    {kTestServiceUuid1});
+  RunUntilIdle();
+
+  ASSERT_TRUE(init_status.has_value());
+  EXPECT_EQ(fit::ok(), *init_status);
+  EXPECT_EQ(1, watcher_calls);
+  std::vector<ServiceData> found;
+  for (const auto& svc : watched) {
+    found.push_back(svc->info());
+  }
+  EXPECT_THAT(
+      found,
+      UnorderedElementsAre(Eq(GattProfileService()), Eq(svc1), Eq(svc2)));
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesUpgradeToAllDuringInitialDiscovery) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc3(ServiceKind::SECONDARY, 3, 3, kTestServiceUuid3);
+  fake_client()->set_services({svc1, svc2, svc3});
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    if (discover_count == 1) {
+      // Upgrade to discover-all while initial filtered discovery is running.
+      mgr()->DiscoverServices({});
+    }
+    discover_count++;
+    return fit::ok();
+  });
+
+  int watcher_calls = 0;
+  ServiceList watched;
+  mgr()->set_service_watcher([&](auto, ServiceList added, auto) {
+    watcher_calls++;
+    watched = std::move(added);
+  });
+
+  std::optional<att::Result<>> init_status;
+  mgr()->Initialize([&](att::Result<> status) { init_status = status; },
+                    NopMtuCallback,
+                    {kTestServiceUuid1});
+  RunUntilIdle();
+
+  ASSERT_TRUE(init_status.has_value());
+  EXPECT_EQ(fit::ok(), *init_status);
+  EXPECT_EQ(1, watcher_calls);
+  std::vector<ServiceData> found;
+  for (const auto& svc : watched) {
+    found.push_back(svc->info());
+  }
+  EXPECT_THAT(found, UnorderedElementsAre(Eq(svc1), Eq(svc2), Eq(svc3)));
+
+  // All services are now marked discovered; subsequent requests are no-ops.
+  int count_after_init = discover_count;
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  mgr()->DiscoverServices({});
+  RunUntilIdle();
+  EXPECT_EQ(count_after_init, discover_count);
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesRepeatInFlightUuidDoesNotQueueFollowUp) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  fake_client()->set_services({svc1, svc2});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  int watcher_calls = 0;
+  ServiceList watched;
+  mgr()->set_service_watcher([&](auto removed, ServiceList added, auto mod) {
+    watcher_calls++;
+    EXPECT_TRUE(removed.empty());
+    EXPECT_TRUE(mod.empty());
+    watched.insert(watched.end(), added.begin(), added.end());
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  EXPECT_EQ(1, discover_count);
+
+  // Repeating the in-flight UUID must not queue a follow-up discovery pass.
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  EXPECT_EQ(1, discover_count);
+
+  RunUntilIdle();
+  EXPECT_EQ(2, discover_count);
+  EXPECT_EQ(1, watcher_calls);
+  ASSERT_EQ(1u, watched.size());
+  EXPECT_EQ(svc2, watched[0]->info());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesFilteredWhileAllInFlightIsNoOp) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc3(ServiceKind::PRIMARY, 3, 3, kTestServiceUuid3);
+  fake_client()->set_services({svc1, svc2, svc3});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  mgr()->DiscoverServices({});
+  EXPECT_EQ(1, discover_count);
+
+  // Filtered discovery while discover-all is in flight must not queue a pass.
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  EXPECT_EQ(1, discover_count);
+
+  RunUntilIdle();
+  EXPECT_EQ(2, discover_count);
+  ASSERT_TRUE(mgr()->FindService(2).is_alive());
+  EXPECT_EQ(svc2, mgr()->FindService(2)->info());
+  ASSERT_TRUE(mgr()->FindService(3).is_alive());
+  EXPECT_EQ(svc3, mgr()->FindService(3)->info());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesFilteredWhileAllQueuedDoesNotDowngrade) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  ServiceData svc2(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid2);
+  ServiceData svc3(ServiceKind::PRIMARY, 3, 3, kTestServiceUuid3);
+  ServiceData svc4(ServiceKind::PRIMARY, 4, 4, kTestUuid4);
+  fake_client()->set_services({svc1, svc2, svc3, svc4});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  EXPECT_EQ(1, discover_count);
+
+  // Queue discover-all, then request a filtered UUID; the queued discover-all
+  // must not be downgraded to the filtered UUID.
+  mgr()->DiscoverServices({});
+  mgr()->DiscoverServices({kTestServiceUuid3});
+  EXPECT_EQ(1, discover_count);
+
+  RunUntilIdle();
+  EXPECT_EQ(4, discover_count);
+  ASSERT_TRUE(mgr()->FindService(2).is_alive());
+  EXPECT_EQ(svc2, mgr()->FindService(2)->info());
+  ASSERT_TRUE(mgr()->FindService(3).is_alive());
+  EXPECT_EQ(svc3, mgr()->FindService(3)->info());
+  ASSERT_TRUE(mgr()->FindService(4).is_alive());
+  EXPECT_EQ(svc4, mgr()->FindService(4)->info());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DiscoverServicesMatchingNoServicesCachesScopeWithoutNotifyingWatcher) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  fake_client()->set_services({svc1});
+
+  mgr()->Initialize(NopStatusCallback, NopMtuCallback, {kTestServiceUuid1});
+  RunUntilIdle();
+
+  int discover_count = 0;
+  fake_client()->set_discover_services_callback([&](ServiceKind) {
+    discover_count++;
+    return fit::ok();
+  });
+
+  int watcher_calls = 0;
+  mgr()->set_service_watcher([&](auto, auto, auto) { watcher_calls++; });
+
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  RunUntilIdle();
+  EXPECT_EQ(2, discover_count);
+  EXPECT_EQ(0, watcher_calls);
+
+  // Scope is cached even when no services matched, so retrying is a no-op.
+  mgr()->DiscoverServices({kTestServiceUuid2});
+  RunUntilIdle();
+  EXPECT_EQ(2, discover_count);
+  EXPECT_EQ(0, watcher_calls);
 }
 
 }  // namespace

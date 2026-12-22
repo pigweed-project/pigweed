@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 
 #include "pw_bluetooth_sapphire/internal/host/att/error.h"
@@ -37,10 +38,10 @@ class RemoteServiceManager final {
  public:
   // The maximum number of services tracked for a peer, which bounds the memory
   // a peer can make us allocate by declaring a large number of services. If a
-  // peer reports more services than this, either during initialization or in
-  // response to a Service Changed indication, service discovery is stopped and
-  // a HostError::kOutOfMemory error is reported (see Initialize() and
-  // set_fatal_error_callback()).
+  // peer reports more services than this during initialization, incremental
+  // DiscoverServices(), or a Service Changed indication, service discovery is
+  // stopped and a HostError::kOutOfMemory error is reported (see Initialize()
+  // and set_fatal_error_callback()).
   //
   // Each tracked service costs a RemoteService (~92 bytes on 32-bit targets,
   // ~144 bytes on 64-bit hosts), a ServiceMap node (~24 / ~48 bytes) and a
@@ -62,10 +63,11 @@ class RemoteServiceManager final {
     svc_watcher_ = std::move(watcher);
   }
 
-  // Sets a handler that is called if, after initialization, the peer reports
-  // changes to its services that cannot be applied (e.g. a Service Changed
-  // indication that would exceed kMaxRemoteServices). The changes are not
-  // applied and the owner is expected to close the connection. Errors that
+  // Sets a handler that is called if, after initialization, a Service Changed
+  // indication or incremental DiscoverServices() procedure encounters a fatal
+  // error that cannot be applied (such as exceeding kMaxRemoteServices). The
+  // updates are not applied, further discovery and Service Changed updates are
+  // ignored, and the owner is expected to close the connection. Errors that
   // occur during initialization are reported to the Initialize() callback
   // instead.
   void set_fatal_error_callback(fit::callback<void(att::Error)> callback) {
@@ -78,11 +80,23 @@ class RemoteServiceManager final {
   // which may occur before initialization completes. If |services| is empty,
   // discover all services. If |services| is not empty, only discover services
   // that match the UUIDs in |services|.
-  // TODO(fxbug.dev/42144310): Support initiating multiple service discoveries
-  // for different service UUIDs.
   void Initialize(att::ResultFunction<> callback,
                   fit::callback<void(uint16_t)> mtu_callback,
                   std::vector<UUID> services = {});
+
+  // Discovers any services matching |service_uuids| (or all services if
+  // |service_uuids| is empty) that have not already been discovered or queued
+  // for discovery. Newly discovered services are reported via the service
+  // watcher callback once discovery completes (or merged into the initial
+  // discovery if called before initialization completes).
+  //
+  // Pre-initialization errors are reported to the Initialize() callback. After
+  // initialization, non-fatal errors discard staged results, leave existing
+  // services intact, and keep the requested scope uncached so callers can
+  // retry. Fatal post-initialization errors (such as HostError::kOutOfMemory)
+  // are reported via set_fatal_error_callback(). Calls after failed
+  // initialization or a fatal error are ignored.
+  void DiscoverServices(std::vector<UUID> service_uuids);
 
   // Returns a vector containing discovered services that match any of the given
   // |uuids| via |callback|. All services will be returned if |uuids| is empty.
@@ -127,8 +141,10 @@ class RemoteServiceManager final {
     BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(ServiceListRequest);
   };
 
-  // State of an in-flight service discovery procedure.
+  // State of an in-flight initial or incremental service discovery procedure.
+  // Empty |uuids| means discovering all services.
   struct DiscoveryState {
+    std::vector<UUID> uuids;
     std::map<att::Handle, ServiceData> new_services;
     size_t max_new_services = 0;
     bool exceeded_max_services = false;
@@ -147,11 +163,15 @@ class RemoteServiceManager final {
     bool exceeded_max_services = false;
   };
 
+  // Merges any uncovered discovery scope from |service_uuids| into
+  // |pending_discovery_|.
+  void MergePendingDiscovery(const std::vector<UUID>& service_uuids);
+
   // Finalizes initialization, notifies |svc_watcher_| and queued ListServices()
   // requests, and invokes |init_cb_|.
   void CompleteInitialization(att::Result<> status);
 
-  // Dispatches the next queued Service Changed or initial discovery procedure
+  // Dispatches the next queued Service Changed or service discovery procedure
   // if none is currently in flight, or finishes initialization when all initial
   // procedures have drained.
   void MaybeRunNextProcedure();
@@ -159,8 +179,11 @@ class RemoteServiceManager final {
   // Starts the discovery queued in |pending_discovery_|.
   void StartNextDiscovery();
 
-  // Commits staged services from a completed discovery into |services_|.
-  void CommitDiscoveryResults(const DiscoveryState& discovery);
+  // Commits staged services from a completed discovery into |services_|,
+  // records coverage, and optionally notifies |svc_watcher_| with added
+  // services.
+  void CommitDiscoveryResults(const DiscoveryState& discovery,
+                              bool notify_watcher);
 
   // Starts processing the coalesced Service Changed range in
   // |next_service_change_|.
@@ -239,10 +262,20 @@ class RemoteServiceManager final {
   RemoteServiceWatcher svc_watcher_;
   fit::callback<void(att::Error)> fatal_error_callback_;
 
+  // Discovery coverage completed so far.
+  bool discovered_all_services_ = false;
+  std::unordered_set<UUID> discovered_service_uuids_;
+
   // Queued and active service discovery procedures. When |pending_discovery_|
-  // is set, an empty vector means discover all services.
+  // is set, an empty vector means discover all services; otherwise it holds
+  // deduplicated UUIDs to discover.
   std::optional<std::vector<UUID>> pending_discovery_;
   std::optional<DiscoveryState> current_discovery_;
+
+  // True while invoking |svc_watcher_| so re-entrant DiscoverServices() or
+  // Service Changed notifications defer starting the next procedure until the
+  // watcher returns.
+  bool notifying_service_watcher_ = false;
 
   // Requests queued during calls ListServices() before initialization.
   std::queue<ServiceListRequest> pending_list_services_requests_;

@@ -91,7 +91,7 @@ void RemoteServiceManager::Initialize(
   PW_CHECK(init_state_ == InitState::kUninitialized);
   init_state_ = InitState::kInitializingGattProfile;
   init_cb_ = std::move(result_callback);
-  pending_discovery_ = std::move(services_to_discover);
+  MergePendingDiscovery(services_to_discover);
 
   auto self = weak_self_.GetWeakPtr();
 
@@ -144,6 +144,57 @@ void RemoteServiceManager::Initialize(
   });
 }
 
+void RemoteServiceManager::DiscoverServices(std::vector<UUID> service_uuids) {
+  if (init_state_ == InitState::kFailed) {
+    return;
+  }
+
+  MergePendingDiscovery(service_uuids);
+
+  if (init_state_ == InitState::kInitialized) {
+    MaybeRunNextProcedure();
+  }
+}
+
+void RemoteServiceManager::MergePendingDiscovery(
+    const std::vector<UUID>& service_uuids) {
+  if (discovered_all_services_) {
+    return;
+  }
+  if (current_discovery_.has_value() && current_discovery_->uuids.empty()) {
+    return;
+  }
+  if (pending_discovery_.has_value() && pending_discovery_->empty()) {
+    return;
+  }
+
+  if (service_uuids.empty()) {
+    // Empty vector represents discover-all.
+    pending_discovery_.emplace();
+    return;
+  }
+
+  for (const UUID& uuid : service_uuids) {
+    if (discovered_service_uuids_.count(uuid) > 0) {
+      continue;
+    }
+    if (current_discovery_.has_value() &&
+        std::find(current_discovery_->uuids.begin(),
+                  current_discovery_->uuids.end(),
+                  uuid) != current_discovery_->uuids.end()) {
+      continue;
+    }
+    if (!pending_discovery_.has_value()) {
+      pending_discovery_.emplace();
+    }
+    if (std::find(pending_discovery_->begin(),
+                  pending_discovery_->end(),
+                  uuid) == pending_discovery_->end()) {
+      pending_discovery_->push_back(uuid);
+    }
+  }
+}
+
 void RemoteServiceManager::CompleteInitialization(att::Result<> status) {
   TRACE_DURATION("bluetooth",
                  "gatt::RemoteServiceManager::CompleteInitialization");
@@ -190,10 +241,12 @@ void RemoteServiceManager::CompleteInitialization(att::Result<> status) {
         services_.end(),
         std::back_inserter(added),
         [](ServiceMap::value_type& svc) { return svc.second->GetWeakPtr(); });
+    notifying_service_watcher_ = true;
     svc_watcher_(/*removed=*/{}, std::move(added), /*modified=*/{});
     if (!self.is_alive()) {
       return;
     }
+    notifying_service_watcher_ = false;
   }
 
   // Notify pending ListServices() requests.
@@ -223,16 +276,17 @@ void RemoteServiceManager::MaybeRunNextProcedure() {
     return;
   }
 
-  if (current_discovery_.has_value() || current_service_change_.has_value()) {
+  if (current_discovery_.has_value() || current_service_change_.has_value() ||
+      notifying_service_watcher_) {
     return;
   }
 
   if (init_state_ == InitState::kDiscoveringInitialServices) {
-    // Drain initial discovery before handling Service Changed notifications as
-    // the last step of initialization. This reduces the likelihood that
-    // returned services are instantly invalidated by Service Changed
-    // notifications sent upon connection by bonded peers (Core Spec v5.3,
-    // Vol 3, Part G, Sec 2.5.2).
+    // Drain all initial and queued discoveries before handling Service Changed
+    // notifications as the last step of initialization. This reduces the
+    // likelihood that returned services are instantly invalidated by Service
+    // Changed notifications sent upon connection by bonded peers (Core Spec
+    // v5.3, Vol 3, Part G, Sec 2.5.2).
     if (pending_discovery_.has_value()) {
       StartNextDiscovery();
       return;
@@ -245,8 +299,15 @@ void RemoteServiceManager::MaybeRunNextProcedure() {
     return;
   }
 
+  // Post-initialization: process Service Changed notifications before queued
+  // incremental discoveries so incremental discovery sees an up-to-date table.
   if (next_service_change_.has_value()) {
     StartNextServiceChanged();
+    return;
+  }
+
+  if (pending_discovery_.has_value()) {
+    StartNextDiscovery();
     return;
   }
 }
@@ -261,6 +322,7 @@ void RemoteServiceManager::StartNextDiscovery() {
 
   PW_DCHECK(services_.size() <= kMaxRemoteServices);
   current_discovery_ = DiscoveryState{
+      uuids_to_discover,
       /*new_services=*/{},
       /*max_new_services=*/kMaxRemoteServices - services_.size(),
       /*exceeded_max_services=*/false,
@@ -278,7 +340,7 @@ void RemoteServiceManager::StartNextDiscovery() {
     const att::Handle handle = service_data.range_start;
 
     // Skip services already tracked (e.g. GATT Profile service discovered
-    // before general discovery).
+    // before general discovery, or services found in an earlier filtered pass).
     if (self->services_.find(handle) != self->services_.end()) {
       return att::Result<>(fit::ok());
     }
@@ -326,15 +388,32 @@ void RemoteServiceManager::StartNextDiscovery() {
       return;
     }
 
-    PW_CHECK(self->init_state_ == InitState::kDiscoveringInitialServices);
-    // Service discovery support is mandatory for servers (Core Spec v5.0,
-    // Vol 3, Part G, Section 4.2).
-    if (bt_is_error(status, TRACE, "gatt", "failed to discover services")) {
-      self->CompleteInitialization(status);
+    if (self->init_state_ == InitState::kDiscoveringInitialServices) {
+      // Service discovery support is mandatory for servers (Core Spec v5.0,
+      // Vol 3, Part G, Section 4.2).
+      if (bt_is_error(status, TRACE, "gatt", "failed to discover services")) {
+        self->CompleteInitialization(status);
+        return;
+      }
+
+      self->CommitDiscoveryResults(finished, /*notify_watcher=*/false);
+      self->MaybeRunNextProcedure();
       return;
     }
 
-    self->CommitDiscoveryResults(finished);
+    PW_CHECK(self->init_state_ == InitState::kInitialized);
+
+    if (bt_is_error(
+            status, WARN, "gatt", "incremental service discovery failed")) {
+      self->MaybeRunNextProcedure();
+      return;
+    }
+
+    self->CommitDiscoveryResults(finished, /*notify_watcher=*/true);
+    if (!self.is_alive()) {
+      return;
+    }
+
     self->MaybeRunNextProcedure();
   };
 
@@ -346,13 +425,36 @@ void RemoteServiceManager::StartNextDiscovery() {
 }
 
 void RemoteServiceManager::CommitDiscoveryResults(
-    const DiscoveryState& discovery) {
+    const DiscoveryState& discovery, bool notify_watcher) {
+  if (discovery.uuids.empty()) {
+    discovered_all_services_ = true;
+    discovered_service_uuids_.clear();
+  } else if (!discovered_all_services_) {
+    for (const UUID& uuid : discovery.uuids) {
+      discovered_service_uuids_.insert(uuid);
+    }
+  }
+
+  ServiceList added;
+  added.reserve(discovery.new_services.size());
   for (const auto& [handle, service_data] : discovery.new_services) {
     PW_DCHECK(services_.size() < kMaxRemoteServices);
     auto svc =
         std::make_unique<RemoteService>(service_data, client_->GetWeakPtr());
+    added.push_back(svc->GetWeakPtr());
     auto [_, inserted] = services_.try_emplace(handle, std::move(svc));
     PW_CHECK(inserted, "service with handle (%#.4x) already exists", handle);
+  }
+
+  if (notify_watcher && !added.empty() && svc_watcher_) {
+    TRACE_DURATION("bluetooth", "gatt::RemoteServiceManager::svc_watcher_");
+    auto self = weak_self_.GetWeakPtr();
+    notifying_service_watcher_ = true;
+    svc_watcher_(/*removed=*/{}, std::move(added), /*modified=*/{});
+    if (!self.is_alive()) {
+      return;
+    }
+    notifying_service_watcher_ = false;
   }
 }
 
