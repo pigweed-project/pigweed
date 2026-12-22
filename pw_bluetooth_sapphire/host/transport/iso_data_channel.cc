@@ -112,9 +112,8 @@ IsoDataChannelImpl::~IsoDataChannelImpl() {
 }
 
 void IsoDataChannelImpl::OnRxPacket(pw::span<const std::byte> buffer) {
-  const uint8_t* data = reinterpret_cast<const uint8_t*>(buffer.data());
-  auto header_view =
-      pw::bluetooth::emboss::MakeIsoDataFrameHeaderView(data, buffer.size());
+  auto header_view = pw::bluetooth::emboss::MakeIsoDataFrameHeaderView(
+      buffer.data(), buffer.size());
   if (!header_view.Ok()) {
     bt_log(ERROR,
            "hci",

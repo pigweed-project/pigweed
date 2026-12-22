@@ -757,6 +757,24 @@ TEST(ByteBufferDeathTest, MutableByteBufferWrite) {
                             "offset past buffer");
 }
 
+TEST(ByteBufferTest, WriteSpan) {
+  const StaticByteBuffer kData0('T', 'e', 's', 't');
+  const StaticByteBuffer kData1('F', 'o', 'o');
+  StaticByteBuffer buffer('X', 'X', 'X', 'X', 'X', 'X', 'X', 'X');
+
+  buffer.Write(kData0.subspan());
+  EXPECT_EQ("TestXXXX", buffer.AsString());
+
+  // Write at non-zero offset.
+  buffer.Write(kData1.subspan(), 2);
+  EXPECT_EQ("TeFooXXX", buffer.AsString());
+
+  // Writing an empty span should have no effect, including at buffer end.
+  buffer.Write(pw::span<const std::byte>());
+  buffer.Write(pw::span<const std::byte>(), buffer.size());
+  EXPECT_EQ("TeFooXXX", buffer.AsString());
+}
+
 TEST(ByteBufferTest, AsString) {
   StaticByteBuffer buffer('T', 'e', 's', 't');
   EXPECT_EQ("Test", buffer.AsString());

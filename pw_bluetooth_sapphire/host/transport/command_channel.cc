@@ -839,8 +839,7 @@ void CommandChannel::OnEvent(pw::multibuf::v2::MultiBuf::Instance&& buffer) {
 void CommandChannel::OnEvent(pw::span<const std::byte> buffer) {
   std::unique_ptr<EventPacket> event =
       std::make_unique<EventPacket>(EventPacket::New(buffer.size()));
-  event->mutable_data().Write(reinterpret_cast<const uint8_t*>(buffer.data()),
-                              buffer.size());
+  event->mutable_data().Write(buffer);
 
   OnEvent(std::move(event));
 }

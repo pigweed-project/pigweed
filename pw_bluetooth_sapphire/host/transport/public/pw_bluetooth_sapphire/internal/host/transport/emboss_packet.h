@@ -19,7 +19,6 @@
 
 #include "pw_allocator/allocator.h"
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
-#include "pw_bytes/span.h"
 #include "pw_multibuf/v2/multibuf.h"
 
 namespace bt {
@@ -174,9 +173,7 @@ class DynamicPacket {
           DynamicByteBuffer(size, moved_buf->ReleaseChunk(moved_buf->begin()));
     } else {
       buffer_ = DynamicByteBuffer(size, allocator);
-      moved_buf->CopyTo(
-          pw::ByteSpan(reinterpret_cast<std::byte*>(buffer_.mutable_data()),
-                       buffer_.size()));
+      moved_buf->CopyTo(buffer_.mutable_subspan());
     }
   }
 

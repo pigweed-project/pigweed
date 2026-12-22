@@ -739,8 +739,7 @@ void AclDataChannelImpl::OnRxPacket(pw::span<const std::byte> buffer) {
   ACLDataPacketPtr packet = ACLDataPacket::New(data_total_length);
   const size_t packet_size =
       sizeof(hci_spec::ACLDataHeader) + data_total_length;
-  packet->mutable_view()->mutable_data().Write(
-      reinterpret_cast<const uint8_t*>(buffer.data()), packet_size);
+  packet->mutable_view()->mutable_data().Write(buffer.subspan(0, packet_size));
   packet->InitializeFromBuffer();
 
   last_packet_times_[packet->connection_handle()] = dispatcher_.now();

@@ -342,6 +342,10 @@ class MutableByteBuffer : public ByteBuffer {
     Write(data.data(), data.size(), pos);
   }
 
+  // Writes the contents of |data| into this buffer starting at |pos|.
+  // If |data| is empty, then this operation is a NOP.
+  void Write(pw::span<const std::byte> data, size_t pos = 0);
+
   // Writes |size| octets of data starting from |data| into this buffer starting
   // at |pos|. |data| must point to a valid piece of memory if |size| is
   // non-zero. If |size| is zero, then this operation is a NOP.

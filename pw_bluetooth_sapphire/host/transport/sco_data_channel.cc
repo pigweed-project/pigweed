@@ -18,6 +18,8 @@
 #include <pw_assert/check.h>
 #include <pw_bytes/endian.h>
 
+#include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
+
 namespace bt::hci {
 
 using pw::bluetooth::Controller;
@@ -206,8 +208,7 @@ void ScoDataChannelImpl::OnRxPacket(pw::span<const std::byte> buffer) {
       buffer.size() - sizeof(hci_spec::SynchronousDataHeader);
   std::unique_ptr<ScoDataPacket> packet =
       ScoDataPacket::New(static_cast<uint8_t>(payload_size));
-  packet->mutable_view()->mutable_data().Write(
-      reinterpret_cast<const uint8_t*>(buffer.data()), buffer.size());
+  packet->mutable_view()->mutable_data().Write(buffer);
   packet->InitializeFromBuffer();
 
   if (packet->view().header().data_total_length != payload_size) {

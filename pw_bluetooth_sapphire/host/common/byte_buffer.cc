@@ -146,6 +146,12 @@ void ByteBuffer::CopyRaw(void* dst_data,
   std::memcpy(dst_data, data() + src_offset, copy_size);
 }
 
+void MutableByteBuffer::Write(pw::span<const std::byte> data, size_t pos) {
+  BufferView from(data);
+  MutableBufferView to = mutable_view(pos);
+  from.Copy(&to);
+}
+
 void MutableByteBuffer::Write(const uint8_t* data, size_t size, size_t pos) {
   BufferView from(data, size);
   MutableBufferView to = mutable_view(pos);
