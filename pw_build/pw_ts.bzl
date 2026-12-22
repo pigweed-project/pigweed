@@ -46,6 +46,7 @@ def _pw_ts_typecheck(name, srcs, src_lib, deps, target_compatible_with, testonly
     "noEmit": true,
     "paths": {
       "pigweedjs/pw_build/*": ["./pw_build/ts/*"],
+      "pigweedjs/pw_transport/*": ["./pw_transport/ts/*"],
       "pigweedjs/pw_*": ["./pw_*/ts"],
       "pigweedjs/protos/*": ["./pw_web/dist/protos/*"],
       "pigweedjs/types/*": ["./pw_web/ts/types/*"],

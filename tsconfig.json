@@ -21,6 +21,9 @@
       "pigweedjs/pw_build/*": [
         "./pw_build/ts/*"
       ],
+      "pigweedjs/pw_transport/*": [
+        "./pw_transport/ts/*"
+      ],
       "pigweedjs/pw_*": [
         "./pw_*/ts"
       ],

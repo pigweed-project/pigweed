@@ -80,13 +80,14 @@ export default [
       postcss({ plugins: [] }),
       pluginTypescript({
         tsconfig: '../tsconfig.json',
-        exclude: ['**/*_test.ts'],
+        exclude: ['**/*_test.ts', '../pw_transport/ts/framed_tcp.ts'],
         include: ['ts/**/*.ts', 'log-viewer/src/**/*.ts', '../pw_*/ts/**/*.ts'],
         compilerOptions: {
           baseUrl: '.',
           typeRoots: ['./node_modules/@types'],
           paths: {
             '*': ['node_modules/*'],
+            'pigweedjs/pw_transport/*': ['../pw_transport/ts/*'],
             'pigweedjs/pw_*': ['../pw_*/ts'],
             'pigweedjs/protos/*': ['./dist/protos/*'],
             'pigweedjs/types/*': ['./ts/types/*'],
@@ -123,13 +124,14 @@ export default [
       postcss({ plugins: [] }),
       pluginTypescript({
         tsconfig: '../tsconfig.json',
-        exclude: ['**/*_test.ts'],
+        exclude: ['**/*_test.ts', '../pw_transport/ts/framed_tcp.ts'],
         include: ['ts/**/*.ts', 'log-viewer/src/**/*.ts', '../pw_*/ts/**/*.ts'],
         compilerOptions: {
           baseUrl: '.',
           typeRoots: ['./node_modules/@types'],
           paths: {
             '*': ['node_modules/*'],
+            'pigweedjs/pw_transport/*': ['../pw_transport/ts/*'],
             'pigweedjs/pw_*': ['../pw_*/ts'],
             'pigweedjs/protos/*': ['./dist/protos/*'],
             'pigweedjs/types/*': ['./ts/types/*'],
@@ -166,13 +168,14 @@ export default [
     plugins: [
       pluginTypescript({
         tsconfig: '../tsconfig.json',
-        exclude: ['**/*_test.ts'],
+        exclude: ['**/*_test.ts', '../pw_transport/ts/framed_tcp.ts'],
         include: ['ts/**/*.ts', 'log-viewer/src/**/*.ts', '../pw_*/ts/**/*.ts'],
         compilerOptions: {
           baseUrl: '.',
           typeRoots: ['./node_modules/@types'],
           paths: {
             '*': ['node_modules/*'],
+            'pigweedjs/pw_transport/*': ['../pw_transport/ts/*'],
             'pigweedjs/pw_*': ['../pw_*/ts'],
             'pigweedjs/protos/*': ['./dist/protos/*'],
             'pigweedjs/types/*': ['./ts/types/*'],
