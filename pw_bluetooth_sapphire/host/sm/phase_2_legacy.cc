@@ -19,9 +19,9 @@
 
 #include <optional>
 
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/log.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/connection.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/delegate.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/packet.h"
@@ -144,10 +144,11 @@ void Phase2Legacy::HandleTemporaryKey(std::optional<uint32_t> maybe_tk) {
     return;
   }
   uint32_t tk = *maybe_tk;
-  tk_ = UInt128{0};
+  std::array<uint8_t, kUInt128Size> tk_bytes = {};
   // Set the lower bits to |tk|.
   tk = pw::bytes::ConvertOrderTo(cpp20::endian::little, tk);
-  std::memcpy(tk_.value().data(), &tk, sizeof(tk));
+  std::memcpy(tk_bytes.data(), &tk, sizeof(tk));
+  tk_ = UInt128::FromLittleEndian(tk_bytes);
 
   // We have TK so we can generate the confirm value now.
   local_rand_ = Random<UInt128>();

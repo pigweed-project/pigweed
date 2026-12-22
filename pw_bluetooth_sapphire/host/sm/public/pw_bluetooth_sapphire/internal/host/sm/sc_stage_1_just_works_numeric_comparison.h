@@ -18,7 +18,7 @@
 #include <cstdint>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/pairing_channel.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/pairing_phase.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/sc_stage_1.h"

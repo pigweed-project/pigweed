@@ -19,6 +19,7 @@
 #include <pw_string/string_builder.h>
 
 #include <algorithm>
+#include <array>
 
 #include "pw_bluetooth_sapphire/internal/host/common/expiring_set.h"
 #include "pw_bluetooth_sapphire/internal/host/common/inspectable.h"
@@ -1589,9 +1590,10 @@ BrEdrConnectionManager::OnLinkKeyNotification(const hci::EventPacket& event) {
          static_cast<uint8_t>(key_type),
          bt_str(peer_id));
 
-  UInt128 key_value;
-  ::emboss::support::ReadWriteContiguousBuffer(&key_value)
-      .CopyFrom(params.link_key().value().BackingStorage(), key_value.size());
+  std::array<uint8_t, kUInt128Size> key_bytes;
+  ::emboss::support::ReadWriteContiguousBuffer(&key_bytes)
+      .CopyFrom(params.link_key().value().BackingStorage(), key_bytes.size());
+  const UInt128 key_value = UInt128::FromLittleEndian(key_bytes);
 
   if (key_type == pw::bluetooth::emboss::KeyType::CHANGED_COMBINATION_KEY &&
       (!peer->bredr() || !peer->bredr()->bonded())) {

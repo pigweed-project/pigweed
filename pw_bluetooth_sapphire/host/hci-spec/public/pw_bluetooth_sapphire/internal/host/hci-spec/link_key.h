@@ -17,14 +17,14 @@
 
 #include <cstdint>
 
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 
 namespace bt::hci_spec {
 
 // Represents a key used to encrypt a link.
 class LinkKey final {
  public:
-  LinkKey() : rand_(0), ediv_(0) { value_.fill(0); }
+  LinkKey() : rand_(0), ediv_(0) {}
   LinkKey(const UInt128& value, uint64_t rand, uint16_t ediv)
       : value_(value), rand_(rand), ediv_(ediv) {}
 
@@ -43,7 +43,9 @@ class LinkKey final {
            ediv() == other.ediv();
   }
 
-  auto view() { return pw::bluetooth::emboss::MakeLinkKeyView(&value_); }
+  auto view() const {
+    return pw::bluetooth::emboss::MakeLinkKeyView(&value_.ToLittleEndian());
+  }
 
  private:
   UInt128 value_;

@@ -36,7 +36,8 @@ const DeviceAddress kLEAddress2(DeviceAddress::Type::kLEPublic, {2});
 const DeviceAddress kACLAddress1(DeviceAddress::Type::kBREDR, {3});
 const DeviceAddress kACLAddress2(DeviceAddress::Type::kBREDR, {4});
 
-constexpr UInt128 kLTK{{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}};
+constexpr UInt128 kLTK = UInt128::FromLittleEndian(
+    {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16});
 constexpr uint64_t kRand = 1;
 constexpr uint16_t kEDiv = 255;
 constexpr hci_spec::LinkKeyType kLinkKeyType =

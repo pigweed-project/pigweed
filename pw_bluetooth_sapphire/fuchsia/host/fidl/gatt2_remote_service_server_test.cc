@@ -23,6 +23,7 @@
 #include "fuchsia/bluetooth/gatt2/cpp/fidl.h"
 #include "gtest/gtest.h"
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/fake_gatt_fixture.h"
+#include "pw_bluetooth_sapphire/fuchsia/host/fidl/helpers.h"
 #include "pw_bluetooth_sapphire/internal/host/gatt/remote_service.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_helpers.h"
 
@@ -138,7 +139,8 @@ TEST_F(Gatt2RemoteServiceServerTest, DiscoverCharacteristics) {
             static_cast<uint64_t>(kCharacteristicValueHandle));
 
   ASSERT_TRUE(fidl_characteristic.has_type());
-  EXPECT_EQ(fidl_characteristic.type().value, kCharacteristicUuid.value());
+  EXPECT_EQ(fidl_helpers::UuidFromFidl(fidl_characteristic.type()),
+            kCharacteristicUuid);
 
   ASSERT_TRUE(fidl_characteristic.has_properties());
   EXPECT_EQ(fidl_characteristic.properties(),
@@ -158,7 +160,8 @@ TEST_F(Gatt2RemoteServiceServerTest, DiscoverCharacteristics) {
             static_cast<uint64_t>(kDescriptorHandle));
 
   ASSERT_TRUE(fidl_descriptor.has_type());
-  EXPECT_EQ(fidl_descriptor.type().value, kDescriptorUuid.value());
+  EXPECT_EQ(fidl_helpers::UuidFromFidl(fidl_descriptor.type()),
+            kDescriptorUuid);
 
   EXPECT_FALSE(fidl_descriptor.has_permissions());
 }
@@ -218,7 +221,7 @@ TEST_F(Gatt2RemoteServiceServerTest, ReadByTypeSuccess) {
 
   std::optional<fbg::RemoteService_ReadByType_Result> fidl_result;
   service_proxy()->ReadByType(
-      fuchsia::bluetooth::Uuid{kCharUuid.value()},
+      fidl_helpers::UuidToFidl(kCharUuid),
       [&](auto cb_result) { fidl_result = std::move(cb_result); });
 
   RunLoopUntilIdle();
@@ -261,7 +264,7 @@ TEST_F(Gatt2RemoteServiceServerTest, ReadByTypeResultPermissionError) {
 
   std::optional<fbg::RemoteService_ReadByType_Result> fidl_result;
   service_proxy()->ReadByType(
-      fuchsia::bluetooth::Uuid{kCharUuid.value()},
+      fidl_helpers::UuidToFidl(kCharUuid),
       [&](auto cb_result) { fidl_result = std::move(cb_result); });
 
   RunLoopUntilIdle();
@@ -297,7 +300,7 @@ TEST_F(Gatt2RemoteServiceServerTest, ReadByTypeReturnsError) {
 
   std::optional<fbg::RemoteService_ReadByType_Result> fidl_result;
   service_proxy()->ReadByType(
-      fuchsia::bluetooth::Uuid{kCharUuid.value()},
+      fidl_helpers::UuidToFidl(kCharUuid),
       [&](auto cb_result) { fidl_result = std::move(cb_result); });
 
   RunLoopUntilIdle();
@@ -323,7 +326,7 @@ TEST_F(Gatt2RemoteServiceServerTest,
 
   std::optional<fbg::RemoteService_ReadByType_Result> fidl_result;
   service_proxy()->ReadByType(
-      fuchsia::bluetooth::Uuid{kCharUuid.value()},
+      fidl_helpers::UuidToFidl(kCharUuid),
       [&](auto cb_result) { fidl_result = std::move(cb_result); });
 
   RunLoopUntilIdle();
@@ -343,7 +346,7 @@ TEST_F(Gatt2RemoteServiceServerTest, ReadByTypeInvalidUuid) {
 
   std::optional<fbg::RemoteService_ReadByType_Result> fidl_result;
   service_proxy()->ReadByType(
-      fuchsia::bluetooth::Uuid{kCharUuid.value()},
+      fidl_helpers::UuidToFidl(kCharUuid),
       [&](auto cb_result) { fidl_result = std::move(cb_result); });
 
   RunLoopUntilIdle();
@@ -396,7 +399,7 @@ TEST_F(Gatt2RemoteServiceServerTest, ReadByTypeTooManyResults) {
 
   std::optional<fbg::RemoteService_ReadByType_Result> fidl_result;
   service_proxy()->ReadByType(
-      fuchsia::bluetooth::Uuid{kCharUuid.value()},
+      fidl_helpers::UuidToFidl(kCharUuid),
       [&](auto cb_result) { fidl_result = std::move(cb_result); });
   RunLoopUntilIdle();
   // All values were read, and the read completed with kAttributeNotFound.
@@ -444,7 +447,7 @@ TEST_F(Gatt2RemoteServiceServerTest,
 
   std::optional<fbg::RemoteService_ReadByType_Result> fidl_result;
   service_proxy()->ReadByType(
-      fuchsia::bluetooth::Uuid{kCharUuid.value()},
+      fidl_helpers::UuidToFidl(kCharUuid),
       [&](auto cb_result) { fidl_result = std::move(cb_result); });
   RunLoopUntilIdle();
   EXPECT_EQ(kValueCount, read_count);

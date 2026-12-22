@@ -16,6 +16,7 @@
 
 #include "fuchsia/bluetooth/gatt2/cpp/fidl.h"
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/fake_gatt_fixture.h"
+#include "pw_bluetooth_sapphire/fuchsia/host/fidl/helpers.h"
 
 namespace bthost {
 
@@ -97,7 +98,7 @@ TEST_F(Gatt2ClientServerTest,
   ASSERT_TRUE(updated[0].has_kind());
   EXPECT_EQ(updated[0].kind(), fbg::ServiceKind::PRIMARY);
   ASSERT_TRUE(updated[0].has_type());
-  EXPECT_EQ(bt::UUID(updated[0].type().value), kTestServiceUuid0);
+  EXPECT_EQ(fidl_helpers::UuidFromFidl(updated[0].type()), kTestServiceUuid0);
   EXPECT_FALSE(updated[0].has_characteristics());
   EXPECT_FALSE(updated[0].has_includes());
 
@@ -135,7 +136,7 @@ TEST_F(Gatt2ClientServerTest,
   ASSERT_TRUE(updated[0].has_kind());
   EXPECT_EQ(updated[0].kind(), fbg::ServiceKind::PRIMARY);
   ASSERT_TRUE(updated[0].has_type());
-  EXPECT_EQ(bt::UUID(updated[0].type().value), kTestServiceUuid0);
+  EXPECT_EQ(fidl_helpers::UuidFromFidl(updated[0].type()), kTestServiceUuid0);
   EXPECT_FALSE(updated[0].has_characteristics());
   EXPECT_FALSE(updated[0].has_includes());
 }
@@ -163,7 +164,7 @@ TEST_F(
   std::vector<fbg::Handle> removed;
   int watch_cb_count = 0;
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid0.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid0)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_cb_count++;
@@ -184,7 +185,7 @@ TEST_F(
 
   // WatchServices before service update. Request should be queued.
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid0.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid0)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_cb_count++;
@@ -244,7 +245,7 @@ TEST_F(
   std::vector<fbg::Handle> removed;
   int watch_cb_count = 0;
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid0.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid0)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_cb_count++;
@@ -265,7 +266,7 @@ TEST_F(
 
   // WatchServices before service update. Request should be queued.
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid0.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid0)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_cb_count++;
@@ -292,7 +293,7 @@ TEST_F(
   std::vector<fbg::Handle> removed_srv2;
   int watch_srv2_cb_count = 0;
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid1.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid1)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_srv2_cb_count++;
@@ -329,7 +330,7 @@ TEST_F(
 
   // Queueing up a new srv2 call should not reply immediately.
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid1.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid1)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_srv2_cb_count++;
@@ -343,7 +344,7 @@ TEST_F(
   // Switching back to the original UUID at this point re-lists all the services
   // again, and the second search finishes with an empty response as the end.
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid0.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid0)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_cb_count++;
@@ -566,7 +567,7 @@ TEST_F(Gatt2ClientServerTest, ReplacedService) {
   ASSERT_TRUE(updated[0].has_handle());
   EXPECT_EQ(updated[0].handle().value, kSvcStartHandle0);
   ASSERT_TRUE(updated[0].has_type());
-  EXPECT_EQ(bt::UUID(updated[0].type().value), kTestServiceUuid1);
+  EXPECT_EQ(fidl_helpers::UuidFromFidl(updated[0].type()), kTestServiceUuid1);
 }
 
 // When a service is added and removed between calls to WatchServices, only the
@@ -838,7 +839,7 @@ TEST_F(
   std::vector<fbg::Handle> removed;
   int watch_cb_count = 0;
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid0.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid0)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_cb_count++;
@@ -869,8 +870,8 @@ TEST_F(
   // UUIDs changed, so WatchServices() should immediately receive a response
   // with all existing services that match UUIDs.
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid0.value()},
-                 fb::Uuid{kTestServiceUuid1.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid0),
+                 fidl_helpers::UuidToFidl(kTestServiceUuid1)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_cb_count++;
@@ -915,8 +916,8 @@ TEST_F(
   std::vector<fbg::Handle> removed;
   int watch_cb_count = 0;
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid0.value()},
-                 fb::Uuid{kTestServiceUuid1.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid0),
+                 fidl_helpers::UuidToFidl(kTestServiceUuid1)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_cb_count++;
@@ -936,8 +937,8 @@ TEST_F(
   // UUIDs order changed but set of UUIDs is the same, so WatchServices() should
   // not receive a response.
   proxy()->WatchServices(
-      /*uuids=*/{fb::Uuid{kTestServiceUuid1.value()},
-                 fb::Uuid{kTestServiceUuid0.value()}},
+      /*uuids=*/{fidl_helpers::UuidToFidl(kTestServiceUuid1),
+                 fidl_helpers::UuidToFidl(kTestServiceUuid0)},
       [&](std::vector<fbg::ServiceInfo> cb_updated,
           std::vector<fbg::Handle> cb_removed) {
         watch_cb_count++;

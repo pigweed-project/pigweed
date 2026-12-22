@@ -15,8 +15,8 @@
 #include "pw_bluetooth_sapphire/internal/host/sm/sc_stage_1_passkey.h"
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/connection.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/fake_channel_test.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/l2cap_defs.h"
@@ -98,7 +98,9 @@ class ScStage1PasskeyTest : public l2cap::testing::FakeChannelTest {
   };
   MatchingPair GenerateMatchingConfirmAndRandom(uint8_t r) {
     MatchingPair pair;
-    random_generator()->Get(pw::as_writable_bytes(pw::span(pair.random)));
+    std::array<uint8_t, kUInt128Size> rand_bytes = {};
+    random_generator()->Get(pw::as_writable_bytes(pw::span(rand_bytes)));
+    pair.random = UInt128::FromLittleEndian(rand_bytes);
     // If the args_ has Role::kResponder, then we are testing responder flow, so
     // the test code will act in the initiator role, and vice versa if args_ has
     // Role::kInitiator.
@@ -178,9 +180,10 @@ TEST_F(ScStage1PasskeyTest, InitiatorPasskeyEntryDisplay) {
     stage_1()->OnPairingRandom(vals.random);
     RunUntilIdle();
   }
-  UInt128 passkey_array{0};
+  std::array<uint8_t, kUInt128Size> passkey_bytes = {};
   // Copy little-endian uint64 passkey to the UInt128 array needed for Stage 2
-  std::memcpy(passkey_array.data(), &passkey, sizeof(uint64_t));
+  std::memcpy(passkey_bytes.data(), &passkey, sizeof(uint64_t));
+  const UInt128 passkey_array = UInt128::FromLittleEndian(passkey_bytes);
   ScStage1::Output expected_results{.initiator_r = passkey_array,
                                     .responder_r = passkey_array,
                                     .initiator_rand = last_rand,
@@ -222,9 +225,10 @@ TEST_F(ScStage1PasskeyTest, InitiatorPasskeyEntryInput) {
     stage_1()->OnPairingRandom(vals.random);
     RunUntilIdle();
   }
-  UInt128 passkey_array{0};
+  std::array<uint8_t, kUInt128Size> passkey_bytes = {};
   // Copy little-endian uint32 kPasskey to the UInt128 array needed for Stage 2
-  std::memcpy(passkey_array.data(), &kPasskey, sizeof(uint64_t));
+  std::memcpy(passkey_bytes.data(), &kPasskey, sizeof(uint64_t));
+  const UInt128 passkey_array = UInt128::FromLittleEndian(passkey_bytes);
   ScStage1::Output expected_results{.initiator_r = passkey_array,
                                     .responder_r = passkey_array,
                                     .initiator_rand = last_rand,
@@ -384,9 +388,10 @@ TEST_F(ScStage1PasskeyTest, ResponderPasskeyEntryDisplay) {
         GenerateConfirmValue(last_rand, /*gen_initiator_confirm=*/false, r),
         init_confirm);
   }
-  UInt128 passkey_array{0};
+  std::array<uint8_t, kUInt128Size> passkey_bytes = {};
   // Copy little-endian uint64 passkey to the UInt128 array needed for Stage 2
-  std::memcpy(passkey_array.data(), &passkey, sizeof(uint64_t));
+  std::memcpy(passkey_bytes.data(), &passkey, sizeof(uint64_t));
+  const UInt128 passkey_array = UInt128::FromLittleEndian(passkey_bytes);
   ScStage1::Output expected_results{.initiator_r = passkey_array,
                                     .responder_r = passkey_array,
                                     .initiator_rand = vals.random,
@@ -427,9 +432,10 @@ TEST_F(ScStage1PasskeyTest, ResponderPasskeyEntryInput) {
         GenerateConfirmValue(last_rand, /*gen_initiator_confirm=*/false, r),
         init_confirm);
   }
-  UInt128 passkey_array{0};
+  std::array<uint8_t, kUInt128Size> passkey_bytes = {};
   // Copy little-endian uint64 passkey to the UInt128 array needed for Stage 2
-  std::memcpy(passkey_array.data(), &kPasskey, sizeof(uint64_t));
+  std::memcpy(passkey_bytes.data(), &kPasskey, sizeof(uint64_t));
+  const UInt128 passkey_array = UInt128::FromLittleEndian(passkey_bytes);
   ScStage1::Output expected_results{.initiator_r = passkey_array,
                                     .responder_r = passkey_array,
                                     .initiator_rand = vals.random,
@@ -485,9 +491,10 @@ TEST_F(ScStage1PasskeyTest, ResponderPeerConfirmBeforeUserInputOk) {
         GenerateConfirmValue(last_rand, /*gen_initiator_confirm=*/false, r),
         init_confirm);
   }
-  UInt128 passkey_array{0};
+  std::array<uint8_t, kUInt128Size> passkey_bytes = {};
   // Copy little-endian uint64 passkey to the UInt128 array needed for Stage 2
-  std::memcpy(passkey_array.data(), &kPasskey, sizeof(uint64_t));
+  std::memcpy(passkey_bytes.data(), &kPasskey, sizeof(uint64_t));
+  const UInt128 passkey_array = UInt128::FromLittleEndian(passkey_bytes);
   ScStage1::Output expected_results{.initiator_r = passkey_array,
                                     .responder_r = passkey_array,
                                     .initiator_rand = vals.random,

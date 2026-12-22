@@ -34,8 +34,8 @@ constexpr UUID kTestChrcType(uint16_t{0xFEED});
 constexpr IdType kTestChrcId{0xFADE};
 constexpr PeerId kTestPeerId(1);
 constexpr UUID kTestType16(uint16_t{0xBEEF});
-constexpr UUID kTestType128(
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
+constexpr UUID kTestType128(UInt128::FromLittleEndian(
+    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
 
 const StaticByteBuffer kTestValue1('f', 'o', 'o');
 const StaticByteBuffer kTestValue2('b', 'a', 'r');

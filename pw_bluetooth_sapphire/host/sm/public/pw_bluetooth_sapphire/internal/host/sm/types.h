@@ -20,7 +20,7 @@
 #include <unordered_map>
 
 #include "pw_bluetooth_sapphire/internal/host/common/inspect.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/constants.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/link_key.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/smp.h"

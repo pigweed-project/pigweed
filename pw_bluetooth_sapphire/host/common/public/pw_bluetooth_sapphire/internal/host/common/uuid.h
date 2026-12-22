@@ -14,12 +14,13 @@
 
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 #include <unordered_set>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 
 namespace bt {
 
@@ -51,7 +52,8 @@ class UUID final {
     if (!IsValueCompressable())
       return;
 
-    if (value_[kBaseOffset + 2] == 0 && value_[kBaseOffset + 3] == 0) {
+    const auto& bytes = value_.ToLittleEndian();
+    if (bytes[kBaseOffset + 2] == 0 && bytes[kBaseOffset + 3] == 0) {
       type_ = Type::k16Bit;
     } else {
       type_ = Type::k32Bit;
@@ -137,22 +139,22 @@ class UUID final {
   //    "00000000-0000-1000-8000-00805F9B34FB"
   //
   // (see Core Spec v5.0, Vol 3, Part B, Section 2.5.1)
-  static constexpr UInt128 kBaseUuid = {{0xFB,
-                                         0x34,
-                                         0x9B,
-                                         0x5F,
-                                         0x80,
-                                         0x00,
-                                         0x00,
-                                         0x80,
-                                         0x00,
-                                         0x10,
-                                         0x00,
-                                         0x00,
-                                         0x00,
-                                         0x00,
-                                         0x00,
-                                         0x00}};
+  static constexpr UInt128 kBaseUuid = UInt128::FromLittleEndian({0xFB,
+                                                                  0x34,
+                                                                  0x9B,
+                                                                  0x5F,
+                                                                  0x80,
+                                                                  0x00,
+                                                                  0x00,
+                                                                  0x80,
+                                                                  0x00,
+                                                                  0x10,
+                                                                  0x00,
+                                                                  0x00,
+                                                                  0x00,
+                                                                  0x00,
+                                                                  0x00,
+                                                                  0x00});
 
   // A 16-bit or 32-bit UUID can be converted to a 128-bit UUID using the
   // following formula:
@@ -172,20 +174,22 @@ class UUID final {
 
   // Returns a 128-bit SIG UUID from the given 32-bit value.
   static constexpr UInt128 BuildSIGUUID(const uint32_t uuid32) {
-    UInt128 result(kBaseUuid);
+    std::array<uint8_t, kUInt128Size> result = kBaseUuid.ToLittleEndian();
     result[kBaseOffset] = static_cast<uint8_t>(uuid32);
     result[kBaseOffset + 1] = static_cast<uint8_t>(uuid32 >> 8);
     result[kBaseOffset + 2] = static_cast<uint8_t>(uuid32 >> 16);
     result[kBaseOffset + 3] = static_cast<uint8_t>(uuid32 >> 24);
-    return result;
+    return UInt128::FromLittleEndian(result);
   }
 
   // Returns true if the contents of |value_| represents a UUID in the SIG
   // reserved range.
   constexpr bool IsValueCompressable() const {
+    const auto& base_bytes = kBaseUuid.ToLittleEndian();
+    const auto& value_bytes = value_.ToLittleEndian();
     // C++14 allows for-loops in constexpr functions.
     for (size_t i = 0; i < kBaseOffset; i++) {
-      if (kBaseUuid[i] != value_[i])
+      if (base_bytes[i] != value_bytes[i])
         return false;
     }
     return true;

@@ -14,10 +14,11 @@
 
 #include "pw_bluetooth_sapphire/internal/host/hci/advertising_packet_filter.h"
 
+#include <array>
 #include <limits>
 
 #include "pw_bluetooth/hci_android.emb.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/vendor_protocol.h"
 
 namespace bt::hci {
@@ -544,7 +545,8 @@ AdvertisingPacketFilter::BuildSetServiceUUID32Command(FilterIndex filter_index,
 
 CommandPacket AdvertisingPacketFilter::BuildSetServiceUUID128Command(
     FilterIndex filter_index, const UUID& uuid) const {
-  const UInt128& value = uuid.value();
+  const std::array<uint8_t, kUInt128Size>& value =
+      uuid.value().ToLittleEndian();
 
   auto packet =
       hci::CommandPacket::New<android_emb::LEApcfServiceUUID128CommandWriter>(
@@ -558,7 +560,7 @@ CommandPacket AdvertisingPacketFilter::BuildSetServiceUUID128Command(
 
   std::copy(value.begin(), value.end(), view.uuid().BackingStorage().data());
 
-  UInt128 mask;
+  std::array<uint8_t, kUInt128Size> mask;
   mask.fill(std::numeric_limits<uint8_t>::max());
   std::copy(mask.begin(), mask.end(), view.uuid_mask().BackingStorage().data());
 
@@ -654,7 +656,8 @@ AdvertisingPacketFilter::BuildSetSolicitationUUID32Command(
 
 CommandPacket AdvertisingPacketFilter::BuildSetSolicitationUUID128Command(
     FilterIndex filter_index, const UUID& uuid) const {
-  const UInt128& value = uuid.value();
+  const std::array<uint8_t, kUInt128Size>& value =
+      uuid.value().ToLittleEndian();
 
   auto packet = hci::CommandPacket::New<
       android_emb::LEApcfSolicitationUUID128CommandWriter>(
@@ -668,7 +671,7 @@ CommandPacket AdvertisingPacketFilter::BuildSetSolicitationUUID128Command(
 
   std::copy(value.begin(), value.end(), view.uuid().BackingStorage().data());
 
-  UInt128 mask;
+  std::array<uint8_t, kUInt128Size> mask;
   mask.fill(std::numeric_limits<uint8_t>::max());
   std::copy(mask.begin(), mask.end(), view.uuid_mask().BackingStorage().data());
 
@@ -770,7 +773,8 @@ AdvertisingPacketFilter::BuildSetServiceDataUUID32Command(
 
 CommandPacket AdvertisingPacketFilter::BuildSetServiceDataUUID128Command(
     FilterIndex filter_index, const UUID& uuid) const {
-  const UInt128& value = uuid.value();
+  const std::array<uint8_t, kUInt128Size>& value =
+      uuid.value().ToLittleEndian();
 
   size_t packet_size = android_emb::LEApcfServiceDataCommand::MinSizeInBytes() +
                        kUInt128Size * 2;
@@ -787,7 +791,7 @@ CommandPacket AdvertisingPacketFilter::BuildSetServiceDataUUID128Command(
   std::copy(
       value.begin(), value.end(), view.service_data().BackingStorage().data());
 
-  UInt128 mask;
+  std::array<uint8_t, kUInt128Size> mask;
   mask.fill(std::numeric_limits<uint8_t>::max());
   std::copy(mask.begin(),
             mask.end(),

@@ -78,19 +78,19 @@ const bt::sm::LTK kSecureBrEdrKey(
                            /*authenticated=*/true,
                            /*secure_connections=*/true,
                            sm::kMaxEncryptionKeySize),
-    hci_spec::LinkKey(UInt128{4}, 5, 6));
+    hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
 const bt::sm::LTK kLessSecureBrEdrKey(
     sm::SecurityProperties(/*encrypted=*/true,
                            /*authenticated=*/true,
                            /*secure_connections=*/false,
                            sm::kMaxEncryptionKeySize),
-    hci_spec::LinkKey(UInt128{4}, 5, 6));
+    hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
 const bt::sm::LTK kSecureBrEdrKey2(
     sm::SecurityProperties(/*encrypted=*/true,
                            /*authenticated=*/true,
                            /*secure_connections=*/true,
                            sm::kMaxEncryptionKeySize),
-    hci_spec::LinkKey(UInt128{5}, 6, 7));
+    hci_spec::LinkKey(UInt128::FromLittleEndian({5}), 6, 7));
 
 class PeerTest : public pw::async::test::FakeDispatcherFixture {
  public:
@@ -1983,9 +1983,9 @@ TEST_F(PeerTest, SetEirDataUpdatesServiceUUIDs) {
 
 // 12345678-9abc-def0-1357-9bdf02468ace in little-endian wire order.
 // clang-format off
-constexpr UInt128 kTestUuid128Bytes = {
+constexpr UInt128 kTestUuid128Bytes = UInt128::FromLittleEndian({
     0xCE, 0x8A, 0x46, 0x02, 0xDF, 0x9B, 0x57, 0x13,
-    0xF0, 0xDE, 0xBC, 0x9A, 0x78, 0x56, 0x34, 0x12};
+    0xF0, 0xDE, 0xBC, 0x9A, 0x78, 0x56, 0x34, 0x12});
 // clang-format on
 
 TEST_F(PeerTest, SetEirDataUpdates32BitServiceUUIDs) {
@@ -2033,12 +2033,12 @@ TEST_F(PeerTest, SetEirDataUpdates128BitServiceUUIDs) {
   ASSERT_EQ(kExpectedIncomplete.ToString(),
             "12345678-9abc-def0-1357-9bdf02468ace");
   // clang-format off
-  const UUID kExpectedComplete1(UInt128{
+  const UUID kExpectedComplete1(UInt128::FromLittleEndian({
       0x87, 0x96, 0xA5, 0xB4, 0xC3, 0xD2, 0xE1, 0xF0,
-      0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE});
-  const UUID kExpectedComplete2(UInt128{
+      0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE}));
+  const UUID kExpectedComplete2(UInt128::FromLittleEndian({
       0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88,
-      0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00});
+      0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00}));
   // clang-format on
   ASSERT_EQ(kExpectedComplete1.ToString(),
             "fedcba98-7654-3210-f0e1-d2c3b4a59687");
@@ -2416,7 +2416,7 @@ TEST_F(PeerTest,
   sm::PairingData data;
   data.peer_ltk = kLTK;
   data.local_ltk = kLTK;
-  data.irk = sm::Key(sm::SecurityProperties(), UInt128{4});
+  data.irk = sm::Key(sm::SecurityProperties(), UInt128::FromLittleEndian({4}));
   EXPECT_TRUE(peer().MutLe().SetBondData(data));
   EXPECT_TRUE(peer().identity_known());
   peer().MutLe().ClearBondData();
@@ -2501,13 +2501,13 @@ class PeerEirServicesTest : public PeerTest {
   static UInt128 Make128BitUuidBytes(uint32_t id) {
     // Non-SIG-base 128-bit UUID so entries never collide with 16/32-bit UUIDs.
     // clang-format off
-    return UInt128{
+    return UInt128::FromLittleEndian({
         0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
         0x09, 0x0A, 0x0B, 0x0C,
         static_cast<uint8_t>(id & 0xFF),
         static_cast<uint8_t>((id >> 8) & 0xFF),
         static_cast<uint8_t>((id >> 16) & 0xFF),
-        static_cast<uint8_t>((id >> 24) & 0xFF)};
+        static_cast<uint8_t>((id >> 24) & 0xFF)});
     // clang-format on
   }
 
@@ -2519,8 +2519,11 @@ class PeerEirServicesTest : public PeerTest {
     eir[0] = static_cast<uint8_t>(1 + count * 16);
     eir[1] = static_cast<uint8_t>(DataType::kComplete128BitServiceUuids);
     for (size_t i = 0; i < count; ++i) {
-      UInt128 bytes = Make128BitUuidBytes(first_id + static_cast<uint32_t>(i));
-      std::copy(bytes.begin(), bytes.end(), eir.mutable_data() + 2 + 16 * i);
+      const UInt128 bytes =
+          Make128BitUuidBytes(first_id + static_cast<uint32_t>(i));
+      std::copy(bytes.ToLittleEndian().begin(),
+                bytes.ToLittleEndian().end(),
+                eir.mutable_data() + 2 + 16 * i);
     }
     SendExtendedInquiryResult(eir);
   }
@@ -2635,7 +2638,7 @@ TEST_F(PeerTest, DowngradingLowEnergyBondFails) {
                                      /*authenticated=*/true,
                                      /*secure_connections=*/true,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{1}, 2, 3));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
 
   sm::PairingData weak_data;
   weak_data.peer_ltk =
@@ -2643,7 +2646,7 @@ TEST_F(PeerTest, DowngradingLowEnergyBondFails) {
                                      /*authenticated=*/false,
                                      /*secure_connections=*/false,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{4}, 5, 6));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
 
   EXPECT_TRUE(peer().MutLe().SetBondData(secure_data));
   ASSERT_TRUE(peer().le()->bond_data().has_value());
@@ -2662,16 +2665,18 @@ TEST_F(PeerTest, DowngradingLowEnergyBondFails) {
 }
 
 TEST_F(PeerTest, AsymmetricDowngradePeerLtkToWeakerLocalLtkFails) {
-  const sm::LTK kAuthLtk(sm::SecurityProperties(/*encrypted=*/true,
-                                                /*authenticated=*/true,
-                                                /*secure_connections=*/false,
-                                                sm::kMaxEncryptionKeySize),
-                         hci_spec::LinkKey(UInt128{1}, 2, 3));
-  const sm::LTK kUnauthLtk(sm::SecurityProperties(/*encrypted=*/true,
-                                                  /*authenticated=*/false,
-                                                  /*secure_connections=*/false,
-                                                  sm::kMaxEncryptionKeySize),
-                           hci_spec::LinkKey(UInt128{4}, 5, 6));
+  const sm::LTK kAuthLtk(
+      sm::SecurityProperties(/*encrypted=*/true,
+                             /*authenticated=*/true,
+                             /*secure_connections=*/false,
+                             sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
+  const sm::LTK kUnauthLtk(
+      sm::SecurityProperties(/*encrypted=*/true,
+                             /*authenticated=*/false,
+                             /*secure_connections=*/false,
+                             sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
 
   sm::PairingData initial_data;
   initial_data.peer_ltk = kAuthLtk;
@@ -2687,16 +2692,18 @@ TEST_F(PeerTest, AsymmetricDowngradePeerLtkToWeakerLocalLtkFails) {
 }
 
 TEST_F(PeerTest, AsymmetricDowngradeLocalLtkToWeakerPeerLtkFails) {
-  const sm::LTK kAuthLtk(sm::SecurityProperties(/*encrypted=*/true,
-                                                /*authenticated=*/true,
-                                                /*secure_connections=*/false,
-                                                sm::kMaxEncryptionKeySize),
-                         hci_spec::LinkKey(UInt128{1}, 2, 3));
-  const sm::LTK kUnauthLtk(sm::SecurityProperties(/*encrypted=*/true,
-                                                  /*authenticated=*/false,
-                                                  /*secure_connections=*/false,
-                                                  sm::kMaxEncryptionKeySize),
-                           hci_spec::LinkKey(UInt128{4}, 5, 6));
+  const sm::LTK kAuthLtk(
+      sm::SecurityProperties(/*encrypted=*/true,
+                             /*authenticated=*/true,
+                             /*secure_connections=*/false,
+                             sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
+  const sm::LTK kUnauthLtk(
+      sm::SecurityProperties(/*encrypted=*/true,
+                             /*authenticated=*/false,
+                             /*secure_connections=*/false,
+                             sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
 
   sm::PairingData initial_data;
   initial_data.local_ltk = kAuthLtk;
@@ -2712,11 +2719,12 @@ TEST_F(PeerTest, AsymmetricDowngradeLocalLtkToWeakerPeerLtkFails) {
 }
 
 TEST_F(PeerTest, DroppingExistingLtkWithCsrkOnlyBondFails) {
-  const sm::LTK kAuthLtk(sm::SecurityProperties(/*encrypted=*/true,
-                                                /*authenticated=*/true,
-                                                /*secure_connections=*/true,
-                                                sm::kMaxEncryptionKeySize),
-                         hci_spec::LinkKey(UInt128{1}, 2, 3));
+  const sm::LTK kAuthLtk(
+      sm::SecurityProperties(/*encrypted=*/true,
+                             /*authenticated=*/true,
+                             /*secure_connections=*/true,
+                             sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
 
   sm::PairingData initial_data;
   initial_data.peer_ltk = kAuthLtk;
@@ -2728,7 +2736,7 @@ TEST_F(PeerTest, DroppingExistingLtkWithCsrkOnlyBondFails) {
                                      /*authenticated=*/true,
                                      /*secure_connections=*/true,
                                      sm::kMaxEncryptionKeySize),
-              UInt128{9});
+              UInt128::FromLittleEndian({9}));
   EXPECT_FALSE(peer().MutLe().SetBondData(csrk_only_data));
 
   ASSERT_TRUE(peer().le()->bond_data().has_value());
@@ -2737,23 +2745,24 @@ TEST_F(PeerTest, DroppingExistingLtkWithCsrkOnlyBondFails) {
 }
 
 TEST_F(PeerTest, AsymmetricEqualOrStrongerOppositeSlotLtkSucceeds) {
-  const sm::LTK kUnauthLtk(sm::SecurityProperties(/*encrypted=*/true,
-                                                  /*authenticated=*/false,
-                                                  /*secure_connections=*/false,
-                                                  sm::kMaxEncryptionKeySize),
-                           hci_spec::LinkKey(UInt128{1}, 2, 3));
+  const sm::LTK kUnauthLtk(
+      sm::SecurityProperties(/*encrypted=*/true,
+                             /*authenticated=*/false,
+                             /*secure_connections=*/false,
+                             sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   const sm::LTK kEqualUnauthLtk(
       sm::SecurityProperties(/*encrypted=*/true,
                              /*authenticated=*/false,
                              /*secure_connections=*/false,
                              sm::kMaxEncryptionKeySize),
-      hci_spec::LinkKey(UInt128{4}, 5, 6));
+      hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
   const sm::LTK kStrongerAuthLtk(
       sm::SecurityProperties(/*encrypted=*/true,
                              /*authenticated=*/true,
                              /*secure_connections=*/true,
                              sm::kMaxEncryptionKeySize),
-      hci_spec::LinkKey(UInt128{7}, 8, 9));
+      hci_spec::LinkKey(UInt128::FromLittleEndian({7}), 8, 9));
 
   sm::PairingData initial_data;
   initial_data.peer_ltk = kUnauthLtk;

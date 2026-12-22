@@ -30,7 +30,8 @@ void set_random_generator(pw::random::RandomGenerator* generator);
 
 template <typename T>
 T Random() {
-  static_assert(std::is_trivial_v<T> && !std::is_pointer_v<T>,
+  static_assert(std::is_trivially_copyable_v<T> &&
+                    std::is_default_constructible_v<T> && !std::is_pointer_v<T>,
                 "Type cannot be filled with random bytes");
   PW_DCHECK(random_generator());
   T t = T{};

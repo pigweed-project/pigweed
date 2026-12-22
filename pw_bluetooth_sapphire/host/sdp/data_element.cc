@@ -530,7 +530,7 @@ size_t DataElement::ReadInternal(DataElement* elem,
                                               cursor.To<uint64_t>()));
       } else if (size_desc == Size::kSixteenBytes) {
         PW_DCHECK(data_bytes == kUInt128Size);
-        elem->Set(ReadBigEndianUInt128(cursor));
+        elem->Set(UInt128::ReadBigEndian(cursor));
       } else {
         // Invalid size.
         return 0;
@@ -550,8 +550,8 @@ size_t DataElement::ReadInternal(DataElement* elem,
         elem->Set(pw::bytes::ConvertOrderFrom(cpp20::endian::big,
                                               cursor.To<int64_t>()));
       } else if (size_desc == Size::kSixteenBytes) {
-        PW_DCHECK(data_bytes == kUInt128Size);
-        elem->Set(ReadBigEndianInt128(cursor));
+        PW_DCHECK(data_bytes == kInt128Size);
+        elem->Set(Int128::ReadBigEndian(cursor));
       } else {
         // Invalid size.
         return 0;
@@ -698,7 +698,7 @@ size_t DataElement::Write(MutableByteBuffer* buffer) const {
         cursor.Write(reinterpret_cast<uint8_t*>(&val), sizeof(val));
         pos += sizeof(val);
       } else if (size_ == Size::kSixteenBytes) {
-        pos += WriteBigEndianUInt128(&cursor, uint128_value_);
+        pos += uint128_value_.WriteBigEndian(&cursor);
       }
       return pos;
     }
@@ -721,7 +721,7 @@ size_t DataElement::Write(MutableByteBuffer* buffer) const {
         cursor.Write(reinterpret_cast<uint8_t*>(&val), sizeof(val));
         pos += sizeof(val);
       } else if (size_ == Size::kSixteenBytes) {
-        pos += WriteBigEndianInt128(&cursor, int128_value_);
+        pos += int128_value_.WriteBigEndian(&cursor);
       }
       return pos;
     }
@@ -785,7 +785,7 @@ std::string DataElement::ToString() const {
     case Type::kUnsignedInt:
       if (size_ == Size::kSixteenBytes) {
         return bt_lib_cpp_string::StringPrintf(
-            "UnsignedInt:16(%s)", UInt128ToString(uint128_value_).c_str());
+            "UnsignedInt:16(%s)", uint128_value_.ToString().c_str());
       }
       return bt_lib_cpp_string::StringPrintf(
           "UnsignedInt:%zu(%" PRIu64 ")", WriteSize() - 1, uint_value_);

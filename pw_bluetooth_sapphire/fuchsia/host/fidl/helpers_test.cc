@@ -30,7 +30,7 @@
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/fake_adapter_test_fixture.h"
 #include "pw_bluetooth_sapphire/internal/host/common/advertising_data.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/uuid.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/gap.h"
 #include "pw_bluetooth_sapphire/internal/host/iso/iso_common.h"
@@ -61,8 +61,8 @@ namespace bthost::fidl_helpers {
 namespace {
 
 // Constants as BT stack types
-const bt::UInt128 kTestKeyValue{
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+const auto kTestKeyValue = bt::UInt128::FromLittleEndian(
+    {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16});
 const bt::sm::SecurityProperties kTestSecurity(
     bt::sm::SecurityLevel::kSecureAuthenticated,
     16,
@@ -92,7 +92,7 @@ const fsys::PeerKey kTestKeyFidl{
         .secure_connections = true,
         .encryption_key_size = 16,
     },
-    .data = fsys::Key{.value = kTestKeyValue},
+    .data = fsys::Key{.value = kTestKeyValue.ToLittleEndian()},
 };
 const fsys::Ltk kTestLtkFidl{.key = kTestKeyFidl, .ediv = 0, .rand = 0};
 
@@ -273,6 +273,32 @@ TEST(HelpersTest, UuidFromFidl) {
   output = NewUuidFromFidl(input2);
   EXPECT_EQ("0000180d-0000-1000-8000-00805f9b34fb", output.ToString());
   EXPECT_EQ(2u, output.CompactSize());
+}
+
+TEST(HelpersTest, NewUuidToFidl) {
+  const bt::UUID kShortUuid(uint16_t{0x180d});
+  const std::array<uint8_t, 16> kExpectedShort = {0xFB,
+                                                  0x34,
+                                                  0x9B,
+                                                  0x5F,
+                                                  0x80,
+                                                  0x00,
+                                                  0x00,
+                                                  0x80,
+                                                  0x00,
+                                                  0x10,
+                                                  0x00,
+                                                  0x00,
+                                                  0x0d,
+                                                  0x18,
+                                                  0x00,
+                                                  0x00};
+  EXPECT_EQ(kExpectedShort, NewUuidToFidl(kShortUuid).value());
+
+  const std::array<uint8_t, 16> kFullBytes = {
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+  const bt::UUID kFullUuid(bt::UInt128::FromLittleEndian(kFullBytes));
+  EXPECT_EQ(kFullBytes, NewUuidToFidl(kFullUuid).value());
 }
 
 TEST(HelpersTest, FidlToScmsTEnableTest) {
@@ -818,8 +844,8 @@ TEST(HelpersTest, AdvertisingDataFromFidlUuids) {
   auto output = std::move(*maybe_data);
 
   EXPECT_EQ(2u, output.service_uuids().size());
-  EXPECT_TRUE(output.HasServiceUuid(bt::UUID(kUuid1.value)));
-  EXPECT_TRUE(output.HasServiceUuid(bt::UUID(kUuid2.value)));
+  EXPECT_TRUE(output.HasServiceUuid(UuidFromFidl(kUuid1)));
+  EXPECT_TRUE(output.HasServiceUuid(UuidFromFidl(kUuid2)));
 }
 
 TEST(HelpersTest, AdvertisingDataFromFidlServiceData) {
@@ -839,9 +865,9 @@ TEST(HelpersTest, AdvertisingDataFromFidlServiceData) {
   auto output = std::move(*maybe_data);
   EXPECT_EQ(2u, output.service_data_uuids().size());
   EXPECT_TRUE(ContainersEqual(bt::BufferView(kData1),
-                              output.service_data(bt::UUID(kUuid1.value))));
+                              output.service_data(UuidFromFidl(kUuid1))));
   EXPECT_TRUE(ContainersEqual(bt::BufferView(kData2),
-                              output.service_data(bt::UUID(kUuid2.value))));
+                              output.service_data(UuidFromFidl(kUuid2))));
 }
 
 TEST(HelpersTest, AdvertisingDataFromFidlManufacturerData) {
@@ -949,7 +975,7 @@ TEST(HelpersTest, AdvertisingDataFromFidlWithFieldsTooLong) {
     EXPECT_TRUE(ad.has_value());
     for (auto& fbt_uuid : fbt_uuids) {
       SCOPED_TRACE(UuidToString(fbt_uuid));
-      EXPECT_TRUE(ad->HasServiceUuid(bt::UUID(fbt_uuid.value)));
+      EXPECT_TRUE(ad->HasServiceUuid(UuidFromFidl(fbt_uuid)));
     }
     fbt::Uuid excessive_uuid = kBaseUuid;
     excessive_uuid.value[0] += bt::kMax128BitUuids + 1;
@@ -957,7 +983,7 @@ TEST(HelpersTest, AdvertisingDataFromFidlWithFieldsTooLong) {
     input.set_service_uuids(fbt_uuids);
     ad = AdvertisingDataFromFidl(input);
     EXPECT_TRUE(ad.has_value());
-    EXPECT_FALSE(ad->HasServiceUuid(bt::UUID(excessive_uuid.value)));
+    EXPECT_FALSE(ad->HasServiceUuid(UuidFromFidl(excessive_uuid)));
   }
 }
 
@@ -1270,7 +1296,7 @@ TEST(HelpersTest, PeerToFidlOmitsUnauthenticatedLeAdFieldsForBondedPeer) {
       bt::sm::SecurityProperties(bt::sm::SecurityLevel::kAuthenticated,
                                  16,
                                  /*secure_connections=*/true),
-      bt::hci_spec::LinkKey(bt::UInt128{1}, 0, 0));
+      bt::hci_spec::LinkKey(bt::UInt128::FromLittleEndian({1}), 0, 0));
   ASSERT_TRUE(cache.StoreLowEnergyBond(peer->identifier(), bond_data));
   ASSERT_TRUE(peer->bonded());
 
@@ -1370,7 +1396,7 @@ TEST(HelpersTest, PeerToFidlUsesGapServiceAppearanceForBondedPeer) {
       bt::sm::SecurityProperties(bt::sm::SecurityLevel::kAuthenticated,
                                  16,
                                  /*secure_connections=*/true),
-      bt::hci_spec::LinkKey(bt::UInt128{1}, 0, 0));
+      bt::hci_spec::LinkKey(bt::UInt128::FromLittleEndian({1}), 0, 0));
   ASSERT_TRUE(cache.StoreLowEnergyBond(peer->identifier(), bond_data));
   ASSERT_TRUE(peer->bonded());
 
@@ -1816,12 +1842,12 @@ TEST(HelpersTest, InvalidServiceRecordToServiceDefinitionIsError) {
   ASSERT_TRUE(ServiceRecordToServiceDefinition(invalid_record).is_ok());
 
   // 128-bit integer additional attributes cannot be represented in FIDL.
-  const bt::UInt128 kUInt128{0x01, 0x02};
+  const auto kUInt128 = bt::UInt128::FromLittleEndian({0x01, 0x02});
   invalid_record.SetAttribute(0x0200, bt::sdp::DataElement(kUInt128));
   EXPECT_FALSE(ServiceRecordToServiceDefinition(invalid_record).is_ok());
   invalid_record.RemoveAttribute(0x0200);
 
-  const bt::Int128 kInt128{kUInt128};
+  const auto kInt128 = bt::Int128::FromLittleEndian(kUInt128.ToLittleEndian());
   invalid_record.SetAttribute(0x0200, bt::sdp::DataElement(kInt128));
   EXPECT_FALSE(ServiceRecordToServiceDefinition(invalid_record).is_ok());
   invalid_record.RemoveAttribute(0x0200);
@@ -2457,11 +2483,11 @@ TEST(HelpersTest, DiscoveryFilterFromFidlFilter) {
   fidl_filter.set_max_path_loss(3);
   bt::hci::DiscoveryFilter filter = DiscoveryFilterFromFidl(fidl_filter);
   EXPECT_THAT(filter.service_uuids(),
-              ::testing::ElementsAre(service_uuid.value));
+              ::testing::ElementsAre(UuidFromFidl(service_uuid)));
   EXPECT_THAT(filter.service_data_uuids(),
-              ::testing::ElementsAre(service_data_uuid.value));
+              ::testing::ElementsAre(UuidFromFidl(service_data_uuid)));
   EXPECT_THAT(filter.solicitation_uuids(),
-              ::testing::ElementsAre(solicitation_uuid.value));
+              ::testing::ElementsAre(UuidFromFidl(solicitation_uuid)));
   ASSERT_TRUE(filter.manufacturer_code().has_value());
   EXPECT_EQ(filter.manufacturer_code().value(), 2u);
   ASSERT_TRUE(filter.connectable().has_value());
@@ -2696,12 +2722,12 @@ TEST(HelpersTest, Gatt2DescriptorFromFidlNoHandle) {
 }
 
 TEST(HelpersTest, Gatt2DescriptorFromFidlSuccessWithEmptyPermissions) {
-  bt::UInt128 type = {2};
+  bt::UInt128 type = bt::UInt128::FromLittleEndian({2});
 
   fbg2::Descriptor desc;
   fbg2::AttributePermissions permissions;
   desc.set_permissions(std::move(permissions));
-  fbt::Uuid fidl_uuid{type};
+  fbt::Uuid fidl_uuid = UuidToFidl(bt::UUID(type));
   desc.set_type(fidl_uuid);
   desc.set_handle(fbg2::Handle{3});
 
@@ -2791,8 +2817,8 @@ TEST(HelpersTest,
   chrc.set_properties(fbg2::CharacteristicPropertyBits::WRITE |
                       fbg2::CharacteristicPropertyBits::RELIABLE_WRITE);
   chrc.set_permissions(fbg2::AttributePermissions());
-  bt::UInt128 type = {2};
-  chrc.set_type(fbt::Uuid{type});
+  bt::UInt128 type = bt::UInt128::FromLittleEndian({2});
+  chrc.set_type(UuidToFidl(bt::UUID(type)));
   chrc.set_handle(fbg2::Handle{3});
   std::unique_ptr<bt::gatt::Characteristic> out =
       Gatt2CharacteristicFromFidl(chrc);
@@ -2814,8 +2840,8 @@ TEST(HelpersTest,
   fbg2::Characteristic chrc;
   chrc.set_properties(fbg2::CharacteristicPropertyBits::NOTIFY);
   chrc.set_permissions(fbg2::AttributePermissions());
-  bt::UInt128 type = {2};
-  chrc.set_type(fbt::Uuid{type});
+  bt::UInt128 type = bt::UInt128::FromLittleEndian({2});
+  chrc.set_type(UuidToFidl(bt::UUID(type)));
   chrc.set_handle(fbg2::Handle{3});
   std::unique_ptr<bt::gatt::Characteristic> out =
       Gatt2CharacteristicFromFidl(chrc);
@@ -2830,8 +2856,8 @@ TEST(
   fbg2::AttributePermissions permissions;
   permissions.set_update(fbg2::SecurityRequirements());
   chrc.set_permissions(std::move(permissions));
-  bt::UInt128 type = {2};
-  chrc.set_type(fbt::Uuid{type});
+  bt::UInt128 type = bt::UInt128::FromLittleEndian({2});
+  chrc.set_type(UuidToFidl(bt::UUID(type)));
   chrc.set_handle(fbg2::Handle{3});
   std::unique_ptr<bt::gatt::Characteristic> out =
       Gatt2CharacteristicFromFidl(chrc);
@@ -2847,8 +2873,8 @@ TEST(HelpersTest,
   permissions.set_write(fbg2::SecurityRequirements());
   permissions.set_update(fbg2::SecurityRequirements());
   chrc.set_permissions(std::move(permissions));
-  bt::UInt128 type = {2};
-  chrc.set_type(fbt::Uuid{type});
+  bt::UInt128 type = bt::UInt128::FromLittleEndian({2});
+  chrc.set_type(UuidToFidl(bt::UUID(type)));
   chrc.set_handle(fbg2::Handle{3});
   std::unique_ptr<bt::gatt::Characteristic> out =
       Gatt2CharacteristicFromFidl(chrc);
@@ -2879,8 +2905,8 @@ TEST(HelpersTest,
   update_reqs.set_encryption_required(true);
   permissions.set_update(std::move(update_reqs));
   chrc.set_permissions(std::move(permissions));
-  bt::UInt128 type = {2};
-  chrc.set_type(fbt::Uuid{type});
+  bt::UInt128 type = bt::UInt128::FromLittleEndian({2});
+  chrc.set_type(UuidToFidl(bt::UUID(type)));
   chrc.set_handle(fbg2::Handle{3});
   std::unique_ptr<bt::gatt::Characteristic> out =
       Gatt2CharacteristicFromFidl(chrc);
@@ -2900,8 +2926,8 @@ TEST(HelpersTest, Gatt2CharacteristicFromFidlWithInvalidDescriptor) {
   fbg2::Characteristic chrc;
   chrc.mutable_properties();
   chrc.set_permissions(fbg2::AttributePermissions());
-  bt::UInt128 type = {2};
-  chrc.set_type(fbt::Uuid{type});
+  bt::UInt128 type = bt::UInt128::FromLittleEndian({2});
+  chrc.set_type(UuidToFidl(bt::UUID(type)));
   chrc.set_handle(fbg2::Handle{3});
   std::vector<fbg2::Descriptor> descriptors;
   descriptors.emplace_back(fbg2::Descriptor());
@@ -2915,23 +2941,23 @@ TEST(HelpersTest, Gatt2CharacteristicFromFidlWith2Descriptors) {
   fbg2::Characteristic chrc;
   chrc.mutable_properties();
   chrc.set_permissions(fbg2::AttributePermissions());
-  bt::UInt128 chrc_type = {2};
-  chrc.set_type(fbt::Uuid{chrc_type});
+  bt::UInt128 chrc_type = bt::UInt128::FromLittleEndian({2});
+  chrc.set_type(UuidToFidl(bt::UUID(chrc_type)));
   chrc.set_handle(fbg2::Handle{3});
 
   std::vector<fbg2::Descriptor> descriptors;
 
   fbg2::Descriptor desc_0;
   desc_0.set_permissions(fbg2::AttributePermissions());
-  bt::UInt128 desc_type_0 = {4};
-  desc_0.set_type(fbt::Uuid{desc_type_0});
+  bt::UInt128 desc_type_0 = bt::UInt128::FromLittleEndian({4});
+  desc_0.set_type(UuidToFidl(bt::UUID(desc_type_0)));
   desc_0.set_handle(fbg2::Handle{5});
   descriptors.push_back(std::move(desc_0));
 
   fbg2::Descriptor desc_1;
   desc_1.set_permissions(fbg2::AttributePermissions());
-  bt::UInt128 desc_type_1 = {6};
-  desc_1.set_type(fbt::Uuid{desc_type_1});
+  bt::UInt128 desc_type_1 = bt::UInt128::FromLittleEndian({6});
+  desc_1.set_type(UuidToFidl(bt::UUID(desc_type_1)));
   desc_1.set_handle(fbg2::Handle{7});
   descriptors.push_back(std::move(desc_1));
 

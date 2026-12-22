@@ -64,50 +64,51 @@ const bt::sm::LTK kAuthenticatedSecureKey(
                            /*authenticated=*/true,
                            /*secure_connections=*/true,
                            sm::kMaxEncryptionKeySize),
-    hci_spec::LinkKey(UInt128{4}, 5, 6));
+    hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
 
 const bt::sm::LTK kUnauthenticatedKey(
     sm::SecurityProperties(SecurityLevel::kEncrypted,
                            sm::kMaxEncryptionKeySize,
                            /*sc=*/false),
-    hci_spec::LinkKey(UInt128{1}, 2, 3));
+    hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
 
 const PeerId kPeerId(2);
 
-const PairingRandomValue kHardCodedPairingRandom = {0x0,
-                                                    0x1,
-                                                    0x2,
-                                                    0x3,
-                                                    0x4,
-                                                    0x5,
-                                                    0x6,
-                                                    0x7,
-                                                    0x8,
-                                                    0x9,
-                                                    0xA,
-                                                    0xB,
-                                                    0xC,
-                                                    0xD,
-                                                    0xE,
-                                                    0xF};
+const PairingRandomValue kHardCodedPairingRandom =
+    PairingRandomValue::FromLittleEndian({0x0,
+                                          0x1,
+                                          0x2,
+                                          0x3,
+                                          0x4,
+                                          0x5,
+                                          0x6,
+                                          0x7,
+                                          0x8,
+                                          0x9,
+                                          0xA,
+                                          0xB,
+                                          0xC,
+                                          0xD,
+                                          0xE,
+                                          0xF});
 
-const UInt128 kLinkKeyBytes = {0x00,
-                               0x01,
-                               0x02,
-                               0x03,
-                               0x04,
-                               0x05,
-                               0x06,
-                               0x07,
-                               0x08,
-                               0x09,
-                               0x00,
-                               0x01,
-                               0x02,
-                               0x03,
-                               0x04,
-                               0x05};
-const UInt128 kExpectedLtkBytesH7 = {
+const UInt128 kLinkKeyBytes = UInt128::FromLittleEndian({0x00,
+                                                         0x01,
+                                                         0x02,
+                                                         0x03,
+                                                         0x04,
+                                                         0x05,
+                                                         0x06,
+                                                         0x07,
+                                                         0x08,
+                                                         0x09,
+                                                         0x00,
+                                                         0x01,
+                                                         0x02,
+                                                         0x03,
+                                                         0x04,
+                                                         0x05});
+const UInt128 kExpectedLtkBytesH7 = UInt128::FromLittleEndian({
     0x79,
     0xbc,
     0x11,
@@ -124,7 +125,7 @@ const UInt128 kExpectedLtkBytesH7 = {
     0x09,
     0x5e,
     0xe8,
-};
+});
 
 constexpr hci_spec::ConnectionHandle kConnectionHandle(1);
 
@@ -570,9 +571,9 @@ class SecurityManagerTest : public l2cap::testing::FakeChannelTest,
     PW_DCHECK(out_value);
 
     tk = pw::bytes::ConvertOrderTo(cpp20::endian::little, tk);
-    UInt128 tk128;
-    tk128.fill(0);
-    std::memcpy(tk128.data(), &tk, sizeof(tk));
+    std::array<uint8_t, kUInt128Size> tk_bytes = {};
+    std::memcpy(tk_bytes.data(), &tk, sizeof(tk));
+    const UInt128 tk128 = UInt128::FromLittleEndian(tk_bytes);
 
     const ByteBuffer *preq, *pres;
     const DeviceAddress *init_addr, *rsp_addr;
@@ -935,7 +936,6 @@ class InitiatorPairingTest : public SecurityManagerTest {
     PW_DCHECK(out_stk);
 
     UInt128 tk;
-    tk.fill(0);
     util::S1(tk, srand, pairing_random(), out_stk);
   }
 
@@ -1069,7 +1069,7 @@ class InitiatorPairingTest : public SecurityManagerTest {
                                    kLocalAddr,
                                    kPeerAddr);
 
-    UInt128 r_array{0};
+    UInt128 r_array;
     fit::result<ErrorCode, ValidPacketReader> maybe_reader =
         ValidPacketReader::ParseSdu(&local_pairing_cmd());
     ASSERT_TRUE(maybe_reader.is_ok());
@@ -1213,7 +1213,6 @@ class ResponderPairingTest : public SecurityManagerTest {
     PW_DCHECK(out_stk);
 
     UInt128 tk;
-    tk.fill(0);
     util::S1(tk, pairing_random(), mrand, out_stk);
   }
 
@@ -1331,7 +1330,7 @@ class ResponderPairingTest : public SecurityManagerTest {
                                    kPeerAddr,
                                    kLocalAddr);
 
-    UInt128 r_array{0};
+    UInt128 r_array;
     fit::result<ErrorCode, ValidPacketReader> maybe_reader =
         ValidPacketReader::ParseSdu(&local_pairing_cmd());
     ASSERT_TRUE(maybe_reader.is_ok());
@@ -1836,9 +1835,9 @@ TEST_F(InitiatorPairingTest, LegacyPhase2SconfirmValueInvalid) {
   EXPECT_EQ(0, security_callback_count());
 
   // Receive Sconfirm and Srand values that don't match.
-  UInt128 confirm, random;
-  confirm.fill(0);
-  random.fill(1);
+  UInt128 confirm;
+  UInt128 random = UInt128::FromLittleEndian(
+      {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
 
   ReceivePairingConfirm(confirm);
   RunUntilIdle();
@@ -2252,7 +2251,6 @@ TEST_F(InitiatorPairingTest, PairingFailedDoesNotSetZeroLtk) {
   RunUntilIdle();
 
   UInt128 zero_key;
-  zero_key.fill(0);
 
   bool has_zero_ltk = fake_link()->ltk().has_value() &&
                       (fake_link()->ltk()->value() == zero_key);
@@ -2331,8 +2329,10 @@ TEST_F(InitiatorPairingTest, StkLengthGeneration) {
 
   // Ensure that most significant (16 - max_key_size) bytes are zero. The key
   // should be generated up to the max_key_size.
-  for (auto i = max_key_size; i < fake_link()->ltk()->value().size(); i++) {
-    EXPECT_TRUE(fake_link()->ltk()->value()[i] == 0);
+  const std::array<uint8_t, kUInt128Size>& ltk_bytes =
+      fake_link()->ltk()->value().ToLittleEndian();
+  for (auto i = max_key_size; i < ltk_bytes.size(); i++) {
+    EXPECT_TRUE(ltk_bytes[i] == 0);
   }
 }
 
@@ -2602,22 +2602,22 @@ TEST_F(InitiatorPairingTest, Phase3CentralIdentificationReceiveSampleLTK) {
                       SecurityLevel::kEncrypted,
                       KeyDistGen::kEncKey);
 
-  const UInt128 kLtkSample{{0xBF,
-                            0x01,
-                            0xFB,
-                            0x9D,
-                            0x4E,
-                            0xF3,
-                            0xBC,
-                            0x36,
-                            0xD8,
-                            0x74,
-                            0xF5,
-                            0x39,
-                            0x41,
-                            0x38,
-                            0x68,
-                            0x4C}};
+  const UInt128 kLtkSample = UInt128::FromLittleEndian({0xBF,
+                                                        0x01,
+                                                        0xFB,
+                                                        0x9D,
+                                                        0x4E,
+                                                        0xF3,
+                                                        0xBC,
+                                                        0x36,
+                                                        0xD8,
+                                                        0x74,
+                                                        0xF5,
+                                                        0x39,
+                                                        0x41,
+                                                        0x38,
+                                                        0x68,
+                                                        0x4C});
 
   // Pairing should still be in progress.
   EXPECT_EQ(0, pairing_failed_count());
@@ -2676,7 +2676,8 @@ TEST_F(InitiatorPairingTest, Phase3CentralIdentificationReceiveLongLTK) {
                       0,
                       max_key_size);
 
-  const UInt128 kLtk{{1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8}};
+  const UInt128 kLtk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8});
 
   // Pairing should still be in progress.
   EXPECT_EQ(0, pairing_failed_count());
@@ -2738,7 +2739,8 @@ TEST_F(InitiatorPairingTest, Phase3CompleteWithReceivingEncKey) {
                       SecurityLevel::kEncrypted,
                       KeyDistGen::kEncKey);
 
-  const UInt128 kLTK{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  const UInt128 kLTK = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   uint64_t kRand = 5;
   uint16_t kEDiv = 20;
 
@@ -2839,7 +2841,8 @@ TEST_F(InitiatorPairingTest, Phase3CompleteWithShortEncKey) {
                       max_key_size);
 
   // This LTK is within the max_key_size specified above.
-  const UInt128 kLTK{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 0, 0, 0, 0}};
+  const UInt128 kLTK = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 0, 0, 0, 0});
   uint64_t kRand = 5;
   uint16_t kEDiv = 20;
 
@@ -2895,7 +2898,8 @@ TEST_F(InitiatorPairingTest, Phase3CompleteWithShortEncKey) {
 
 TEST_F(InitiatorPairingTest, Phase3WithLocalIdKey) {
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -2924,7 +2928,8 @@ TEST_F(InitiatorPairingTest, Phase3WithLocalIdKey) {
 // negotiated but gets removed before the distribution phase.
 TEST_F(InitiatorPairingTest, Phase3IsAbortedIfLocalIdKeyIsRemoved) {
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -3058,7 +3063,8 @@ TEST_F(InitiatorPairingTest, Phase3CompleteWithIdKey) {
   EXPECT_EQ(0, pairing_data_callback_count());
   EXPECT_EQ(0, pairing_complete_count());
 
-  const UInt128 kIRK{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  const UInt128 kIRK = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
 
   ReceiveIdentityResolvingKey(kIRK);
   ReceiveIdentityAddress(kPeerAddr);
@@ -3086,8 +3092,10 @@ TEST_F(InitiatorPairingTest, Phase3CompleteWithAllKeys) {
                       SecurityLevel::kEncrypted,
                       KeyDistGen::kEncKey | KeyDistGen::kIdKey);
 
-  const UInt128 kLTK{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
-  const UInt128 kIRK{{8, 7, 6, 5, 4, 3, 2, 1, 1, 2, 3, 4, 5, 6, 7, 8}};
+  const UInt128 kLTK = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
+  const UInt128 kIRK = UInt128::FromLittleEndian(
+      {8, 7, 6, 5, 4, 3, 2, 1, 1, 2, 3, 4, 5, 6, 7, 8});
   uint64_t kRand = 5;
   uint16_t kEDiv = 20;
 
@@ -3218,7 +3226,8 @@ TEST_F(InitiatorPairingTest, ReceiveSecurityRequestWhenPaired) {
   EXPECT_EQ(1, pairing_request_count());
 
   // Receive EncKey and wait until the link is encrypted with the LTK.
-  UInt128 kLTK{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  UInt128 kLTK = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   uint64_t kRand = 5;
   uint16_t kEDiv = 20;
   ReceiveEncryptionInformation(kLTK);
@@ -3396,7 +3405,8 @@ TEST_F(InitiatorPairingTest,
        ModifyAssignedLinkLtkBeforeSecurityRequestCausesDisconnect) {
   SecurityProperties sec_props(
       SecurityLevel::kAuthenticated, 16, /*secure_connections=*/false);
-  const LTK kOriginalLtk(sec_props, hci_spec::LinkKey({1}, 2, 3));
+  const LTK kOriginalLtk(
+      sec_props, hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kOriginalLtk;
   bond_data.local_ltk = kOriginalLtk;
@@ -3408,7 +3418,8 @@ TEST_F(InitiatorPairingTest,
   EXPECT_EQ(1, fake_link()->start_encryption_count());
   fake_link()->TriggerEncryptionChangeCallback(fit::ok(/*enabled=*/true));
 
-  const hci_spec::LinkKey kModifiedLtk(hci_spec::LinkKey({4}, 5, 6));
+  const hci_spec::LinkKey kModifiedLtk(
+      hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
   fake_link()->set_ltk(kModifiedLtk);
   // When we receive the Security Request on a bonded connection, we will
   // refresh the encryption key. This checks that the link LTK = the SMP LTK
@@ -3478,7 +3489,8 @@ TEST_F(ResponderPairingTest, SecurityRequestWithExistingLtk) {
   const SecurityProperties kProps(SecurityLevel::kAuthenticated,
                                   kMaxEncryptionKeySize,
                                   /*secure_connections=*/true);
-  const LTK kLtk(kProps, hci_spec::LinkKey({1, 2, 3}, 0, 0));
+  const LTK kLtk(kProps,
+                 hci_spec::LinkKey(UInt128::FromLittleEndian({1, 2, 3}), 0, 0));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kLtk;
   bond_data.local_ltk = kLtk;
@@ -3517,7 +3529,8 @@ TEST_F(ResponderPairingTest, SecurityRequestWithExistingLegacyLtk) {
   const SecurityProperties kProps(SecurityLevel::kAuthenticated,
                                   kMaxEncryptionKeySize,
                                   /*secure_connections=*/false);
-  const LTK kLtk(kProps, hci_spec::LinkKey({1, 2, 3}, 0, 0));
+  const LTK kLtk(kProps,
+                 hci_spec::LinkKey(UInt128::FromLittleEndian({1, 2, 3}), 0, 0));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kLtk;
   bond_data.local_ltk = kLtk;
@@ -3553,7 +3566,8 @@ TEST_F(ResponderPairingTest,
   const SecurityProperties kProps(SecurityLevel::kEncrypted,
                                   kMaxEncryptionKeySize,
                                   /*secure_connections=*/true);
-  const LTK kLtk(kProps, hci_spec::LinkKey({1, 2, 3}, 0, 0));
+  const LTK kLtk(kProps,
+                 hci_spec::LinkKey(UInt128::FromLittleEndian({1, 2, 3}), 0, 0));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kLtk;
   bond_data.local_ltk = kLtk;
@@ -3747,9 +3761,9 @@ TEST_F(ResponderPairingTest, LegacyPhase2MconfirmValueInvalid) {
   EXPECT_EQ(0, pairing_complete_count());
 
   // Set up values that don't match.
-  UInt128 confirm, random;
-  confirm.fill(0);
-  random.fill(1);
+  UInt128 confirm;
+  UInt128 random = UInt128::FromLittleEndian(
+      {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
 
   ReceivePairingConfirm(confirm);
   RunUntilIdle();
@@ -3962,7 +3976,8 @@ TEST_F(ResponderPairingTest, LegacyPhase3LocalLTKMaxLength) {
 
   // Ensure that most significant (16 - max_key_size) bytes are zero. The key
   // should be generated up to the max_key_size.
-  auto ltk = pairing_data().local_ltk->key().value();
+  const std::array<uint8_t, kUInt128Size>& ltk =
+      pairing_data().local_ltk->key().value().ToLittleEndian();
   for (auto i = max_key_size; i < ltk.size(); i++) {
     EXPECT_TRUE(ltk[i] == 0);
   }
@@ -3980,7 +3995,10 @@ TEST_F(ResponderPairingTest, LegacyPhase3ReceiveInitiatorEncKey) {
   const uint64_t kRand = 5;
   const uint16_t kEDiv = 20;
   const hci_spec::LinkKey kLTK(
-      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}, kRand, kEDiv);
+      UInt128::FromLittleEndian(
+          {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}),
+      kRand,
+      kEDiv);
 
   ReceiveEncryptionInformation(kLTK.value());
   ReceiveCentralIdentification(kRand, kEDiv);
@@ -4015,7 +4033,8 @@ TEST_F(ResponderPairingTest, LegacyPhase3ReceiveInitiatorEncKey) {
 
 TEST_F(ResponderPairingTest, LegacyPhase3LocalIdKeyDistributionWithPeerKeys) {
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -4090,7 +4109,8 @@ TEST_F(ResponderPairingTest, AssignLongTermKey) {
 TEST_F(ResponderPairingTest, EncryptWithLinkKeyModifiedOutsideSmDisconnects) {
   SecurityProperties sec_props(
       SecurityLevel::kAuthenticated, 16, /*secure_connections=*/false);
-  const LTK kOriginalLtk(sec_props, hci_spec::LinkKey({1}, 2, 3));
+  const LTK kOriginalLtk(
+      sec_props, hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kOriginalLtk;
   bond_data.local_ltk = kOriginalLtk;
@@ -4099,7 +4119,8 @@ TEST_F(ResponderPairingTest, EncryptWithLinkKeyModifiedOutsideSmDisconnects) {
   NewSecurityManager(
       Role::kResponder, IOCapability::kDisplayOnly, BondableMode::Bondable);
 
-  const hci_spec::LinkKey kModifiedLtk(hci_spec::LinkKey({4}, 5, 6));
+  const hci_spec::LinkKey kModifiedLtk(
+      hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
   fake_link()->set_ltk(kModifiedLtk);
   fake_link()->TriggerEncryptionChangeCallback(fit::ok(/*enabled=*/true));
   RunUntilIdle();
@@ -4113,7 +4134,7 @@ TEST_F(ResponderPairingTest, EncryptWithLinkKeyButNoSmLtkDisconnects) {
   // The LE link LTK should always be assigned through SM, so while encryption
   // could succeed with a link LTK but no SM LTK, this is a violation of bt-host
   // assumptions and we will disconnect.
-  fake_link()->set_ltk(hci_spec::LinkKey({1}, 2, 3));
+  fake_link()->set_ltk(hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   fake_link()->TriggerEncryptionChangeCallback(fit::ok(/*enabled=*/true));
   RunUntilIdle();
   ASSERT_TRUE(fake_chan()->link_error());
@@ -4382,7 +4403,8 @@ TEST_F(SecurityManagerTest, BrEdrResponderCtkdH7DistributeIdKeysSuccess) {
   bredr_link()->set_encryption_key_size(16);
 
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -4411,8 +4433,8 @@ TEST_F(SecurityManagerTest, BrEdrResponderCtkdH7DistributeIdKeysSuccess) {
   EXPECT_EQ(local_pairing_cmd(), kResponse);
 
   // Phase 3
-  const UInt128 kIrk =
-      UInt128{{2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  const UInt128 kIrk = UInt128::FromLittleEndian(
+      {2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   ReceiveIdentityResolvingKey(kIrk);
   ReceiveIdentityAddress(kPeerBrEdrPublicAddr);
   RunUntilIdle();
@@ -4496,7 +4518,8 @@ TEST_F(SecurityManagerTest, BrEdrInitiatorCtkdH7DistributeIdKeysSuccess) {
   bredr_link()->set_encryption_key_size(16);
 
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -4532,8 +4555,8 @@ TEST_F(SecurityManagerTest, BrEdrInitiatorCtkdH7DistributeIdKeysSuccess) {
   ASSERT_FALSE(ctkd_result.has_value());
 
   // Phase 3
-  const UInt128 kIrk =
-      UInt128{{2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  const UInt128 kIrk = UInt128::FromLittleEndian(
+      {2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   ReceiveIdentityResolvingKey(kIrk);
   ReceiveIdentityAddress(kPeerBrEdrPublicAddr);
   RunUntilIdle();
@@ -4808,7 +4831,8 @@ TEST_F(SecurityManagerTest, BrEdrInitiatorPeerDoesNotWantToDoCtkd) {
   bredr_link()->set_encryption_key_size(16);
 
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -4860,7 +4884,8 @@ TEST_F(SecurityManagerTest, BrEdrInitiatorSpoofedIdentityAddressNotStored) {
   bredr_link()->set_encryption_key_size(16);
 
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -4896,8 +4921,8 @@ TEST_F(SecurityManagerTest, BrEdrInitiatorSpoofedIdentityAddressNotStored) {
   ASSERT_FALSE(ctkd_result.has_value());
 
   // Phase 3
-  const UInt128 kIrk =
-      UInt128{{2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  const UInt128 kIrk = UInt128::FromLittleEndian(
+      {2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   const DeviceAddress kSpoofedIdentityAddr(
       DeviceAddress::Type::kLEPublic, {0xD6, 0xD5, 0xD4, 0xD3, 0xD2, 0xD1});
   ReceiveIdentityResolvingKey(kIrk);
@@ -4935,7 +4960,8 @@ TEST_F(SecurityManagerTest,
   bredr_link()->set_encryption_key_size(16);
 
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -4961,8 +4987,8 @@ TEST_F(SecurityManagerTest,
   // Phase 3: peer sends a valid static-random identity address whose 48-bit
   // bytes match its BR/EDR BD_ADDR exactly, but with
   // AddressType::kStaticRandom.
-  const UInt128 kIrk =
-      UInt128{{2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  const UInt128 kIrk = UInt128::FromLittleEndian(
+      {2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   const DeviceAddress kStaticRandomSameBytes(
       DeviceAddress::Type::kLERandom, bredr_link()->peer_address().value());
   ASSERT_TRUE(kStaticRandomSameBytes.IsStaticRandom());
@@ -5060,7 +5086,8 @@ TEST_F(SecurityManagerTest, BrEdrCtkdAbortedIfLePairingStartsDuringPhase1) {
   bredr_link()->set_encryption_key_size(16);
 
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -5107,7 +5134,8 @@ TEST_F(SecurityManagerTest, BrEdrCtkdAbortedIfLePairingStartsDuringPhase3) {
   bredr_link()->set_encryption_key_size(16);
 
   IdentityInfo local_id_info;
-  local_id_info.irk = UInt128{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  local_id_info.irk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   local_id_info.address = kLocalAddr;
   set_local_id_info(local_id_info);
 
@@ -5127,8 +5155,8 @@ TEST_F(SecurityManagerTest, BrEdrCtkdAbortedIfLePairingStartsDuringPhase3) {
   RunUntilIdle();
   ASSERT_FALSE(ctkd_result.has_value());
 
-  const UInt128 kIrk =
-      UInt128{{2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  const UInt128 kIrk = UInt128::FromLittleEndian(
+      {2, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   ReceiveIdentityResolvingKey(kIrk);
   RunUntilIdle();
   ASSERT_FALSE(ctkd_result.has_value());
@@ -5250,7 +5278,8 @@ TEST_F(InitiatorPairingTest,
   EXPECT_EQ(1, pairing_request_count());
 
   // Receive EncKey and wait until the link is encrypted with the LTK.
-  UInt128 kLTK{{1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}};
+  UInt128 kLTK = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   uint64_t kRand = 5;
   uint16_t kEDiv = 20;
   ReceiveEncryptionInformation(kLTK);
@@ -5457,7 +5486,8 @@ TEST_F(ResponderPairingTest,
   const SecurityProperties kProps(SecurityLevel::kEncrypted,
                                   kMaxEncryptionKeySize,
                                   /*secure_connections=*/true);
-  const LTK kLtk(kProps, hci_spec::LinkKey({1, 2, 3}, 0, 0));
+  const LTK kLtk(kProps,
+                 hci_spec::LinkKey(UInt128::FromLittleEndian({1, 2, 3}), 0, 0));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kLtk;
   bond_data.local_ltk = kLtk;
@@ -5503,7 +5533,8 @@ TEST_F(ResponderPairingTest,
   const SecurityProperties kProps(SecurityLevel::kEncrypted,
                                   kMaxEncryptionKeySize,
                                   /*secure_connections=*/true);
-  const LTK kLtk(kProps, hci_spec::LinkKey({1, 2, 3}, 0, 0));
+  const LTK kLtk(kProps,
+                 hci_spec::LinkKey(UInt128::FromLittleEndian({1, 2, 3}), 0, 0));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kLtk;
   bond_data.local_ltk = kLtk;
@@ -5540,7 +5571,8 @@ TEST_F(ResponderPairingTest, SecurityRequestPhaseHandlesSecondEncryptionEvent) {
   const SecurityProperties kProps(SecurityLevel::kEncrypted,
                                   kMaxEncryptionKeySize,
                                   /*secure_connections=*/true);
-  const LTK kLtk(kProps, hci_spec::LinkKey({1, 2, 3}, 0, 0));
+  const LTK kLtk(kProps,
+                 hci_spec::LinkKey(UInt128::FromLittleEndian({1, 2, 3}), 0, 0));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kLtk;
   bond_data.local_ltk = kLtk;
@@ -5864,7 +5896,8 @@ TEST_F(InitiatorPairingTest, ClearsLtkDuringPairingAndRestoresOnFailure) {
   // 1. Store an existing unauthenticated bond
   SecurityProperties sec_props(
       SecurityLevel::kEncrypted, 16, /*secure_connections=*/false);
-  const LTK kOriginalLtk(sec_props, hci_spec::LinkKey({1}, 2, 3));
+  const LTK kOriginalLtk(
+      sec_props, hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kOriginalLtk;
   bond_data.local_ltk = kOriginalLtk;
@@ -5904,7 +5937,8 @@ TEST_F(ResponderPairingTest, ClearsLtkDuringPairingAndRestoresOnFailure) {
   // 1. Store an existing unauthenticated bond
   SecurityProperties sec_props(
       SecurityLevel::kEncrypted, 16, /*secure_connections=*/false);
-  const LTK kOriginalLtk(sec_props, hci_spec::LinkKey({1}, 2, 3));
+  const LTK kOriginalLtk(
+      sec_props, hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   sm::PairingData bond_data;
   bond_data.peer_ltk = kOriginalLtk;
   bond_data.local_ltk = kOriginalLtk;
@@ -6210,7 +6244,8 @@ TEST_F(ResponderPairingTest, DestroyingSecurityManagerInPhaseCallbacksIsSafe) {
   // 2. Destroying SM inside Phase3's OnIdentityRequest delegate callback.
   InitializePeer();
   SetUpSecurityManager();
-  IdentityInfo id_info{.irk = UInt128{9}, .address = kLocalAddr};
+  IdentityInfo id_info{.irk = UInt128::FromLittleEndian({9}),
+                       .address = kLocalAddr};
   int id_req_calls = 0;
   set_on_id_info_delegate(
       [this, id_info, &id_req_calls]() -> std::optional<IdentityInfo> {
@@ -6510,7 +6545,7 @@ TEST_F(
     const UInt128 dhkey_check_b = *util::F6(f5.mac_key,
                                             sc_vals.random,
                                             pairing_random(),
-                                            UInt128{0},
+                                            UInt128(),
                                             pres.auth_req,
                                             pres.oob_data_flag,
                                             pres.io_capability,
@@ -6605,7 +6640,9 @@ TEST_F(InitiatorPairingTest,
   const LTK kOriginalLtk(SecurityProperties(SecurityLevel::kEncrypted,
                                             kMaxEncryptionKeySize,
                                             /*secure_connections=*/true),
-                         hci_spec::LinkKey(UInt128{3}, /*rand=*/0, /*ediv=*/0));
+                         hci_spec::LinkKey(UInt128::FromLittleEndian({3}),
+                                           /*rand=*/0,
+                                           /*ediv=*/0));
   SetBondLtk(kOriginalLtk);
 
   // 1. Pre-existing LL_ENC_REQ completing during Phase 2 before Phase 2 derives
@@ -6677,7 +6714,9 @@ TEST_F(
   const LTK kOriginalLtk(SecurityProperties(SecurityLevel::kEncrypted,
                                             kMaxEncryptionKeySize,
                                             /*secure_connections=*/true),
-                         hci_spec::LinkKey(UInt128{6}, /*rand=*/0, /*ediv=*/0));
+                         hci_spec::LinkKey(UInt128::FromLittleEndian({6}),
+                                           /*rand=*/0,
+                                           /*ediv=*/0));
   SetBondLtk(kOriginalLtk);
   NewSecurityManager(
       Role::kResponder, IOCapability::kDisplayYesNo, BondableMode::Bondable);
@@ -6757,7 +6796,7 @@ TEST_F(InitiatorPairingTest,
       SecurityProperties(SecurityLevel::kAuthenticated,
                          kMaxEncryptionKeySize,
                          /*secure_connections=*/false),
-      hci_spec::LinkKey(UInt128{2}, 3, 4));
+      hci_spec::LinkKey(UInt128::FromLittleEndian({2}), 3, 4));
   SetBondLtk(kLegacyAuthenticatedKey);
   NewSecurityManager(
       Role::kInitiator, IOCapability::kDisplayYesNo, BondableMode::Bondable);
@@ -6914,7 +6953,7 @@ TEST_F(InitiatorPairingTest, CtkdSkippedWhenExistingBrEdrKeyHasStrongerAuth) {
   const LTK kAuthBrEdrKey(
       SecurityProperties(hci_spec::LinkKeyType::kAuthenticatedCombination256,
                          hci_spec::kBrEdrLinkKeySize),
-      hci_spec::LinkKey(UInt128{9, 8, 7, 6}, 0, 0));
+      hci_spec::LinkKey(UInt128::FromLittleEndian({9, 8, 7, 6}), 0, 0));
   ASSERT_TRUE(peer().MutBrEdr().SetBondData(kAuthBrEdrKey));
 
   NewSecurityManager(
@@ -6937,7 +6976,7 @@ TEST_F(InitiatorPairingTest, CtkdSkippedWhenExistingBrEdrKeyHasLargerKeySize) {
   const LTK kUnauth16ByteBrEdrKey(
       SecurityProperties(hci_spec::LinkKeyType::kUnauthenticatedCombination256,
                          hci_spec::kBrEdrLinkKeySize),
-      hci_spec::LinkKey(UInt128{5, 4, 3, 2}, 0, 0));
+      hci_spec::LinkKey(UInt128::FromLittleEndian({5, 4, 3, 2}), 0, 0));
   ASSERT_TRUE(peer().MutBrEdr().SetBondData(kUnauth16ByteBrEdrKey));
   NewSecurityManager(
       Role::kInitiator, IOCapability::kDisplayYesNo, BondableMode::Bondable);
@@ -6961,7 +7000,7 @@ TEST_F(InitiatorPairingTest,
   const LTK kUnauth16ByteBrEdrKey(
       SecurityProperties(hci_spec::LinkKeyType::kUnauthenticatedCombination256,
                          hci_spec::kBrEdrLinkKeySize),
-      hci_spec::LinkKey(UInt128{5, 4, 3, 2}, 0, 0));
+      hci_spec::LinkKey(UInt128::FromLittleEndian({5, 4, 3, 2}), 0, 0));
   ASSERT_TRUE(peer().MutBrEdr().SetBondData(kUnauth16ByteBrEdrKey));
   NewSecurityManager(
       Role::kInitiator, IOCapability::kDisplayYesNo, BondableMode::Bondable);

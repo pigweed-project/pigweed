@@ -23,8 +23,8 @@ namespace {
 
 constexpr UUID kTestUuid1(uint16_t{0xDEAD});
 constexpr UUID kTestUuid2(uint16_t{0xBEEF});
-constexpr UUID kTestUuid3(
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
+constexpr UUID kTestUuid3(UInt128::FromLittleEndian(
+    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
 
 att::Result<uint16_t> MtuResultFromErrCode(att::ErrorCode ecode) {
   return fit::error(att::Error(ecode));
@@ -4085,7 +4085,8 @@ TEST_F(ClientTest, ReadByTypeRequestSuccess16BitUUID) {
 }
 
 TEST_F(ClientTest, ReadByTypeRequestSuccess128BitUUID) {
-  const UUID kUuid128({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
+  const UUID kUuid128(UInt128::FromLittleEndian(
+      {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
   constexpr att::Handle kStartHandle = 0x0001;
   constexpr att::Handle kEndHandle = 0xFFFF;
   const auto kExpectedRequest =

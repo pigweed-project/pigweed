@@ -18,8 +18,8 @@
 
 #include "pw_bluetooth_sapphire/internal/host/common/bounded_inspect_list_node.h"
 #include "pw_bluetooth_sapphire/internal/host/common/expiring_set.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/metrics.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/bredr_connection.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/bredr_connection_request.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/gap.h"

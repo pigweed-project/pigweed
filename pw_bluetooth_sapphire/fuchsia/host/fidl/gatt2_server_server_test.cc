@@ -25,6 +25,7 @@
 #include "fuchsia/bluetooth/gatt2/cpp/fidl.h"
 #include "lib/fidl/cpp/interface_handle.h"
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/fake_gatt_fixture.h"
+#include "pw_bluetooth_sapphire/fuchsia/host/fidl/helpers.h"
 #include "pw_unit_test/framework.h"
 
 namespace bthost {
@@ -49,12 +50,13 @@ fbg::Characteristic BuildSimpleCharacteristic(uint64_t handle) {
   return chrc;
 }
 
-fbg::ServiceInfo BuildSimpleService(uint64_t svc_handle = 1,
-                                    bt::UInt128 svc_type = {5},
-                                    uint64_t chrc_handle = 2) {
+fbg::ServiceInfo BuildSimpleService(
+    uint64_t svc_handle = 1,
+    bt::UInt128 svc_type = bt::UInt128::FromLittleEndian({5}),
+    uint64_t chrc_handle = 2) {
   fbg::ServiceInfo svc_info;
   svc_info.set_handle(fbg::ServiceHandle{svc_handle});
-  svc_info.set_type(fbt::Uuid{svc_type});
+  svc_info.set_type(fidl_helpers::UuidToFidl(bt::UUID(svc_type)));
 
   std::vector<fbg::Characteristic> chrcs;
   chrcs.push_back(BuildSimpleCharacteristic(chrc_handle));
@@ -181,8 +183,8 @@ TEST_F(Gatt2ServerServerTest,
        PublishAndRemoveServiceWithTwoCharacteristicsSuccess) {
   fbg::ServiceInfo svc_info;
   svc_info.set_handle(fbg::ServiceHandle{1});
-  bt::UInt128 svc_type = {5};
-  svc_info.set_type(fbt::Uuid{svc_type});
+  bt::UInt128 svc_type = bt::UInt128::FromLittleEndian({5});
+  svc_info.set_type(fidl_helpers::UuidToFidl(bt::UUID(svc_type)));
 
   std::vector<fbg::Characteristic> characteristics;
   characteristics.push_back(BuildSimpleCharacteristic(/*handle=*/2));
@@ -217,7 +219,7 @@ TEST_F(Gatt2ServerServerTest,
 }
 
 TEST_F(Gatt2ServerServerTest, DestroyingServerUnregistersService) {
-  bt::UInt128 svc_type = {5};
+  bt::UInt128 svc_type = bt::UInt128::FromLittleEndian({5});
   fbg::ServiceInfo svc_info = BuildSimpleService(/*svc_handle=*/1, svc_type);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
@@ -384,7 +386,7 @@ TEST_F(Gatt2ServerServerTest,
 }
 
 TEST_F(Gatt2ServerServerTest, PublishTwoServicesSuccess) {
-  bt::UInt128 svc_type_0 = {5};
+  bt::UInt128 svc_type_0 = bt::UInt128::FromLittleEndian({5});
   fbg::ServiceInfo svc_info_0 =
       BuildSimpleService(/*svc_handle=*/1, svc_type_0);
 
@@ -407,7 +409,7 @@ TEST_F(Gatt2ServerServerTest, PublishTwoServicesSuccess) {
       fake_gatt()->local_services().begin()->second.service.get();
   EXPECT_EQ(service->type(), svc_type_0);
 
-  bt::UInt128 svc_type_1 = {6};
+  bt::UInt128 svc_type_1 = bt::UInt128::FromLittleEndian({6});
   fbg::ServiceInfo svc_info_1 =
       BuildSimpleService(/*svc_handle=*/9, svc_type_1);
 
@@ -438,7 +440,7 @@ TEST_F(Gatt2ServerServerTest, PublishTwoServicesSuccess) {
 }
 
 TEST_F(Gatt2ServerServerTest, PublishSecondaryService) {
-  bt::UInt128 svc_type = {5};
+  bt::UInt128 svc_type = bt::UInt128::FromLittleEndian({5});
   fbg::ServiceInfo svc_info = BuildSimpleService(/*svc_handle=*/1, svc_type);
   svc_info.set_kind(fbg::ServiceKind::SECONDARY);
 
@@ -465,7 +467,8 @@ TEST_F(Gatt2ServerServerTest, ReadSuccess) {
   uint64_t svc_handle = 1;
   fbg::ServiceInfo svc_info;
   svc_info.set_handle(fbg::ServiceHandle{svc_handle});
-  svc_info.set_type(fbt::Uuid{{5}});
+  svc_info.set_type(
+      fidl_helpers::UuidToFidl(bt::UUID(bt::UInt128::FromLittleEndian({5}))));
   fbg::Characteristic chrc;
   fbg::Handle chrc_handle{2};
   chrc.set_handle(chrc_handle);
@@ -529,7 +532,8 @@ TEST_F(Gatt2ServerServerTest, ReadErrorResponse) {
   uint64_t svc_handle = 1;
   fbg::ServiceInfo svc_info;
   svc_info.set_handle(fbg::ServiceHandle{svc_handle});
-  svc_info.set_type(fbt::Uuid{{5}});
+  svc_info.set_type(
+      fidl_helpers::UuidToFidl(bt::UUID(bt::UInt128::FromLittleEndian({5}))));
   fbg::Characteristic chrc;
   fbg::Handle chrc_handle{2};
   chrc.set_handle(chrc_handle);
@@ -590,7 +594,8 @@ TEST_F(Gatt2ServerServerTest, WriteSuccess) {
   uint64_t svc_handle = 1;
   fbg::ServiceInfo svc_info;
   svc_info.set_handle(fbg::ServiceHandle{svc_handle});
-  svc_info.set_type(fbt::Uuid{{5}});
+  svc_info.set_type(
+      fidl_helpers::UuidToFidl(bt::UUID(bt::UInt128::FromLittleEndian({5}))));
   fbg::Characteristic chrc;
   fbg::Handle chrc_handle{2};
   chrc.set_handle(chrc_handle);
@@ -658,7 +663,8 @@ TEST_F(Gatt2ServerServerTest, WriteError) {
   uint64_t svc_handle = 1;
   fbg::ServiceInfo svc_info;
   svc_info.set_handle(fbg::ServiceHandle{svc_handle});
-  svc_info.set_type(fbt::Uuid{{5}});
+  svc_info.set_type(
+      fidl_helpers::UuidToFidl(bt::UUID(bt::UInt128::FromLittleEndian({5}))));
   fbg::Characteristic chrc;
   fbg::Handle chrc_handle{2};
   chrc.set_handle(chrc_handle);
@@ -716,7 +722,9 @@ TEST_F(Gatt2ServerServerTest, WriteError) {
 TEST_F(Gatt2ServerServerTest, ClientCharacteristicConfiguration) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -758,7 +766,9 @@ TEST_F(Gatt2ServerServerTest, ClientCharacteristicConfiguration) {
 TEST_F(Gatt2ServerServerTest, IndicateAllPeers) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -839,7 +849,9 @@ TEST_F(Gatt2ServerServerTest, IndicateAllPeers) {
 TEST_F(Gatt2ServerServerTest, IndicateAllPeersError) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -893,7 +905,9 @@ TEST_F(Gatt2ServerServerTest,
        IndicateValueChangedParametersMissingHandleClosesService) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -935,7 +949,9 @@ TEST_F(Gatt2ServerServerTest,
        IndicateValueChangedParametersMissingValueClosesService) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -975,7 +991,9 @@ TEST_F(Gatt2ServerServerTest,
 TEST_F(Gatt2ServerServerTest, Indicate2PeersSuccess) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -1042,7 +1060,9 @@ TEST_F(Gatt2ServerServerTest, Indicate2PeersSuccess) {
 TEST_F(Gatt2ServerServerTest, Indicate2PeersFirstOneFails) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -1093,7 +1113,9 @@ TEST_F(Gatt2ServerServerTest, Indicate2PeersFirstOneFails) {
 TEST_F(Gatt2ServerServerTest, Indicate2PeersBothFail) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -1145,7 +1167,9 @@ TEST_F(Gatt2ServerServerTest, Indicate2PeersBothFail) {
 TEST_F(Gatt2ServerServerTest, NotifyAllPeers) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -1190,7 +1214,9 @@ TEST_F(Gatt2ServerServerTest, NotifyAllPeers) {
 TEST_F(Gatt2ServerServerTest, NotifyTwoPeers) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -1230,7 +1256,9 @@ TEST_F(Gatt2ServerServerTest,
        NotifyInvalidParametersMissingHandleClosesService) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -1261,7 +1289,9 @@ TEST_F(Gatt2ServerServerTest,
        NotifyInvalidParametersMissingValueClosesService) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -1291,7 +1321,9 @@ TEST_F(Gatt2ServerServerTest,
 TEST_F(Gatt2ServerServerTest, ValueChangedFlowControl) {
   const uint64_t chrc_handle = 2;
   fbg::ServiceInfo svc_info =
-      BuildSimpleService(/*svc_handle=*/1, /*svc_type=*/{5}, chrc_handle);
+      BuildSimpleService(/*svc_handle=*/1,
+                         /*svc_type=*/bt::UInt128::FromLittleEndian({5}),
+                         chrc_handle);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;
   MockLocalService local_svc = local_service_handle.NewRequest();
@@ -1343,8 +1375,8 @@ TEST_F(Gatt2ServerServerTest, ValueChangedFlowControl) {
 TEST_F(Gatt2ServerServerTest, PublishServiceWithInvalidCharacteristic) {
   fbg::ServiceInfo svc_info;
   svc_info.set_handle(fbg::ServiceHandle{1});
-  bt::UInt128 svc_type = {5};
-  svc_info.set_type(fbt::Uuid{svc_type});
+  bt::UInt128 svc_type = bt::UInt128::FromLittleEndian({5});
+  svc_info.set_type(fidl_helpers::UuidToFidl(bt::UUID(svc_type)));
 
   fbg::Characteristic chrc_0;
   fbg::Handle chrc_handle_0{2};
@@ -1372,7 +1404,7 @@ TEST_F(Gatt2ServerServerTest, PublishServiceWithInvalidCharacteristic) {
 }
 
 TEST_F(Gatt2ServerServerTest, PublishServiceReturnsInvalidId) {
-  bt::UInt128 svc_type = {5};
+  bt::UInt128 svc_type = bt::UInt128::FromLittleEndian({5});
   fbg::ServiceInfo svc_info = BuildSimpleService(/*svc_handle=*/1, svc_type);
 
   fidl::InterfaceHandle<fbg::LocalService> local_service_handle;

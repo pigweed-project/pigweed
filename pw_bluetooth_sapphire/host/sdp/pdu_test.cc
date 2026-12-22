@@ -18,7 +18,7 @@
 #include <pw_bytes/endian.h>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/sdp/sdp.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_helpers.h"
 #include "pw_unit_test/framework.h"
@@ -2429,38 +2429,38 @@ TEST(PDUTest, ServiceAttributeResponseParse128BitIntegers) {
   EXPECT_TRUE(resp.complete());
   ASSERT_EQ(3u, resp.attributes().size());
 
-  const UInt128 kExpectedUnsigned{0x10,
-                                  0x0F,
-                                  0x0E,
-                                  0x0D,
-                                  0x0C,
-                                  0x0B,
-                                  0x0A,
-                                  0x09,
-                                  0x08,
-                                  0x07,
-                                  0x06,
-                                  0x05,
-                                  0x04,
-                                  0x03,
-                                  0x02,
-                                  0x01};
-  const Int128 kExpectedSigned{{0xF0,
-                                0xF1,
-                                0xF2,
-                                0xF3,
-                                0xF4,
-                                0xF5,
-                                0xF6,
-                                0xF7,
-                                0xF8,
-                                0xF9,
-                                0xFA,
-                                0xFB,
-                                0xFC,
-                                0xFD,
-                                0xFE,
-                                0xFF}};
+  const UInt128 kExpectedUnsigned = UInt128::FromLittleEndian({0x10,
+                                                               0x0F,
+                                                               0x0E,
+                                                               0x0D,
+                                                               0x0C,
+                                                               0x0B,
+                                                               0x0A,
+                                                               0x09,
+                                                               0x08,
+                                                               0x07,
+                                                               0x06,
+                                                               0x05,
+                                                               0x04,
+                                                               0x03,
+                                                               0x02,
+                                                               0x01});
+  const Int128 kExpectedSigned = Int128::FromLittleEndian({0xF0,
+                                                           0xF1,
+                                                           0xF2,
+                                                           0xF3,
+                                                           0xF4,
+                                                           0xF5,
+                                                           0xF6,
+                                                           0xF7,
+                                                           0xF8,
+                                                           0xF9,
+                                                           0xFA,
+                                                           0xFB,
+                                                           0xFC,
+                                                           0xFD,
+                                                           0xFE,
+                                                           0xFF});
 
   auto it = resp.attributes().find(0x0000);
   ASSERT_NE(resp.attributes().end(), it);
@@ -2513,38 +2513,38 @@ TEST(PDUTest, ServiceSearchAttributeResponseParse128BitIntegers) {
   const auto& attrs = resp.attributes(0);
   ASSERT_EQ(3u, attrs.size());
 
-  const UInt128 kExpectedUnsigned{0x10,
-                                  0x0F,
-                                  0x0E,
-                                  0x0D,
-                                  0x0C,
-                                  0x0B,
-                                  0x0A,
-                                  0x09,
-                                  0x08,
-                                  0x07,
-                                  0x06,
-                                  0x05,
-                                  0x04,
-                                  0x03,
-                                  0x02,
-                                  0x01};
-  const Int128 kExpectedSigned{{0x01,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x00,
-                                0x80}};
+  const UInt128 kExpectedUnsigned = UInt128::FromLittleEndian({0x10,
+                                                               0x0F,
+                                                               0x0E,
+                                                               0x0D,
+                                                               0x0C,
+                                                               0x0B,
+                                                               0x0A,
+                                                               0x09,
+                                                               0x08,
+                                                               0x07,
+                                                               0x06,
+                                                               0x05,
+                                                               0x04,
+                                                               0x03,
+                                                               0x02,
+                                                               0x01});
+  const Int128 kExpectedSigned = Int128::FromLittleEndian({0x01,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x00,
+                                                           0x80});
 
   auto it = attrs.find(0x0000);
   ASSERT_NE(attrs.end(), it);

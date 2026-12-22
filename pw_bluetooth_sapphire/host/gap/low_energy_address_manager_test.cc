@@ -113,7 +113,8 @@ TEST_F(LowEnergyAddressManagerTest, EnablePrivacy) {
   EXPECT_CMD_PACKET_OUT(
       test_device(), hci_spec::kLESetRandomAddress, &kResponse);
 
-  const UInt128 kIrk{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}};
+  const UInt128 kIrk = UInt128::FromLittleEndian(
+      {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
   int hci_cmd_count = 0;
   DeviceAddress addr;
   test_device()->SetTransactionCallback([&](const auto& rx) {
@@ -151,7 +152,8 @@ TEST_F(LowEnergyAddressManagerTest, EnablePrivacy) {
 
   // Assign a new IRK. The new address should be used when it gets refreshed.
   // Re-enable privacy with a new IRK. The latest IRK should be used.
-  const UInt128 kIrk2{{15, 14, 14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1}};
+  const UInt128 kIrk2 = UInt128::FromLittleEndian(
+      {15, 14, 14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1});
   addr_mgr()->set_irk(kIrk2);
   ASSERT_TRUE(addr_mgr()->irk());
   EXPECT_EQ(kIrk2, *addr_mgr()->irk());

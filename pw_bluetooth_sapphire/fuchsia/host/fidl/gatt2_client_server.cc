@@ -33,7 +33,7 @@ fbg::ServiceInfo RemoteServiceToFidlServiceInfo(
                   ? fbg::ServiceKind::PRIMARY
                   : fbg::ServiceKind::SECONDARY;
   out.set_kind(kind);
-  out.set_type(fb::Uuid{svc->uuid().value()});
+  out.set_type(fidl_helpers::UuidToFidl(svc->uuid()));
   return out;
 }
 
@@ -168,10 +168,11 @@ void Gatt2ClientServer::TrySendNextWatchServicesResult() {
 void Gatt2ClientServer::WatchServices(std::vector<fb::Uuid> fidl_uuids,
                                       WatchServicesCallback callback) {
   std::unordered_set<bt::UUID> uuids;
-  std::transform(fidl_uuids.begin(),
-                 fidl_uuids.end(),
-                 std::inserter(uuids, uuids.begin()),
-                 [](const fb::Uuid& uuid) { return bt::UUID(uuid.value); });
+  std::transform(
+      fidl_uuids.begin(),
+      fidl_uuids.end(),
+      std::inserter(uuids, uuids.begin()),
+      [](const fb::Uuid& uuid) { return fidl_helpers::UuidFromFidl(uuid); });
 
   // If the UUID filter list is changed between requests, perform a fresh
   // ListServices() call to ensure existing services that match the new UUIDs

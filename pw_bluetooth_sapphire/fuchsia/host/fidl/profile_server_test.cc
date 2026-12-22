@@ -29,7 +29,7 @@
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/fake_adapter_test_fixture.h"
 #include "pw_bluetooth_sapphire/fuchsia/host/fidl/helpers.h"
 #include "pw_bluetooth_sapphire/internal/host/common/host_error.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/fake_pairing_delegate.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/fake_channel.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/fake_l2cap.h"
@@ -4337,23 +4337,24 @@ TEST_F(ProfileServerTestFakeAdapter,
   bt::PeerId peer_id = bt::PeerId{10};
   bt::UUID uuid(static_cast<uint32_t>(search_uuid));
 
-  const bt::UInt128 kInt128Value{0x10,
-                                 0x0F,
-                                 0x0E,
-                                 0x0D,
-                                 0x0C,
-                                 0x0B,
-                                 0x0A,
-                                 0x09,
-                                 0x08,
-                                 0x07,
-                                 0x06,
-                                 0x05,
-                                 0x04,
-                                 0x03,
-                                 0x02,
-                                 0x01};
-  bt::sdp::DataElement signed_128(bt::Int128{kInt128Value});
+  const auto kInt128Value = bt::UInt128::FromLittleEndian({0x10,
+                                                           0x0F,
+                                                           0x0E,
+                                                           0x0D,
+                                                           0x0C,
+                                                           0x0B,
+                                                           0x0A,
+                                                           0x09,
+                                                           0x08,
+                                                           0x07,
+                                                           0x06,
+                                                           0x05,
+                                                           0x04,
+                                                           0x03,
+                                                           0x02,
+                                                           0x01});
+  bt::sdp::DataElement signed_128(
+      bt::Int128::FromLittleEndian(kInt128Value.ToLittleEndian()));
 
   std::vector<bt::sdp::DataElement> l2cap_desc;
   l2cap_desc.emplace_back(bt::sdp::protocol::kL2CAP);
@@ -4657,8 +4658,8 @@ TEST_F(ProfileServerTestFakeAdapter,
   bt::PeerId peer_id = bt::PeerId{10};
   bt::UUID uuid(static_cast<uint32_t>(search_uuid));
 
-  const bt::UUID kCustom128BitUuid(
-      bt::UInt128{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16});
+  const bt::UUID kCustom128BitUuid(bt::UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}));
   std::vector<bt::sdp::DataElement> desc;
   desc.emplace_back(kCustom128BitUuid);
   std::vector<bt::sdp::DataElement> prot_list;

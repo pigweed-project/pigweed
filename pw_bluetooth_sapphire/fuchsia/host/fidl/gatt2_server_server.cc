@@ -108,7 +108,7 @@ void Gatt2ServerServer::PublishService(
     return;
   }
 
-  bt::UUID service_type(info.type().value);
+  bt::UUID service_type = fidl_helpers::UuidFromFidl(info.type());
   // The default value for kind is PRIMARY if not present.
   bool primary = info.has_kind() ? info.kind() == ServiceKind::PRIMARY : true;
 

@@ -15,8 +15,8 @@
 #include "pw_bluetooth_sapphire/internal/host/hci/discovery_filter.h"
 
 #include "pw_bluetooth_sapphire/internal/host/common/advertising_data.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/supplement_data.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/low_energy_scanner.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_helpers.h"
 #include "pw_unit_test/framework.h"
@@ -355,22 +355,23 @@ TEST(DiscoveryFilterTest, 32BitServiceUuids) {
 }
 
 TEST(DiscoveryFilterTest, 128BitServiceUuids) {
-  constexpr UInt128 kUuid1 = {0xDE,
-                              0xAD,
-                              0xBE,
-                              0xEF,
-                              0xDE,
-                              0xAD,
-                              0xBE,
-                              0xEF,
-                              0xDE,
-                              0xAD,
-                              0xBE,
-                              0xEF,
-                              0x00,
-                              0x18,
-                              0xcd,
-                              0xab};
+  constexpr UInt128 kUuid1 = UInt128::FromLittleEndian({0xDE,
+                                                        0xAD,
+                                                        0xBE,
+                                                        0xEF,
+                                                        0xDE,
+                                                        0xAD,
+                                                        0xBE,
+                                                        0xEF,
+                                                        0xDE,
+                                                        0xAD,
+                                                        0xBE,
+                                                        0xEF,
+                                                        0x00,
+                                                        0x18,
+                                                        0xcd,
+                                                        0xab});
+  const auto& kUuid1Bytes = kUuid1.ToLittleEndian();
 
   // Below, "Incomplete" refers to the "Incomplete Service UUIDs" field while
   // "Complete" refers to "Complete Service UUIDs".
@@ -449,22 +450,22 @@ TEST(DiscoveryFilterTest, 128BitServiceUuids) {
                            DataType::kIncomplete128BitServiceUuids,
 
                            // kUuid1
-                           kUuid1[0],
-                           kUuid1[1],
-                           kUuid1[2],
-                           kUuid1[3],
-                           kUuid1[4],
-                           kUuid1[5],
-                           kUuid1[6],
-                           kUuid1[7],
-                           kUuid1[8],
-                           kUuid1[9],
-                           kUuid1[10],
-                           kUuid1[11],
-                           kUuid1[12],
-                           kUuid1[13],
-                           kUuid1[14],
-                           kUuid1[15],
+                           kUuid1Bytes[0],
+                           kUuid1Bytes[1],
+                           kUuid1Bytes[2],
+                           kUuid1Bytes[3],
+                           kUuid1Bytes[4],
+                           kUuid1Bytes[5],
+                           kUuid1Bytes[6],
+                           kUuid1Bytes[7],
+                           kUuid1Bytes[8],
+                           kUuid1Bytes[9],
+                           kUuid1Bytes[10],
+                           kUuid1Bytes[11],
+                           kUuid1Bytes[12],
+                           kUuid1Bytes[13],
+                           kUuid1Bytes[14],
+                           kUuid1Bytes[15],
 
                            // Second UUID
                            0x00,
@@ -559,22 +560,22 @@ TEST(DiscoveryFilterTest, 128BitServiceUuids) {
                            DataType::kComplete128BitServiceUuids,
 
                            // kUuid1
-                           kUuid1[0],
-                           kUuid1[1],
-                           kUuid1[2],
-                           kUuid1[3],
-                           kUuid1[4],
-                           kUuid1[5],
-                           kUuid1[6],
-                           kUuid1[7],
-                           kUuid1[8],
-                           kUuid1[9],
-                           kUuid1[10],
-                           kUuid1[11],
-                           kUuid1[12],
-                           kUuid1[13],
-                           kUuid1[14],
-                           kUuid1[15],
+                           kUuid1Bytes[0],
+                           kUuid1Bytes[1],
+                           kUuid1Bytes[2],
+                           kUuid1Bytes[3],
+                           kUuid1Bytes[4],
+                           kUuid1Bytes[5],
+                           kUuid1Bytes[6],
+                           kUuid1Bytes[7],
+                           kUuid1Bytes[8],
+                           kUuid1Bytes[9],
+                           kUuid1Bytes[10],
+                           kUuid1Bytes[11],
+                           kUuid1Bytes[12],
+                           kUuid1Bytes[13],
+                           kUuid1Bytes[14],
+                           kUuid1Bytes[15],
 
                            // Second UUID
                            0x00,
@@ -739,22 +740,23 @@ TEST(DiscoveryFilterTest, 32BitServiceDataUuids) {
 }
 
 TEST(DiscoveryFilterTest, 128BitServiceDataUuids) {
-  constexpr UInt128 kUuid1 = {0xDE,
-                              0xAD,
-                              0xBE,
-                              0xEF,
-                              0xDE,
-                              0xAD,
-                              0xBE,
-                              0xEF,
-                              0xDE,
-                              0xAD,
-                              0xBE,
-                              0xEF,
-                              0x00,
-                              0x18,
-                              0xcd,
-                              0xab};
+  constexpr UInt128 kUuid1 = UInt128::FromLittleEndian({0xDE,
+                                                        0xAD,
+                                                        0xBE,
+                                                        0xEF,
+                                                        0xDE,
+                                                        0xAD,
+                                                        0xBE,
+                                                        0xEF,
+                                                        0xDE,
+                                                        0xAD,
+                                                        0xBE,
+                                                        0xEF,
+                                                        0x00,
+                                                        0x18,
+                                                        0xcd,
+                                                        0xab});
+  const auto& kUuid1Bytes = kUuid1.ToLittleEndian();
 
   const auto kNoMatch(
       AdvertisingData::FromBytes(StaticByteBuffer(0x11,
@@ -823,22 +825,22 @@ TEST(DiscoveryFilterTest, 128BitServiceDataUuids) {
                                                   DataType::kServiceData128Bit,
 
                                                   // kUuid1
-                                                  kUuid1[0],
-                                                  kUuid1[1],
-                                                  kUuid1[2],
-                                                  kUuid1[3],
-                                                  kUuid1[4],
-                                                  kUuid1[5],
-                                                  kUuid1[6],
-                                                  kUuid1[7],
-                                                  kUuid1[8],
-                                                  kUuid1[9],
-                                                  kUuid1[10],
-                                                  kUuid1[11],
-                                                  kUuid1[12],
-                                                  kUuid1[13],
-                                                  kUuid1[14],
-                                                  kUuid1[15],
+                                                  kUuid1Bytes[0],
+                                                  kUuid1Bytes[1],
+                                                  kUuid1Bytes[2],
+                                                  kUuid1Bytes[3],
+                                                  kUuid1Bytes[4],
+                                                  kUuid1Bytes[5],
+                                                  kUuid1Bytes[6],
+                                                  kUuid1Bytes[7],
+                                                  kUuid1Bytes[8],
+                                                  kUuid1Bytes[9],
+                                                  kUuid1Bytes[10],
+                                                  kUuid1Bytes[11],
+                                                  kUuid1Bytes[12],
+                                                  kUuid1Bytes[13],
+                                                  kUuid1Bytes[14],
+                                                  kUuid1Bytes[15],
 
                                                   // Random UUID
                                                   0x00,
@@ -991,22 +993,23 @@ TEST(DiscoveryFilterTest, 32BitSolicitationUuids) {
 }
 
 TEST(DiscoveryFilterTest, 128BitSolicitationUuids) {
-  constexpr UInt128 kUuid1 = {0xDE,
-                              0xAD,
-                              0xBE,
-                              0xEF,
-                              0xDE,
-                              0xAD,
-                              0xBE,
-                              0xEF,
-                              0xDE,
-                              0xAD,
-                              0xBE,
-                              0xEF,
-                              0x00,
-                              0x18,
-                              0xcd,
-                              0xab};
+  constexpr UInt128 kUuid1 = UInt128::FromLittleEndian({0xDE,
+                                                        0xAD,
+                                                        0xBE,
+                                                        0xEF,
+                                                        0xDE,
+                                                        0xAD,
+                                                        0xBE,
+                                                        0xEF,
+                                                        0xDE,
+                                                        0xAD,
+                                                        0xBE,
+                                                        0xEF,
+                                                        0x00,
+                                                        0x18,
+                                                        0xcd,
+                                                        0xab});
+  const auto& kUuid1Bytes = kUuid1.ToLittleEndian();
 
   const auto kNoMatch(AdvertisingData::FromBytes(
                           StaticByteBuffer(0x11,
@@ -1075,22 +1078,22 @@ TEST(DiscoveryFilterTest, 128BitSolicitationUuids) {
                                           DataType::kSolicitationUuid128Bit,
 
                                           // kUuid1
-                                          kUuid1[0],
-                                          kUuid1[1],
-                                          kUuid1[2],
-                                          kUuid1[3],
-                                          kUuid1[4],
-                                          kUuid1[5],
-                                          kUuid1[6],
-                                          kUuid1[7],
-                                          kUuid1[8],
-                                          kUuid1[9],
-                                          kUuid1[10],
-                                          kUuid1[11],
-                                          kUuid1[12],
-                                          kUuid1[13],
-                                          kUuid1[14],
-                                          kUuid1[15],
+                                          kUuid1Bytes[0],
+                                          kUuid1Bytes[1],
+                                          kUuid1Bytes[2],
+                                          kUuid1Bytes[3],
+                                          kUuid1Bytes[4],
+                                          kUuid1Bytes[5],
+                                          kUuid1Bytes[6],
+                                          kUuid1Bytes[7],
+                                          kUuid1Bytes[8],
+                                          kUuid1Bytes[9],
+                                          kUuid1Bytes[10],
+                                          kUuid1Bytes[11],
+                                          kUuid1Bytes[12],
+                                          kUuid1Bytes[13],
+                                          kUuid1Bytes[14],
+                                          kUuid1Bytes[15],
 
                                           // Random UUID
                                           0x00,

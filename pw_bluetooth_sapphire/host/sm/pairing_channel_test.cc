@@ -104,7 +104,8 @@ TEST_F(PairingChannelDeathTest, SendInvalidMessageDies) {
 }
 
 TEST_F(PairingChannelTest, SendMessageWorks) {
-  PairingRandomValue kExpectedPayload = {1, 2, 3, 4, 5};
+  PairingRandomValue kExpectedPayload =
+      UInt128::FromLittleEndian({1, 2, 3, 4, 5});
   StaticByteBuffer<util::PacketSize<PairingRandomValue>()> kExpectedPacket;
   PacketWriter w(kPairingRandom, &kExpectedPacket);
   *w.mutable_payload<PairingRandomValue>() = kExpectedPayload;

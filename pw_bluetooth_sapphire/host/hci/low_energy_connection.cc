@@ -74,7 +74,7 @@ bool LowEnergyConnection::StartEncryption() {
   params.random_number().Write(ltk()->rand());
   params.encrypted_diversifier().Write(ltk()->ediv());
   params.long_term_key().CopyFrom(
-      pw::bluetooth::emboss::LinkKeyView(&ltk()->value()));
+      pw::bluetooth::emboss::LinkKeyView(&ltk()->value().ToLittleEndian()));
 
   auto event_cb = [self = GetWeakPtr(), handle = handle()](
                       auto, const EventPacket& event) {
@@ -175,7 +175,7 @@ LowEnergyConnection::OnLELongTermKeyRequestEvent(const EventPacket& event) {
     auto cmd_view = cmd.view_t();
     cmd_view.connection_handle().Write(handle);
     cmd_view.long_term_key().CopyFrom(
-        pw::bluetooth::emboss::LinkKeyView(&ltk()->value()));
+        pw::bluetooth::emboss::LinkKeyView(&ltk()->value().ToLittleEndian()));
     hci()
         ->command_channel()
         ->SendCommand(cmd, std::move(status_cb))

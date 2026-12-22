@@ -21,8 +21,8 @@
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/constants.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/connection.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/fake_channel_test.h"
@@ -205,7 +205,8 @@ class Phase2SecureConnectionsTest : public l2cap::testing::FakeChannelTest {
     UInt128 random;
   };
   MatchingPair GenerateMatchingConfirmAndRandom(uint8_t r = 0) const {
-    MatchingPair pair{.confirm = {}, .random = {1, 2, 3, 4}};
+    MatchingPair pair{.confirm = UInt128(),
+                      .random = UInt128::FromLittleEndian({1, 2, 3, 4})};
     pair.confirm = GenerateConfirmValue(
         pair.random, phase_2_sc_->role() == Role::kResponder, r);
     return pair;
@@ -227,9 +228,10 @@ class Phase2SecureConnectionsTest : public l2cap::testing::FakeChannelTest {
                                    responder_addr_);
     vals.ltk = f5.ltk;
 
-    UInt128 r_array{0};
+    std::array<uint8_t, kUInt128Size> r_bytes = {};
     // Copy little-endian uint64 r to the UInt128 array needed for Stage 2
-    std::memcpy(r_array.data(), &r, sizeof(uint64_t));
+    std::memcpy(r_bytes.data(), &r, sizeof(uint64_t));
+    const UInt128 r_array = UInt128::FromLittleEndian(r_bytes);
     vals.dhkey_check_a = *util::F6(f5.mac_key,
                                    initiator_rand,
                                    responder_rand,
@@ -301,7 +303,7 @@ class Phase2SecureConnectionsTest : public l2cap::testing::FakeChannelTest {
               ExtractCodeAnd128BitCmd(std::move(sdu));
         },
         dispatcher());
-    PairingRandomValue initiator_rand{1};
+    PairingRandomValue initiator_rand = UInt128::FromLittleEndian({1});
     ReceiveCmd(kPairingRandom, initiator_rand);
     RunUntilIdle();
 
@@ -479,7 +481,7 @@ TEST_F(Phase2SecureConnectionsTest, ReceivePeerPublicKeyTwice) {
 TEST_F(Phase2SecureConnectionsTest, ReceiveConfirmValueBeforeStage1Fails) {
   phase_2_sc()->Start();
   const auto kPairingConfirmCmd =
-      MakeCmd(kPairingConfirm, PairingConfirmValue{1});
+      MakeCmd(kPairingConfirm, PairingConfirmValue::FromLittleEndian({1}));
   const StaticByteBuffer<PacketSize<ErrorCode>()> kExpectedFailure{
       kPairingFailed, ErrorCode::kUnspecifiedReason};
   ASSERT_TRUE(ReceiveAndExpect(kPairingConfirmCmd, kExpectedFailure));
@@ -488,7 +490,8 @@ TEST_F(Phase2SecureConnectionsTest, ReceiveConfirmValueBeforeStage1Fails) {
 
 TEST_F(Phase2SecureConnectionsTest, ReceiveRandomValueBeforeStage1Fails) {
   phase_2_sc()->Start();
-  const auto kPairingRandomCmd = MakeCmd(kPairingRandom, PairingRandomValue{1});
+  const auto kPairingRandomCmd =
+      MakeCmd(kPairingRandom, PairingRandomValue::FromLittleEndian({1}));
   const StaticByteBuffer<PacketSize<ErrorCode>()> kExpectedFailure{
       kPairingFailed, ErrorCode::kUnspecifiedReason};
   ASSERT_TRUE(ReceiveAndExpect(kPairingRandomCmd, kExpectedFailure));
@@ -497,8 +500,8 @@ TEST_F(Phase2SecureConnectionsTest, ReceiveRandomValueBeforeStage1Fails) {
 
 TEST_F(Phase2SecureConnectionsTest, ReceiveDhKeyCheckValueBeforeStage1Fails) {
   phase_2_sc()->Start();
-  const auto kPairingDHKeyCheckCmd =
-      MakeCmd(kPairingDHKeyCheck, PairingDHKeyCheckValueE{1});
+  const auto kPairingDHKeyCheckCmd = MakeCmd(
+      kPairingDHKeyCheck, PairingDHKeyCheckValueE::FromLittleEndian({1}));
   const StaticByteBuffer<PacketSize<ErrorCode>()> kExpectedFailure{
       kPairingFailed, ErrorCode::kUnspecifiedReason};
   ASSERT_TRUE(ReceiveAndExpect(kPairingDHKeyCheckCmd, kExpectedFailure));
@@ -508,7 +511,7 @@ TEST_F(Phase2SecureConnectionsTest, ReceiveDhKeyCheckValueBeforeStage1Fails) {
 TEST_F(Phase2SecureConnectionsTest, ReceiveConfirmValueAfterStage1Fails) {
   FastForwardToDhKeyCheck();
   const auto kPairingConfirmCmd =
-      MakeCmd(kPairingConfirm, PairingConfirmValue{1});
+      MakeCmd(kPairingConfirm, PairingConfirmValue::FromLittleEndian({1}));
   const StaticByteBuffer<PacketSize<ErrorCode>()> kExpectedFailure{
       kPairingFailed, ErrorCode::kUnspecifiedReason};
   ASSERT_TRUE(ReceiveAndExpect(kPairingConfirmCmd, kExpectedFailure));
@@ -517,7 +520,8 @@ TEST_F(Phase2SecureConnectionsTest, ReceiveConfirmValueAfterStage1Fails) {
 
 TEST_F(Phase2SecureConnectionsTest, ReceiveRandomValueAfterStage1Fails) {
   FastForwardToDhKeyCheck();
-  const auto kPairingRandomCmd = MakeCmd(kPairingRandom, PairingRandomValue{1});
+  const auto kPairingRandomCmd =
+      MakeCmd(kPairingRandom, PairingRandomValue::FromLittleEndian({1}));
   const StaticByteBuffer<PacketSize<ErrorCode>()> kExpectedFailure{
       kPairingFailed, ErrorCode::kUnspecifiedReason};
   ASSERT_TRUE(ReceiveAndExpect(kPairingRandomCmd, kExpectedFailure));
@@ -560,8 +564,10 @@ TEST_F(Phase2SecureConnectionsTest, Stage1JustWorksErrorPropagates) {
   ReceiveCmd<PairingConfirmValue>(kPairingConfirm, stage1_vals.confirm);
   RunUntilIdle();
   ASSERT_EQ(kPairingRandom, sent_code);
-  UInt128 mismatched_random = stage1_vals.random;
-  mismatched_random[0] += 1;
+  std::array<uint8_t, kUInt128Size> mismatched_rand_bytes =
+      stage1_vals.random.ToLittleEndian();
+  mismatched_rand_bytes[0] += 1;
+  UInt128 mismatched_random = UInt128::FromLittleEndian(mismatched_rand_bytes);
   const auto kMismatchedPairingRandomCmd =
       MakeCmd(kPairingRandom, mismatched_random);
   const StaticByteBuffer<PacketSize<ErrorCode>()> kExpectedFailure{
@@ -851,7 +857,8 @@ TEST_F(Phase2SecureConnectionsTest, ResponderFlowSuccessJustWorks) {
       },
       dispatcher());
   ASSERT_FALSE(confirm_cb);
-  const PairingRandomValue kInitiatorRand{1};
+  const PairingRandomValue kInitiatorRand =
+      PairingRandomValue::FromLittleEndian({1});
   ReceiveCmd(kPairingRandom, kInitiatorRand);
   RunUntilIdle();
 

@@ -20,8 +20,8 @@
 #include <optional>
 
 #include "lib/fit/function.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/delegate.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/sc_stage_1.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/smp.h"
@@ -257,11 +257,12 @@ void ScStage1Passkey::FinishBitExchange() {
   // the callback.
   auto [initiator_rand, responder_rand] =
       util::MapToRoles(local_rand_, *peer_rand_, role_);
-  UInt128 passkey_array{0};
+  std::array<uint8_t, kUInt128Size> passkey_bytes = {};
   // Copy little-endian uint32 passkey to the UInt128 array needed for Stage 2
   auto little_endian_passkey =
       pw::bytes::ConvertOrderTo(cpp20::endian::little, *passkey_);
-  std::memcpy(passkey_array.data(), &little_endian_passkey, sizeof(uint32_t));
+  std::memcpy(passkey_bytes.data(), &little_endian_passkey, sizeof(uint32_t));
+  const UInt128 passkey_array = UInt128::FromLittleEndian(passkey_bytes);
   NotifyComplete(fit::ok(Output{.initiator_r = passkey_array,
                                 .responder_r = passkey_array,
                                 .initiator_rand = initiator_rand,

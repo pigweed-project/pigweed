@@ -558,13 +558,15 @@ fsys::SecurityProperties SecurityPropsToFidl(
 bt::sm::LTK LtkFromFidl(const fsys::Ltk& ltk) {
   return bt::sm::LTK(
       SecurityPropsFromFidl(ltk.key.security),
-      bt::hci_spec::LinkKey(ltk.key.data.value, ltk.rand, ltk.ediv));
+      bt::hci_spec::LinkKey(bt::UInt128::FromLittleEndian(ltk.key.data.value),
+                            ltk.rand,
+                            ltk.ediv));
 }
 
 fsys::PeerKey LtkToFidlPeerKey(const bt::sm::LTK& ltk) {
   return fsys::PeerKey{
       .security = SecurityPropsToFidl(ltk.security()),
-      .data = fsys::Key{ltk.key().value()},
+      .data = fsys::Key{ltk.key().value().ToLittleEndian()},
   };
 }
 
@@ -577,13 +579,14 @@ fsys::Ltk LtkToFidl(const bt::sm::LTK& ltk) {
 }
 
 bt::sm::Key PeerKeyFromFidl(const fsys::PeerKey& key) {
-  return bt::sm::Key(SecurityPropsFromFidl(key.security), key.data.value);
+  return bt::sm::Key(SecurityPropsFromFidl(key.security),
+                     bt::UInt128::FromLittleEndian(key.data.value));
 }
 
 fsys::PeerKey PeerKeyToFidl(const bt::sm::Key& key) {
   return fsys::PeerKey{
       .security = SecurityPropsToFidl(key.security()),
-      .data = {key.value()},
+      .data = {key.value().ToLittleEndian()},
   };
 }
 
@@ -1121,21 +1124,29 @@ fuchsia::bluetooth::gatt2::Error AttErrorToGattFidlError(
 bt::UUID UuidFromFidl(const fuchsia::bluetooth::Uuid& input) {
   // Conversion must always succeed given the defined size of |input|.
   static_assert(sizeof(input.value) == 16, "FIDL UUID definition malformed!");
-  return bt::UUID(bt::BufferView(input.value.data(), input.value.size()));
+  return bt::UUID(bt::UInt128::FromLittleEndian(input.value));
 }
 
 fuchsia::bluetooth::Uuid UuidToFidl(const bt::UUID& uuid) {
   fuchsia::bluetooth::Uuid output;
   // Conversion must always succeed given the defined size of |input|.
   static_assert(sizeof(output.value) == 16, "FIDL UUID definition malformed!");
-  output.value = uuid.value();
+  output.value = uuid.value().ToLittleEndian();
   return output;
 }
 
 bt::UUID NewUuidFromFidl(const fuchsia_bluetooth::Uuid& input) {
   // Conversion must always succeed given the defined size of |input|.
   static_assert(sizeof(input.value()) == 16, "FIDL UUID definition malformed!");
-  return bt::UUID(bt::BufferView(input.value().data(), input.value().size()));
+  return bt::UUID(bt::UInt128::FromLittleEndian(input.value()));
+}
+
+fuchsia_bluetooth::Uuid NewUuidToFidl(const bt::UUID& uuid) {
+  fuchsia_bluetooth::Uuid output;
+  static_assert(sizeof(output.value()) == 16,
+                "FIDL UUID definition malformed!");
+  output.value() = uuid.value().ToLittleEndian();
+  return output;
 }
 
 bt::sm::IOCapability IoCapabilityFromFidl(fsys::InputCapability input,
@@ -1591,17 +1602,15 @@ bt::hci::DiscoveryFilter DiscoveryFilterFromFidl(
   bt::hci::DiscoveryFilter out;
 
   if (fidl_filter.has_service_uuid()) {
-    out.set_service_uuids({bt::UUID(fidl_filter.service_uuid().value)});
+    out.set_service_uuids({UuidFromFidl(fidl_filter.service_uuid())});
   }
 
   if (fidl_filter.has_service_data_uuid()) {
-    out.set_service_data_uuids(
-        {bt::UUID(fidl_filter.service_data_uuid().value)});
+    out.set_service_data_uuids({UuidFromFidl(fidl_filter.service_data_uuid())});
   }
 
   if (fidl_filter.has_solicitation_uuid()) {
-    out.set_solicitation_uuids(
-        {bt::UUID(fidl_filter.solicitation_uuid().value)});
+    out.set_solicitation_uuids({UuidFromFidl(fidl_filter.solicitation_uuid())});
   }
 
   if (fidl_filter.has_manufacturer_id()) {
@@ -1726,7 +1735,7 @@ fble::AdvertisingData AdvertisingDataToFidl(const bt::AdvertisingData& input) {
     std::vector<fbt::Uuid> uuids;
     uuids.reserve(service_uuids.size());
     for (const auto& uuid : service_uuids) {
-      uuids.push_back(fbt::Uuid{uuid.value()});
+      uuids.push_back(UuidToFidl(uuid));
     }
     output.set_service_uuids(std::move(uuids));
   }
@@ -1734,7 +1743,7 @@ fble::AdvertisingData AdvertisingDataToFidl(const bt::AdvertisingData& input) {
     std::vector<fble::ServiceData> entries;
     for (const auto& uuid : input.service_data_uuids()) {
       auto data = input.service_data(uuid);
-      fble::ServiceData entry{fbt::Uuid{uuid.value()}, data.ToVector()};
+      fble::ServiceData entry{UuidToFidl(uuid), data.ToVector()};
       entries.push_back(std::move(entry));
     }
     output.set_service_data(std::move(entries));
@@ -1875,7 +1884,7 @@ fuchsia::bluetooth::le::ScanData AdvertisingDataToFidlScanData(
     std::vector<::fuchsia_bluetooth::Uuid> uuids;
     uuids.reserve(service_uuids.size());
     for (const bt::UUID& uuid : service_uuids) {
-      uuids.push_back(::fuchsia_bluetooth::Uuid{uuid.value()});
+      uuids.push_back(NewUuidToFidl(uuid));
     }
     out.service_uuids() = std::move(uuids);
   }
@@ -1885,8 +1894,8 @@ fuchsia::bluetooth::le::ScanData AdvertisingDataToFidlScanData(
     entries.reserve(input.service_data_uuids().size());
     for (const bt::UUID& uuid : input.service_data_uuids()) {
       bt::BufferView data = input.service_data(uuid);
-      ::fuchsia_bluetooth_le::ServiceData entry{
-          ::fuchsia_bluetooth::Uuid{uuid.value()}, data.ToVector()};
+      ::fuchsia_bluetooth_le::ServiceData entry{NewUuidToFidl(uuid),
+                                                data.ToVector()};
       entries.emplace_back(std::move(entry));
     }
     out.service_data() = std::move(entries);
@@ -2693,7 +2702,7 @@ std::unique_ptr<bt::gatt::Descriptor> Gatt2DescriptorFromFidl(
     bt_log(WARN, "fidl", "FIDL descriptor missing required `type` field");
     return nullptr;
   }
-  bt::UUID type(fidl_desc.type().value);
+  bt::UUID type = UuidFromFidl(fidl_desc.type());
 
   if (!fidl_desc.has_handle()) {
     bt_log(WARN, "fidl", "FIDL characteristic missing required `handle` field");
@@ -2757,7 +2766,7 @@ std::unique_ptr<bt::gatt::Characteristic> Gatt2CharacteristicFromFidl(
           ? Gatt2AccessRequirementsFromFidl(permissions.update())
           : bt::att::AccessRequirements();
 
-  bt::UUID type(fidl_chrc.type().value);
+  bt::UUID type = UuidFromFidl(fidl_chrc.type());
 
   auto chrc =
       std::make_unique<bt::gatt::Characteristic>(fidl_chrc.handle().value,

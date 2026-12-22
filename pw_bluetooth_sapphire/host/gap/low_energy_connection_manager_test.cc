@@ -3092,7 +3092,8 @@ TEST_F(LowEnergyConnectionManagerTest, ConnectAndDiscoverByServiceWithoutUUID) {
 TEST_F(LowEnergyConnectionManagerTest, ConnectAndDiscoverByServiceUuid) {
   auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
 
-  UUID kConnectUuid({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
+  UUID kConnectUuid(UInt128::FromLittleEndian(
+      {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
   std::array<UUID, 2> expected_uuids = {kConnectUuid, kGenericAccessService};
 
   bool cb_called = false;
@@ -7582,8 +7583,8 @@ TEST_F(LowEnergyConnectionManagerTest,
 TEST_F(LowEnergyConnectionManagerTest,
        DisconnectInPeerUpdatedCallbackDuringUpdatePeerWithLink) {
   constexpr PeerId kPeerId(1);
-  const UInt128 kIrk1{1};
-  const UInt128 kIrk2{2};
+  const UInt128 kIrk1 = UInt128::FromLittleEndian({1});
+  const UInt128 kIrk2 = UInt128::FromLittleEndian({2});
 
   sm::PairingData initial_bond;
   initial_bond.peer_ltk = kLTK;

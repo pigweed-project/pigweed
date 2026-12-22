@@ -795,7 +795,7 @@ TEST_F(LowEnergyCentralServerTest,
   fble::Filter filter;
   const bt::UUID kServiceUuid(static_cast<uint16_t>(2));
   filter.set_connectable(true);
-  filter.set_service_data_uuid(fuchsia::bluetooth::Uuid{kServiceUuid.value()});
+  filter.set_service_data_uuid(fidl_helpers::UuidToFidl(kServiceUuid));
   std::vector<fble::Filter> filters;
   filters.emplace_back(std::move(filter));
   options.set_filters(std::move(filters));
@@ -1383,7 +1383,7 @@ TEST_F(LowEnergyCentralServerTestFakeAdapter,
 
   fble::ConnectionOptions options;
   options.set_bondable_mode(false);
-  options.set_service_filter(fuchsia::bluetooth::Uuid{kServiceUuid.value()});
+  options.set_service_filter(fidl_helpers::UuidToFidl(kServiceUuid));
   central_proxy()->Connect(fuchsia::bluetooth::PeerId{kPeerId.value()},
                            std::move(options),
                            conn_client.NewRequest());

@@ -15,9 +15,10 @@
 
 #include <pw_assert/check.h>
 
+#include <array>
 #include <cinttypes>
 
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/uuid.h"
 
 #ifndef SCNx8
@@ -59,26 +60,31 @@ bool ParseUuidString(const std::string& uuid_string, UInt128* out_bytes) {
   if (uuid_string.length() != 36)
     return false;
 
+  std::array<uint8_t, kUInt128Size> bytes;
   int result = std::sscanf(uuid_string.c_str(),
                            kScanUuidFormatString,
-                           out_bytes->data() + 15,
-                           out_bytes->data() + 14,
-                           out_bytes->data() + 13,
-                           out_bytes->data() + 12,
-                           out_bytes->data() + 11,
-                           out_bytes->data() + 10,
-                           out_bytes->data() + 9,
-                           out_bytes->data() + 8,
-                           out_bytes->data() + 7,
-                           out_bytes->data() + 6,
-                           out_bytes->data() + 5,
-                           out_bytes->data() + 4,
-                           out_bytes->data() + 3,
-                           out_bytes->data() + 2,
-                           out_bytes->data() + 1,
-                           out_bytes->data());
+                           bytes.data() + 15,
+                           bytes.data() + 14,
+                           bytes.data() + 13,
+                           bytes.data() + 12,
+                           bytes.data() + 11,
+                           bytes.data() + 10,
+                           bytes.data() + 9,
+                           bytes.data() + 8,
+                           bytes.data() + 7,
+                           bytes.data() + 6,
+                           bytes.data() + 5,
+                           bytes.data() + 4,
+                           bytes.data() + 3,
+                           bytes.data() + 2,
+                           bytes.data() + 1,
+                           bytes.data());
 
-  return (result > 0) && (static_cast<size_t>(result) == out_bytes->size());
+  if ((result > 0) && (static_cast<size_t>(result) == bytes.size())) {
+    *out_bytes = UInt128::FromLittleEndian(bytes);
+    return true;
+  }
+  return false;
 }
 
 }  // namespace

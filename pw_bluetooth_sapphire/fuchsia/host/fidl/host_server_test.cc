@@ -1683,13 +1683,13 @@ TEST_F(HostServerTest, SetHostData) {
 
   host_server()->SetLocalData(std::move(data));
   ASSERT_TRUE(adapter()->le()->irk());
-  EXPECT_EQ(irk.value, adapter()->le()->irk().value());
+  EXPECT_EQ(irk.value, adapter()->le()->irk().value().ToLittleEndian());
 }
 
 TEST_F(HostServerTest, OnNewBondingData) {
   const std::string kTestName = "florp";
-  const bt::UInt128 kTestKeyValue{
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+  const auto kTestKeyValue = bt::UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16});
   const bt::sm::SecurityProperties kTestSecurity(
       bt::sm::SecurityLevel::kSecureAuthenticated,
       16,
@@ -1702,7 +1702,7 @@ TEST_F(HostServerTest, OnNewBondingData) {
           .secure_connections = true,
           .encryption_key_size = 16,
       },
-      .data = fsys::Key{.value = kTestKeyValue},
+      .data = fsys::Key{.value = kTestKeyValue.ToLittleEndian()},
   };
   const fsys::Ltk kTestLtkFidl{.key = kTestKeyFidl, .ediv = 0, .rand = 0};
 

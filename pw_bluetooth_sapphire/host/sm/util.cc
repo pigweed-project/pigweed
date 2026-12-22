@@ -25,8 +25,8 @@
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/uint256.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/error.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/smp.h"
@@ -38,46 +38,37 @@ namespace {
 constexpr size_t kPreqSize = 7;
 constexpr uint32_t k24BitMax = 0xFFFFFF;
 // F5 parameters are stored in little-endian
-const auto kF5Salt = UInt128{0xBE,
-                             0x83,
-                             0x60,
-                             0x5A,
-                             0xDB,
-                             0x0B,
-                             0x37,
-                             0x60,
-                             0x38,
-                             0xA5,
-                             0xF5,
-                             0xAA,
-                             0x91,
-                             0x83,
-                             0x88,
-                             0x6C};
+const auto kF5Salt = UInt128::FromLittleEndian({0xBE,
+                                                0x83,
+                                                0x60,
+                                                0x5A,
+                                                0xDB,
+                                                0x0B,
+                                                0x37,
+                                                0x60,
+                                                0x38,
+                                                0xA5,
+                                                0xF5,
+                                                0xAA,
+                                                0x91,
+                                                0x83,
+                                                0x88,
+                                                0x6C});
 const auto kF5KeyId = std::array<uint8_t, 4>{0x65, 0x6C, 0x74, 0x62};
 
 using pw::crypto::aes_cmac::Cmac;
 using pw::crypto::unsafe::aes::EncryptBlock;
 
-// Swap the endianness of a 128-bit integer. |in| and |out| should not be backed
-// by the same buffer.
-void Swap128(const UInt128& in, UInt128* out) {
-  PW_DCHECK(out);
-  for (size_t i = 0; i < in.size(); ++i) {
-    (*out)[i] = in[in.size() - i - 1];
-  }
+// Get a 128-bit byte array view as a const byte span.
+pw::span<const std::byte, kUInt128Size> Bytes128(
+    const std::array<uint8_t, kUInt128Size>& value) {
+  return pw::as_bytes(pw::span(value));
 }
 
-// Get a UInt128 view as a const byte span.
-pw::span<const std::byte, kUInt128Size> Bytes128(const UInt128& value) {
-  return pw::span<const std::byte, kUInt128Size>(
-      reinterpret_cast<const std::byte*>(value.data()), value.size());
-}
-
-// Get a UInt128 view as a mutable byte span.
-pw::span<std::byte, kUInt128Size> Bytes128(UInt128* value) {
-  return pw::span<std::byte, kUInt128Size>(
-      reinterpret_cast<std::byte*>(value->data()), value->size());
+// Get a 128-bit byte array view as a mutable byte span.
+pw::span<std::byte, kUInt128Size> Bytes128(
+    std::array<uint8_t, kUInt128Size>* value) {
+  return pw::as_writable_bytes(pw::span(*value));
 }
 
 // XOR two 128-bit integers and return the result in |out|. It is possible to
@@ -85,9 +76,13 @@ pw::span<std::byte, kUInt128Size> Bytes128(UInt128* value) {
 void Xor128(const UInt128& int1, const UInt128& int2, UInt128* out) {
   PW_DCHECK(out);
 
+  const std::array<uint8_t, kUInt128Size>& bytes1 = int1.ToLittleEndian();
+  const std::array<uint8_t, kUInt128Size>& bytes2 = int2.ToLittleEndian();
+  std::array<uint8_t, kUInt128Size> result;
   for (size_t i = 0; i < kUInt128Size; ++i) {
-    out->at(i) = int1.at(i) ^ int2.at(i);
+    result[i] = bytes1[i] ^ bytes2[i];
   }
+  *out = UInt128::FromLittleEndian(result);
 }
 
 // Writes |data| to |output_data_loc| & returns a view of the remainder of
@@ -293,16 +288,16 @@ void Encrypt(const UInt128& key,
   // and the most significant octet of encryptedData corresponds to out[0] using
   // the notation specified in FIPS-197" for the security function "e" (Core
   // Spec v7.0, Vol 3, Part H, Section 2.2.1).
-  UInt128 be_key, be_plaintext, be_encrypt;
-  Swap128(key, &be_key);
-  Swap128(plaintext_data, &be_plaintext);
+  std::array<uint8_t, kUInt128Size> be_key = key.ToBigEndian();
+  std::array<uint8_t, kUInt128Size> be_plaintext = plaintext_data.ToBigEndian();
+  std::array<uint8_t, kUInt128Size> be_encrypt = {};
 
   PW_CHECK_OK(
       EncryptBlock(
           Bytes128(be_key), Bytes128(be_plaintext), Bytes128(&be_encrypt)),
       "Encryption failed.");
 
-  Swap128(be_encrypt, out_encrypted_data);
+  *out_encrypted_data = UInt128::FromBigEndian(be_encrypt);
 }
 
 std::optional<UInt128> C1(const UInt128& tk,
@@ -314,7 +309,8 @@ std::optional<UInt128> C1(const UInt128& tk,
   PW_DCHECK(preq.size() == kPreqSize);
   PW_DCHECK(pres.size() == kPreqSize);
 
-  UInt128 p1, p2;
+  std::array<uint8_t, kUInt128Size> p1 = {};
+  std::array<uint8_t, kUInt128Size> p2 = {};
 
   // Calculate p1 = pres || preq || rat’ || iat’
   std::optional<pw::bluetooth::emboss::LEAddressType> iat =
@@ -340,9 +336,9 @@ std::optional<UInt128> C1(const UInt128& tk,
 
   // Calculate the confirm value: e(tk, e(tk, rand XOR p1) XOR p2)
   UInt128 tmp;
-  Xor128(rand, p1, &p1);
-  Encrypt(tk, p1, &tmp);
-  Xor128(tmp, p2, &tmp);
+  Xor128(rand, UInt128::FromLittleEndian(p1), &tmp);
+  Encrypt(tk, tmp, &tmp);
+  Xor128(tmp, UInt128::FromLittleEndian(p2), &tmp);
   UInt128 out_confirm_value;
   Encrypt(tk, tmp, &out_confirm_value);
   return out_confirm_value;
@@ -354,31 +350,32 @@ void S1(const UInt128& tk,
         UInt128* out_stk) {
   PW_DCHECK(out_stk);
 
-  UInt128 r_prime;
+  std::array<uint8_t, kUInt128Size> r_prime = {};
 
   // Take the lower 64-bits of r1 and r2 and concatanate them to produce
   // r’ = r1’ || r2’, where r2' contains the LSB and r1' the MSB.
-  constexpr size_t kHalfSize = sizeof(UInt128) / 2;
-  std::memcpy(r_prime.data(), r2.data(), kHalfSize);
-  std::memcpy(r_prime.data() + kHalfSize, r1.data(), kHalfSize);
+  constexpr size_t kHalfSize = kUInt128Size / 2;
+  const std::array<uint8_t, kUInt128Size>& r1_bytes = r1.ToLittleEndian();
+  const std::array<uint8_t, kUInt128Size>& r2_bytes = r2.ToLittleEndian();
+  std::memcpy(r_prime.data(), r2_bytes.data(), kHalfSize);
+  std::memcpy(r_prime.data() + kHalfSize, r1_bytes.data(), kHalfSize);
 
   // Calculate the STK: e(tk, r’)
-  Encrypt(tk, r_prime, out_stk);
+  Encrypt(tk, UInt128::FromLittleEndian(r_prime), out_stk);
 }
 
 uint32_t Ah(const UInt128& k, uint32_t r) {
   PW_DCHECK(r <= k24BitMax);
 
   // r' = padding || r.
-  UInt128 r_prime;
-  r_prime.fill(0);
+  std::array<uint8_t, kUInt128Size> r_prime = {};
   pw::bytes::CopyInOrder(cpp20::endian::little, r & k24BitMax, r_prime.data());
 
   UInt128 hash128;
-  Encrypt(k, r_prime, &hash128);
+  Encrypt(k, UInt128::FromLittleEndian(r_prime), &hash128);
 
-  uint32_t result = pw::bytes::ReadInOrder<uint32_t>(cpp20::endian::little,
-                                                     &hash128.data()[0]);
+  uint32_t result = pw::bytes::ReadInOrder<uint32_t>(
+      cpp20::endian::little, hash128.ToLittleEndian().data());
   return result & k24BitMax;
 }
 
@@ -465,12 +462,11 @@ DeviceAddress GenerateRandomAddress(bool is_static) {
 std::optional<UInt128> AesCmac(const UInt128& hash_key, const ByteBuffer& msg) {
   // Reverse little-endian input parameters to the big-endian format expected by
   // pw_crypto.
-  UInt128 be_key;
-  Swap128(hash_key, &be_key);
+  std::array<uint8_t, kUInt128Size> be_key = hash_key.ToBigEndian();
   DynamicByteBuffer be_msg(msg);
   uint8_t* msg_begin = be_msg.mutable_data();
   std::reverse(msg_begin, msg_begin + be_msg.size());
-  UInt128 be_out, out;
+  std::array<uint8_t, kUInt128Size> be_out = {};
 
   if (!Cmac(Bytes128(be_key))
            .Update(be_msg.subspan())
@@ -479,8 +475,7 @@ std::optional<UInt128> AesCmac(const UInt128& hash_key, const ByteBuffer& msg) {
     return std::nullopt;
   }
 
-  Swap128(be_out, &out);
-  return out;
+  return UInt128::FromBigEndian(be_out);
 }
 
 std::optional<UInt128> F4(const UInt256& u,
@@ -529,8 +524,8 @@ std::optional<F5Results> F5(const UInt256& dhkey,
       WriteToBuffer(length, data_to_encrypt.mutable_view());
   current_view = WriteCryptoDeviceAddr(responder_addr, current_view);
   current_view = WriteCryptoDeviceAddr(initiator_addr, current_view);
-  current_view = WriteToBuffer(responder_nonce, current_view);
-  current_view = WriteToBuffer(initiator_nonce, current_view);
+  current_view = WriteToBuffer(responder_nonce.ToLittleEndian(), current_view);
+  current_view = WriteToBuffer(initiator_nonce.ToLittleEndian(), current_view);
   current_view = WriteToBuffer(kF5KeyId, current_view);
   current_view = WriteToBuffer(counter, current_view);
 
@@ -540,7 +535,7 @@ std::optional<F5Results> F5(const UInt256& dhkey,
   if (!maybe_cmac.has_value()) {
     return std::nullopt;
   }
-  F5Results results{.mac_key = *maybe_cmac, .ltk = {0}};
+  F5Results results{.mac_key = *maybe_cmac, .ltk = UInt128()};
 
   // Overwrite counter value only for LTK calculation.
   counter = 0x01;
@@ -574,9 +569,9 @@ std::optional<UInt128> F6(const UInt128& mackey,
   current_view = WriteToBuffer(static_cast<uint8_t>(io_cap), current_view);
   current_view = WriteToBuffer(static_cast<uint8_t>(oob), current_view);
   current_view = WriteToBuffer(auth_req, current_view);
-  current_view = WriteToBuffer(r, current_view);
-  current_view = WriteToBuffer(n2, current_view);
-  current_view = WriteToBuffer(n1, current_view);
+  current_view = WriteToBuffer(r.ToLittleEndian(), current_view);
+  current_view = WriteToBuffer(n2.ToLittleEndian(), current_view);
+  current_view = WriteToBuffer(n1.ToLittleEndian(), current_view);
   // Ensures |current_view| is at the end of data_to_encrypt
   PW_DCHECK(current_view.size() == 0);
   return AesCmac(mackey, data_to_encrypt);
@@ -590,8 +585,8 @@ std::optional<uint32_t> G2(const UInt256& initiator_pubkey_x,
   StaticByteBuffer<kDataLength> data_to_encrypt;
   // Write to buffer in reverse of human-readable spec format as all parameters
   // are little-endian.
-  MutableBufferView current_view =
-      WriteToBuffer(responder_nonce, data_to_encrypt.mutable_view());
+  MutableBufferView current_view = WriteToBuffer(
+      responder_nonce.ToLittleEndian(), data_to_encrypt.mutable_view());
   current_view = WriteToBuffer(responder_pubkey_x, current_view);
   current_view = WriteToBuffer(initiator_pubkey_x, current_view);
   PW_DCHECK(current_view.size() == 0);
@@ -599,10 +594,11 @@ std::optional<uint32_t> G2(const UInt256& initiator_pubkey_x,
   if (!maybe_cmac.has_value()) {
     return std::nullopt;
   }
-  UInt128 cmac_output = *maybe_cmac;
+  const std::array<uint8_t, kUInt128Size>& cmac_bytes =
+      maybe_cmac->ToLittleEndian();
   // Implements the "mod 32" part of G2 on the little-endian output of AES-CMAC.
-  return uint32_t{cmac_output[3]} << 24 | uint32_t{cmac_output[2]} << 16 |
-         uint32_t{cmac_output[1]} << 8 | uint32_t{cmac_output[0]};
+  return uint32_t{cmac_bytes[3]} << 24 | uint32_t{cmac_bytes[2]} << 16 |
+         uint32_t{cmac_bytes[1]} << 8 | uint32_t{cmac_bytes[0]};
 }
 
 std::optional<UInt128> H6(const UInt128& w, uint32_t key_id) {
@@ -613,7 +609,7 @@ std::optional<UInt128> H6(const UInt128& w, uint32_t key_id) {
 
 std::optional<UInt128> H7(const UInt128& salt, const UInt128& w) {
   StaticByteBuffer<kUInt128Size> data_to_encrypt;
-  data_to_encrypt.WriteObj(w);
+  data_to_encrypt.WriteObj(w.ToLittleEndian());
   return AesCmac(salt, data_to_encrypt);
 }
 
@@ -621,22 +617,22 @@ std::optional<UInt128> LeLtkToBrEdrLinkKey(
     const UInt128& le_ltk, CrossTransportKeyAlgo hash_function) {
   std::optional<UInt128> intermediate_key;
   if (hash_function == CrossTransportKeyAlgo::kUseH7) {
-    const UInt128 salt = {0x31,
-                          0x70,
-                          0x6D,
-                          0x74,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00};
+    const UInt128 salt = UInt128::FromLittleEndian({0x31,
+                                                    0x70,
+                                                    0x6D,
+                                                    0x74,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00});
     intermediate_key = H7(salt, le_ltk);
   } else if (hash_function == CrossTransportKeyAlgo::kUseH6) {
     // The string "tmp1" mapped into extended ASCII per Core Spec v5.2, Vol 3,
@@ -666,22 +662,22 @@ std::optional<UInt128> BrEdrLinkKeyToLeLtk(
     const uint32_t tmp2_key_id = 0x746D7032;
     intermediate_ltk = H6(link_key, tmp2_key_id);
   } else if (hash_function == CrossTransportKeyAlgo::kUseH7) {
-    const UInt128 salt = {0x32,
-                          0x70,
-                          0x6D,
-                          0x74,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00};
+    const UInt128 salt = UInt128::FromLittleEndian({0x32,
+                                                    0x70,
+                                                    0x6D,
+                                                    0x74,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00,
+                                                    0x00});
     intermediate_ltk = H7(salt, link_key);
   } else {
     bt_log(ERROR,
@@ -700,9 +696,9 @@ std::optional<UInt128> BrEdrLinkKeyToLeLtk(
 void MaskKeyToSize(UInt128& key, uint8_t key_size) {
   PW_CHECK(key_size <= kMaxEncryptionKeySize);
   if (key_size < kMaxEncryptionKeySize) {
-    MutableBufferView view(key.data() + key_size,
-                           kMaxEncryptionKeySize - key_size);
-    view.SetToZeros();
+    std::array<uint8_t, kUInt128Size> bytes = key.ToLittleEndian();
+    std::memset(bytes.data() + key_size, 0, kMaxEncryptionKeySize - key_size);
+    key = UInt128::FromLittleEndian(bytes);
   }
 }
 

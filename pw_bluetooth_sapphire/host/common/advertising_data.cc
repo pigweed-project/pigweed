@@ -190,7 +190,8 @@ size_t WriteUuidGroup(MutableBufferView out,
                    written);
     } else {
       static_assert(std::is_same_v<T, UInt128>);
-      out.WriteObj(raw_uuid, written);
+      MutableBufferView uuid_view = out.mutable_view(written);
+      raw_uuid.WriteLittleEndian(&uuid_view);
     }
     written += sizeof(T);
   }

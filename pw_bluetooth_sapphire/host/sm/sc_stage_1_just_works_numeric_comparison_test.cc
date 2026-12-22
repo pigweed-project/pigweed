@@ -17,8 +17,8 @@
 #include <memory>
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/connection.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/fake_channel_test.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/l2cap_defs.h"
@@ -95,7 +95,9 @@ class ScStage1JustWorksNumericComparisonTest
   };
   MatchingPair GenerateMatchingConfirmAndRandom() {
     MatchingPair pair;
-    random_generator()->Get(pw::as_writable_bytes(pw::span(pair.random)));
+    std::array<uint8_t, kUInt128Size> rand_bytes = {};
+    random_generator()->Get(pw::as_writable_bytes(pw::span(rand_bytes)));
+    pair.random = UInt128::FromLittleEndian(rand_bytes);
     pair.confirm = GenerateConfirmValue(pair.random);
     return pair;
   }
@@ -143,9 +145,9 @@ TEST_F(ScStage1JustWorksNumericComparisonTest, InitiatorJustWorks) {
   args.method = PairingMethod::kJustWorks;
   NewScStage1JustWorksNumericComparison(args);
   MatchingPair vals = GenerateMatchingConfirmAndRandom();
-  ScStage1::Output expected_results{.initiator_r = {0},
-                                    .responder_r = {0},
-                                    .initiator_rand = {0},
+  ScStage1::Output expected_results{.initiator_r = UInt128(),
+                                    .responder_r = UInt128(),
+                                    .initiator_rand = UInt128(),
                                     .responder_rand = vals.random};
 
   stage_1()->Run();
@@ -175,9 +177,9 @@ TEST_F(ScStage1JustWorksNumericComparisonTest, InitiatorNumericComparison) {
         user_confirm = std::move(cb);
       });
   MatchingPair vals = GenerateMatchingConfirmAndRandom();
-  ScStage1::Output expected_results{.initiator_r = {0},
-                                    .responder_r = {0},
-                                    .initiator_rand = {0},
+  ScStage1::Output expected_results{.initiator_r = UInt128(),
+                                    .responder_r = UInt128(),
+                                    .initiator_rand = UInt128(),
                                     .responder_rand = vals.random};
 
   stage_1()->Run();
@@ -250,7 +252,9 @@ TEST_F(ScStage1JustWorksNumericComparisonTest,
   stage_1()->Run();
   stage_1()->OnPairingConfirm(vals.confirm);
   RunUntilIdle();
-  vals.random[0] -= 1;
+  std::array<uint8_t, kUInt128Size> rand_bytes = vals.random.ToLittleEndian();
+  rand_bytes[0] -= 1;
+  vals.random = UInt128::FromLittleEndian(rand_bytes);
   ASSERT_FALSE(last_results().has_value());
   stage_1()->OnPairingRandom(vals.random);
   EXPECT_EQ(ErrorCode::kConfirmValueFailed, last_results()->error_value());
@@ -262,10 +266,10 @@ TEST_F(ScStage1JustWorksNumericComparisonTest, ResponderJustWorks) {
   args.method = PairingMethod::kJustWorks;
   NewScStage1JustWorksNumericComparison(args);
   UInt128 kPeerRand = Random<PairingRandomValue>();
-  ScStage1::Output expected_results{.initiator_r = {0},
-                                    .responder_r = {0},
+  ScStage1::Output expected_results{.initiator_r = UInt128(),
+                                    .responder_r = UInt128(),
                                     .initiator_rand = kPeerRand,
-                                    .responder_rand = {0}};
+                                    .responder_rand = UInt128()};
 
   stage_1()->Run();
   RunUntilIdle();
@@ -299,10 +303,10 @@ TEST_F(ScStage1JustWorksNumericComparisonTest, ResponderNumericComparison) {
         user_confirm = std::move(cb);
       });
   UInt128 kPeerRand = Random<PairingRandomValue>();
-  ScStage1::Output expected_results{.initiator_r = {0},
-                                    .responder_r = {0},
+  ScStage1::Output expected_results{.initiator_r = UInt128(),
+                                    .responder_r = UInt128(),
                                     .initiator_rand = kPeerRand,
-                                    .responder_rand = {0}};
+                                    .responder_rand = UInt128()};
 
   stage_1()->Run();
   RunUntilIdle();

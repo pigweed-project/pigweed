@@ -150,6 +150,8 @@ fuchsia::bluetooth::Uuid UuidToFidl(const bt::UUID& uuid);
 
 // Convert a fuchsia_bluetooth::Uuid to bt::UUID for new C++ FIDL bindings
 bt::UUID NewUuidFromFidl(const fuchsia_bluetooth::Uuid& input);
+// Convert a bt::UUID to fuchsia_bluetooth::Uuid for new C++ FIDL bindings
+fuchsia_bluetooth::Uuid NewUuidToFidl(const bt::UUID& uuid);
 
 // Functions that convert FIDL types to library objects.
 bt::sm::IOCapability IoCapabilityFromFidl(

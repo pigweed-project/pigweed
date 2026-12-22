@@ -117,9 +117,10 @@ void Phase3::OnEncryptionInformation(const EncryptionInformationParams& ltk) {
   // Check that the received key has 0s at all locations more significant than
   // negotiated key_size
   uint8_t key_size = features_.encryption_key_size;
-  PW_DCHECK(key_size <= ltk.size());
-  for (auto i = key_size; i < ltk.size(); i++) {
-    if (ltk[i] != 0) {
+  const std::array<uint8_t, kUInt128Size>& ltk_bytes = ltk.ToLittleEndian();
+  PW_DCHECK(key_size <= ltk_bytes.size());
+  for (auto i = key_size; i < ltk_bytes.size(); i++) {
+    if (ltk_bytes[i] != 0) {
       bt_log(WARN, "sm", "received LTK is larger than max keysize! aborting");
       Abort(ErrorCode::kInvalidParameters);
       return;

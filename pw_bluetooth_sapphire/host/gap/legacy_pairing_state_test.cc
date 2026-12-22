@@ -43,28 +43,28 @@ const DeviceAddress kPeerAddress(DeviceAddress::Type::kBREDR,
 const sm::IOCapability kTestLocalIoCap = sm::IOCapability::kDisplayYesNo;
 const uint16_t kTestDefaultPinCode = 0000;
 const uint16_t kTestRandomPinCode = 9876;
-const auto kTestLinkKeyValue = UInt128{0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x01};
+const auto kTestLinkKeyValue = UInt128::FromLittleEndian({0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x01});
 const hci_spec::LinkKey kTestLinkKey(kTestLinkKeyValue, 0, 0);
 const hci_spec::LinkKeyType kTestLegacyLinkKeyType =
     hci_spec::LinkKeyType::kCombination;
 const hci_spec::LinkKeyType kTestChangedLinkKeyType =
     hci_spec::LinkKeyType::kChangedCombination;
-const UInt128 kTestChangedLinkKeyValue{0xBB};
+const UInt128 kTestChangedLinkKeyValue = UInt128::FromLittleEndian({0xBB});
 const auto kTestUnauthenticatedLinkKeyType192 =
     hci_spec::LinkKeyType::kUnauthenticatedCombination192;
 
@@ -2125,8 +2125,8 @@ TEST_F(LegacyPairingStateTest,
       [&pin_code](std::optional<uint16_t> pin) { pin_code = pin; });
   ASSERT_TRUE(pin_code.has_value());
 
-  const UInt128 kNewLinkKeyValue{
-      9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+  const UInt128 kNewLinkKeyValue = UInt128::FromLittleEndian(
+      {9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9});
   connection()->set_encryption_key_size(7);
   EXPECT_TRUE(pairing_state.OnLinkKeyNotification(kNewLinkKeyValue,
                                                   kTestLegacyLinkKeyType));

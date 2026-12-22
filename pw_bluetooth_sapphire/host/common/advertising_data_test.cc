@@ -16,6 +16,7 @@
 
 #include <cpp-string/string_printf.h>
 
+#include <array>
 #include <limits>
 #include <string>
 #include <variant>
@@ -923,8 +924,9 @@ UUID AddNDistinctUuids(AdvertisingData& input,
         [&](auto arg) {
           using T = std::decay_t<decltype(arg)>;
           if constexpr (std::is_same_v<T, UInt128>) {
-            arg[0] += i;
-            next = UUID(arg);
+            std::array<uint8_t, kUInt128Size> bytes = arg.ToLittleEndian();
+            bytes[0] += i;
+            next = UUID(UInt128::FromLittleEndian(bytes));
           } else {
             next = UUID(static_cast<T>(arg + i));
           }
@@ -1005,22 +1007,22 @@ TEST(AdvertisingDataTest, SetFieldsWithTooLongParameters) {
     EXPECT_FALSE(data.AddSolicitationUuid(should_fail));
     EXPECT_FALSE(data.HasSolicitationUuid(should_fail));
 
-    UInt128 starting_128bit_uuid = {0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB,
-                                    0xAB};
+    UInt128 starting_128bit_uuid = UInt128::FromLittleEndian({0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB,
+                                                              0xAB});
     should_fail = AddNDistinctUuids(
         data,
         std::variant<uint16_t, uint32_t, UInt128>{starting_128bit_uuid},
@@ -1330,22 +1332,22 @@ TEST(AdvertisingDataTest, MaxUuidsAcrossAllWidthsRoundTrip) {
   static_assert(kExpectedWireBytes == 1504);
 
   auto make_128 = [](uint8_t id) {
-    UInt128 raw = {0x01,
-                   0x02,
-                   0x03,
-                   0x04,
-                   0x05,
-                   0x06,
-                   0x07,
-                   0x08,
-                   0x09,
-                   0x0a,
-                   0x0b,
-                   0x0c,
-                   0x0d,
-                   0x0e,
-                   0x0f,
-                   id};
+    UInt128 raw = UInt128::FromLittleEndian({0x01,
+                                             0x02,
+                                             0x03,
+                                             0x04,
+                                             0x05,
+                                             0x06,
+                                             0x07,
+                                             0x08,
+                                             0x09,
+                                             0x0a,
+                                             0x0b,
+                                             0x0c,
+                                             0x0d,
+                                             0x0e,
+                                             0x0f,
+                                             id});
     return UUID(raw);
   };
 
@@ -1420,22 +1422,22 @@ TEST(AdvertisingDataTest, AddUuidAtCapAcceptsDuplicatesAndRejectsOverflow) {
   AdvertisingData data;
   constexpr uint16_t kStart16 = 0x0001;
   constexpr uint32_t kStart32 = 0x00010000u;
-  constexpr UInt128 kStart128 = {0x01,
-                                 0x02,
-                                 0x03,
-                                 0x04,
-                                 0x05,
-                                 0x06,
-                                 0x07,
-                                 0x08,
-                                 0x09,
-                                 0x0a,
-                                 0x0b,
-                                 0x0c,
-                                 0x0d,
-                                 0x0e,
-                                 0x0f,
-                                 0x00};
+  constexpr UInt128 kStart128 = UInt128::FromLittleEndian({0x01,
+                                                           0x02,
+                                                           0x03,
+                                                           0x04,
+                                                           0x05,
+                                                           0x06,
+                                                           0x07,
+                                                           0x08,
+                                                           0x09,
+                                                           0x0a,
+                                                           0x0b,
+                                                           0x0c,
+                                                           0x0d,
+                                                           0x0e,
+                                                           0x0f,
+                                                           0x00});
 
   const UUID overflow_16 = AddNDistinctUuids(data, kStart16, kMax16BitUuids);
   const UUID overflow_32 = AddNDistinctUuids(data, kStart32, kMax32BitUuids);
@@ -1459,12 +1461,12 @@ TEST(AdvertisingDataTest, HasServiceAndSolicitationUuidAcrossWidths) {
   AdvertisingData data;
   const UUID kSvc16(uint16_t{0x180D});
   const UUID kSvc32(uint32_t{0x00010002u});
-  const UUID kSvc128(
-      UInt128{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16});
+  const UUID kSvc128(UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}));
   const UUID kSol16(uint16_t{0x180F});
   const UUID kSol32(uint32_t{0x00010003u});
-  const UUID kSol128(
-      UInt128{16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1});
+  const UUID kSol128(UInt128::FromLittleEndian(
+      {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1}));
 
   EXPECT_FALSE(data.HasServiceUuid(kSvc16));
   EXPECT_FALSE(data.HasSolicitationUuid(kSol16));
@@ -1501,10 +1503,10 @@ TEST(AdvertisingDataTest, UuidAccessorsReturnDistinctSortedVectors) {
   const UUID k16High(uint16_t{0xFEAA});
   const UUID k32Low(uint32_t{0x00010001u});
   const UUID k32High(uint32_t{0x00020001u});
-  const UUID k128Low(
-      UInt128{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 1});
-  const UUID k128High(
-      UInt128{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2});
+  const UUID k128Low(UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 1}));
+  const UUID k128High(UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2}));
 
   for (const UUID& uuid :
        {k128High, k16High, k32High, k16Low, k128Low, k32Low, k16Low}) {

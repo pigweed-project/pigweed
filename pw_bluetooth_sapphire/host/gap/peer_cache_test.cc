@@ -21,8 +21,8 @@
 #include <vector>
 
 #include "pw_bluetooth_sapphire/internal/host/common/device_class.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/uuid.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/peer.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/link_key.h"
@@ -86,13 +86,13 @@ const bt::sm::LTK kInsecureBrEdrKey(
                            /*authenticated=*/false,
                            /*secure_connections=*/false,
                            sm::kMaxEncryptionKeySize),
-    hci_spec::LinkKey(UInt128{1}, 2, 3));
+    hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
 const bt::sm::LTK kSecureBrEdrKey(
     sm::SecurityProperties(/*encrypted=*/true,
                            /*authenticated=*/true,
                            /*secure_connections=*/true,
                            sm::kMaxEncryptionKeySize),
-    hci_spec::LinkKey(UInt128{4}, 5, 6));
+    hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
 
 const std::vector<bt::UUID> kBrEdrServices = {UUID(uint16_t{0x110a}),
                                               UUID(uint16_t{0x110b})};
@@ -761,7 +761,7 @@ TEST_F(PeerCacheTestBondingTest, AddBondedPeerFailsWithLowerSecurityBond) {
                                      /*authenticated=*/true,
                                      /*secure_connections=*/true,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{1}, 2, 3));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   secure_data.local_ltk = secure_data.peer_ltk;
 
   sm::PairingData weak_data;
@@ -770,7 +770,7 @@ TEST_F(PeerCacheTestBondingTest, AddBondedPeerFailsWithLowerSecurityBond) {
                                      /*authenticated=*/false,
                                      /*secure_connections=*/false,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{4}, 5, 6));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
   weak_data.local_ltk = weak_data.peer_ltk;
 
   EXPECT_TRUE(cache()->AddBondedPeer(BondingData{.identifier = kId,
@@ -926,7 +926,7 @@ TEST_F(PeerCacheTestBondingTest, StoreLowEnergyBondFailsWithLowerSecurityBond) {
                                      /*authenticated=*/true,
                                      /*secure_connections=*/true,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{1}, 2, 3));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   secure_data.local_ltk = secure_data.peer_ltk;
 
   EXPECT_TRUE(cache()->StoreLowEnergyBond(peer()->identifier(), secure_data));
@@ -937,7 +937,7 @@ TEST_F(PeerCacheTestBondingTest, StoreLowEnergyBondFailsWithLowerSecurityBond) {
                                      /*authenticated=*/false,
                                      /*secure_connections=*/false,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{4}, 5, 6));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
   weak_data.local_ltk = weak_data.peer_ltk;
 
   EXPECT_FALSE(cache()->StoreLowEnergyBond(peer()->identifier(), weak_data));
@@ -951,7 +951,7 @@ TEST_F(PeerCacheTestBondingTest,
                                      /*authenticated=*/true,
                                      /*secure_connections=*/true,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{1}, 2, 3));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   secure_data.local_ltk = secure_data.peer_ltk;
   ASSERT_TRUE(cache()->StoreLowEnergyBond(peer()->identifier(), secure_data));
 
@@ -964,7 +964,7 @@ TEST_F(PeerCacheTestBondingTest,
                                      /*authenticated=*/false,
                                      /*secure_connections=*/false,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{4}, 5, 6));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
   weak_data.identity_address = kAddrLeRandom2;
   weak_data.irk = sm::Key(sm::SecurityProperties(), Random<UInt128>());
 
@@ -982,7 +982,7 @@ TEST_F(PeerCacheTestBondingTest,
                                      /*authenticated=*/true,
                                      /*secure_connections=*/true,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{1}, 2, 3));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   secure_data.local_ltk = secure_data.peer_ltk;
   secure_data.identity_address = peer()->address();
   secure_data.irk = sm::Key(sm::SecurityProperties(), Random<UInt128>());
@@ -994,7 +994,7 @@ TEST_F(PeerCacheTestBondingTest,
                                      /*authenticated=*/false,
                                      /*secure_connections=*/false,
                                      sm::kMaxEncryptionKeySize),
-              hci_spec::LinkKey(UInt128{4}, 5, 6));
+              hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
   weak_data.identity_address = peer()->address();
   weak_data.irk = sm::Key(sm::SecurityProperties(), Random<UInt128>());
 
@@ -1125,11 +1125,12 @@ TEST_F(PeerCacheTestBondingTest, RemovingPeerRemovesIrkFromResolvingList) {
 
 TEST_F(PeerCacheTestBondingTest,
        StoreLowEnergyBondRemovesPreviousIrkFromResolvingList) {
-  const sm::LTK secure_ltk(sm::SecurityProperties(/*encrypted=*/true,
-                                                  /*authenticated=*/true,
-                                                  /*secure_connections=*/true,
-                                                  sm::kMaxEncryptionKeySize),
-                           hci_spec::LinkKey(UInt128{1}, 2, 3));
+  const sm::LTK secure_ltk(
+      sm::SecurityProperties(/*encrypted=*/true,
+                             /*authenticated=*/true,
+                             /*secure_connections=*/true,
+                             sm::kMaxEncryptionKeySize),
+      hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 2, 3));
   sm::PairingData data;
   data.peer_ltk = secure_ltk;
   data.local_ltk = secure_ltk;
@@ -1262,8 +1263,9 @@ TEST_F(PeerCacheTestBondingTest,
   EXPECT_TRUE(peer()->MutBrEdr().SetBondData(kInsecureBrEdrKey));
   EXPECT_TRUE(peer()->bredr()->bonded());
 
-  sm::LTK kDifferentInsecureBrEdrKey(kInsecureBrEdrKey.security(),
-                                     hci_spec::LinkKey(UInt128{8}, 9, 10));
+  sm::LTK kDifferentInsecureBrEdrKey(
+      kInsecureBrEdrKey.security(),
+      hci_spec::LinkKey(UInt128::FromLittleEndian({8}), 9, 10));
   sm::PairingData data;
   data.peer_ltk = kLTK;
   data.local_ltk = kLTK;

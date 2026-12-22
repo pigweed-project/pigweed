@@ -24,22 +24,22 @@ namespace {
 // Variants of 16-bit ID 180d
 constexpr uint16_t kId1As16 = 0x180d;
 constexpr uint32_t kId1As32 = 0x0000180d;
-constexpr UInt128 kId1As128 = {{0xFB,
-                                0x34,
-                                0x9B,
-                                0x5F,
-                                0x80,
-                                0x00,
-                                0x00,
-                                0x80,
-                                0x00,
-                                0x10,
-                                0x00,
-                                0x00,
-                                0x0d,
-                                0x18,
-                                0x00,
-                                0x00}};
+constexpr UInt128 kId1As128 = UInt128::FromLittleEndian({0xFB,
+                                                         0x34,
+                                                         0x9B,
+                                                         0x5F,
+                                                         0x80,
+                                                         0x00,
+                                                         0x00,
+                                                         0x80,
+                                                         0x00,
+                                                         0x10,
+                                                         0x00,
+                                                         0x00,
+                                                         0x0d,
+                                                         0x18,
+                                                         0x00,
+                                                         0x00});
 constexpr char kId1AsString[] = "0000180d-0000-1000-8000-00805f9b34fb";
 
 // 16-bit ID for comparison
@@ -47,43 +47,44 @@ constexpr uint16_t kOther16BitId = 0x1800;
 
 // Variants of 32-bit ID 0xdeadbeef
 constexpr uint32_t kId2As32 = 0xdeadbeef;
-constexpr UInt128 kId2As128 = {{0xFB,
-                                0x34,
-                                0x9B,
-                                0x5F,
-                                0x80,
-                                0x00,
-                                0x00,
-                                0x80,
-                                0x00,
-                                0x10,
-                                0x00,
-                                0x00,
-                                0xef,
-                                0xbe,
-                                0xad,
-                                0xde}};
+constexpr UInt128 kId2As128 = UInt128::FromLittleEndian({0xFB,
+                                                         0x34,
+                                                         0x9B,
+                                                         0x5F,
+                                                         0x80,
+                                                         0x00,
+                                                         0x00,
+                                                         0x80,
+                                                         0x00,
+                                                         0x10,
+                                                         0x00,
+                                                         0x00,
+                                                         0xef,
+                                                         0xbe,
+                                                         0xad,
+                                                         0xde});
 constexpr char kId2AsString[] = "deadbeef-0000-1000-8000-00805f9b34fb";
 
-constexpr UInt128 kId3As128 = {
-    {0x00,
-     0x01,
-     0x02,
-     0x03,
-     0x04,
-     0x05,
-     0x06,
-     0x07,
-     0x08,
-     0x09,
-     0x0A,
-     0x0B,
+constexpr UInt128 kId3As128 = UInt128::FromLittleEndian({
+    0x00,
+    0x01,
+    0x02,
+    0x03,
+    0x04,
+    0x05,
+    0x06,
+    0x07,
+    0x08,
+    0x09,
+    0x0A,
+    0x0B,
 
-     // Make this part be the same as kId1* for the sake of testing.
-     0x0d,
-     0x18,
-     0x00,
-     0x00}};
+    // Make this part be the same as kId1* for the sake of testing.
+    0x0d,
+    0x18,
+    0x00,
+    0x00,
+});
 constexpr char kId3AsString[] = "0000180d-0b0a-0908-0706-050403020100";
 
 TEST(UUIDTest, 16Bit) {
@@ -359,7 +360,7 @@ TEST(UUIDTest, ToBytes32) {
 
   StaticByteBuffer<16> bytes128;
   EXPECT_EQ(bytes128.size(), uuid.ToBytes(&bytes128, /*allow_32bit=*/false));
-  EXPECT_TRUE(ContainersEqual(kId2As128, bytes128));
+  EXPECT_TRUE(ContainersEqual(kId2As128.ToLittleEndian(), bytes128));
 }
 
 TEST(UUIDTest, CompactView16) {
@@ -384,7 +385,7 @@ TEST(UUIDTest, CompactView32) {
   EXPECT_TRUE(ContainersEqual(kUuid32Bytes, view));
 
   view = uuid.CompactView(/*allow_32bit=*/false);
-  EXPECT_TRUE(ContainersEqual(kId2As128, view));
+  EXPECT_TRUE(ContainersEqual(kId2As128.ToLittleEndian(), view));
 }
 
 TEST(UUIDTest, Hash) {
@@ -398,8 +399,8 @@ TEST(UUIDTest, Hash) {
 TEST(UUIDTest, Generate) {
   for (int i = 0; i < 50; i++) {
     UUID uuid = UUID::Generate();
-    EXPECT_EQ(uuid.value()[6] & 0b1111'0000, 0b0100'0000);
-    EXPECT_EQ(uuid.value()[8] & 0b1100'0000, 0b1000'0000);
+    EXPECT_EQ(uuid.value().ToLittleEndian()[6] & 0b1111'0000, 0b0100'0000);
+    EXPECT_EQ(uuid.value().ToLittleEndian()[8] & 0b1100'0000, 0b1000'0000);
   }
 }
 

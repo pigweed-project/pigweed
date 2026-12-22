@@ -58,7 +58,7 @@ fbg::Characteristic CharacteristicToFidl(
         descriptors) {
   fbg::Characteristic fidl_char;
   fidl_char.set_handle(fbg::Handle{characteristic.value_handle});
-  fidl_char.set_type(fuchsia::bluetooth::Uuid{characteristic.type.value()});
+  fidl_char.set_type(fidl_helpers::UuidToFidl(characteristic.type));
 
   // The FIDL property bitfield combines the properties and extended properties
   // bits. We mask away the kExtendedProperties property.
@@ -83,7 +83,7 @@ fbg::Characteristic CharacteristicToFidl(
     for (const auto& [handle, data] : descriptors) {
       fbg::Descriptor fidl_descriptor;
       fidl_descriptor.set_handle(fbg::Handle{handle.value});
-      fidl_descriptor.set_type(fuchsia::bluetooth::Uuid{data.type.value()});
+      fidl_descriptor.set_type(fidl_helpers::UuidToFidl(data.type));
       fidl_descriptors.push_back(std::move(fidl_descriptor));
     }
     fidl_char.set_descriptors(std::move(fidl_descriptors));

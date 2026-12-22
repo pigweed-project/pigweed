@@ -47,12 +47,13 @@ using pw::bluetooth::emboss::IoCapability;
 
 const DeviceAddress kLEIdentityAddress(DeviceAddress::Type::kLEPublic,
                                        {0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA});
-const UInt128 kIrk{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}};
+const UInt128 kIrk = UInt128::FromLittleEndian(
+    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
 const bt::sm::LTK kLtk(sm::SecurityProperties(/*encrypted=*/true,
                                               /*authenticated=*/true,
                                               /*secure_connections=*/true,
                                               sm::kMaxEncryptionKeySize),
-                       hci_spec::LinkKey(UInt128{4}, 5, 6));
+                       hci_spec::LinkKey(UInt128::FromLittleEndian({4}), 5, 6));
 
 const hci_spec::ConnectionHandle kTestHandle(0x0A0B);
 const DeviceAddress kLocalAddress(DeviceAddress::Type::kBREDR,
@@ -62,22 +63,22 @@ const DeviceAddress kPeerAddress(DeviceAddress::Type::kBREDR,
 const auto kTestLocalIoCap = sm::IOCapability::kDisplayYesNo;
 const auto kTestPeerIoCap = IoCapability::DISPLAY_ONLY;
 const uint32_t kTestPasskey = 123456;
-const auto kTestLinkKeyValue = UInt128{0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x00,
-                                       0x01};
+const auto kTestLinkKeyValue = UInt128::FromLittleEndian({0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x00,
+                                                          0x01});
 const hci_spec::LinkKey kTestLinkKey(kTestLinkKeyValue, 0, 0);
 const auto kTestUnauthenticatedLinkKeyType192 =
     hci_spec::LinkKeyType::kUnauthenticatedCombination192;
@@ -645,7 +646,7 @@ TEST_F(PairingStateTest,
       sm_factory_func(),
       dispatcher());
   pairing_state.set_security_mode(BrEdrSecurityMode::SecureConnectionsOnly);
-  const UInt128 kCurrentKey{0x01};
+  const UInt128 kCurrentKey = UInt128::FromLittleEndian({0x01});
   connection()->set_link_key(hci_spec::LinkKey(kCurrentKey, 0, 0),
                              kTestAuthenticatedLinkKeyType192);
 
@@ -788,7 +789,7 @@ TEST_F(PairingStateTest, PeerMayNotChangeLinkKeyInFailedState) {
       /*controller_remote_public_key_validation_supported=*/true,
       sm_factory_func(),
       dispatcher());
-  const UInt128 kCurrentKey{0x01};
+  const UInt128 kCurrentKey = UInt128::FromLittleEndian({0x01});
   connection()->set_link_key(hci_spec::LinkKey(kCurrentKey, 0, 0),
                              kTestAuthenticatedLinkKeyType192);
 
@@ -841,8 +842,8 @@ TEST_F(PairingStateTest,
       /*controller_remote_public_key_validation_supported=*/true,
       sm_factory_func(),
       dispatcher());
-  const UInt128 kOriginalKeyValue{0xAA};
-  const UInt128 kChangedKeyValue{0xBB};
+  const UInt128 kOriginalKeyValue = UInt128::FromLittleEndian({0xAA});
+  const UInt128 kChangedKeyValue = UInt128::FromLittleEndian({0xBB});
   ASSERT_TRUE(peer()->MutBrEdr().SetBondData(
       sm::LTK(sm::SecurityProperties(kTestAuthenticatedLinkKeyType192,
                                      sm::kMaxEncryptionKeySize),
@@ -892,8 +893,8 @@ TEST_F(PairingStateTest,
       /*controller_remote_public_key_validation_supported=*/true,
       sm_factory_func(),
       dispatcher());
-  const UInt128 kOriginalKeyValue{0xAA};
-  const UInt128 kChangedKeyValue{0xBB};
+  const UInt128 kOriginalKeyValue = UInt128::FromLittleEndian({0xAA});
+  const UInt128 kChangedKeyValue = UInt128::FromLittleEndian({0xBB});
 
   // As responder, complete Simple Pairing and enable encryption after the new
   // link key arrives.
@@ -3528,22 +3529,22 @@ TEST_F(
   auto status_code = pw::bluetooth::emboss::StatusCode::SUCCESS;
   pairing_state.OnSimplePairingComplete(status_code);
 
-  const auto new_link_key_value = UInt128{0xC0,
-                                          0xDE,
-                                          0xFA,
-                                          0xCE,
-                                          0x00,
-                                          0x00,
-                                          0x00,
-                                          0x00,
-                                          0x00,
-                                          0x00,
-                                          0x00,
-                                          0x00,
-                                          0x00,
-                                          0x00,
-                                          0x00,
-                                          0x04};
+  const auto new_link_key_value = UInt128::FromLittleEndian({0xC0,
+                                                             0xDE,
+                                                             0xFA,
+                                                             0xCE,
+                                                             0x00,
+                                                             0x00,
+                                                             0x00,
+                                                             0x00,
+                                                             0x00,
+                                                             0x00,
+                                                             0x00,
+                                                             0x00,
+                                                             0x00,
+                                                             0x00,
+                                                             0x00,
+                                                             0x04});
 
   EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
       new_link_key_value, kTestUnauthenticatedLinkKeyType192));
@@ -6897,7 +6898,8 @@ TEST_F(PairingStateTest, ClearMissingKeyIfBondReplacedRecallsNewKey) {
 
   // Simulate a fresh bond (e.g. derived via LE CTKD) replacing the stale key
   // before the retry's Link_Key_Request arrives.
-  const hci_spec::LinkKey kReplacementKey(UInt128{0x42, 0x99}, 0, 0);
+  const hci_spec::LinkKey kReplacementKey(
+      UInt128::FromLittleEndian({0x42, 0x99}), 0, 0);
   const sm::LTK kReplacementBond(
       sm::SecurityProperties(
           hci_spec::LinkKeyType::kAuthenticatedCombination256,
@@ -7039,8 +7041,8 @@ TEST_F(
 // Pairing while our missing-key authentication retry is in flight.
 class PeerSspDuringMissingKeyRetryTest : public PairingStateTest {
  public:
-  static constexpr UInt128 kNewLinkKeyValue{
-      9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+  static constexpr UInt128 kNewLinkKeyValue = UInt128::FromLittleEndian(
+      {9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9});
 
   void TearDown() override {
     pairing_state_.reset();
@@ -7476,8 +7478,8 @@ TEST_F(PeerSspDuringMissingKeyRetryTest,
       pw::bluetooth::emboss::StatusCode::SUCCESS);
   EXPECT_EQ(0, status_handler().call_count());
 
-  const UInt128 kSecondLinkKeyValue{
-      7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7};
+  const UInt128 kSecondLinkKeyValue = UInt128::FromLittleEndian(
+      {7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7});
   pairing_state().OnUserConfirmationRequest(kTestPasskey,
                                             NoOpUserConfirmationCallback);
   pairing_state().OnSimplePairingComplete(
@@ -7525,8 +7527,8 @@ TEST_F(PairingStateTest, RePairingUpgradesBondKeyAndSecurityProperties) {
       dispatcher());
 
   // Initially bond with an unauthenticated 16-byte link key.
-  const UInt128 kOldLinkKeyValue{
-      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  const UInt128 kOldLinkKeyValue = UInt128::FromLittleEndian(
+      {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
   const hci_spec::LinkKey kOldLinkKey(kOldLinkKeyValue, 0, 0);
   const sm::LTK kOldBond(
       sm::SecurityProperties(kTestUnauthenticatedLinkKeyType192,
@@ -7553,8 +7555,8 @@ TEST_F(PairingStateTest, RePairingUpgradesBondKeyAndSecurityProperties) {
   pairing_state.OnSimplePairingComplete(
       pw::bluetooth::emboss::StatusCode::SUCCESS);
 
-  const UInt128 kNewLinkKeyValue{
-      2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+  const UInt128 kNewLinkKeyValue = UInt128::FromLittleEndian(
+      {2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2});
   connection()->set_encryption_key_size(sm::kMaxEncryptionKeySize);
   EXPECT_TRUE(pairing_state.OnLinkKeyNotification(
       kNewLinkKeyValue,
@@ -7933,7 +7935,8 @@ TEST_F(PairingStateTest,
 
   // Simulate out-of-band / CTKD installing a stronger Secure Connections
   // authenticated bond while BR/EDR encryption is still in flight.
-  const UInt128 kStrongKeyValue{7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7};
+  const UInt128 kStrongKeyValue = UInt128::FromLittleEndian(
+      {7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7});
   const sm::LTK kStrongBond(
       sm::SecurityProperties(
           hci_spec::LinkKeyType::kAuthenticatedCombination256,

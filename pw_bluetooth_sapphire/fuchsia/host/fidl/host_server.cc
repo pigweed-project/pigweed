@@ -158,7 +158,8 @@ void HostServer::SetLocalData(fsys::HostData host_data) {
   if (host_data.has_irk()) {
     bt_log(DEBUG, "fidl", "assign IRK");
     if (adapter()->le()) {
-      adapter()->le()->set_irk(host_data.irk().value);
+      adapter()->le()->set_irk(
+          bt::UInt128::FromLittleEndian(host_data.irk().value));
     }
   }
 }

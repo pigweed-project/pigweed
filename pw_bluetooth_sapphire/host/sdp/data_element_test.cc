@@ -15,7 +15,7 @@
 #include "pw_bluetooth_sapphire/internal/host/sdp/data_element.h"
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/sdp/sdp.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_helpers.h"
 #include "pw_unit_test/framework.h"
@@ -180,22 +180,22 @@ TEST(DataElementTest, ReadUUID) {
   EXPECT_EQ(17u, DataElement::Read(&elem, buf4));
   EXPECT_EQ(DataElement::Type::kUuid, elem.type());
   // UInt128 in UUID is little-endian
-  EXPECT_EQ(UUID({0x10,
-                  0x0F,
-                  0x0E,
-                  0x0D,
-                  0x0C,
-                  0x0B,
-                  0x0A,
-                  0x09,
-                  0x08,
-                  0x07,
-                  0x06,
-                  0x05,
-                  0x04,
-                  0x03,
-                  0x02,
-                  0x01}),
+  EXPECT_EQ(UUID(UInt128::FromLittleEndian({0x10,
+                                            0x0F,
+                                            0x0E,
+                                            0x0D,
+                                            0x0C,
+                                            0x0B,
+                                            0x0A,
+                                            0x09,
+                                            0x08,
+                                            0x07,
+                                            0x06,
+                                            0x05,
+                                            0x04,
+                                            0x03,
+                                            0x02,
+                                            0x01})),
             *elem.Get<UUID>());
 }
 
@@ -473,45 +473,45 @@ TEST(DataElementTest, ToString) {
   EXPECT_EQ("Boolean(true)", DataElement(true).ToString());
   EXPECT_EQ("UnsignedInt:1(27)", DataElement(uint8_t{27}).ToString());
   EXPECT_EQ("SignedInt:4(-54321)", DataElement(int32_t{-54321}).ToString());
-  const UInt128 kUInt128Le{0x10,
-                           0x0F,
-                           0x0E,
-                           0x0D,
-                           0x0C,
-                           0x0B,
-                           0x0A,
-                           0x09,
-                           0x08,
-                           0x07,
-                           0x06,
-                           0x05,
-                           0x04,
-                           0x03,
-                           0x02,
-                           0x01};
+  const UInt128 kUInt128Le = UInt128::FromLittleEndian({0x10,
+                                                        0x0F,
+                                                        0x0E,
+                                                        0x0D,
+                                                        0x0C,
+                                                        0x0B,
+                                                        0x0A,
+                                                        0x09,
+                                                        0x08,
+                                                        0x07,
+                                                        0x06,
+                                                        0x05,
+                                                        0x04,
+                                                        0x03,
+                                                        0x02,
+                                                        0x01});
   DataElement uint128_elem(uint64_t{99});
   uint128_elem.Set(kUInt128Le);
   EXPECT_EQ("UnsignedInt:16(0x0102030405060708090a0b0c0d0e0f10)",
             uint128_elem.ToString());
   EXPECT_EQ("UnsignedInt:16(0x00000000000000000000000000000001)",
-            DataElement(UInt128{1}).ToString());
+            DataElement(UInt128::FromLittleEndian({1})).ToString());
   DataElement int128_elem(int64_t{-99});
-  int128_elem.Set(Int128{{0x01,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x00,
-                          0x80}});
+  int128_elem.Set(Int128::FromLittleEndian({0x01,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x00,
+                                            0x80}));
   EXPECT_EQ("SignedInt:16(0x80000000000000000000000000000001)",
             int128_elem.ToString());
   EXPECT_EQ("UUID(00000100-0000-1000-8000-00805f9b34fb)",
@@ -670,22 +670,22 @@ TEST(DataElementTest, SetAndGetStrings) {
 }
 
 TEST(DataElementTest, SetAndGetUInt128) {
-  const UInt128 kValue{0x10,
-                       0x0F,
-                       0x0E,
-                       0x0D,
-                       0x0C,
-                       0x0B,
-                       0x0A,
-                       0x09,
-                       0x08,
-                       0x07,
-                       0x06,
-                       0x05,
-                       0x04,
-                       0x03,
-                       0x02,
-                       0x01};
+  const UInt128 kValue = UInt128::FromLittleEndian({0x10,
+                                                    0x0F,
+                                                    0x0E,
+                                                    0x0D,
+                                                    0x0C,
+                                                    0x0B,
+                                                    0x0A,
+                                                    0x09,
+                                                    0x08,
+                                                    0x07,
+                                                    0x06,
+                                                    0x05,
+                                                    0x04,
+                                                    0x03,
+                                                    0x02,
+                                                    0x01});
   DataElement elem(kValue);
   EXPECT_EQ(DataElement::Type::kUnsignedInt, elem.type());
   EXPECT_EQ(DataElement::Size::kSixteenBytes, elem.size());
@@ -718,22 +718,22 @@ TEST(DataElementTest, SetAndGetUInt128) {
 }
 
 TEST(DataElementTest, SetAndGetInt128) {
-  const Int128 kNegValue{{0xF0,
-                          0xF1,
-                          0xF2,
-                          0xF3,
-                          0xF4,
-                          0xF5,
-                          0xF6,
-                          0xF7,
-                          0xF8,
-                          0xF9,
-                          0xFA,
-                          0xFB,
-                          0xFC,
-                          0xFD,
-                          0xFE,
-                          0xFF}};
+  const Int128 kNegValue = Int128::FromLittleEndian({0xF0,
+                                                     0xF1,
+                                                     0xF2,
+                                                     0xF3,
+                                                     0xF4,
+                                                     0xF5,
+                                                     0xF6,
+                                                     0xF7,
+                                                     0xF8,
+                                                     0xF9,
+                                                     0xFA,
+                                                     0xFB,
+                                                     0xFC,
+                                                     0xFD,
+                                                     0xFE,
+                                                     0xFF});
   DataElement elem(kNegValue);
   EXPECT_EQ(DataElement::Type::kSignedInt, elem.type());
   EXPECT_EQ(DataElement::Size::kSixteenBytes, elem.size());
@@ -779,22 +779,22 @@ TEST(DataElementTest, ReadInt128) {
                             0x10,
                             0xDE,
                             0xAD);  // Trailing data ignored.
-  const UInt128 kExpectedLe{0x10,
-                            0x0F,
-                            0x0E,
-                            0x0D,
-                            0x0C,
-                            0x0B,
-                            0x0A,
-                            0x09,
-                            0x08,
-                            0x07,
-                            0x06,
-                            0x05,
-                            0x04,
-                            0x03,
-                            0x02,
-                            0x01};
+  const UInt128 kExpectedLe = UInt128::FromLittleEndian({0x10,
+                                                         0x0F,
+                                                         0x0E,
+                                                         0x0D,
+                                                         0x0C,
+                                                         0x0B,
+                                                         0x0A,
+                                                         0x09,
+                                                         0x08,
+                                                         0x07,
+                                                         0x06,
+                                                         0x05,
+                                                         0x04,
+                                                         0x03,
+                                                         0x02,
+                                                         0x01});
 
   DataElement elem;
   EXPECT_EQ(17u, DataElement::Read(&elem, uint_buf));
@@ -824,22 +824,22 @@ TEST(DataElementTest, ReadInt128) {
                             0x00,
                             0xBE,
                             0xEF);
-  const Int128 kExpectedSignedLe{{0x00,
-                                  0x11,
-                                  0x22,
-                                  0x33,
-                                  0x44,
-                                  0x55,
-                                  0x66,
-                                  0x77,
-                                  0x88,
-                                  0x99,
-                                  0xAA,
-                                  0xBB,
-                                  0xCC,
-                                  0xDD,
-                                  0xEE,
-                                  0xFF}};
+  const Int128 kExpectedSignedLe = Int128::FromLittleEndian({0x00,
+                                                             0x11,
+                                                             0x22,
+                                                             0x33,
+                                                             0x44,
+                                                             0x55,
+                                                             0x66,
+                                                             0x77,
+                                                             0x88,
+                                                             0x99,
+                                                             0xAA,
+                                                             0xBB,
+                                                             0xCC,
+                                                             0xDD,
+                                                             0xEE,
+                                                             0xFF});
 
   EXPECT_EQ(17u, DataElement::Read(&elem, sint_buf));
   EXPECT_EQ(DataElement::Type::kSignedInt, elem.type());
@@ -918,22 +918,22 @@ TEST(DataElementTest, ReadInt128TruncatedAndInvalidSizes) {
 }
 
 TEST(DataElementTest, WriteInt128RoundTrip) {
-  const UInt128 kUnsignedLe{0x10,
-                            0x0F,
-                            0x0E,
-                            0x0D,
-                            0x0C,
-                            0x0B,
-                            0x0A,
-                            0x09,
-                            0x08,
-                            0x07,
-                            0x06,
-                            0x05,
-                            0x04,
-                            0x03,
-                            0x02,
-                            0x01};
+  const UInt128 kUnsignedLe = UInt128::FromLittleEndian({0x10,
+                                                         0x0F,
+                                                         0x0E,
+                                                         0x0D,
+                                                         0x0C,
+                                                         0x0B,
+                                                         0x0A,
+                                                         0x09,
+                                                         0x08,
+                                                         0x07,
+                                                         0x06,
+                                                         0x05,
+                                                         0x04,
+                                                         0x03,
+                                                         0x02,
+                                                         0x01});
   const StaticByteBuffer kExpectedUnsignedWire(0x0C,
                                                0x01,
                                                0x02,
@@ -967,22 +967,22 @@ TEST(DataElementTest, WriteInt128RoundTrip) {
   EXPECT_EQ(DataElement::Size::kSixteenBytes, u_read.size());
   EXPECT_EQ(kUnsignedLe, u_read.Get<UInt128>());
 
-  const Int128 kSignedLe{{0x01,
-                          0x23,
-                          0x45,
-                          0x67,
-                          0x89,
-                          0xAB,
-                          0xCD,
-                          0xEF,
-                          0xFE,
-                          0xDC,
-                          0xBA,
-                          0x98,
-                          0x76,
-                          0x54,
-                          0x32,
-                          0x80}};
+  const Int128 kSignedLe = Int128::FromLittleEndian({0x01,
+                                                     0x23,
+                                                     0x45,
+                                                     0x67,
+                                                     0x89,
+                                                     0xAB,
+                                                     0xCD,
+                                                     0xEF,
+                                                     0xFE,
+                                                     0xDC,
+                                                     0xBA,
+                                                     0x98,
+                                                     0x76,
+                                                     0x54,
+                                                     0x32,
+                                                     0x80});
   const StaticByteBuffer kExpectedSignedWire(0x14,
                                              0x80,
                                              0x32,
@@ -1014,38 +1014,38 @@ TEST(DataElementTest, WriteInt128RoundTrip) {
 }
 
 TEST(DataElementTest, CloneInt128) {
-  const UInt128 kUnsigned{0xAA,
-                          0x01,
-                          0x02,
-                          0x03,
-                          0x04,
-                          0x05,
-                          0x06,
-                          0x07,
-                          0x08,
-                          0x09,
-                          0x0A,
-                          0x0B,
-                          0x0C,
-                          0x0D,
-                          0x0E,
-                          0xBB};
-  const Int128 kSigned{{0xCC,
-                        0x10,
-                        0x20,
-                        0x30,
-                        0x40,
-                        0x50,
-                        0x60,
-                        0x70,
-                        0x80,
-                        0x90,
-                        0xA0,
-                        0xB0,
-                        0xC0,
-                        0xD0,
-                        0xE0,
-                        0xFF}};
+  const UInt128 kUnsigned = UInt128::FromLittleEndian({0xAA,
+                                                       0x01,
+                                                       0x02,
+                                                       0x03,
+                                                       0x04,
+                                                       0x05,
+                                                       0x06,
+                                                       0x07,
+                                                       0x08,
+                                                       0x09,
+                                                       0x0A,
+                                                       0x0B,
+                                                       0x0C,
+                                                       0x0D,
+                                                       0x0E,
+                                                       0xBB});
+  const Int128 kSigned = Int128::FromLittleEndian({0xCC,
+                                                   0x10,
+                                                   0x20,
+                                                   0x30,
+                                                   0x40,
+                                                   0x50,
+                                                   0x60,
+                                                   0x70,
+                                                   0x80,
+                                                   0x90,
+                                                   0xA0,
+                                                   0xB0,
+                                                   0xC0,
+                                                   0xD0,
+                                                   0xE0,
+                                                   0xFF});
 
   DataElement u_orig(kUnsigned);
   DataElement u_copy = u_orig.Clone();
@@ -1065,23 +1065,23 @@ TEST(DataElementTest, CloneInt128) {
 }
 
 TEST(DataElementTest, Int128NestedInSequenceAndAlternative) {
-  const UInt128 kUnsigned{0x01, 0x02};
-  const Int128 kSigned{{0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF,
-                        0xFF}};
+  const UInt128 kUnsigned = UInt128::FromLittleEndian({0x01, 0x02});
+  const Int128 kSigned = Int128::FromLittleEndian({0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF,
+                                                   0xFF});
 
   DataElement signed_elem(kSigned);
 

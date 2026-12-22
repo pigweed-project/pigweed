@@ -1283,6 +1283,7 @@ DynamicByteBuffer LEStartEncryptionPacket(hci_spec::ConnectionHandle conn,
                                           uint16_t encrypted_diversifier,
                                           UInt128 ltk) {
   const BufferView rand(&random_number, sizeof(random_number));
+  const auto& ltk_bytes = ltk.ToLittleEndian();
   return DynamicByteBuffer(StaticByteBuffer(
       LowerBits(hci_spec::kLEStartEncryption),
       UpperBits(hci_spec::kLEStartEncryption),
@@ -1301,28 +1302,29 @@ DynamicByteBuffer LEStartEncryptionPacket(hci_spec::ConnectionHandle conn,
       LowerBits(encrypted_diversifier),  // Encrypted_Diversifier
       UpperBits(encrypted_diversifier),  // Encrypted_Diversifier
       // Long_Term_Key (16 bytes)
-      ltk[0],
-      ltk[1],
-      ltk[2],
-      ltk[3],
-      ltk[4],
-      ltk[5],
-      ltk[6],
-      ltk[7],
-      ltk[8],
-      ltk[9],
-      ltk[10],
-      ltk[11],
-      ltk[12],
-      ltk[13],
-      ltk[14],
-      ltk[15]));
+      ltk_bytes[0],
+      ltk_bytes[1],
+      ltk_bytes[2],
+      ltk_bytes[3],
+      ltk_bytes[4],
+      ltk_bytes[5],
+      ltk_bytes[6],
+      ltk_bytes[7],
+      ltk_bytes[8],
+      ltk_bytes[9],
+      ltk_bytes[10],
+      ltk_bytes[11],
+      ltk_bytes[12],
+      ltk_bytes[13],
+      ltk_bytes[14],
+      ltk_bytes[15]));
 }
 
 DynamicByteBuffer LinkKeyNotificationPacket(DeviceAddress address,
                                             UInt128 link_key,
                                             hci_spec::LinkKeyType key_type) {
   const auto addr = address.value().bytes();
+  const auto& link_key_bytes = link_key.ToLittleEndian();
   return DynamicByteBuffer(StaticByteBuffer(
       hci_spec::kLinkKeyNotificationEventCode,
       0x17,  // parameter_total_size (23 bytes)
@@ -1334,22 +1336,22 @@ DynamicByteBuffer LinkKeyNotificationPacket(DeviceAddress address,
       addr[4],
       addr[5],
       // Link_Key (16 bytes)
-      link_key[0],
-      link_key[1],
-      link_key[2],
-      link_key[3],
-      link_key[4],
-      link_key[5],
-      link_key[6],
-      link_key[7],
-      link_key[8],
-      link_key[9],
-      link_key[10],
-      link_key[11],
-      link_key[12],
-      link_key[13],
-      link_key[14],
-      link_key[15],
+      link_key_bytes[0],
+      link_key_bytes[1],
+      link_key_bytes[2],
+      link_key_bytes[3],
+      link_key_bytes[4],
+      link_key_bytes[5],
+      link_key_bytes[6],
+      link_key_bytes[7],
+      link_key_bytes[8],
+      link_key_bytes[9],
+      link_key_bytes[10],
+      link_key_bytes[11],
+      link_key_bytes[12],
+      link_key_bytes[13],
+      link_key_bytes[14],
+      link_key_bytes[15],
       key_type  // Key_Type
       ));
 }
@@ -1404,6 +1406,7 @@ DynamicByteBuffer LinkKeyRequestNegativeReplyResponse(DeviceAddress address) {
 DynamicByteBuffer LinkKeyRequestReplyPacket(DeviceAddress address,
                                             UInt128 link_key) {
   const auto addr = address.value().bytes();
+  const auto& link_key_bytes = link_key.ToLittleEndian();
   return DynamicByteBuffer(
       StaticByteBuffer(LowerBits(hci_spec::kLinkKeyRequestReply),
                        UpperBits(hci_spec::kLinkKeyRequestReply),
@@ -1416,22 +1419,22 @@ DynamicByteBuffer LinkKeyRequestReplyPacket(DeviceAddress address,
                        addr[4],
                        addr[5],
                        // Link_Key (16 bytes)
-                       link_key[0],
-                       link_key[1],
-                       link_key[2],
-                       link_key[3],
-                       link_key[4],
-                       link_key[5],
-                       link_key[6],
-                       link_key[7],
-                       link_key[8],
-                       link_key[9],
-                       link_key[10],
-                       link_key[11],
-                       link_key[12],
-                       link_key[13],
-                       link_key[14],
-                       link_key[15]));
+                       link_key_bytes[0],
+                       link_key_bytes[1],
+                       link_key_bytes[2],
+                       link_key_bytes[3],
+                       link_key_bytes[4],
+                       link_key_bytes[5],
+                       link_key_bytes[6],
+                       link_key_bytes[7],
+                       link_key_bytes[8],
+                       link_key_bytes[9],
+                       link_key_bytes[10],
+                       link_key_bytes[11],
+                       link_key_bytes[12],
+                       link_key_bytes[13],
+                       link_key_bytes[14],
+                       link_key_bytes[15]));
 }
 
 DynamicByteBuffer LinkKeyRequestReplyResponse(DeviceAddress address) {

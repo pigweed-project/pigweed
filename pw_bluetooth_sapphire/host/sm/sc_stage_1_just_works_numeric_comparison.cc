@@ -16,8 +16,8 @@
 
 #include <pw_assert/check.h>
 
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/delegate.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/smp.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/util.h"
@@ -157,8 +157,8 @@ void ScStage1JustWorksNumericComparison::CompleteStage1() {
       util::MapToRoles(local_rand_, *peer_rand_, role_);
   const auto& [initiator_pub_key_x, responder_pub_key_x] =
       util::MapToRoles(local_public_key_x_, peer_public_key_x_, role_);
-  auto results = Output{.initiator_r = {0},
-                        .responder_r = {0},
+  auto results = Output{.initiator_r = UInt128(),
+                        .responder_r = UInt128(),
                         .initiator_rand = initiator_rand,
                         .responder_rand = responder_rand};
   WeakSelf<ScStage1JustWorksNumericComparison>::WeakPtr self =

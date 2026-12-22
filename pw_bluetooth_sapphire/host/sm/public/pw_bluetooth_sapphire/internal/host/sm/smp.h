@@ -18,7 +18,7 @@
 #include <cstdint>
 
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 
 // This file defines constants that are used by the Security Manager Protocol
 // (SMP) that operates over the L2CAP SMP channel.
@@ -43,22 +43,22 @@ inline constexpr uint8_t kMaxEncryptionKeySize = 16;
 // they are declared so that SecurityManager can reject any peers using them and
 // inclusive-language: disable
 // prevent a mitm.
-constexpr UInt128 kSpecSampleLtk = {0xBF,
-                                    0x01,
-                                    0xFB,
-                                    0x9D,
-                                    0x4E,
-                                    0xF3,
-                                    0xBC,
-                                    0x36,
-                                    0xD8,
-                                    0x74,
-                                    0xF5,
-                                    0x39,
-                                    0x41,
-                                    0x38,
-                                    0x68,
-                                    0x4C};
+constexpr UInt128 kSpecSampleLtk = UInt128::FromLittleEndian({0xBF,
+                                                              0x01,
+                                                              0xFB,
+                                                              0x9D,
+                                                              0x4E,
+                                                              0xF3,
+                                                              0xBC,
+                                                              0x36,
+                                                              0xD8,
+                                                              0x74,
+                                                              0xF5,
+                                                              0x39,
+                                                              0x41,
+                                                              0x38,
+                                                              0x68,
+                                                              0x4C});
 inline constexpr uint64_t kSpecSampleRandom = 0xABCDEF1234567890;
 
 // The field that identifies the type of a command.

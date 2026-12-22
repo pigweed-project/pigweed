@@ -22,8 +22,8 @@
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/link_key.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/connection.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/fake_channel_test.h"
@@ -64,7 +64,8 @@ struct Phase3Args {
 };
 
 const hci_spec::LinkKey kSampleLinkKey(
-    /*value=*/UInt128{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+    /*value=*/UInt128::FromLittleEndian(
+        {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
     /*rand=*/0x1234,
     /*ediv=*/0x5678);
 
@@ -291,22 +292,22 @@ TEST_F(Phase3Test, ReceiveExampleLtkAborts) {
   args.features.peer_key_distribution = KeyDistGen::kEncKey;
   NewPhase3(args);
   // Sample data from Core Spec v5.0, Vol 6, Part C, Section 1
-  const UInt128 kLtkSample = {0xBF,
-                              0x01,
-                              0xFB,
-                              0x9D,
-                              0x4E,
-                              0xF3,
-                              0xBC,
-                              0x36,
-                              0xD8,
-                              0x74,
-                              0xF5,
-                              0x39,
-                              0x41,
-                              0x38,
-                              0x68,
-                              0x4C};
+  const UInt128 kLtkSample = UInt128::FromLittleEndian({0xBF,
+                                                        0x01,
+                                                        0xFB,
+                                                        0x9D,
+                                                        0x4E,
+                                                        0xF3,
+                                                        0xBC,
+                                                        0x36,
+                                                        0xD8,
+                                                        0x74,
+                                                        0xF5,
+                                                        0x39,
+                                                        0x41,
+                                                        0x38,
+                                                        0x68,
+                                                        0x4C});
 
   phase_3()->Start();
 
@@ -358,7 +359,8 @@ TEST_F(Phase3Test, ReceiveTooLongLTK) {
   args.features.encryption_key_size = 8;
   NewPhase3(args);
   // Ltk with 9 bytes set is longer than the negotiated max of 8 bytes.
-  const UInt128 kTooLongLtk{1, 2, 3, 4, 5, 6, 7, 8, 9};
+  const UInt128 kTooLongLtk =
+      UInt128::FromLittleEndian({1, 2, 3, 4, 5, 6, 7, 8, 9});
   // Pairing should abort when receiving sample LTK data
   const auto kEncryptionInformationCmd =
       Make128BitCmd(kEncryptionInformation, kTooLongLtk);
@@ -665,7 +667,8 @@ TEST_F(Phase3Test, NonStaticRandomIdentityAddressRejected) {
 
 TEST_F(Phase3Test, StaticRandomIdentityAddressAccepted) {
   const Key kIrk(kDefaultProperties,
-                 {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
+                 UInt128::FromLittleEndian(
+                     {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}));
   const DeviceAddress kStaticRandomAddr(DeviceAddress::Type::kLERandom,
                                         {0x01, 0x02, 0x03, 0x04, 0x05, 0xC0});
   ASSERT_TRUE(kStaticRandomAddr.IsStaticRandom());
@@ -688,7 +691,8 @@ TEST_F(Phase3Test, StaticRandomIdentityAddressAccepted) {
 }
 
 TEST_F(Phase3Test, UnverifiedLeIdentityAddressRejectedAndMatchingRpaAccepted) {
-  const UInt128 kValidIrk = {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0};
+  const UInt128 kValidIrk = UInt128::FromLittleEndian(
+      {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
   const DeviceAddress kPeerRpa = util::GenerateRpa(kValidIrk);
   const DeviceAddress kPeerStaticRandom(DeviceAddress::Type::kLERandom,
                                         {0x01, 0x02, 0x03, 0x04, 0x05, 0xC0});
@@ -757,7 +761,7 @@ TEST_F(Phase3Test, UnverifiedLeIdentityAddressRejectedAndMatchingRpaAccepted) {
     args.peer_address = kPeerRpa;
     NewPhase3(args);
     phase_3()->Start();
-    Receive128BitCmd(kIdentityInformation, UInt128{9});
+    Receive128BitCmd(kIdentityInformation, UInt128::FromLittleEndian({9}));
     ASSERT_TRUE(ReceiveAndExpect(MakeIdentityAddress(kClaimedIdentity),
                                  kExpectedFailure));
     EXPECT_EQ(1, listener()->pairing_error_count());
@@ -784,8 +788,9 @@ TEST_F(Phase3Test, UnverifiedLeIdentityAddressRejectedAndMatchingRpaAccepted) {
 
 // Pairing completes after obtaining identity information only.
 TEST_F(Phase3Test, InitiatorCompleteWithIdKey) {
-  const Key kIrk =
-      Key(kDefaultProperties, {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
+  const Key kIrk = Key(kDefaultProperties,
+                       UInt128::FromLittleEndian(
+                           {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}));
   Phase3Args args;
   args.features.local_key_distribution = 0u;
   args.features.peer_key_distribution = KeyDistGen::kIdKey;
@@ -813,8 +818,9 @@ TEST_F(Phase3Test, InitiatorCompleteWithIdKey) {
 // Pairing completes after obtaining identity information only.
 TEST_F(Phase3Test, InitiatorCompleteWithEncAndIdKey) {
   const LTK kExpectedLtk = LTK(kDefaultProperties, kSampleLinkKey);
-  const Key kIrk =
-      Key(kDefaultProperties, {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
+  const Key kIrk = Key(kDefaultProperties,
+                       UInt128::FromLittleEndian(
+                           {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}));
   Phase3Args args;
   args.features.initiator = true;
   args.features.secure_connections = false;
@@ -906,8 +912,9 @@ TEST_F(Phase3Test, ResponderAcceptsInitiatorEncKey) {
 }
 
 TEST_F(Phase3Test, ResponderLTKDistributionWithPeerKeys) {
-  const Key kIrk =
-      Key(kDefaultProperties, {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
+  const Key kIrk = Key(kDefaultProperties,
+                       UInt128::FromLittleEndian(
+                           {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}));
   Phase3Args args;
   args.features.initiator = false;
   args.features.secure_connections = false;
@@ -980,7 +987,8 @@ TEST_F(Phase3Test, ResponderLocalLTKMaxLength) {
             pairing_data().local_ltk->key());
 
   // Ensure that most significant (16 - kNegotiatedMaxKeySize) bytes are zero.
-  auto ltk = pairing_data().local_ltk->key().value();
+  const std::array<uint8_t, kUInt128Size>& ltk =
+      pairing_data().local_ltk->key().value().ToLittleEndian();
   for (auto i = kNegotiatedMaxKeySize; i < ltk.size(); i++) {
     EXPECT_TRUE(ltk[i] == 0);
   }
@@ -1072,7 +1080,9 @@ TEST_F(Phase3Test, UnexpectedOpCode) {
 
 TEST_F(Phase3Test, BrEdrInitiatorIdKeysExchangedSuccessfully) {
   const Key kPeerIrk =
-      Key(kDefaultProperties, {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0});
+      Key(kDefaultProperties,
+          UInt128::FromLittleEndian(
+              {1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0}));
   Phase3Args args;
   args.features.initiator = true;
   args.features.local_key_distribution =

@@ -24,8 +24,8 @@
 
 #include "pw_bluetooth_sapphire/internal/host/common/byte_buffer.h"
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
+#include "pw_bluetooth_sapphire/internal/host/common/int128.h"
 #include "pw_bluetooth_sapphire/internal/host/common/random.h"
-#include "pw_bluetooth_sapphire/internal/host/common/uint128.h"
 #include "pw_bluetooth_sapphire/internal/host/hci/connection.h"
 #include "pw_bluetooth_sapphire/internal/host/l2cap/fake_channel_test.h"
 #include "pw_bluetooth_sapphire/internal/host/sm/fake_phase_listener.h"
@@ -137,9 +137,9 @@ class Phase2LegacyTest : public l2cap::testing::FakeChannelTest {
 
   UInt128 GenerateConfirmValue(const UInt128& random, uint32_t tk = 0) const {
     tk = pw::bytes::ConvertOrderTo(cpp20::endian::little, tk);
-    UInt128 tk128;
-    tk128.fill(0);
-    std::memcpy(tk128.data(), &tk, sizeof(tk));
+    std::array<uint8_t, kUInt128Size> tk_bytes = {};
+    std::memcpy(tk_bytes.data(), &tk, sizeof(tk));
+    const UInt128 tk128 = UInt128::FromLittleEndian(tk_bytes);
     StaticByteBuffer<PacketSize<PairingRequestParams>()> preq, pres;
     preq.WriteObj(phase_args_.preq);
     pres.WriteObj(phase_args_.pres);
@@ -160,7 +160,9 @@ class Phase2LegacyTest : public l2cap::testing::FakeChannelTest {
   };
   MatchingPair GenerateMatchingConfirmAndRandom(uint32_t tk) {
     MatchingPair pair;
-    random_generator()->Get(pw::as_writable_bytes(pw::span(pair.random)));
+    std::array<uint8_t, kUInt128Size> rand_bytes = {};
+    random_generator()->Get(pw::as_writable_bytes(pw::span(rand_bytes)));
+    pair.random = UInt128::FromLittleEndian(rand_bytes);
     pair.confirm = GenerateConfirmValue(pair.random, tk);
     return pair;
   }
@@ -247,7 +249,7 @@ TEST_F(Phase2LegacyTest, InitiatorJustWorksStkSucceeds) {
   RunUntilIdle();
   ASSERT_EQ(1, phase_2_complete_count());
   UInt128 generated_stk;
-  util::S1({0}, values.random, *sent_payload, &generated_stk);
+  util::S1(UInt128(), values.random, *sent_payload, &generated_stk);
   ASSERT_EQ(generated_stk, stk());
 }
 
@@ -282,7 +284,7 @@ TEST_F(Phase2LegacyTest, InitiatorPasskeyInputStkSucceeds) {
   ASSERT_EQ(kInvalidCode, sent_code);
   ASSERT_TRUE(passkey_responder);
   const int32_t kTk = 0x1234;
-  const UInt128 kTk128 = {0x34, 0x12};
+  const UInt128 kTk128 = UInt128::FromLittleEndian({0x34, 0x12});
   passkey_responder(kTk);
   RunUntilIdle();
   ASSERT_EQ(kPairingConfirm, sent_code);
@@ -364,7 +366,7 @@ TEST_F(Phase2LegacyTest, InitiatorReceivesConfirmBeforeTkFails) {
   // Receive peer confirm (generated from arbitrary peer rand {0}) before
   // |confirm_cb| is notified
   const auto kPairingConfirmCmd =
-      Make128BitCmd(kPairingConfirm, GenerateConfirmValue({0}));
+      Make128BitCmd(kPairingConfirm, GenerateConfirmValue(UInt128()));
   const StaticByteBuffer<PacketSize<ErrorCode>()> kExpectedFailure{
       kPairingFailed, ErrorCode::kUnspecifiedReason};
   ASSERT_TRUE(ReceiveAndExpect(kPairingConfirmCmd, kExpectedFailure));
@@ -392,8 +394,11 @@ TEST_F(Phase2LegacyTest, InvalidConfirmValueFails) {
   ASSERT_EQ(kPairingRandom, sent_code);
   // Change the peer random so that the confirm value we sent does not match the
   // random value.
-  UInt128 mismatched_peer_rand = values.random;
-  mismatched_peer_rand[0] += 1;
+  std::array<uint8_t, kUInt128Size> mismatched_rand_bytes =
+      values.random.ToLittleEndian();
+  mismatched_rand_bytes[0] += 1;
+  UInt128 mismatched_peer_rand =
+      UInt128::FromLittleEndian(mismatched_rand_bytes);
   const auto kPairingRandomCmd =
       Make128BitCmd(kPairingRandom, mismatched_peer_rand);
   const StaticByteBuffer<PacketSize<ErrorCode>()> kExpectedFailure{
@@ -654,7 +659,7 @@ TEST_F(Phase2LegacyTest, ResponderJustWorksStkSucceeds) {
   ASSERT_TRUE(sent_payload.has_value());
   ASSERT_EQ(1, phase_2_complete_count());
   UInt128 generated_stk;
-  util::S1({0}, *sent_payload, values.random, &generated_stk);
+  util::S1(UInt128(), *sent_payload, values.random, &generated_stk);
   ASSERT_EQ(generated_stk, stk());
 }
 
@@ -690,7 +695,7 @@ TEST_F(Phase2LegacyTest, ResponderPasskeyInputStkSucceeds) {
   ASSERT_TRUE(passkey_responder);
   ASSERT_EQ(kInvalidCode, sent_code);
   const int32_t kTk = 0x1234;
-  const UInt128 kTk128 = {0x34, 0x12};
+  const UInt128 kTk128 = UInt128::FromLittleEndian({0x34, 0x12});
   passkey_responder(kTk);
   RunUntilIdle();
   ASSERT_EQ(kInvalidCode, sent_code);
@@ -807,7 +812,7 @@ TEST_F(Phase2LegacyTest, ResponderReceivesConfirmBeforeTkSucceeds) {
   ASSERT_TRUE(sent_payload.has_value());
   ASSERT_EQ(1, phase_2_complete_count());
   UInt128 generated_stk;
-  util::S1({0}, *sent_payload, values.random, &generated_stk);
+  util::S1(UInt128(), *sent_payload, values.random, &generated_stk);
   ASSERT_EQ(generated_stk, stk());
 }
 

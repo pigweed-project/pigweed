@@ -2199,7 +2199,7 @@ TEST_F(LowEnergyDiscoveryManagerTest,
   bond_data.peer_ltk = sm::LTK(
       sm::SecurityProperties(
           sm::SecurityLevel::kAuthenticated, 16, /*secure_connections=*/true),
-      hci_spec::LinkKey(UInt128{1}, 0, 0));
+      hci_spec::LinkKey(UInt128::FromLittleEndian({1}), 0, 0));
   ASSERT_TRUE(
       peer_cache()->StoreLowEnergyBond(bonded_peer->identifier(), bond_data));
   ASSERT_TRUE(bonded_peer->bonded());
