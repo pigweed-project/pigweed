@@ -127,6 +127,13 @@ class RemoteServiceManager final {
     BT_DISALLOW_COPY_AND_ASSIGN_ALLOW_MOVE(ServiceListRequest);
   };
 
+  // State of an in-flight service discovery procedure.
+  struct DiscoveryState {
+    std::map<att::Handle, ServiceData> new_services;
+    size_t max_new_services = 0;
+    bool exceeded_max_services = false;
+  };
+
   // State of the current Service Changed notification procedure.
   struct ServiceChangedState {
     ServiceChangedCharacteristicValue value;
@@ -148,6 +155,12 @@ class RemoteServiceManager final {
   // if none is currently in flight, or finishes initialization when all initial
   // procedures have drained.
   void MaybeRunNextProcedure();
+
+  // Starts the discovery queued in |pending_discovery_|.
+  void StartNextDiscovery();
+
+  // Commits staged services from a completed discovery into |services_|.
+  void CommitDiscoveryResults(const DiscoveryState& discovery);
 
   // Starts processing the coalesced Service Changed range in
   // |next_service_change_|.
@@ -173,17 +186,15 @@ class RemoteServiceManager final {
   // characteristic therein.
   void InitializeGattProfileService(att::ResultFunction<> callback);
 
-  // Create a RemoteService and insert it into the services map, discarding
-  // duplicates. Returns an error, without adding the service, if
+  // Create a RemoteService and insert it into the services map, ignoring
+  // duplicate handles. Returns an error, without adding the service, if
   // kMaxRemoteServices services are already tracked.
   att::Result<> AddService(const ServiceData& service_data);
 
-  // Discover primary and secondary services.
+  // Discover primary and secondary services in [|start|, |end|].
   // If |service_uuids| is non-empty, only discovers services with the given
   // UUIDs. |status_callback| will be called when the operation completes.
   using ServiceCallback = Client::ServiceCallback;
-  void DiscoverServices(std::vector<UUID> service_uuids,
-                        att::ResultFunction<> status_callback);
   void DiscoverPrimaryAndSecondaryServicesInRange(
       std::vector<UUID> service_uuids,
       att::Handle start,
@@ -228,10 +239,10 @@ class RemoteServiceManager final {
   RemoteServiceWatcher svc_watcher_;
   fit::callback<void(att::Error)> fatal_error_callback_;
 
-  // Pending initial service discovery scope. When set, an empty vector means
-  // discover all services.
+  // Queued and active service discovery procedures. When |pending_discovery_|
+  // is set, an empty vector means discover all services.
   std::optional<std::vector<UUID>> pending_discovery_;
-  bool initial_discovery_in_progress_ = false;
+  std::optional<DiscoveryState> current_discovery_;
 
   // Requests queued during calls ListServices() before initialization.
   std::queue<ServiceListRequest> pending_list_services_requests_;

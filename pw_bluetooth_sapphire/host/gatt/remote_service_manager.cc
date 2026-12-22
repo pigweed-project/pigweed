@@ -223,7 +223,7 @@ void RemoteServiceManager::MaybeRunNextProcedure() {
     return;
   }
 
-  if (initial_discovery_in_progress_ || current_service_change_.has_value()) {
+  if (current_discovery_.has_value() || current_service_change_.has_value()) {
     return;
   }
 
@@ -234,22 +234,7 @@ void RemoteServiceManager::MaybeRunNextProcedure() {
     // notifications sent upon connection by bonded peers (Core Spec v5.3,
     // Vol 3, Part G, Sec 2.5.2).
     if (pending_discovery_.has_value()) {
-      std::vector<UUID> services = std::move(*pending_discovery_);
-      pending_discovery_.reset();
-      initial_discovery_in_progress_ = true;
-      auto self = weak_self_.GetWeakPtr();
-      DiscoverServices(std::move(services),
-                       [self](att::Result<> discovery_status) {
-                         if (!self.is_alive()) {
-                           return;
-                         }
-                         self->initial_discovery_in_progress_ = false;
-                         if (discovery_status.is_error()) {
-                           self->CompleteInitialization(discovery_status);
-                           return;
-                         }
-                         self->MaybeRunNextProcedure();
-                       });
+      StartNextDiscovery();
       return;
     }
     if (next_service_change_.has_value()) {
@@ -263,6 +248,111 @@ void RemoteServiceManager::MaybeRunNextProcedure() {
   if (next_service_change_.has_value()) {
     StartNextServiceChanged();
     return;
+  }
+}
+
+void RemoteServiceManager::StartNextDiscovery() {
+  PW_CHECK(pending_discovery_.has_value());
+  PW_CHECK(!current_discovery_.has_value());
+  PW_CHECK(!current_service_change_.has_value());
+
+  std::vector<UUID> uuids_to_discover = std::move(*pending_discovery_);
+  pending_discovery_.reset();
+
+  PW_DCHECK(services_.size() <= kMaxRemoteServices);
+  current_discovery_ = DiscoveryState{
+      /*new_services=*/{},
+      /*max_new_services=*/kMaxRemoteServices - services_.size(),
+      /*exceeded_max_services=*/false,
+  };
+
+  auto self = weak_self_.GetWeakPtr();
+  ServiceCallback svc_cb = [self](const ServiceData& service_data) {
+    // The Client's Bearer may outlive this object.
+    // Stop discovery, as there is nowhere to add the service.
+    if (!self.is_alive()) {
+      return att::Result<>(ToResult(HostError::kFailed));
+    }
+    PW_CHECK(self->current_discovery_.has_value());
+    DiscoveryState& discovery = *self->current_discovery_;
+    const att::Handle handle = service_data.range_start;
+
+    // Skip services already tracked (e.g. GATT Profile service discovered
+    // before general discovery).
+    if (self->services_.find(handle) != self->services_.end()) {
+      return att::Result<>(fit::ok());
+    }
+
+    if (discovery.new_services.find(handle) != discovery.new_services.end()) {
+      bt_log(WARN,
+             "gatt",
+             "found duplicate service attribute handle! (%#.4x)",
+             handle);
+      return att::Result<>(fit::ok());
+    }
+
+    // Bound the memory a peer can make us allocate by declaring a large number
+    // of services. Returning an error stops service discovery.
+    if (discovery.new_services.size() >= discovery.max_new_services) {
+      bt_log(WARN,
+             "gatt",
+             "peer has more than %zu services (at %#.4x); stopping discovery",
+             kMaxRemoteServices,
+             handle);
+      discovery.exceeded_max_services = true;
+      return att::Result<>(ToResult(HostError::kOutOfMemory));
+    }
+
+    discovery.new_services.emplace(handle, service_data);
+    return att::Result<>(fit::ok());
+  };
+
+  att::ResultFunction<> status_cb = [self](att::Result<> status) {
+    TRACE_DURATION("bluetooth",
+                   "gatt::RemoteServiceManager::StartNextDiscovery::status_cb");
+
+    // The Client's Bearer may outlive this object.
+    if (!self.is_alive()) {
+      return;
+    }
+
+    PW_CHECK(self->current_discovery_.has_value());
+    DiscoveryState finished = std::move(*self->current_discovery_);
+    self->current_discovery_.reset();
+
+    if (finished.exceeded_max_services ||
+        status == ToResult(HostError::kOutOfMemory)) {
+      self->OnFatalError(att::Error(HostError::kOutOfMemory));
+      return;
+    }
+
+    PW_CHECK(self->init_state_ == InitState::kDiscoveringInitialServices);
+    // Service discovery support is mandatory for servers (Core Spec v5.0,
+    // Vol 3, Part G, Section 4.2).
+    if (bt_is_error(status, TRACE, "gatt", "failed to discover services")) {
+      self->CompleteInitialization(status);
+      return;
+    }
+
+    self->CommitDiscoveryResults(finished);
+    self->MaybeRunNextProcedure();
+  };
+
+  DiscoverPrimaryAndSecondaryServicesInRange(std::move(uuids_to_discover),
+                                             att::kHandleMin,
+                                             att::kHandleMax,
+                                             std::move(svc_cb),
+                                             std::move(status_cb));
+}
+
+void RemoteServiceManager::CommitDiscoveryResults(
+    const DiscoveryState& discovery) {
+  for (const auto& [handle, service_data] : discovery.new_services) {
+    PW_DCHECK(services_.size() < kMaxRemoteServices);
+    auto svc =
+        std::make_unique<RemoteService>(service_data, client_->GetWeakPtr());
+    auto [_, inserted] = services_.try_emplace(handle, std::move(svc));
+    PW_CHECK(inserted, "service with handle (%#.4x) already exists", handle);
   }
 }
 
@@ -442,14 +532,10 @@ att::Result<> RemoteServiceManager::AddService(
   att::Handle handle = service_data.range_start;
   auto iter = services_.find(handle);
   if (iter != services_.end()) {
-    // The GATT Profile service is discovered before general service discovery,
-    // so it may be discovered twice.
-    if (iter->second->uuid() != types::kGenericAttributeService) {
-      bt_log(WARN,
-             "gatt",
-             "found duplicate service attribute handle! (%#.4x)",
-             handle);
-    }
+    bt_log(WARN,
+           "gatt",
+           "found duplicate service attribute handle! (%#.4x)",
+           handle);
     return fit::ok();
   }
 
@@ -473,50 +559,6 @@ att::Result<> RemoteServiceManager::AddService(
 
   services_[handle] = std::move(svc);
   return fit::ok();
-}
-
-void RemoteServiceManager::DiscoverServices(
-    std::vector<UUID> service_uuids, att::ResultFunction<> status_callback) {
-  auto self = weak_self_.GetWeakPtr();
-  auto status_cb_wrapper =
-      [self, status_cb = std::move(status_callback)](att::Result<> status) {
-        TRACE_DURATION(
-            "bluetooth",
-            "gatt::RemoteServiceManager::DiscoverServices::status_cb_wrapper");
-
-        // The Client's Bearer may outlive this object.
-        if (!self.is_alive()) {
-          status_cb(ToResult(HostError::kFailed));
-          return;
-        }
-
-        // Service discovery support is mandatory for servers (v5.0, Vol 3, Part
-        // G, 4.2).
-        if (bt_is_error(status, TRACE, "gatt", "failed to discover services")) {
-          ServiceMap services = std::move(self->services_);
-          services.clear();
-          if (!self.is_alive()) {
-            return;
-          }
-        }
-
-        status_cb(status);
-      };
-
-  ServiceCallback svc_cb = [self](const ServiceData& service_data) {
-    // The Client's Bearer may outlive this object.
-    // Stop discovery, as there is nowhere to add the service.
-    if (!self.is_alive()) {
-      return att::Result<>(ToResult(HostError::kFailed));
-    }
-    return self->AddService(service_data);
-  };
-
-  DiscoverPrimaryAndSecondaryServicesInRange(std::move(service_uuids),
-                                             att::kHandleMin,
-                                             att::kHandleMax,
-                                             std::move(svc_cb),
-                                             std::move(status_cb_wrapper));
 }
 
 void RemoteServiceManager::DiscoverPrimaryAndSecondaryServicesInRange(
@@ -706,7 +748,7 @@ void RemoteServiceManager::OnServiceChangedNotification(
 void RemoteServiceManager::StartNextServiceChanged() {
   PW_CHECK(next_service_change_.has_value());
   PW_CHECK(!current_service_change_.has_value());
-  PW_CHECK(!initial_discovery_in_progress_);
+  PW_CHECK(!current_discovery_.has_value());
 
   bt_log(DEBUG, "gatt", "handling next Service Changed notification");
 
@@ -797,7 +839,7 @@ void RemoteServiceManager::OnFatalError(att::Error error) {
   // kept in sync, so the connection is expected to be closed.
   current_service_change_.reset();
   next_service_change_.reset();
-  initial_discovery_in_progress_ = false;
+  current_discovery_.reset();
   pending_discovery_.reset();
 
   if (init_state_ == InitState::kDiscoveringInitialServices) {

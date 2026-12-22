@@ -313,6 +313,109 @@ TEST_F(RemoteServiceManagerTest,
               ElementsAre(ServiceKind::PRIMARY, ServiceKind::PRIMARY));
 }
 
+TEST_F(RemoteServiceManagerTest,
+       InitializeSucceedsWithGattProfileAndMaxRemoteServices) {
+  constexpr size_t kMaxServices = RemoteServiceManager::kMaxRemoteServices;
+  constexpr att::Handle kGattProfileHandle =
+      static_cast<att::Handle>(kMaxServices);
+  // Deliver the already-tracked GATT Profile service last (at full capacity)
+  // to verify the existing-service skip runs before the cap check.
+  std::vector<ServiceData> fake_services =
+      MakeOneHandleServices(1, kMaxServices - 1);
+  fake_services.emplace_back(ServiceKind::PRIMARY,
+                             kGattProfileHandle,
+                             kGattProfileHandle,
+                             types::kGenericAttributeService);
+  fake_client()->set_services(std::move(fake_services));
+
+  int svc_watcher_count = 0;
+  ServiceList services;
+  mgr()->set_service_watcher(
+      [&svc_watcher_count, &services](
+          auto /*removed*/, ServiceList added, auto /*modified*/) {
+        svc_watcher_count++;
+        services.insert(services.end(), added.begin(), added.end());
+      });
+
+  att::Result<> status = ToResult(HostError::kFailed);
+  mgr()->Initialize([&status](att::Result<> val) { status = val; },
+                    NopMtuCallback);
+  RunUntilIdle();
+
+  EXPECT_EQ(fit::ok(), status);
+  EXPECT_EQ(1, svc_watcher_count);
+  EXPECT_EQ(kMaxServices, services.size());
+  EXPECT_TRUE(mgr()->FindService(kGattProfileHandle).is_alive());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       InitializeFailsWithGattProfileExceedingMaxRemoteServices) {
+  constexpr size_t kMaxServices = RemoteServiceManager::kMaxRemoteServices;
+  ServiceData gatt_svc(
+      ServiceKind::PRIMARY, 1, 1, types::kGenericAttributeService);
+  std::vector<ServiceData> fake_services{gatt_svc};
+  std::vector<ServiceData> other_services =
+      MakeOneHandleServices(2, kMaxServices);
+  fake_services.insert(
+      fake_services.end(), other_services.begin(), other_services.end());
+  fake_client()->set_services(std::move(fake_services));
+
+  int svc_watcher_count = 0;
+  mgr()->set_service_watcher(
+      [&svc_watcher_count](auto, auto, auto) { svc_watcher_count++; });
+
+  std::optional<att::Result<>> list_status;
+  ServiceList listed;
+  mgr()->ListServices(std::vector<UUID>(),
+                      [&](att::Result<> cb_status, ServiceList cb_services) {
+                        list_status = cb_status;
+                        listed = std::move(cb_services);
+                      });
+
+  att::Result<> status = fit::ok();
+  mgr()->Initialize([&status](att::Result<> val) { status = val; },
+                    NopMtuCallback);
+  RunUntilIdle();
+
+  EXPECT_EQ(ToResult(HostError::kOutOfMemory), status);
+  EXPECT_EQ(0, svc_watcher_count);
+  ASSERT_TRUE(list_status.has_value());
+  EXPECT_EQ(ToResult(HostError::kOutOfMemory), *list_status);
+  EXPECT_TRUE(listed.empty());
+  EXPECT_FALSE(mgr()->FindService(1).is_alive());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       InitializeDuplicateHandleAtMaxRemoteServicesKeepsFirstEntry) {
+  constexpr size_t kMaxServices = RemoteServiceManager::kMaxRemoteServices;
+  std::vector<ServiceData> fake_services =
+      MakeOneHandleServices(1, kMaxServices);
+  fake_services.emplace_back(ServiceKind::SECONDARY, 1, 1, kTestServiceUuid2);
+  fake_client()->set_services(std::move(fake_services));
+
+  int svc_watcher_count = 0;
+  ServiceList services;
+  mgr()->set_service_watcher(
+      [&svc_watcher_count, &services](
+          auto /*removed*/, ServiceList added, auto /*modified*/) {
+        svc_watcher_count++;
+        services.insert(services.end(), added.begin(), added.end());
+      });
+
+  att::Result<> status = ToResult(HostError::kFailed);
+  mgr()->Initialize([&status](att::Result<> val) { status = val; },
+                    NopMtuCallback);
+  RunUntilIdle();
+
+  EXPECT_EQ(fit::ok(), status);
+  EXPECT_EQ(1, svc_watcher_count);
+  EXPECT_EQ(kMaxServices, services.size());
+  RemoteService::WeakPtr svc = mgr()->FindService(1);
+  ASSERT_TRUE(svc.is_alive());
+  EXPECT_EQ(ServiceKind::PRIMARY, svc->info().kind);
+  EXPECT_EQ(kTestServiceUuid1, svc->info().type);
+}
+
 TEST_F(RemoteServiceManagerTest, InitializeFailure) {
   fake_client()->set_discover_services_callback([](ServiceKind kind) {
     if (kind == ServiceKind::PRIMARY) {
@@ -560,12 +663,22 @@ TEST_F(RemoteServiceManagerTest,
 // Tests that an ATT error that occurs during secondary service aborts
 // initialization.
 TEST_F(RemoteServiceManagerTest, InitializeSecondaryServicesFailure) {
-  fake_client()->set_discover_services_callback([](ServiceKind kind) {
-    if (kind == ServiceKind::SECONDARY) {
-      return ToResult(att::ErrorCode::kRequestNotSupported);
-    }
-    return att::Result<>(fit::ok());
-  });
+  ServiceData gatt_svc(
+      ServiceKind::PRIMARY, 1, 1, types::kGenericAttributeService);
+  ServiceData primary_svc(ServiceKind::PRIMARY, 2, 2, kTestServiceUuid1);
+  fake_client()->set_services({gatt_svc, primary_svc});
+
+  bool secondary_discovery_started = false;
+  fake_client()->set_discover_services_callback(
+      [this, &secondary_discovery_started](ServiceKind kind) {
+        if (kind == ServiceKind::SECONDARY) {
+          secondary_discovery_started = true;
+          EXPECT_TRUE(mgr()->FindService(1).is_alive());
+          EXPECT_FALSE(mgr()->FindService(2).is_alive());
+          return ToResult(att::ErrorCode::kRequestNotSupported);
+        }
+        return att::Result<>(fit::ok());
+      });
 
   ServiceList services;
   mgr()->set_service_watcher(
@@ -578,8 +691,11 @@ TEST_F(RemoteServiceManagerTest, InitializeSecondaryServicesFailure) {
                     NopMtuCallback);
   RunUntilIdle();
 
+  EXPECT_TRUE(secondary_discovery_started);
   EXPECT_EQ(ToResult(att::ErrorCode::kRequestNotSupported), status);
   EXPECT_TRUE(services.empty());
+  EXPECT_FALSE(mgr()->FindService(1).is_alive());
+  EXPECT_FALSE(mgr()->FindService(2).is_alive());
 }
 
 // Tests that the "unsupported group type" error is treated as a failure for
