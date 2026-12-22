@@ -15,6 +15,7 @@
 #pragma once
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "pw_bluetooth_sapphire/internal/host/att/error.h"
@@ -98,6 +99,14 @@ class RemoteServiceManager final {
  private:
   using ServiceMap = std::map<att::Handle, std::unique_ptr<RemoteService>>;
 
+  enum class InitState {
+    kUninitialized,
+    kInitializingGattProfile,
+    kDiscoveringInitialServices,
+    kInitialized,
+    kFailed,
+  };
+
   // Used to represent a queued ListServices() request.
   class ServiceListRequest {
    public:
@@ -131,6 +140,19 @@ class RemoteServiceManager final {
     bool exceeded_max_services = false;
   };
 
+  // Finalizes initialization, notifies |svc_watcher_| and queued ListServices()
+  // requests, and invokes |init_cb_|.
+  void CompleteInitialization(att::Result<> status);
+
+  // Dispatches the next queued Service Changed or initial discovery procedure
+  // if none is currently in flight, or finishes initialization when all initial
+  // procedures have drained.
+  void MaybeRunNextProcedure();
+
+  // Starts processing the coalesced Service Changed range in
+  // |next_service_change_|.
+  void StartNextServiceChanged();
+
   // If the GATT Profile service has been discovered, returns the service.
   // Returns nullptr otherwise.
   RemoteService* GattProfileService();
@@ -156,17 +178,10 @@ class RemoteServiceManager final {
   // kMaxRemoteServices services are already tracked.
   att::Result<> AddService(const ServiceData& service_data);
 
-  // Discover services of the indicated |kind|.
-  // If |service_uuids| is non-empty, only discovers services with the given
-  // UUIDs. |status_cb| will be called when the operation completes.
-  using ServiceCallback = Client::ServiceCallback;
-  void DiscoverServicesOfKind(ServiceKind kind,
-                              std::vector<UUID> service_uuids,
-                              att::ResultFunction<> status_cb);
-
   // Discover primary and secondary services.
   // If |service_uuids| is non-empty, only discovers services with the given
   // UUIDs. |status_callback| will be called when the operation completes.
+  using ServiceCallback = Client::ServiceCallback;
   void DiscoverServices(std::vector<UUID> service_uuids,
                         att::ResultFunction<> status_callback);
   void DiscoverPrimaryAndSecondaryServicesInRange(
@@ -185,18 +200,11 @@ class RemoteServiceManager final {
   // Handler of notifications from the Service Changed Characteristic
   void OnServiceChangedNotification(const ByteBuffer& buffer);
 
-  // If a service changed notification is queued and none are currently being
-  // handled, start processing the next notification. |on_complete| is called
-  // when all pending service changed notifications have been processed
-  // (immediately if there are none), or with an error if a service change
-  // could not be applied.
-  void MaybeHandleNextServiceChangedNotification(
-      att::ResultCallback<> on_complete = nullptr);
-
-  // Called when the current service change cannot be applied. Drops all
-  // pending service changes and reports |error| to the Initialize() callback
-  // if initialization is in progress, or to |fatal_error_callback_| otherwise.
-  void OnServiceChangedFatalError(att::Error error);
+  // Handles a fatal discovery or Service Changed error (e.g. exceeding
+  // kMaxRemoteServices). Drops active and pending procedures, transitions to
+  // kFailed, and reports |error| to the Initialize() callback if initialization
+  // is in progress or invokes |fatal_error_callback_| otherwise.
+  void OnFatalError(att::Error error);
 
   // Apply service changed discovery results to |services_|. If initialization
   // is complete, notify |svc_watcher_|.
@@ -215,9 +223,15 @@ class RemoteServiceManager final {
 
   std::unique_ptr<Client> client_;
 
-  bool initialized_;
+  InitState init_state_ = InitState::kUninitialized;
+  att::ResultFunction<> init_cb_;
   RemoteServiceWatcher svc_watcher_;
   fit::callback<void(att::Error)> fatal_error_callback_;
+
+  // Pending initial service discovery scope. When set, an empty vector means
+  // discover all services.
+  std::optional<std::vector<UUID>> pending_discovery_;
+  bool initial_discovery_in_progress_ = false;
 
   // Requests queued during calls ListServices() before initialization.
   std::queue<ServiceListRequest> pending_list_services_requests_;
@@ -232,10 +246,6 @@ class RemoteServiceManager final {
   // Service Changed notification that is currently being processed by
   // performing service discovery.
   std::optional<ServiceChangedState> current_service_change_;
-
-  // Callbacks passed to MaybeHandleNextServiceChangedNotification. Will be
-  // called when all queued service changes have been processed.
-  std::vector<att::ResultCallback<>> service_changes_complete_callbacks_;
 
   WeakSelf<RemoteServiceManager> weak_self_;
 

@@ -4679,6 +4679,50 @@ TEST_F(RemoteServiceManagerServiceChangedTest,
   EXPECT_FALSE(mgr()->FindService(kFirstHandle).is_alive());
 }
 
+TEST_F(RemoteServiceManagerServiceChangedTest,
+       ServiceChangedIgnoredAfterFatalError) {
+  constexpr size_t kMaxServices = RemoteServiceManager::kMaxRemoteServices;
+  std::vector<att::Error> fatal_errors;
+  mgr()->set_fatal_error_callback(
+      [&fatal_errors](att::Error error) { fatal_errors.push_back(error); });
+
+  const att::Handle kFirstHandle = gatt_service().range_end + 1;
+  const att::Handle kLastHandle =
+      static_cast<att::Handle>(kFirstHandle + kMaxServices - 1);
+  std::vector<ServiceData> fake_services =
+      MakeOneHandleServices(kFirstHandle, kMaxServices);
+  fake_services.push_back(gatt_service());
+  fake_client()->set_services(std::move(fake_services));
+
+  int discover_services_count = 0;
+  fake_client()->set_discover_services_callback(
+      [&discover_services_count](ServiceKind) {
+        discover_services_count++;
+        return fit::ok();
+      });
+
+  SendServiceChanged(kFirstHandle, kLastHandle);
+  RunUntilIdle();
+
+  ASSERT_EQ(1u, fatal_errors.size());
+  EXPECT_EQ(att::Error(HostError::kOutOfMemory), fatal_errors[0]);
+  EXPECT_EQ(1, discover_services_count);
+
+  // Subsequent Service Changed notifications after entering kFailed must be
+  // ignored without starting discovery or firing the fatal error callback
+  // again.
+  ServiceData svc1(
+      ServiceKind::PRIMARY, kFirstHandle, kFirstHandle, kTestServiceUuid1);
+  fake_client()->set_services({gatt_service(), svc1});
+  SendServiceChanged(kFirstHandle, kFirstHandle);
+  RunUntilIdle();
+
+  EXPECT_EQ(1u, fatal_errors.size());
+  EXPECT_EQ(1, discover_services_count);
+  EXPECT_EQ(0u, svc_watcher_data().size());
+  EXPECT_FALSE(mgr()->FindService(kFirstHandle).is_alive());
+}
+
 // Regression test for b/525209028.
 TEST_F(RemoteServiceManagerServiceChangedTest,
        ServiceChangedModifyingServiceCompletesPendingDiscoveryAfterReplacing) {
@@ -5539,6 +5583,245 @@ TEST_F(RemoteServiceManagerTest,
                     NopMtuCallback);
   RunUntilIdle();
   EXPECT_EQ(ToResult(att::ErrorCode::kRequestNotSupported), *status);
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DestroyManagerInServiceWatcherDuringInitCompletesQueuedListServices) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  fake_client()->set_services({svc1});
+
+  bool watcher_called = false;
+  mgr()->set_service_watcher([this, &watcher_called](auto /*removed*/,
+                                                     ServiceList /*added*/,
+                                                     auto /*modified*/) {
+    watcher_called = true;
+    DestroyServiceManager();
+  });
+
+  std::optional<att::Result<>> list_status;
+  ServiceList listed_services;
+  mgr()->ListServices({},
+                      [&list_status, &listed_services](att::Result<> status,
+                                                       ServiceList services) {
+                        list_status = status;
+                        listed_services = std::move(services);
+                      });
+
+  bool init_cb_called = false;
+  mgr()->Initialize([&init_cb_called](att::Result<>) { init_cb_called = true; },
+                    NopMtuCallback);
+  RunUntilIdle();
+
+  EXPECT_TRUE(watcher_called);
+  ASSERT_TRUE(list_status.has_value());
+  EXPECT_EQ(ToResult(HostError::kFailed), *list_status);
+  EXPECT_TRUE(listed_services.empty());
+  EXPECT_FALSE(init_cb_called);
+}
+
+TEST_F(
+    RemoteServiceManagerTest,
+    DestroyManagerInListServicesCallbackDuringInitSuccessCompletesRemaining) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  fake_client()->set_services({svc1});
+
+  std::optional<att::Result<>> first_status;
+  size_t first_count = 0;
+  mgr()->ListServices({},
+                      [this, &first_status, &first_count](
+                          att::Result<> status, ServiceList services) {
+                        first_status = status;
+                        first_count = services.size();
+                        DestroyServiceManager();
+                      });
+
+  std::optional<att::Result<>> second_status;
+  ServiceList second_services;
+  mgr()->ListServices({},
+                      [&second_status, &second_services](att::Result<> status,
+                                                         ServiceList services) {
+                        second_status = status;
+                        second_services = std::move(services);
+                      });
+
+  bool init_cb_called = false;
+  mgr()->Initialize([&init_cb_called](att::Result<>) { init_cb_called = true; },
+                    NopMtuCallback);
+  RunUntilIdle();
+
+  ASSERT_TRUE(first_status.has_value());
+  EXPECT_EQ(fit::ok(), *first_status);
+  EXPECT_EQ(1u, first_count);
+  ASSERT_TRUE(second_status.has_value());
+  EXPECT_EQ(ToResult(HostError::kFailed), *second_status);
+  EXPECT_TRUE(second_services.empty());
+  EXPECT_FALSE(init_cb_called);
+}
+
+TEST_F(
+    RemoteServiceManagerTest,
+    DestroyManagerInLastListServicesCallbackDuringInitSuccessWithNullInitCb) {
+  ServiceData svc1(ServiceKind::PRIMARY, 1, 1, kTestServiceUuid1);
+  fake_client()->set_services({svc1});
+
+  std::optional<att::Result<>> list_status;
+  mgr()->ListServices(
+      {}, [this, &list_status](att::Result<> status, ServiceList /*services*/) {
+        list_status = status;
+        DestroyServiceManager();
+      });
+
+  mgr()->Initialize(nullptr, NopMtuCallback);
+  RunUntilIdle();
+
+  ASSERT_TRUE(list_status.has_value());
+  EXPECT_EQ(fit::ok(), *list_status);
+  EXPECT_EQ(nullptr, mgr());
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DestroyManagerInRemovedHandlerDuringInitFailureCompletesQueuedRequests) {
+  constexpr att::Handle kGattStartHandle = 1;
+  constexpr att::Handle kSvcChangedDeclHandle = 2;
+  constexpr att::Handle kSvcChangedValueHandle = 3;
+  constexpr att::Handle kCCCDescriptorHandle = 4;
+  constexpr att::Handle kGattEndHandle = 4;
+  ServiceData gatt_svc(ServiceKind::PRIMARY,
+                       kGattStartHandle,
+                       kGattEndHandle,
+                       types::kGenericAttributeService);
+  CharacteristicData svc_changed_char(Property::kIndicate,
+                                      std::nullopt,
+                                      kSvcChangedDeclHandle,
+                                      kSvcChangedValueHandle,
+                                      types::kServiceChangedCharacteristic);
+  DescriptorData ccc_descriptor(kCCCDescriptorHandle,
+                                types::kClientCharacteristicConfig);
+  fake_client()->set_services({gatt_svc});
+  fake_client()->set_characteristics({svc_changed_char});
+  fake_client()->set_descriptors({ccc_descriptor});
+
+  bool removed_called = false;
+  fake_client()->set_write_request_callback(
+      [this, &removed_called, kCCCDescriptorHandle](
+          att::Handle handle, const auto&, auto status_callback) {
+        EXPECT_EQ(kCCCDescriptorHandle, handle);
+        RemoteService::WeakPtr gatt_service =
+            mgr()->FindService(kGattStartHandle);
+        ASSERT_TRUE(gatt_service.is_alive());
+        gatt_service->AddRemovedHandler([this, &removed_called]() {
+          removed_called = true;
+          DestroyServiceManager();
+        });
+        status_callback(ToResult(att::ErrorCode::kWriteNotPermitted));
+      });
+
+  std::optional<att::Result<>> list_status;
+  ServiceList listed_services;
+  mgr()->ListServices({},
+                      [&list_status, &listed_services](att::Result<> status,
+                                                       ServiceList services) {
+                        list_status = status;
+                        listed_services = std::move(services);
+                      });
+
+  bool init_cb_called = false;
+  mgr()->Initialize([&init_cb_called](att::Result<>) { init_cb_called = true; },
+                    NopMtuCallback);
+  RunUntilIdle();
+
+  EXPECT_TRUE(removed_called);
+  ASSERT_TRUE(list_status.has_value());
+  EXPECT_EQ(ToResult(HostError::kFailed), *list_status);
+  EXPECT_TRUE(listed_services.empty());
+  EXPECT_FALSE(init_cb_called);
+}
+
+TEST_F(RemoteServiceManagerTest,
+       DestroyManagerDuringGattProfileCharacteristicDiscovery) {
+  constexpr att::Handle kGattStartHandle = 1;
+  constexpr att::Handle kSvcChangedDeclHandle = 2;
+  constexpr att::Handle kSvcChangedValueHandle = 3;
+  constexpr att::Handle kGattEndHandle = 4;
+  ServiceData gatt_svc(ServiceKind::PRIMARY,
+                       kGattStartHandle,
+                       kGattEndHandle,
+                       types::kGenericAttributeService);
+  CharacteristicData svc_changed_char(Property::kIndicate,
+                                      std::nullopt,
+                                      kSvcChangedDeclHandle,
+                                      kSvcChangedValueHandle,
+                                      types::kServiceChangedCharacteristic);
+  fake_client()->set_services({gatt_svc});
+  fake_client()->set_characteristics({svc_changed_char});
+
+  bool discover_descriptors_called = false;
+  fake_client()->set_discover_descriptors_callback(
+      [this, &discover_descriptors_called](
+          att::Handle,
+          att::Handle,
+          auto /*desc_callback*/,
+          att::ResultFunction<> /*status_callback*/) {
+        discover_descriptors_called = true;
+        DestroyServiceManager();
+      });
+
+  bool init_called = false;
+  mgr()->Initialize([&init_called](att::Result<>) { init_called = true; },
+                    NopMtuCallback);
+
+  std::optional<att::Result<>> list_status;
+  ServiceList listed_services;
+  mgr()->ListServices({},
+                      [&list_status, &listed_services](att::Result<> status,
+                                                       ServiceList services) {
+                        list_status = status;
+                        listed_services = std::move(services);
+                      });
+
+  RunUntilIdle();
+
+  EXPECT_TRUE(discover_descriptors_called);
+  EXPECT_FALSE(init_called);
+  ASSERT_TRUE(list_status.has_value());
+  EXPECT_EQ(ToResult(HostError::kFailed), *list_status);
+  EXPECT_TRUE(listed_services.empty());
+}
+
+TEST_F(
+    RemoteServiceManagerTest,
+    DestroyManagerInListServicesCallbackDuringInitFailureCompletesRemaining) {
+  fake_client()->set_exchange_mtu_status(
+      ToResult(att::ErrorCode::kUnlikelyError));
+
+  std::optional<att::Result<>> first_status;
+  mgr()->ListServices(
+      {},
+      [this, &first_status](att::Result<> status, ServiceList /*services*/) {
+        first_status = status;
+        DestroyServiceManager();
+      });
+
+  std::optional<att::Result<>> second_status;
+  ServiceList second_services;
+  mgr()->ListServices({},
+                      [&second_status, &second_services](att::Result<> status,
+                                                         ServiceList services) {
+                        second_status = status;
+                        second_services = std::move(services);
+                      });
+
+  bool init_cb_called = false;
+  mgr()->Initialize([&init_cb_called](att::Result<>) { init_cb_called = true; },
+                    NopMtuCallback);
+  RunUntilIdle();
+
+  ASSERT_TRUE(first_status.has_value());
+  EXPECT_EQ(ToResult(att::ErrorCode::kUnlikelyError), *first_status);
+  ASSERT_TRUE(second_status.has_value());
+  EXPECT_EQ(ToResult(HostError::kFailed), *second_status);
+  EXPECT_TRUE(second_services.empty());
+  EXPECT_FALSE(init_cb_called);
 }
 
 TEST_F(RemoteServiceManagerTest, DisableNotificationInHandlerCallback) {

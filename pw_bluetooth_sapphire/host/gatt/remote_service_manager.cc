@@ -58,7 +58,7 @@ void RemoteServiceManager::ServiceListRequest::Complete(
 }
 
 RemoteServiceManager::RemoteServiceManager(std::unique_ptr<Client> client)
-    : client_(std::move(client)), initialized_(false), weak_self_(this) {
+    : client_(std::move(client)), weak_self_(this) {
   PW_DCHECK(client_);
 
   client_->SetNotificationHandler(
@@ -67,6 +67,10 @@ RemoteServiceManager::RemoteServiceManager(std::unique_ptr<Client> client)
 
 RemoteServiceManager::~RemoteServiceManager() {
   client_->SetNotificationHandler({});
+  // Invalidate weak pointers before clearing services so pending service
+  // callbacks cannot invoke RemoteServiceManager handlers on a partially
+  // destroyed object.
+  weak_self_.InvalidatePtrs();
   services_.clear();
 
   // Resolve all pending requests with an error.
@@ -84,47 +88,14 @@ void RemoteServiceManager::Initialize(
     att::ResultFunction<> result_callback,
     fit::callback<void(uint16_t)> mtu_callback,
     std::vector<UUID> services_to_discover) {
+  PW_CHECK(init_state_ == InitState::kUninitialized);
+  init_state_ = InitState::kInitializingGattProfile;
+  init_cb_ = std::move(result_callback);
+  pending_discovery_ = std::move(services_to_discover);
+
   auto self = weak_self_.GetWeakPtr();
 
-  auto wrapped_result_cb = [self, user_result_cb = std::move(result_callback)](
-                               att::Result<> status) mutable {
-    TRACE_DURATION("bluetooth",
-                   "gatt::RemoteServiceManager::Initialize::init_cb");
-    bt_log(DEBUG, "gatt", "RemoteServiceManager initialization complete");
-
-    // The Client's Bearer may outlive this object.
-    if (!self.is_alive()) {
-      return;
-    }
-
-    self->initialized_ = true;
-
-    if (status.is_ok() && self->svc_watcher_) {
-      // Notify all discovered services here.
-      TRACE_DURATION("bluetooth", "gatt::RemoteServiceManager::svc_watcher_");
-      ServiceList added;
-      std::transform(
-          self->services_.begin(),
-          self->services_.end(),
-          std::back_inserter(added),
-          [](ServiceMap::value_type& svc) { return svc.second->GetWeakPtr(); });
-      self->svc_watcher_(/*removed=*/{}, std::move(added), /*modified=*/{});
-    }
-
-    // Notify pending ListService() requests.
-    while (!self->pending_list_services_requests_.empty()) {
-      self->pending_list_services_requests_.front().Complete(status,
-                                                             self->services_);
-      self->pending_list_services_requests_.pop();
-    }
-
-    user_result_cb(status);
-  };
-
-  client_->ExchangeMTU([self,
-                        result_cb = std::move(wrapped_result_cb),
-                        mtu_cb = std::move(mtu_callback),
-                        discovery_services = std::move(services_to_discover)](
+  client_->ExchangeMTU([self, mtu_cb = std::move(mtu_callback)](
                            att::Result<uint16_t> mtu_result) mutable {
     // The Client's Bearer may outlive this object.
     if (!self.is_alive()) {
@@ -137,20 +108,23 @@ void RemoteServiceManager::Initialize(
         mtu_result.error_value().is(att::ErrorCode::kRequestNotSupported)) {
       bt_is_error(mtu_result, DEBUG, "gatt", "MTU exchange not supported");
       mtu_cb(mtu_result.value_or(att::kLEMinMTU));
+      if (!self.is_alive()) {
+        return;
+      }
     } else {
       bt_log(INFO,
              "gatt",
              "MTU exchange failed: %s",
              bt_str(mtu_result.error_value()));
-      result_cb(fit::error(mtu_result.error_value()));
+      self->CompleteInitialization(fit::error(mtu_result.error_value()));
       return;
     }
 
-    self->InitializeGattProfileService([self,
-                                        init_cb = std::move(result_cb),
-                                        services =
-                                            std::move(discovery_services)](
-                                           att::Result<> init_status) mutable {
+    self->InitializeGattProfileService([self](att::Result<> init_status) {
+      if (!self.is_alive()) {
+        return;
+      }
+
       if (init_status == ToResult(HostError::kNotFound)) {
         // The GATT Profile service's Service Changed characteristic is
         // optional. Its absence implies that the set of GATT services on
@@ -160,38 +134,136 @@ void RemoteServiceManager::Initialize(
                "gatt",
                "GATT Profile service not found. Assuming services are fixed.");
       } else if (init_status.is_error()) {
-        init_cb(init_status);
+        self->CompleteInitialization(init_status);
         return;
       }
 
-      self->DiscoverServices(
-          std::move(services),
-          [self, discover_cb = std::move(init_cb)](
-              att::Result<> discovery_status) mutable {
-            if (discovery_status.is_error()) {
-              discover_cb(discovery_status);
-              return;
-            }
-
-            // Handle Service Changed notifications received during service
-            // discovery. Skip notifying the service watcher callback as it
-            // will be notified in the init_cb callback. We handle Service
-            // Changed notifications before notifying the service watcher
-            // and init_cb in order to reduce the likelihood that returned
-            // services are instantly invalidated by Service Changed
-            // notifications. It is likely that bonded peers will send a
-            // Service Changed notification upon connection to indicate that
-            // services changed since the last connection, and such
-            // notifications will probably be received before service
-            // discovery completes. (Core Spec v5.3, Vol 3, Part G,
-            // Sec 2.5.2)
-            self->MaybeHandleNextServiceChangedNotification(
-                [cb = std::move(discover_cb)](att::Result<> status) mutable {
-                  cb(status);
-                });
-          });
+      self->init_state_ = InitState::kDiscoveringInitialServices;
+      self->MaybeRunNextProcedure();
     });
   });
+}
+
+void RemoteServiceManager::CompleteInitialization(att::Result<> status) {
+  TRACE_DURATION("bluetooth",
+                 "gatt::RemoteServiceManager::CompleteInitialization");
+  bt_log(DEBUG, "gatt", "RemoteServiceManager initialization complete");
+
+  auto self = weak_self_.GetWeakPtr();
+  auto init_cb = std::move(init_cb_);
+
+  if (status.is_error()) {
+    init_state_ = InitState::kFailed;
+    pending_discovery_.reset();
+    next_service_change_.reset();
+    // Move services to a local before clearing so a removal handler destroying
+    // |this| cannot trigger re-entrant services_.clear() in the destructor.
+    ServiceMap services = std::move(services_);
+    services.clear();
+    if (!self.is_alive()) {
+      return;
+    }
+    while (!pending_list_services_requests_.empty()) {
+      ServiceListRequest request =
+          std::move(pending_list_services_requests_.front());
+      pending_list_services_requests_.pop();
+      request.Complete(status, services_);
+      if (!self.is_alive()) {
+        return;
+      }
+    }
+    if (init_cb) {
+      init_cb(status);
+    }
+    return;
+  }
+
+  init_state_ = InitState::kInitialized;
+
+  if (svc_watcher_) {
+    // Notify all discovered services here.
+    TRACE_DURATION("bluetooth", "gatt::RemoteServiceManager::svc_watcher_");
+    ServiceList added;
+    added.reserve(services_.size());
+    std::transform(
+        services_.begin(),
+        services_.end(),
+        std::back_inserter(added),
+        [](ServiceMap::value_type& svc) { return svc.second->GetWeakPtr(); });
+    svc_watcher_(/*removed=*/{}, std::move(added), /*modified=*/{});
+    if (!self.is_alive()) {
+      return;
+    }
+  }
+
+  // Notify pending ListServices() requests.
+  while (!pending_list_services_requests_.empty()) {
+    ServiceListRequest request =
+        std::move(pending_list_services_requests_.front());
+    pending_list_services_requests_.pop();
+    request.Complete(status, services_);
+    if (!self.is_alive()) {
+      return;
+    }
+  }
+
+  if (init_cb) {
+    init_cb(status);
+    if (!self.is_alive()) {
+      return;
+    }
+  }
+
+  MaybeRunNextProcedure();
+}
+
+void RemoteServiceManager::MaybeRunNextProcedure() {
+  if (init_state_ != InitState::kDiscoveringInitialServices &&
+      init_state_ != InitState::kInitialized) {
+    return;
+  }
+
+  if (initial_discovery_in_progress_ || current_service_change_.has_value()) {
+    return;
+  }
+
+  if (init_state_ == InitState::kDiscoveringInitialServices) {
+    // Drain initial discovery before handling Service Changed notifications as
+    // the last step of initialization. This reduces the likelihood that
+    // returned services are instantly invalidated by Service Changed
+    // notifications sent upon connection by bonded peers (Core Spec v5.3,
+    // Vol 3, Part G, Sec 2.5.2).
+    if (pending_discovery_.has_value()) {
+      std::vector<UUID> services = std::move(*pending_discovery_);
+      pending_discovery_.reset();
+      initial_discovery_in_progress_ = true;
+      auto self = weak_self_.GetWeakPtr();
+      DiscoverServices(std::move(services),
+                       [self](att::Result<> discovery_status) {
+                         if (!self.is_alive()) {
+                           return;
+                         }
+                         self->initial_discovery_in_progress_ = false;
+                         if (discovery_status.is_error()) {
+                           self->CompleteInitialization(discovery_status);
+                           return;
+                         }
+                         self->MaybeRunNextProcedure();
+                       });
+      return;
+    }
+    if (next_service_change_.has_value()) {
+      StartNextServiceChanged();
+      return;
+    }
+    CompleteInitialization(fit::ok());
+    return;
+  }
+
+  if (next_service_change_.has_value()) {
+    StartNextServiceChanged();
+    return;
+  }
 }
 
 RemoteService* RemoteServiceManager::GattProfileService() {
@@ -351,9 +423,18 @@ void RemoteServiceManager::DiscoverGattProfileService(
 
     cb(fit::ok());
   };
-  DiscoverServicesOfKind(ServiceKind::PRIMARY,
-                         {types::kGenericAttributeService},
-                         std::move(status_cb));
+  ServiceCallback svc_cb = [self](const ServiceData& service_data) {
+    // The Client's Bearer may outlive this object.
+    // Stop discovery, as there is nowhere to add the service.
+    if (!self.is_alive()) {
+      return att::Result<>(ToResult(HostError::kFailed));
+    }
+    return self->AddService(service_data);
+  };
+  client_->DiscoverServicesWithUuids(ServiceKind::PRIMARY,
+                                     std::move(svc_cb),
+                                     std::move(status_cb),
+                                     {types::kGenericAttributeService});
 }
 
 att::Result<> RemoteServiceManager::AddService(
@@ -394,30 +475,6 @@ att::Result<> RemoteServiceManager::AddService(
   return fit::ok();
 }
 
-void RemoteServiceManager::DiscoverServicesOfKind(
-    ServiceKind kind,
-    std::vector<UUID> service_uuids,
-    att::ResultFunction<> status_cb) {
-  auto self = weak_self_.GetWeakPtr();
-  ServiceCallback svc_cb = [self](const ServiceData& service_data) {
-    // The Client's Bearer may outlive this object.
-    // Stop discovery, as there is nowhere to add the service.
-    if (!self.is_alive()) {
-      return att::Result<>(ToResult(HostError::kFailed));
-    }
-    return self->AddService(service_data);
-  };
-
-  if (!service_uuids.empty()) {
-    client_->DiscoverServicesWithUuids(kind,
-                                       std::move(svc_cb),
-                                       std::move(status_cb),
-                                       std::move(service_uuids));
-  } else {
-    client_->DiscoverServices(kind, std::move(svc_cb), std::move(status_cb));
-  }
-}
-
 void RemoteServiceManager::DiscoverServices(
     std::vector<UUID> service_uuids, att::ResultFunction<> status_callback) {
   auto self = weak_self_.GetWeakPtr();
@@ -436,7 +493,11 @@ void RemoteServiceManager::DiscoverServices(
         // Service discovery support is mandatory for servers (v5.0, Vol 3, Part
         // G, 4.2).
         if (bt_is_error(status, TRACE, "gatt", "failed to discover services")) {
-          self->services_.clear();
+          ServiceMap services = std::move(self->services_);
+          services.clear();
+          if (!self.is_alive()) {
+            return;
+          }
         }
 
         status_cb(status);
@@ -529,10 +590,16 @@ void RemoteServiceManager::DiscoverPrimaryAndSecondaryServicesInRange(
 void RemoteServiceManager::ListServices(const std::vector<UUID>& uuids,
                                         ServiceListCallback callback) {
   ServiceListRequest request(std::move(callback), uuids);
-  if (initialized_) {
-    request.Complete(fit::ok(), services_);
-  } else {
-    pending_list_services_requests_.push(std::move(request));
+  switch (init_state_) {
+    case InitState::kUninitialized:
+    case InitState::kInitializingGattProfile:
+    case InitState::kDiscoveringInitialServices:
+      pending_list_services_requests_.push(std::move(request));
+      return;
+    case InitState::kInitialized:
+    case InitState::kFailed:
+      request.Complete(fit::ok(), services_);
+      return;
   }
 }
 
@@ -574,6 +641,10 @@ void RemoteServiceManager::OnNotification(bool /*indication*/,
 void RemoteServiceManager::OnServiceChangedNotification(
     const ByteBuffer& buffer) {
   bt_log(DEBUG, "gatt", "received service changed notification");
+
+  if (init_state_ == InitState::kFailed) {
+    return;
+  }
 
   if (buffer.size() != sizeof(ServiceChangedCharacteristicValue)) {
     bt_log(WARN,
@@ -621,35 +692,21 @@ void RemoteServiceManager::OnServiceChangedNotification(
   // Part G, Sec 7.1). These notifications may be received during the initial
   // service discovery procedure. Queue the service changes and process them as
   // the last step of initialization.
-  if (!initialized_) {
+  if (init_state_ != InitState::kInitialized) {
     bt_log(DEBUG,
            "gatt",
            "Received service changed notification before RemoteServiceManager "
-           "initialization "
-           "complete; queueing.");
+           "initialization complete; queueing.");
     return;
   }
 
-  MaybeHandleNextServiceChangedNotification();
+  MaybeRunNextProcedure();
 }
 
-void RemoteServiceManager::MaybeHandleNextServiceChangedNotification(
-    att::ResultCallback<> on_complete) {
-  if (on_complete) {
-    service_changes_complete_callbacks_.push_back(std::move(on_complete));
-  }
-
-  if (current_service_change_.has_value()) {
-    return;
-  }
-
-  if (!next_service_change_.has_value()) {
-    for (auto& cb : service_changes_complete_callbacks_) {
-      cb(fit::ok());
-    }
-    service_changes_complete_callbacks_.clear();
-    return;
-  }
+void RemoteServiceManager::StartNextServiceChanged() {
+  PW_CHECK(next_service_change_.has_value());
+  PW_CHECK(!current_service_change_.has_value());
+  PW_CHECK(!initial_discovery_in_progress_);
 
   bt_log(DEBUG, "gatt", "handling next Service Changed notification");
 
@@ -663,9 +720,10 @@ void RemoteServiceManager::MaybeHandleNextServiceChangedNotification(
   const size_t services_outside_range = services_.size() - services_in_range;
   PW_DCHECK(services_outside_range <= kMaxRemoteServices);
   current_service_change_ = ServiceChangedState{
-      .value = value,
-      .services = {},
-      .max_services = kMaxRemoteServices - services_outside_range};
+      value,
+      /*services=*/{},
+      /*max_services=*/kMaxRemoteServices - services_outside_range,
+      /*exceeded_max_services=*/false};
 
   auto self = weak_self_.GetWeakPtr();
   ServiceCallback svc_cb = [self](const ServiceData& service_data) {
@@ -701,8 +759,9 @@ void RemoteServiceManager::MaybeHandleNextServiceChangedNotification(
     }
 
     PW_CHECK(self->current_service_change_.has_value());
-    if (self->current_service_change_->exceeded_max_services) {
-      self->OnServiceChangedFatalError(att::Error(HostError::kOutOfMemory));
+    if (self->current_service_change_->exceeded_max_services ||
+        status == ToResult(HostError::kOutOfMemory)) {
+      self->OnFatalError(att::Error(HostError::kOutOfMemory));
       return;
     }
 
@@ -720,41 +779,37 @@ void RemoteServiceManager::MaybeHandleNextServiceChangedNotification(
     }
 
     self->current_service_change_.reset();
-    self->MaybeHandleNextServiceChangedNotification();
+    self->MaybeRunNextProcedure();
   };
 
   DiscoverPrimaryAndSecondaryServicesInRange(
       /*service_uuids=*/{},
-      self->current_service_change_->value.range_start_handle,
-      self->current_service_change_->value.range_end_handle,
+      current_service_change_->value.range_start_handle,
+      current_service_change_->value.range_end_handle,
       std::move(svc_cb),
       std::move(status_cb));
 }
 
-void RemoteServiceManager::OnServiceChangedFatalError(att::Error error) {
-  bt_log(WARN,
-         "gatt",
-         "unable to apply Service Changed notification: %s",
-         bt_str(error));
+void RemoteServiceManager::OnFatalError(att::Error error) {
+  bt_log(WARN, "gatt", "fatal service discovery error: %s", bt_str(error));
 
-  // Drop the current and any pending service changes. The peer's services can
-  // no longer be kept in sync, so the connection is expected to be closed.
+  // Drop active and pending procedures. The peer's services can no longer be
+  // kept in sync, so the connection is expected to be closed.
   current_service_change_.reset();
   next_service_change_.reset();
+  initial_discovery_in_progress_ = false;
+  pending_discovery_.reset();
 
-  if (!initialized_) {
-    // Service changes are only processed during initialization as its last
-    // step, so fail initialization.
-    auto callbacks = std::move(service_changes_complete_callbacks_);
-    service_changes_complete_callbacks_.clear();
-    for (auto& cb : callbacks) {
-      cb(fit::error(error));
-    }
+  if (init_state_ == InitState::kDiscoveringInitialServices) {
+    CompleteInitialization(fit::error(error));
     return;
   }
 
+  init_state_ = InitState::kFailed;
+
   if (fatal_error_callback_) {
-    fatal_error_callback_(error);
+    auto fatal_cb = std::move(fatal_error_callback_);
+    fatal_cb(error);
   }
 }
 
@@ -827,8 +882,8 @@ void RemoteServiceManager::ProcessServiceChangedDiscoveryResults(
   ServiceList added_services;
   added_services.reserve(added_data.size());
   for (ServiceData service_data : added_data) {
-    // MaybeHandleNextServiceChangedNotification() limits the number of
-    // discovered services such that the result fits.
+    // StartNextServiceChanged() limits the number of discovered services such
+    // that the result fits.
     PW_DCHECK(services_.size() < kMaxRemoteServices);
     auto service =
         std::make_unique<RemoteService>(service_data, client_->GetWeakPtr());
@@ -841,8 +896,8 @@ void RemoteServiceManager::ProcessServiceChangedDiscoveryResults(
   }
 
   // Skip notifying the service watcher callback during initialization as it
-  // will be notified in the init_cb callback.
-  if (initialized_) {
+  // will be notified in CompleteInitialization().
+  if (init_state_ == InitState::kInitialized && svc_watcher_) {
     svc_watcher_(std::move(removed_service_handles),
                  std::move(added_services),
                  std::move(modified_services));
