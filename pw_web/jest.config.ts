@@ -16,6 +16,7 @@ import { pathsToModuleNameMapper } from 'ts-jest';
 import type { InitialOptionsTsJest } from 'ts-jest/dist/types';
 
 const paths = {
+  'pigweedjs/pw_rpc2/*': ['../pw_rpc2/ts/*'],
   'pigweedjs/pw_transport/*': ['../pw_transport/ts/*'],
   'pigweedjs/pw_*': ['../pw_*/ts'],
   'pigweedjs/protos/*': ['./dist/protos/*'],

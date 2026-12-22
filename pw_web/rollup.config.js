@@ -87,6 +87,7 @@ export default [
           typeRoots: ['./node_modules/@types'],
           paths: {
             '*': ['node_modules/*'],
+            'pigweedjs/pw_rpc2/*': ['../pw_rpc2/ts/*'],
             'pigweedjs/pw_transport/*': ['../pw_transport/ts/*'],
             'pigweedjs/pw_*': ['../pw_*/ts'],
             'pigweedjs/protos/*': ['./dist/protos/*'],
@@ -131,6 +132,7 @@ export default [
           typeRoots: ['./node_modules/@types'],
           paths: {
             '*': ['node_modules/*'],
+            'pigweedjs/pw_rpc2/*': ['../pw_rpc2/ts/*'],
             'pigweedjs/pw_transport/*': ['../pw_transport/ts/*'],
             'pigweedjs/pw_*': ['../pw_*/ts'],
             'pigweedjs/protos/*': ['./dist/protos/*'],
@@ -175,6 +177,7 @@ export default [
           typeRoots: ['./node_modules/@types'],
           paths: {
             '*': ['node_modules/*'],
+            'pigweedjs/pw_rpc2/*': ['../pw_rpc2/ts/*'],
             'pigweedjs/pw_transport/*': ['../pw_transport/ts/*'],
             'pigweedjs/pw_*': ['../pw_*/ts'],
             'pigweedjs/protos/*': ['./dist/protos/*'],
