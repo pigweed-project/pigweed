@@ -159,11 +159,14 @@ class LowEnergyDiscoveryManager final
   bool paused() const { return *paused_count_ != 0; }
 
   // Registers a callback which runs when a connectable advertisement is
-  // received from known peer which was previously observed to be connectable
-  // during general discovery. The |peer| argument is guaranteed to be valid
-  // until the callback returns. The callback can also assume that LE transport
-  // information (i.e. |peer->le()|) will be present and accessible.
-  using PeerConnectableCallback = fit::function<void(Peer* peer)>;
+  // received from a known peer which was previously observed to be connectable
+  // during general discovery. |advertisement_type| indicates whether the
+  // advertisement was directed (ADV_DIRECT_IND) or undirected. The |peer|
+  // argument is guaranteed to be valid until the callback returns. The callback
+  // can also assume that LE transport information (i.e. |peer->le()|) will be
+  // present and accessible.
+  using PeerConnectableCallback = fit::function<void(
+      Peer* peer, ConnectableAdvertisementType advertisement_type)>;
   void set_peer_connectable_callback(PeerConnectableCallback callback) {
     connectable_cb_ = std::move(callback);
   }
@@ -260,8 +263,8 @@ class LowEnergyDiscoveryManager final
   uint16_t next_scan_id_ = 0;
   hci::AdvertisingPacketFilter::Config packet_filter_config_;
 
-  // Called when a directed connectable advertisement is received during an
-  // active or passive scan.
+  // Called when a connectable advertisement (directed or undirected) is
+  // received from a known connectable peer during an active or passive scan.
   PeerConnectableCallback connectable_cb_;
 
   // The list of currently pending calls to start discovery.

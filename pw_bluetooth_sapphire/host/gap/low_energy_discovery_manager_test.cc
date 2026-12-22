@@ -1000,7 +1000,7 @@ TEST_F(LowEnergyDiscoveryManagerTest, DirectedAdvertisingEventFromUnknownPeer) {
 
   int connectable_count = 0;
   discovery_manager()->set_peer_connectable_callback(
-      [&](auto) { connectable_count++; });
+      [&](auto, ConnectableAdvertisementType) { connectable_count++; });
   discovery_manager()->set_scan_period(kTestScanPeriod);
 
   auto active_session = StartDiscoverySession();
@@ -1032,7 +1032,7 @@ TEST_F(LowEnergyDiscoveryManagerTest,
 
   int connectable_count = 0;
   discovery_manager()->set_peer_connectable_callback(
-      [&](auto) { connectable_count++; });
+      [&](auto, ConnectableAdvertisementType) { connectable_count++; });
   discovery_manager()->set_scan_period(kTestScanPeriod);
 
   auto active_session = StartDiscoverySession();
@@ -1063,12 +1063,14 @@ TEST_F(LowEnergyDiscoveryManagerTest,
   ASSERT_TRUE(peer);
 
   int connectable_count = 0;
-  discovery_manager()->set_peer_connectable_callback([&](Peer* callback_peer) {
-    ASSERT_TRUE(callback_peer);
-    EXPECT_TRUE(callback_peer->le());
-    EXPECT_EQ(peer, callback_peer);
-    connectable_count++;
-  });
+  discovery_manager()->set_peer_connectable_callback(
+      [&](Peer* callback_peer, ConnectableAdvertisementType adv_type) {
+        ASSERT_TRUE(callback_peer);
+        EXPECT_TRUE(callback_peer->le());
+        EXPECT_EQ(peer, callback_peer);
+        EXPECT_EQ(adv_type, ConnectableAdvertisementType::kDirected);
+        connectable_count++;
+      });
   discovery_manager()->set_scan_period(kTestScanPeriod);
 
   auto active_session = StartDiscoverySession();
@@ -1086,6 +1088,31 @@ TEST_F(LowEnergyDiscoveryManagerTest,
   EXPECT_EQ(2, connectable_count);
   EXPECT_EQ(0, active_count);
   EXPECT_EQ(1, passive_count);
+}
+
+TEST_F(LowEnergyDiscoveryManagerTest,
+       UndirectedAdvertisingEventFromKnownConnectablePeer) {
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0,
+                                              dispatcher(),
+                                              /*connectable=*/true,
+                                              /*scannable=*/false);
+  test_device()->AddPeer(std::move(fake_peer));
+  Peer* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  ASSERT_TRUE(peer);
+
+  int connectable_count = 0;
+  discovery_manager()->set_peer_connectable_callback(
+      [&](Peer* callback_peer, ConnectableAdvertisementType adv_type) {
+        ASSERT_TRUE(callback_peer);
+        EXPECT_TRUE(callback_peer->le());
+        EXPECT_EQ(peer, callback_peer);
+        EXPECT_EQ(adv_type, ConnectableAdvertisementType::kUndirected);
+        connectable_count++;
+      });
+
+  auto passive_session = StartDiscoverySession(/*active=*/false);
+  ASSERT_TRUE(passive_session);
+  EXPECT_EQ(1, connectable_count);
 }
 
 TEST_F(LowEnergyDiscoveryManagerTest,
@@ -1626,12 +1653,19 @@ TEST_F(LowEnergyDiscoveryManagerTest,
   EXPECT_EQ(4u, peer_cache()->count());
 
   int count = 0;
-  discovery_manager()->set_peer_connectable_callback([&](Peer* peer) {
-    ASSERT_TRUE(peer);
-    auto id = peer->identifier();
-    count++;
-    EXPECT_TRUE(id == address0_id || id == address4_id) << id.ToString();
-  });
+  discovery_manager()->set_peer_connectable_callback(
+      [&](Peer* peer, ConnectableAdvertisementType adv_type) {
+        ASSERT_TRUE(peer);
+        auto id = peer->identifier();
+        count++;
+        if (id == address0_id) {
+          EXPECT_EQ(adv_type, ConnectableAdvertisementType::kUndirected);
+        } else if (id == address4_id) {
+          EXPECT_EQ(adv_type, ConnectableAdvertisementType::kDirected);
+        } else {
+          FAIL() << "Unexpected peer id: " << id.ToString();
+        }
+      });
   auto session = StartDiscoverySession(/*active=*/false);
   RunUntilIdle();
   EXPECT_EQ(2, count);
@@ -2284,10 +2318,11 @@ TEST_F(LowEnergyDiscoveryManagerTest,
   passive_session->SetResultCallback([&](const Peer&) { ++passive_results; });
 
   bool connectable_called = false;
-  discovery_manager()->set_peer_connectable_callback([&](Peer*) {
-    connectable_called = true;
-    DeleteDiscoveryManager();
-  });
+  discovery_manager()->set_peer_connectable_callback(
+      [&](Peer*, ConnectableAdvertisementType) {
+        connectable_called = true;
+        DeleteDiscoveryManager();
+      });
 
   auto fake_peer = std::make_unique<FakePeer>(kAddress0,
                                               dispatcher(),
@@ -2404,10 +2439,13 @@ TEST_F(LowEnergyDiscoveryManagerTest,
   peer->MutLe();
 
   bool connectable_called = false;
-  discovery_manager()->set_peer_connectable_callback([&](Peer* cb_peer) {
-    connectable_called = true;
-    EXPECT_TRUE(peer_cache()->RemoveDisconnectedPeer(cb_peer->identifier()));
-  });
+  discovery_manager()->set_peer_connectable_callback(
+      [&](Peer* cb_peer, ConnectableAdvertisementType adv_type) {
+        connectable_called = true;
+        EXPECT_EQ(adv_type, ConnectableAdvertisementType::kUndirected);
+        EXPECT_TRUE(
+            peer_cache()->RemoveDisconnectedPeer(cb_peer->identifier()));
+      });
 
   auto passive_session = StartDiscoverySession(/*active=*/false);
   ASSERT_TRUE(passive_session);

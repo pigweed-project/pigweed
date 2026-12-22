@@ -5365,6 +5365,96 @@ TEST_F(LowEnergyConnectionManagerTest, AutoConnectSkipsScanning) {
   EXPECT_EQ(scan_cb_count, 0u);
 }
 
+TEST_F(LowEnergyConnectionManagerTest, AutoConnectUsesSlowScanParameters) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  test_device()->AddPeer(std::make_unique<FakePeer>(kAddress0, dispatcher()));
+
+  std::optional<
+      StaticPacket<pw::bluetooth::emboss::LECreateConnectionCommandWriter>>
+      connect_params;
+  test_device()->set_le_create_connection_command_callback(
+      [&](pw::bluetooth::emboss::LECreateConnectionCommandView params) {
+        connect_params.emplace(params);
+      });
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_handle;
+  auto callback = [&conn_handle](auto result) {
+    ASSERT_EQ(fit::ok(), result);
+    conn_handle = std::move(result).value();
+  };
+
+  LowEnergyConnectionOptions options{.auto_connect = true};
+  conn_mgr()->Connect(peer->identifier(), callback, options);
+  RunUntilIdle();
+
+  ASSERT_TRUE(conn_handle);
+  ASSERT_TRUE(connect_params);
+  EXPECT_EQ(connect_params->view().le_scan_interval().Read(),
+            kLEScanSlowInterval1);
+  EXPECT_EQ(connect_params->view().le_scan_window().Read(), kLEScanSlowWindow1);
+}
+
+TEST_F(LowEnergyConnectionManagerTest,
+       DirectedAutoConnectUsesFastScanParameters) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  test_device()->AddPeer(std::make_unique<FakePeer>(kAddress0, dispatcher()));
+
+  std::optional<
+      StaticPacket<pw::bluetooth::emboss::LECreateConnectionCommandWriter>>
+      connect_params;
+  test_device()->set_le_create_connection_command_callback(
+      [&](pw::bluetooth::emboss::LECreateConnectionCommandView params) {
+        connect_params.emplace(params);
+      });
+
+  std::unique_ptr<LowEnergyConnectionHandle> conn_handle;
+  auto callback = [&conn_handle](auto result) {
+    ASSERT_EQ(fit::ok(), result);
+    conn_handle = std::move(result).value();
+  };
+
+  LowEnergyConnectionOptions options{
+      .auto_connect = true,
+      .advertisement_type = ConnectableAdvertisementType::kDirected,
+  };
+  conn_mgr()->Connect(peer->identifier(), callback, options);
+  RunUntilIdle();
+
+  ASSERT_TRUE(conn_handle);
+  ASSERT_TRUE(connect_params);
+  EXPECT_EQ(connect_params->view().le_scan_interval().Read(),
+            kLEScanFastInterval);
+  EXPECT_EQ(connect_params->view().le_scan_window().Read(), kLEScanFastWindow);
+}
+
+TEST_F(LowEnergyConnectionManagerTest,
+       DirectedAutoConnectFailsDisablesAutoConnect) {
+  auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);
+  auto fake_peer = std::make_unique<FakePeer>(kAddress0, dispatcher());
+  fake_peer->set_connect_response(
+      pw::bluetooth::emboss::StatusCode::CONNECTION_FAILED_TO_BE_ESTABLISHED);
+  test_device()->AddPeer(std::move(fake_peer));
+
+  ASSERT_TRUE(peer->MutLe().SetBondData(sm::PairingData{}));
+  ASSERT_TRUE(peer->le()->should_auto_connect());
+
+  ConnectionResult result = fit::ok(nullptr);
+  auto failure_cb = [&result](auto res) { result = std::move(res); };
+
+  const LowEnergyConnectionOptions kDirectedAutoConnectOptions{
+      .auto_connect = true,
+      .advertisement_type = ConnectableAdvertisementType::kDirected,
+  };
+  conn_mgr()->Connect(
+      peer->identifier(), failure_cb, kDirectedAutoConnectOptions);
+  RunUntilIdle();
+
+  ASSERT_TRUE(result.is_error());
+  EXPECT_EQ(Peer::ConnectionState::kNotConnected,
+            peer->le()->connection_state());
+  EXPECT_FALSE(peer->le()->should_auto_connect());
+}
+
 TEST_F(LowEnergyConnectionManagerTest,
        PeerDisconnectBeforeInterrogationCompletes) {
   auto* peer = peer_cache()->NewPeer(kAddress0, /*connectable=*/true);

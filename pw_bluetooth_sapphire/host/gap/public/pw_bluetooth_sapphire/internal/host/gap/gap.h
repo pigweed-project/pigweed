@@ -77,6 +77,13 @@ enum class PairingStateType : uint8_t {
 };
 const char* PairingStateTypeToString(PairingStateType type);
 
+// Whether a connectable LE advertisement is undirected or directed
+// (ADV_DIRECT_IND).
+enum class ConnectableAdvertisementType : uint8_t {
+  kUndirected,
+  kDirected,
+};
+
 // Placeholder assigned as the local name when gap::Adapter is initialized.
 inline constexpr char kDefaultLocalName[] = "fuchsia";
 

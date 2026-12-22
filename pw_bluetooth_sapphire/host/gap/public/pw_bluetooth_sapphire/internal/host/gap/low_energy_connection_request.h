@@ -17,6 +17,7 @@
 
 #include "pw_bluetooth_sapphire/internal/host/common/device_address.h"
 #include "pw_bluetooth_sapphire/internal/host/common/inspectable.h"
+#include "pw_bluetooth_sapphire/internal/host/gap/gap.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/low_energy_connection_handle.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/low_energy_discovery_manager.h"
 #include "pw_bluetooth_sapphire/internal/host/gap/peer.h"
@@ -36,9 +37,19 @@ struct LowEnergyConnectionOptions {
   // all available services are discovered.
   std::optional<UUID> service_uuid = std::nullopt;
 
-  // When true, skip scanning before connecting. This should only be true when
-  // the connection is initiated as a result of a directed advertisement.
+  // When true, this connection was initiated automatically (e.g. from a
+  // background scan) rather than by an explicit client request. Uses slow
+  // connection scan parameters (unless |advertisement_type| is kDirected) and
+  // may disable auto-connect on certain connection errors.
   bool auto_connect = false;
+
+  // When |auto_connect| is true, indicates whether the connection was triggered
+  // by an undirected or directed (ADV_DIRECT_IND) advertisement. Ignored when
+  // |auto_connect| is false. Because high-duty-cycle directed advertisements
+  // last at most 1.28 s, kDirected uses fast connection scan parameters instead
+  // of slow background scan parameters.
+  ConnectableAdvertisementType advertisement_type =
+      ConnectableAdvertisementType::kUndirected;
 };
 
 namespace internal {

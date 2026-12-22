@@ -249,13 +249,18 @@ void LowEnergyConnector::RequestCreateConnection() {
 
   state_.Set(State::kConnecting);
 
-  // TODO(fxbug.dev/42149416): Use slow interval & window for auto connections
-  // during background scan.
+  const bool use_slow_scan =
+      options_.auto_connect &&
+      options_.advertisement_type == ConnectableAdvertisementType::kUndirected;
+  const uint16_t scan_interval =
+      use_slow_scan ? kLEScanSlowInterval1 : kLEScanFastInterval;
+  const uint16_t scan_window =
+      use_slow_scan ? kLEScanSlowWindow1 : kLEScanFastWindow;
   PW_CHECK(hci_connector_->CreateConnection(
       /*use_accept_list=*/false,
       peer_address_,
-      kLEScanFastInterval,
-      kLEScanFastWindow,
+      scan_interval,
+      scan_window,
       kInitialConnectionParameters,
       std::move(status_cb),
       hci_request_timeout_));

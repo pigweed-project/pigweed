@@ -394,7 +394,7 @@ void LowEnergyDiscoveryManager::OnPeerFound(
            "gap-le",
            "found connectable peer (id: %s)",
            bt_str(peer->identifier()));
-    connectable_cb_(peer);
+    connectable_cb_(peer, ConnectableAdvertisementType::kUndirected);
     if (!self.is_alive()) {
       return;
     }
@@ -475,7 +475,7 @@ void LowEnergyDiscoveryManager::OnDirectedAdvertisement(
   auto self = GetWeakPtr();
   Peer::WeakPtr weak_peer = peer->GetWeakPtr();
   if (peer->connectable() && connectable_cb_) {
-    connectable_cb_(peer);
+    connectable_cb_(peer, ConnectableAdvertisementType::kDirected);
     if (!self.is_alive() || !weak_peer.is_alive()) {
       return;
     }

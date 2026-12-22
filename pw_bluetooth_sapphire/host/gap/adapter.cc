@@ -481,12 +481,13 @@ class AdapterImpl final : public Adapter {
   // Called by Transport after it experiences a fatal error.
   void OnTransportError();
 
-  // Called when a directed connectable advertisement is received from a bonded
-  // LE device. This amounts to a connection request from a bonded peripheral
-  // which is handled by routing the request to |le_connection_manager_| to
-  // initiate a Direct Connection Establishment procedure (Core Spec v7.0,
-  // Vol 3, Part C, Section 9.3.8).
-  void OnLeAutoConnectRequest(Peer* peer);
+  // Called when a connectable advertisement (directed or undirected) is
+  // received from a known LE peer. If the peer is eligible for auto-connect,
+  // routes the request to |le_connection_manager_| to initiate a Direct
+  // Connection Establishment procedure (Core Spec v7.0, Vol 3, Part C,
+  // Section 9.3.8).
+  void OnLeAutoConnectRequest(Peer* peer,
+                              ConnectableAdvertisementType advertisement_type);
 
   // Called by |le_address_manager_| to query whether it is currently allowed to
   // reconfigure the LE random address.
@@ -2137,7 +2138,8 @@ void AdapterImpl::OnTransportError() {
   }
 }
 
-void AdapterImpl::OnLeAutoConnectRequest(Peer* peer) {
+void AdapterImpl::OnLeAutoConnectRequest(
+    Peer* peer, ConnectableAdvertisementType advertisement_type) {
   PW_DCHECK(le_connection_manager_);
   PW_DCHECK(peer);
   PW_DCHECK(peer->le());
@@ -2161,7 +2163,10 @@ void AdapterImpl::OnLeAutoConnectRequest(Peer* peer) {
     return;
   }
 
-  LowEnergyConnectionOptions options{.auto_connect = true};
+  LowEnergyConnectionOptions options{
+      .auto_connect = true,
+      .advertisement_type = advertisement_type,
+  };
 
   auto self = weak_self_.GetWeakPtr();
   le_connection_manager_->Connect(
