@@ -38,6 +38,7 @@
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/defaults.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/protocol.h"
 #include "pw_bluetooth_sapphire/internal/host/hci-spec/vendor_protocol.h"
+#include "pw_bluetooth_sapphire/internal/host/l2cap/a2dp_offload_manager.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/fake_peer.h"
 #include "pw_bluetooth_sapphire/internal/host/testing/test_packets.h"
 #include "pw_unit_test/framework.h"
@@ -1201,6 +1202,109 @@ TEST_F(FakeControllerTest, ResetClearsVendorBatchScanState) {
       pwemb::StatusCode::SUCCESS);
 }
 
+TEST_F(FakeControllerTest, ResetClearsPeriodicAdvertisingState) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+
+  auto peer1 = std::make_unique<FakePeer>(kLeAddr1, dispatcher());
+  peer1->AddPeriodicAdvertisement(/*advertising_sid=*/1,
+                                  DynamicByteBuffer(StaticByteBuffer(0x01)));
+  controller.AddPeer(std::move(peer1));
+  controller.AddPeer(std::make_unique<FakePeer>(kLeAddr2, dispatcher()));
+
+  auto enable_ext_scan = [&]() {
+    SendCmd(controller,
+            MakeLeExtendedScanEnableCommand(
+                pwemb::GenericEnableParam::ENABLE,
+                pwemb::LEExtendedDuplicateFilteringOption::ENABLED)
+                .data());
+  };
+
+  // Establish a sync for peer1 and leave a second create-sync pending.
+  SendCmd(controller, LEAddDeviceToPeriodicAdvertiserListPacket(kLeAddr1, 1));
+  enable_ext_scan();
+  SendCmd(controller,
+          LEPeriodicAdvertisingCreateSyncPacket(
+              kLeAddr1,
+              1,
+              10,
+              /*filter_duplicates=*/true,
+              /*use_periodic_advertiser_list=*/true));
+  RunUntilIdle();
+  ASSERT_EQ(controller.periodic_advertising_syncs().size(), 1u);
+
+  SendCmd(controller, LEAddDeviceToPeriodicAdvertiserListPacket(kLeAddr2, 2));
+  SendCmd(controller,
+          LEPeriodicAdvertisingCreateSyncPacket(
+              kLeAddr2,
+              2,
+              10,
+              /*filter_duplicates=*/true,
+              /*use_periodic_advertiser_list=*/true));
+  RunUntilIdle();
+  ASSERT_EQ(recorder.LastCommandStatus(
+                pwemb::OpCode::LE_PERIODIC_ADVERTISING_CREATE_SYNC),
+            pwemb::StatusCode::SUCCESS);
+
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+  EXPECT_TRUE(controller.periodic_advertising_syncs().empty());
+
+  // Pending sync, advertiser list, and sync handles are all cleared.
+  recorder.Clear();
+  SendCmd(controller, LEPeriodicAdvertisingCreateSyncCancelPacket());
+  SendCmd(controller,
+          LERemoveDeviceFromPeriodicAdvertiserListPacket(kLeAddr1, 1));
+  SendCmd(controller, LEPeriodicAdvertisingTerminateSyncPacket(1));
+  RunUntilIdle();
+
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::LE_PERIODIC_ADVERTISING_CREATE_SYNC_CANCEL),
+            pwemb::StatusCode::COMMAND_DISALLOWED);
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::LE_REMOVE_DEVICE_FROM_PERIODIC_ADVERTISER_LIST),
+            pwemb::StatusCode::UNKNOWN_ADVERTISING_IDENTIFIER);
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::LE_PERIODIC_ADVERTISING_TERMINATE_SYNC),
+            pwemb::StatusCode::UNKNOWN_ADVERTISING_IDENTIFIER);
+
+  // Re-establishing a sync after reset allocates sync_handle 1 again.
+  recorder.Clear();
+  SendCmd(controller, LEAddDeviceToPeriodicAdvertiserListPacket(kLeAddr1, 1));
+  enable_ext_scan();
+  SendCmd(controller,
+          LEPeriodicAdvertisingCreateSyncPacket(
+              kLeAddr1,
+              1,
+              10,
+              /*filter_duplicates=*/true,
+              /*use_periodic_advertiser_list=*/true));
+  RunUntilIdle();
+
+  std::optional<uint16_t> new_sync_handle;
+  for (const auto& evt : recorder.events()) {
+    if (pwemb::MakeEventHeaderView(evt.data(), evt.size())
+            .event_code_uint()
+            .Read() != hci_spec::kLEMetaEventCode) {
+      continue;
+    }
+    if (pwemb::MakeLEMetaEventView(evt.data(), evt.size())
+            .subevent_code_enum()
+            .Read() ==
+        pwemb::LeSubEventCode::PERIODIC_ADVERTISING_SYNC_ESTABLISHED_V2) {
+      new_sync_handle =
+          pwemb::MakeLEPeriodicAdvertisingSyncEstablishedSubeventV2View(
+              evt.data(), evt.size())
+              .sync_handle()
+              .Read();
+    }
+  }
+  EXPECT_EQ(new_sync_handle, 1u);
+}
+
 TEST_F(FakeControllerTest,
        ResetDisconnectsPeersSilentlyAndCancelsPendingLeConnection) {
   FakeController controller(dispatcher());
@@ -1318,6 +1422,95 @@ TEST_F(FakeControllerTest,
   EXPECT_EQ(recorder.LastCommandStatus(pwemb::OpCode::CREATE_CONNECTION),
             pwemb::StatusCode::SUCCESS);
   EXPECT_TRUE(controller.FindPeer(kBrEdrAddr2)->connected());
+}
+
+TEST_F(FakeControllerTest, ResetClearsApcfFilterState) {
+  FakeController controller(dispatcher());
+  FakeController::Settings settings;
+  settings.max_apcf_filters = 10;
+  settings.ApplyAndroidVendorExtensionDefaults();
+  controller.set_settings(settings);
+  EventRecorder recorder(controller);
+
+  auto apcf_enable =
+      hci::CommandPacket::New<android_emb::LEApcfEnableCommandWriter>(
+          android_hci::kLEApcf);
+  apcf_enable.view_t().vendor_command().sub_opcode().Write(
+      android_hci::kLEApcfEnableSubopcode);
+  apcf_enable.view_t().enabled().Write(pwemb::GenericEnableParam::ENABLE);
+  SendCmd(controller, apcf_enable.data());
+  SendAddFilterCommand(
+      controller, android_emb::ApcfSubOpcode::SET_FILTERING_PARAMETERS, 1);
+  SendAddFilterCommand(controller, android_emb::ApcfSubOpcode::LOCAL_NAME, 1);
+  RunUntilIdle();
+
+  ASSERT_TRUE(controller.packet_filter_state().enabled);
+  ASSERT_EQ(controller.packet_filter_state().available_filters(), 9u);
+
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+
+  // APCF runtime state cleared while hardware max_filters is preserved.
+  EXPECT_FALSE(controller.packet_filter_state().enabled);
+  EXPECT_TRUE(controller.packet_filter_state().filters.empty());
+  EXPECT_TRUE(controller.packet_filter_state().filters_local_name.empty());
+  EXPECT_EQ(controller.packet_filter_state().max_filters, 10u);
+  EXPECT_EQ(controller.packet_filter_state().available_filters(), 10u);
+}
+
+TEST_F(FakeControllerTest, ResetClearsA2dpOffloadState) {
+  FakeController controller(dispatcher());
+  EventRecorder recorder(controller);
+
+  l2cap::A2dpOffloadManager::Configuration config{};
+  config.codec = android_emb::A2dpCodecType::SBC;
+  config.max_latency = 10;
+  config.scms_t_enable.SetToZeros();
+  config.scms_t_enable.view().enabled().Write(
+      pwemb::GenericEnableParam::DISABLE);
+  config.sampling_frequency = android_emb::A2dpSamplingFrequency::HZ_44100;
+  config.bits_per_sample = android_emb::A2dpBitsPerSample::BITS_PER_SAMPLE_16;
+  config.channel_mode = android_emb::A2dpChannelMode::STEREO;
+  config.encoded_audio_bit_rate = 328000;
+  config.sbc_configuration.SetToZeros();
+
+  constexpr hci_spec::ConnectionHandle kConnectionHandle = 1;
+  constexpr l2cap::ChannelId kL2capChannelId = 0x0040;
+  constexpr uint16_t kL2capMtuSize = 672;
+
+  SendCmd(controller,
+          StartA2dpOffloadRequest(
+              config, kConnectionHandle, kL2capChannelId, kL2capMtuSize));
+  RunUntilIdle();
+  ASSERT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::ANDROID_A2DP_HARDWARE_OFFLOAD),
+            pwemb::StatusCode::SUCCESS);
+
+  recorder.Clear();
+  SendEmptyCmd(controller, hci_spec::kReset);
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(pwemb::OpCode::RESET),
+            pwemb::StatusCode::SUCCESS);
+
+  // A2DP offload state cleared: Stop fails and Start succeeds again.
+  recorder.Clear();
+  SendCmd(controller, StopA2dpOffloadRequest());
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::ANDROID_A2DP_HARDWARE_OFFLOAD),
+            pwemb::StatusCode::REPEATED_ATTEMPTS);
+
+  recorder.Clear();
+  SendCmd(controller,
+          StartA2dpOffloadRequest(
+              config, kConnectionHandle, kL2capChannelId, kL2capMtuSize));
+  RunUntilIdle();
+  EXPECT_EQ(recorder.LastCommandCompleteStatus(
+                pwemb::OpCode::ANDROID_A2DP_HARDWARE_OFFLOAD),
+            pwemb::StatusCode::SUCCESS);
 }
 
 TEST_F(FakeControllerTest,

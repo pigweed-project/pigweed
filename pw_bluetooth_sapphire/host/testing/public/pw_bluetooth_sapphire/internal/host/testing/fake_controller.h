@@ -235,6 +235,12 @@ class FakeController final : public ControllerTestDoubleBase,
       filters_advertising_data.clear();
       filters.clear();
     }
+
+    // Resets runtime filter state while preserving hardware max_filters.
+    void Reset() {
+      enabled = false;
+      ClearFilters();
+    }
   };
 
   // Current device basic advertising state

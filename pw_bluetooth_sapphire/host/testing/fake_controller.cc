@@ -2017,7 +2017,16 @@ void FakeController::OnReset() {
   advertising_procedure_ = ExtendedOperationType::kUnknown;
   scan_procedure_ = ExtendedOperationType::kUnknown;
 
-  // TODO(fxbug.dev/42159137): Reset periodic advertising and vendor state.
+  // Reset periodic advertising state.
+  periodic_advertiser_list_.clear();
+  pending_periodic_advertising_create_sync_.reset();
+  periodic_advertising_syncs_.clear();
+  next_periodic_advertising_sync_handle_ = 1;
+
+  // Reset vendor extension runtime state while preserving hardware limits.
+  offloaded_a2dp_channel_state_.reset();
+  packet_filter_state_.Reset();
+
   RespondWithCommandComplete(pwemb::OpCode::RESET, pwemb::StatusCode::SUCCESS);
 }
 
