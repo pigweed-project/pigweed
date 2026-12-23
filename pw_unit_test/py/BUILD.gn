@@ -31,6 +31,7 @@ pw_python_package("py") {
     "pw_unit_test/serial_test_runner.py",
     "pw_unit_test/test_runner.py",
   ]
+  tests = [ "serial_test_runner_test.py" ]
   python_deps = [
     "$dir_pw_cli/py",
     "$dir_pw_rpc/py",

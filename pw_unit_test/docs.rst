@@ -575,15 +575,41 @@ Run tests over serial
 =====================
 To accelerate automated unit test bringup for devices with plain-text logging,
 ``pw_unit_test`` provides a serial-based test runner in Python that triggers a
-device flash and evaluates whether the test passed or failed based on the
+device test run and evaluates whether the tests passed or failed based on the
 produced output.
 
-To set up a serial test runner in Python:
+In Bazel, target runners can depend on the lightweight
+``//pw_unit_test/py:serial_test_runner`` library directly (which depends only on
+``pyserial`` and avoids ``pw_rpc`` and protobuf dependencies).
 
-1. Implement a ``SerialTestingDevice`` class for your device. See
-   :cs:`pw_unit_test/py/pw_unit_test/serial_test_runner.py`.
-2. Configure your device code to wait to run unit tests until
-   ``DEFAULT_TEST_START_CHARACTER`` is sent over the serial connection.
+Two triggering flows are supported:
+
+* **Serial character trigger:** Implement a ``SerialTestingDevice`` subclass
+  (see :cs:`pw_unit_test/py/pw_unit_test/serial_test_runner.py`), configure your
+  device code to wait for ``DEFAULT_TEST_START_CHARACTER`` over serial before
+  running tests, and invoke ``run_device_test()``.
+* **Reset-triggered capture:** Flash the target binary, reset the device once
+  the serial port is open and flushed, and validate the captured output:
+
+  .. code-block:: py
+
+     from pw_unit_test import serial_test_runner
+
+
+     def reset_target() -> bool:
+         # Reset the target (e.g. via a debug probe); return False to abort.
+         ...
+
+
+     flash_target(binary)
+     output = serial_test_runner.trigger_test_run(
+         port='/dev/ttyACM0',
+         baud_rate=115200,
+         test_timeout=30.0,
+         trigger_data=None,
+         on_port_ready=reset_target,
+     )
+     serial_test_runner.handle_test_results(output)
 
 .. _module-pw_unit_test-rpc:
 
@@ -773,11 +799,16 @@ Python API reference
 ===================================
 .. automodule:: pw_unit_test.serial_test_runner
    :members:
+     DEFAULT_POST_DONE_SETTLE_S,
+     DEFAULT_READ_TIMEOUT_S,
      DEFAULT_TEST_START_CHARACTER,
      DeviceNotFound,
      FlashingFailure,
      SerialTestingDevice,
+     TestingFailure,
+     handle_test_results,
      run_device_test,
+     trigger_test_run,
 
 .. _module-pw_unit_test-py-rpc:
 

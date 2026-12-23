@@ -18,16 +18,41 @@ load("//pw_unit_test:pw_golden_test.bzl", "pw_golden_test")
 package(default_visibility = ["//visibility:public"])
 
 pw_py_library(
+    name = "serial_test_runner",
+    srcs = [
+        "pw_unit_test/serial_test_runner.py",
+    ],
+    data = [
+        "pw_unit_test/py.typed",
+    ],
+    imports = ["."],
+    deps = [
+        "@pigweed_python_packages//pyserial",
+    ],
+)
+
+pw_py_test(
+    name = "serial_test_runner_test",
+    size = "small",
+    srcs = [
+        "serial_test_runner_test.py",
+    ],
+    deps = [
+        ":serial_test_runner",
+    ],
+)
+
+pw_py_library(
     name = "pw_unit_test",
     srcs = [
         "pw_unit_test/__init__.py",
         "pw_unit_test/golden_test.py",
         "pw_unit_test/rpc.py",
-        "pw_unit_test/serial_test_runner.py",
         "pw_unit_test/test_runner.py",
     ],
     imports = ["."],
     deps = [
+        ":serial_test_runner",
         "//pw_cli/py:pw_cli",
         "//pw_rpc/py:pw_rpc",
         "//pw_unit_test:unit_test_py_pb2",
