@@ -17,6 +17,8 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/gpio/gpio_emul.h>
 
+#include <type_traits>
+
 #include "pw_digital_io_zephyr/digital_io.h"
 #include "pw_unit_test/framework.h"
 
@@ -28,6 +30,30 @@ constexpr const struct gpio_dt_spec kZephyrGpio = {
     .pin = 0,
     .dt_flags = 0,
 };
+
+static_assert(!std::is_copy_constructible_v<GenericZephyrDigitalInOut>);
+static_assert(!std::is_copy_assignable_v<GenericZephyrDigitalInOut>);
+static_assert(!std::is_move_constructible_v<GenericZephyrDigitalInOut>);
+static_assert(!std::is_move_assignable_v<GenericZephyrDigitalInOut>);
+
+static_assert(!std::is_copy_constructible_v<ZephyrDigitalIn>);
+static_assert(!std::is_copy_assignable_v<ZephyrDigitalIn>);
+static_assert(!std::is_move_constructible_v<ZephyrDigitalIn>);
+static_assert(!std::is_move_assignable_v<ZephyrDigitalIn>);
+
+static_assert(!std::is_copy_constructible_v<ZephyrDigitalOut>);
+static_assert(!std::is_copy_assignable_v<ZephyrDigitalOut>);
+static_assert(!std::is_move_constructible_v<ZephyrDigitalOut>);
+static_assert(!std::is_move_assignable_v<ZephyrDigitalOut>);
+
+static_assert(!std::is_copy_constructible_v<ZephyrDigitalInOut>);
+static_assert(!std::is_copy_assignable_v<ZephyrDigitalInOut>);
+static_assert(!std::is_move_constructible_v<ZephyrDigitalInOut>);
+static_assert(!std::is_move_assignable_v<ZephyrDigitalInOut>);
+
+static_assert(sizeof(ZephyrDigitalIn) < sizeof(ZephyrDigitalInInterrupt));
+static_assert(sizeof(ZephyrDigitalOut) < sizeof(ZephyrDigitalOutInterrupt));
+static_assert(sizeof(ZephyrDigitalInOut) < sizeof(ZephyrDigitalInOutInterrupt));
 
 TEST(DigitalIoTest, ReadDigitalIn) {
   ZephyrDigitalIn gpio(kZephyrGpio);

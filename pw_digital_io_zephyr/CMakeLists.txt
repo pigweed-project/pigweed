@@ -28,7 +28,11 @@ pw_add_library(pw_digital_io_zephyr STATIC
   PUBLIC_DEPS
     pw_assert
     pw_digital_io
+    pw_preprocessor
+    pw_result
+    pw_status
     zephyr_interface
+  PRIVATE_DEPS
     pw_third_party.fuchsia.stdcompat
 )
 

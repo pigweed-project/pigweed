@@ -38,8 +38,12 @@ cc_library(
     strip_include_prefix = "public",
     target_compatible_with = ["@zephyr//constraints:zephyr_autoconf_force_included"],
     deps = [
+        "//pw_assert:assert",
         "//pw_digital_io",
+        "//pw_preprocessor",
+        "//pw_result",
+        "//pw_status",
         "@zephyr",
     ],
-    implementation_deps = ["//pw_assert:check"],
+    implementation_deps = ["//third_party/fuchsia:stdcompat"],
 )
