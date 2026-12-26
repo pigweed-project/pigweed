@@ -133,8 +133,8 @@ RUST_VERSION = "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e1
 
 # TODO(b/488384121): Setup a roller
 # ROLL: Warning: this is automatically updated by
-# ROLL: https://cr-buildbucket.appspot.com/build/8661955399523354049
-RUST_ANALYZER_VERSION = "git_revision:5964147a21552c9ac2d67144e90ec8af8c068829"
+# ROLL: https://cr-buildbucket.appspot.com/build/8661321223321657937
+RUST_ANALYZER_VERSION = "git_revision:93f48034d8e96a3428438ad77da548025550bf84"
 
 RUST_BINDGEN_VERSION = "git_revisions:93726885850c20847ac445664bc7bb2b827d9642,deb6854eec93529b2bd30178d400ad2ee7665cd4"
 
