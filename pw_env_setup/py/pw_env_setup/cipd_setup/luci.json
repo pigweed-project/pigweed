@@ -10,7 +10,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:069a8398464511c0e3d89ebc546a8ea0e450b622"
+        "git_revision:034a4a99ce4cfb88e2319890346be0dea9bb010d"
       ],
       "version_file": ".versions/bb.cipd_version"
     },
@@ -66,7 +66,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:0072ddcf82b19bf3a44a3cbf283a330139a4c51c"
+        "git_revision:062042239c9b934355d84a9759e65cfeddfea175"
       ],
       "version_file": ".versions/cas.cipd_version"
     },
@@ -80,7 +80,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:069a8398464511c0e3d89ebc546a8ea0e450b622"
+        "git_revision:062042239c9b934355d84a9759e65cfeddfea175"
       ],
       "version_file": ".versions/led.cipd_version"
     },
@@ -107,7 +107,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revision:0983e3e5495985ba112c92e53c70220e4fdaab18"
+        "git_revision:062042239c9b934355d84a9759e65cfeddfea175"
       ],
       "version_file": ".versions/logdog.cipd_version"
     },
@@ -146,7 +146,7 @@
         "mac-arm64"
       ],
       "tags": [
-        "git_revision:069a8398464511c0e3d89ebc546a8ea0e450b622"
+        "git_revision:034a4a99ce4cfb88e2319890346be0dea9bb010d"
       ],
       "version_file": ".versions/luci-cv.cipd_version"
     }
