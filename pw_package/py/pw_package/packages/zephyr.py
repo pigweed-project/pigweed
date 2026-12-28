@@ -28,8 +28,8 @@ import pw_package.package_manager
 
 # BEGIN-ZEPHYR-ROLL-METADATA
 # ROLL: Warning: this is automatically updated by
-# ROLL: https://cr-buildbucket.appspot.com/build/8666006006692731425
-_ZEPHYR_COMMIT_SHA = '072fd9442fe12568bcc3d3c61e4f390ed5cf35a3'
+# ROLL: https://cr-buildbucket.appspot.com/build/8661189225425169553
+_ZEPHYR_COMMIT_SHA = '475e36234317f55d8366e2942d2480e5bebf1ac1'
 # END-ZEPHYR-ROLL-METADATA
 
 
