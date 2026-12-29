@@ -10,7 +10,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
+        "git_revisions:97295bf56883f5f56efdd9bedc613510ef349a2b,ae6dd359c9c8591c07598b339902205c464c8b7f"
       ]
     },
     {
@@ -19,7 +19,7 @@
         "linux-arm64"
       ],
       "tags": [
-        "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
+        "git_revisions:97295bf56883f5f56efdd9bedc613510ef349a2b,ae6dd359c9c8591c07598b339902205c464c8b7f"
       ]
     },
     {
@@ -28,7 +28,7 @@
         "linux-amd64"
       ],
       "tags": [
-        "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
+        "git_revisions:97295bf56883f5f56efdd9bedc613510ef349a2b,ae6dd359c9c8591c07598b339902205c464c8b7f"
       ]
     },
     {
@@ -37,7 +37,7 @@
         "mac-arm64"
       ],
       "tags": [
-        "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
+        "git_revisions:97295bf56883f5f56efdd9bedc613510ef349a2b,ae6dd359c9c8591c07598b339902205c464c8b7f"
       ]
     },
     {
@@ -46,7 +46,7 @@
         "windows-amd64"
       ],
       "tags": [
-        "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
+        "git_revisions:97295bf56883f5f56efdd9bedc613510ef349a2b,ae6dd359c9c8591c07598b339902205c464c8b7f"
       ]
     },
     {
@@ -55,7 +55,7 @@
         "mac-amd64"
       ],
       "tags": [
-        "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
+        "git_revisions:97295bf56883f5f56efdd9bedc613510ef349a2b,ae6dd359c9c8591c07598b339902205c464c8b7f"
       ]
     },
     {
@@ -67,7 +67,7 @@
         "mac-arm64"
       ],
       "tags": [
-        "git_revisions:fb9a784b132792cb64de50706886450f5467597c,9d358a6e177ed8e3d4f75964420bc2286f2c1488"
+        "git_revisions:97295bf56883f5f56efdd9bedc613510ef349a2b,ae6dd359c9c8591c07598b339902205c464c8b7f"
       ]
     },
     {
