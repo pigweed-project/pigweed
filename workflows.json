@@ -113,7 +113,9 @@
         "-//pw_web/...",
         "-//pw_ide/...",
         "-//pw_bluetooth_sapphire/...",
-        "//pw_toolchain:cpp_20_check"
+        "//pw_toolchain:cpp_20_check",
+        "//targets/common/py:probe_rs_target_utils_test",
+        "//targets/stm32_nucleo_f103/py:stm32_nucleo_f103_utils_test"
       ]
     },
     {

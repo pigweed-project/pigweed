@@ -13,7 +13,7 @@
 # the License.
 """Bazel macro for flashing an STM32 Nucleo-F103 binary."""
 
-load("@bazel_skylib//rules:native_binary.bzl", "native_binary")
+load("//targets/common:flash.bzl", "flash_probe_rs_binary")
 
 def flash_stm32_nucleo_f103(
         *,
@@ -27,11 +27,9 @@ def flash_stm32_nucleo_f103(
       stm32_binary: Binary target built for //targets/stm32_nucleo_f103.
       **kwargs: Additional attributes forwarded to native_binary.
     """
-    native_binary(
+    flash_probe_rs_binary(
         name = name,
-        src = Label("//targets/stm32_nucleo_f103/py:flash"),
-        args = ["$(rootpath " + str(stm32_binary) + ")"],
-        data = [stm32_binary],
-        out = name + ".exe",
+        binary = stm32_binary,
+        flasher = Label("//targets/stm32_nucleo_f103/py:flash"),
         **kwargs,
     )

@@ -153,28 +153,25 @@ cc_library(
     ],
 )
 
-cc_library(
+alias(
     name = "unit_test_main",
-    testonly = True,
-    srcs = [
-        "unit_test_main.cc",
-    ],
-    target_compatible_with = [":compatible"],
-    deps = [
-        "//pw_boot",
-        "//pw_span",
-        "//pw_sys_io",
-        "//pw_unit_test",
-        "//pw_unit_test:simple_printing_event_handler",
-        "@freertos",
-    ],
-    alwayslink = 1,
+    actual = "//targets/common:freertos_unit_test_main",
 )
 
 sphinx_docs_library(
     name = "docs",
     srcs = [
+        "flash.bzl",
         "target_docs.rst",
+        "//targets/stm32_nucleo_f103/py:BUILD.bazel",
+        "//targets/stm32_nucleo_f103/py:BUILD.gn",
+        "//targets/stm32_nucleo_f103/py:setup.cfg",
+        "//targets/stm32_nucleo_f103/py:stm32_nucleo_f103_utils/__init__.py",
+        "//targets/stm32_nucleo_f103/py:stm32_nucleo_f103_utils/device_detector.py",
+        "//targets/stm32_nucleo_f103/py:stm32_nucleo_f103_utils/flasher.py",
+        "//targets/stm32_nucleo_f103/py:stm32_nucleo_f103_utils/unit_test_client.py",
+        "//targets/stm32_nucleo_f103/py:stm32_nucleo_f103_utils/unit_test_runner.py",
+        "//targets/stm32_nucleo_f103/py:stm32_nucleo_f103_utils/unit_test_server.py",
     ],
     target_compatible_with = incompatible_with_mcu(),
 )

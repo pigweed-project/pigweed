@@ -517,6 +517,7 @@ sphinx_build_binary(
         "//pw_unit_test/py:pw_unit_test",
         "//pw_watch/py:pw_watch",
         "//pw_watch/py:watch",
+        "//targets/common/py:config",
         "@pigweed_doxylink",
         "@pigweed_python_packages//jsonschema",
         "@pigweed_python_packages//pydata_sphinx_theme",

@@ -13,6 +13,7 @@
 # the License.
 
 load("@rules_platform//platform_data:defs.bzl", "platform_data")
+load("//pw_build:pw_py_importable_runfile.bzl", "pw_py_importable_runfile")
 load("//pw_build:python.bzl", "pw_py_binary", "pw_py_library", "pw_py_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -20,14 +21,9 @@ package(default_visibility = ["//visibility:public"])
 licenses(["notice"])
 
 pw_py_library(
-    name = "stm32_nucleo_f103_utils",
+    name = "config",
     srcs = [
         "stm32_nucleo_f103_utils/__init__.py",
-        "stm32_nucleo_f103_utils/device_detector.py",
-        "stm32_nucleo_f103_utils/flasher.py",
-        "stm32_nucleo_f103_utils/unit_test_client.py",
-        "stm32_nucleo_f103_utils/unit_test_runner.py",
-        "stm32_nucleo_f103_utils/unit_test_server.py",
     ],
     data = [
         "stm32_nucleo_f103_utils/py.typed",
@@ -35,19 +31,97 @@ pw_py_library(
     imports = ["."],
     tags = ["manual"],
     deps = [
-        "//pw_cli/py:pw_cli",
-        "@pigweed_python_packages//pyserial",
-        "@rules_python//python/runfiles",
+        "//targets/common/py:config",
+    ],
+)
+
+pw_py_library(
+    name = "device_detector",
+    srcs = [
+        "stm32_nucleo_f103_utils/device_detector.py",
+    ],
+    imports = ["."],
+    tags = ["manual"],
+    deps = [
+        ":config",
+        "//targets/common/py:device_detector",
+    ],
+)
+
+pw_py_library(
+    name = "flasher",
+    srcs = [
+        "stm32_nucleo_f103_utils/flasher.py",
+    ],
+    imports = ["."],
+    tags = ["manual"],
+    deps = [
+        ":config",
+        "//targets/common/py:flasher",
+    ],
+)
+
+pw_py_library(
+    name = "unit_test_runner_lib",
+    srcs = [
+        "stm32_nucleo_f103_utils/unit_test_runner.py",
+    ],
+    imports = ["."],
+    tags = ["manual"],
+    deps = [
+        ":config",
+        "//targets/common/py:unit_test_runner",
+    ],
+)
+
+pw_py_library(
+    name = "unit_test_server_lib",
+    srcs = [
+        "stm32_nucleo_f103_utils/unit_test_server.py",
+    ],
+    imports = ["."],
+    tags = ["manual"],
+    deps = [
+        ":config",
+        "//targets/common/py:unit_test_server",
+    ],
+)
+
+pw_py_library(
+    name = "unit_test_client_lib",
+    srcs = [
+        "stm32_nucleo_f103_utils/unit_test_client.py",
+    ],
+    imports = ["."],
+    tags = ["manual"],
+    deps = [
+        ":config",
+        "//targets/common/py:unit_test_client",
+    ],
+)
+
+pw_py_library(
+    name = "stm32_nucleo_f103_utils",
+    tags = ["manual"],
+    deps = [
+        ":config",
+        ":device_detector",
+        ":flasher",
+        ":unit_test_client_lib",
+        ":unit_test_runner_lib",
+        ":unit_test_server_lib",
     ],
 )
 
 pw_py_test(
     name = "stm32_nucleo_f103_utils_test",
+    size = "small",
     srcs = [
         "stm32_nucleo_f103_utils_test.py",
     ],
     deps = [
         ":stm32_nucleo_f103_utils",
+        ":unit_test_runner_runfile",
     ],
 )
 
@@ -56,14 +130,10 @@ pw_py_binary(
     srcs = [
         "stm32_nucleo_f103_utils/flasher.py",
     ],
-    data = [
-        "@probe_rs//:probe-rs",
-    ],
     main = "stm32_nucleo_f103_utils/flasher.py",
     tags = ["manual"],
     deps = [
-        ":stm32_nucleo_f103_utils",
-        "@rules_python//python/runfiles",
+        ":flasher",
     ],
 )
 
@@ -72,15 +142,19 @@ pw_py_binary(
     srcs = [
         "stm32_nucleo_f103_utils/unit_test_runner.py",
     ],
-    data = [
-        "@probe_rs//:probe-rs",
-    ],
     main = "stm32_nucleo_f103_utils/unit_test_runner.py",
     tags = ["manual"],
     deps = [
-        ":stm32_nucleo_f103_utils",
-        "@pigweed_python_packages//pyserial",
+        ":unit_test_runner_lib",
     ],
+)
+
+pw_py_importable_runfile(
+    name = "unit_test_runner_runfile",
+    src = ":unit_test_runner",
+    executable = True,
+    import_location = "stm32_nucleo_f103_utils.unit_test_runner_runfile",
+    tags = ["manual"],
 )
 
 pw_py_binary(
@@ -88,15 +162,11 @@ pw_py_binary(
     srcs = [
         "stm32_nucleo_f103_utils/unit_test_server.py",
     ],
-    data = [
-        ":unit_test_runner",
-        "//pw_target_runner/go/cmd:server",
-    ],
     main = "stm32_nucleo_f103_utils/unit_test_server.py",
     tags = ["manual"],
     deps = [
-        ":stm32_nucleo_f103_utils",
-        "@rules_python//python/runfiles",
+        ":unit_test_runner_runfile",
+        ":unit_test_server_lib",
     ],
 )
 
@@ -105,12 +175,10 @@ pw_py_binary(
     srcs = [
         "stm32_nucleo_f103_utils/unit_test_client.py",
     ],
-    data = ["//pw_target_runner/go/cmd:client"],
     main = "stm32_nucleo_f103_utils/unit_test_client.py",
     tags = ["manual"],
     deps = [
-        ":stm32_nucleo_f103_utils",
-        "@rules_python//python/runfiles",
+        ":unit_test_client_lib",
     ],
 )
 
@@ -119,3 +187,16 @@ platform_data(
     platform = "@bazel_tools//tools:host_platform",
     target = ":_unit_test_client",
 )
+
+# Export files for documentation literalinclude examples.
+exports_files([
+    "BUILD.bazel",
+    "BUILD.gn",
+    "setup.cfg",
+    "stm32_nucleo_f103_utils/__init__.py",
+    "stm32_nucleo_f103_utils/device_detector.py",
+    "stm32_nucleo_f103_utils/flasher.py",
+    "stm32_nucleo_f103_utils/unit_test_client.py",
+    "stm32_nucleo_f103_utils/unit_test_runner.py",
+    "stm32_nucleo_f103_utils/unit_test_server.py",
+])

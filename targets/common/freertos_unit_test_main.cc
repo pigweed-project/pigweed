@@ -12,9 +12,11 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 
+#include <cstddef>
 #include <string_view>
 
 #include "FreeRTOS.h"
+#include "pw_assert/check.h"
 #include "pw_boot/boot.h"
 #include "pw_span/span.h"
 #include "pw_sys_io/sys_io.h"
@@ -22,13 +24,19 @@
 #include "pw_unit_test/simple_printing_event_handler.h"
 #include "task.h"
 
-namespace {
-
+#ifndef PW_TARGETS_FREERTOS_UNIT_TEST_TASK_STACK_SIZE_WORDS
 // 1,408 words (5,632 B) accommodates TestTask/RunAllTests (~560 B), tests that
 // stack-allocate two 384-word TestThreadContexts (e.g. pw_async2:task_test at
-// ~4,984 B), and SimplePrintingEventHandler::WriteLine (~440 B) while leaving
-// >=1.2 KB for the MSP .stack in 20 KB SRAM.
-constexpr size_t kTestTaskStackSizeWords = 1408;
+// ~4,984 B), and SimplePrintingEventHandler::WriteLine (~440 B), while leaving
+// >=1.2 KiB MSP .stack on 20 KiB SRAM targets and ~12 KiB on 32 KiB SRAM
+// targets.
+#define PW_TARGETS_FREERTOS_UNIT_TEST_TASK_STACK_SIZE_WORDS 1408
+#endif  // PW_TARGETS_FREERTOS_UNIT_TEST_TASK_STACK_SIZE_WORDS
+
+namespace {
+
+constexpr std::size_t kTestTaskStackSizeWords =
+    PW_TARGETS_FREERTOS_UNIT_TEST_TASK_STACK_SIZE_WORDS;
 StackType_t test_task_stack[kTestTaskStackSizeWords];
 StaticTask_t test_task_buffer;
 
@@ -55,13 +63,14 @@ int main() {
   char* argv[] = {nullptr};
   testing::InitGoogleTest(&argc, argv);
 
-  xTaskCreateStatic(TestTask,
-                    "test_task",
-                    kTestTaskStackSizeWords,
-                    nullptr,
-                    tskIDLE_PRIORITY + 1,
-                    test_task_stack,
-                    &test_task_buffer);
+  const TaskHandle_t task = xTaskCreateStatic(TestTask,
+                                              "test_task",
+                                              kTestTaskStackSizeWords,
+                                              nullptr,
+                                              tskIDLE_PRIORITY + 1,
+                                              test_task_stack,
+                                              &test_task_buffer);
+  PW_CHECK_NOTNULL(task);
 
   vTaskStartScheduler();
   pw_boot_PostMain();

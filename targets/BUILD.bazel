@@ -29,6 +29,7 @@ sphinx_docs_library(
         "//targets/apollo4:docs",
         "//targets/apollo4_pw_system:docs",
         "//targets/arduino:docs",
+        "//targets/common:docs",
         "//targets/docs",
         "//targets/emcraft_sf2_som:docs",
         "//targets/fuchsia:docs",

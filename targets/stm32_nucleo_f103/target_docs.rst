@@ -45,7 +45,9 @@ Flashing
 
 Bazel
 =====
-Flash an ELF binary using the hermetic ``probe-rs`` flasher:
+Flash an ELF binary using the hermetic ``probe-rs`` flasher (see
+:ref:`target-common-probe_rs_utils` for shared ``probe-rs`` utility usage and
+configuration details):
 
 .. code-block:: console
 

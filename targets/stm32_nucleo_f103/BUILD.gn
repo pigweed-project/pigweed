@@ -122,17 +122,9 @@ if (current_toolchain != default_toolchain) {
       sources = [ "$dir_pw_third_party_freertos/portable/MemMang/heap_4.c" ]
     }
 
-    pw_source_set("unit_test_main") {
+    group("unit_test_main") {
       testonly = pw_unit_test_TESTONLY
-      deps = [
-        "$dir_pw_boot",
-        "$dir_pw_span",
-        "$dir_pw_sys_io",
-        "$dir_pw_unit_test",
-        "$dir_pw_unit_test:simple_printing_event_handler",
-        "$pw_external_freertos",
-      ]
-      sources = [ "unit_test_main.cc" ]
+      public_deps = [ "$dir_pigweed/targets/common:freertos_unit_test_main" ]
     }
   } else if (pw_third_party_freertos_PORT != "") {
     pw_error("freertos_heap") {

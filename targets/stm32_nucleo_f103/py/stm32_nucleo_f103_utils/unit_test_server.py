@@ -16,152 +16,48 @@
 
 from __future__ import annotations
 
-import argparse
-import logging
 from pathlib import Path
-import shutil
 import sys
-import tempfile
 
-import pw_cli.log
-import pw_cli.process
+from pw_probe_rs_target_utils import unit_test_server as _shared
 
-try:
-    from stm32_nucleo_f103_utils import device_detector
-except ImportError:
-    import device_detector  # type: ignore[import-not-found,no-redef]
+from stm32_nucleo_f103_utils import BOARD_CONFIG
 
-_LOG = logging.getLogger('stm32_nucleo_f103_unit_test_server')
-
-DEFAULT_PORT = 34174
-
-try:
-    from python.runfiles import runfiles  # type: ignore[import-not-found]
-except ImportError:
-    runfiles = None  # type: ignore[assignment]
-
-
-def _resolve_runfile(rlocation_path: str, fallback: str) -> str:
-    if runfiles is not None:
-        rf = runfiles.Create()
-        if rf is not None:
-            resolved = rf.Rlocation(rlocation_path)
-            if resolved and Path(resolved).is_file():
-                return resolved
-    return fallback
-
-
-def _escape_textproto(value: str) -> str:
-    return (
-        value.replace('\\', '\\\\')
-        .replace('"', '\\"')
-        .replace('\n', '\\n')
-        .replace('\r', '\\r')
-    )
-
-
-def parse_args() -> argparse.Namespace:
-    """Parses command-line arguments."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        '--server-port',
-        type=int,
-        default=DEFAULT_PORT,
-        help='Port to launch the pw_target_runner server on',
-    )
-    parser.add_argument(
-        '--server-config',
-        type=Path,
-        default=None,
-        help='Optional explicit server config file',
-    )
-    parser.add_argument(
-        '--verbose',
-        '-v',
-        action='store_true',
-        help='Enable debug logging',
-    )
-    return parser.parse_args()
-
-
-def generate_runner(command: str, arguments: list[str]) -> str:
-    """Generates a text-proto runner block for pw_target_runner_server."""
-    escaped_cmd = _escape_textproto(command)
-    lines = ['runner {', f'  command:"{escaped_cmd}"']
-    for arg in arguments:
-        lines.append(f'  args: "{_escape_textproto(arg)}"')
-    lines.append('}\n')
-    return '\n'.join(lines)
+DEFAULT_PORT = BOARD_CONFIG.default_server_port
+_FALLBACK_RUNNER_SCRIPT = (
+    Path(__file__).resolve().with_name('unit_test_runner.py')
+)
 
 
 def write_server_config(config_path: Path) -> None:
     """Writes a server config file for all detected Nucleo boards."""
-    runner_cmd = _resolve_runfile(
-        'pigweed/targets/stm32_nucleo_f103/py/unit_test_runner',
-        'stm32_nucleo_f103_unit_test_runner',
+    _shared.write_server_config(
+        config_path,
+        BOARD_CONFIG,
+        fallback_script=_FALLBACK_RUNNER_SCRIPT,
     )
-    extra_prefix_args: list[str] = []
-    if (
-        runner_cmd == 'stm32_nucleo_f103_unit_test_runner'
-        and shutil.which(runner_cmd) is None
-    ):
-        runner_cmd = sys.executable
-        extra_prefix_args = [
-            str(Path(__file__).resolve().with_name('unit_test_runner.py'))
-        ]
-
-    boards = device_detector.detect_boards()
-    if not boards:
-        _LOG.critical('No attached STM32 Nucleo boards detected')
-        sys.exit(1)
-
-    blocks: list[str] = []
-    for board in boards:
-        runner_args = [*extra_prefix_args, '--port', board.dev_name]
-        if board.serial_number:
-            runner_args.extend(['--stlink-serial', board.serial_number])
-        blocks.append(generate_runner(runner_cmd, runner_args))
-    config_path.write_text(''.join(blocks), encoding='utf-8')
 
 
 def launch_server(
     server_config: Path | None,
     server_port: int | None,
 ) -> int:
-    """Launches pw_target_runner_server."""
-    server_cmd = _resolve_runfile(
-        'pigweed/pw_target_runner/go/cmd/server_/server',
-        'pw_target_runner_server',
+    """Launches `pw_target_runner_server`."""
+    return _shared.launch_server(
+        server_config=server_config,
+        server_port=server_port,
+        config=BOARD_CONFIG,
+        fallback_script=_FALLBACK_RUNNER_SCRIPT,
     )
-
-    if server_config is not None:
-        cmd = [server_cmd, '-config', str(server_config)]
-        if server_port is not None:
-            cmd.extend(['-port', str(server_port)])
-        return pw_cli.process.run(*cmd, log_output=True).returncode
-
-    with tempfile.NamedTemporaryFile(mode='wb', delete=False) as temp_file:
-        temp_path = Path(temp_file.name)
-
-    try:
-        write_server_config(temp_path)
-        cmd = [server_cmd, '-config', str(temp_path)]
-        if server_port is not None:
-            cmd.extend(['-port', str(server_port)])
-        return pw_cli.process.run(*cmd, log_output=True).returncode
-    finally:
-        temp_path.unlink(missing_ok=True)
 
 
 def main() -> int:
     """CLI entry point."""
-    args = parse_args()
-    pw_cli.log.install(level=logging.DEBUG if args.verbose else logging.INFO)
-    try:
-        return launch_server(args.server_config, args.server_port)
-    except KeyboardInterrupt:
-        _LOG.info('Stopping unit test server...')
-        return 0
+    return _shared.server_main(
+        BOARD_CONFIG,
+        fallback_script=_FALLBACK_RUNNER_SCRIPT,
+        description=__doc__,
+    )
 
 
 if __name__ == '__main__':

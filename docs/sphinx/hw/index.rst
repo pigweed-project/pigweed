@@ -132,3 +132,9 @@ Learn more: :doc:`/targets/lm3s6965evb_qemu/target_docs`
 .. | END OF AUTO-GENERATED SECTION                            |
 .. +----------------------------------------------------------+
 .. categories-end
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+
+   probe-rs target utilities <../targets/common/probe_rs_utils>

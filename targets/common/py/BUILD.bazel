@@ -1,0 +1,164 @@
+# Copyright 2026 The Pigweed Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+
+load("//pw_build:compatibility.bzl", "incompatible_with_mcu")
+load("//pw_build:pw_py_importable_runfile.bzl", "pw_py_importable_runfile")
+load("//pw_build:python.bzl", "pw_py_library", "pw_py_test")
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+pw_py_importable_runfile(
+    name = "probe_rs_runfile",
+    src = "@probe_rs//:probe-rs",
+    executable = True,
+    import_location = "pw_probe_rs_target_utils.probe_rs_runfile",
+    # rules_probe_rs 0.0.6 selects @probe_rs_tools_x86_64_pc_windows_msvc//:probe-rs
+    # on Windows, while that repository only exports probe-rs.exe. Windows
+    # hosts fall back to PW_PROBE_RS_CIPD_INSTALL_DIR or PATH.
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }) + incompatible_with_mcu(),
+)
+
+pw_py_library(
+    name = "config",
+    srcs = [
+        "pw_probe_rs_target_utils/__init__.py",
+        "pw_probe_rs_target_utils/config.py",
+    ],
+    data = [
+        "pw_probe_rs_target_utils/py.typed",
+    ],
+    imports = ["."],
+    target_compatible_with = incompatible_with_mcu(),
+)
+
+pw_py_library(
+    name = "_runfiles",
+    srcs = [
+        "pw_probe_rs_target_utils/_runfiles.py",
+    ],
+    imports = ["."],
+    target_compatible_with = incompatible_with_mcu(),
+    visibility = ["//visibility:private"],
+    deps = [
+        ":config",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+pw_py_library(
+    name = "device_detector",
+    srcs = [
+        "pw_probe_rs_target_utils/device_detector.py",
+    ],
+    imports = ["."],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":config",
+        "//pw_cli/py",
+        "@pigweed_python_packages//pyserial",
+    ],
+)
+
+pw_py_library(
+    name = "flasher",
+    srcs = [
+        "pw_probe_rs_target_utils/flasher.py",
+    ],
+    imports = ["."],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":_runfiles",
+        ":config",
+        ":device_detector",
+        "//pw_cli/py",
+    ] + select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [":probe_rs_runfile"],
+    }),
+)
+
+pw_py_library(
+    name = "unit_test_runner",
+    srcs = [
+        "pw_probe_rs_target_utils/unit_test_runner.py",
+    ],
+    imports = ["."],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":config",
+        ":flasher",
+        "//pw_cli/py",
+        "//pw_unit_test/py:serial_test_runner",
+    ],
+)
+
+pw_py_library(
+    name = "unit_test_server",
+    srcs = [
+        "pw_probe_rs_target_utils/unit_test_server.py",
+    ],
+    imports = ["."],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":_runfiles",
+        ":config",
+        ":device_detector",
+        "//pw_target_runner/py:server",
+    ],
+)
+
+pw_py_library(
+    name = "unit_test_client",
+    srcs = [
+        "pw_probe_rs_target_utils/unit_test_client.py",
+    ],
+    imports = ["."],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":config",
+        "//pw_target_runner/py:client",
+    ],
+)
+
+pw_py_library(
+    name = "pw_probe_rs_target_utils",
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":config",
+        ":device_detector",
+        ":flasher",
+        ":unit_test_client",
+        ":unit_test_runner",
+        ":unit_test_server",
+    ],
+)
+
+pw_py_test(
+    name = "probe_rs_target_utils_test",
+    size = "small",
+    srcs = [
+        "probe_rs_target_utils_test.py",
+    ],
+    target_compatible_with = incompatible_with_mcu(),
+    deps = [
+        ":_runfiles",
+        ":pw_probe_rs_target_utils",
+        "//pw_unit_test/py:serial_test_runner",
+    ],
+)
