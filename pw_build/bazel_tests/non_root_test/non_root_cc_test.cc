@@ -12,6 +12,8 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 
+#include "non_root_enum.h"
+#include "pw_enum/traits.h"
 #include "pw_result/result.h"
 #include "pw_span/span.h"
 #include "pw_status/status.h"
@@ -37,6 +39,12 @@ TEST(NonRootModuleTest, UsesPigweedLibrariesFromExternalWorkspace) {
   constexpr int kValues[] = {1, 2, 3};
   pw::span<const int> span_values(kValues);
   EXPECT_EQ(span_values.size(), 3u);
+}
+
+TEST(NonRootModuleTest, UsesPwCcEnumLibraryFromExternalWorkspace) {
+  using ColorTraits = pw::EnumTraits<non_root_test::Color>;
+  EXPECT_EQ(ColorTraits::kMin, non_root_test::Color::kRed);
+  EXPECT_EQ(ColorTraits::kMax, non_root_test::Color::kGreen);
 }
 
 }  // namespace

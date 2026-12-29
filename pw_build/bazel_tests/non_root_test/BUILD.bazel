@@ -14,6 +14,7 @@
 
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@pigweed//pw_build:python.bzl", "pw_py_test")
+load("@pigweed//pw_enum:pw_cc_enum_library.bzl", "pw_cc_enum_library")
 load("@pigweed//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
 load(":canary_test.bzl", "no_leaked_mcu_toolchain_test", "probe_mcu_cc_toolchain")
 
@@ -65,11 +66,21 @@ build_test(
     ],
 )
 
+# Verify pw_cc_enum_library resolves its implicit deps from @pigweed when
+# instantiated in a downstream module. Consumed by non_root_cc_test so code
+# generation, compilation, and linking are all exercised.
+pw_cc_enum_library(
+    name = "non_root_enum",
+    enum_headers = ["non_root_enum.h"],
+)
+
 pw_cc_test(
     name = "non_root_cc_test",
     size = "small",
     srcs = ["non_root_cc_test.cc"],
     deps = [
+        ":non_root_enum",
+        "@pigweed//pw_enum",
         "@pigweed//pw_result",
         "@pigweed//pw_span",
         "@pigweed//pw_status",
