@@ -19,6 +19,8 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow};
 use clap::{Args, Parser, Subcommand};
+use minijinja::syntax::SyntaxConfig;
+use minijinja::value::Serde;
 use minijinja::{Environment, State};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -386,8 +388,12 @@ impl<'a, A: ArchConfigInterface + Serialize> SystemGenerator<'a, A> {
             env: Environment::new(),
             validators: vec![Box::new(crate::validation::IdentifierValidator)],
         };
-        instance.env.set_lstrip_blocks(true);
-        instance.env.set_trim_blocks(true);
+        instance.env.set_syntax(
+            SyntaxConfig::builder()
+                .lstrip_blocks(true)
+                .trim_blocks(true)
+                .build()?,
+        );
 
         // Run manifest validation first before rendering any templates.
         for validator in &instance.validators {
@@ -433,7 +439,7 @@ impl<'a, A: ArchConfigInterface + Serialize> SystemGenerator<'a, A> {
     fn render_system(&self) -> Result<String> {
         let template = self.env.get_template("system")?;
         template
-            .render(&self.config)
+            .render(Serde(&self.config))
             .context("Could not render system template")
     }
 
@@ -468,7 +474,7 @@ impl<'a, A: ArchConfigInterface + Serialize> SystemGenerator<'a, A> {
         };
 
         template
-            .render(&context)
+            .render(Serde(&context))
             .context("Could not render app template")
     }
 

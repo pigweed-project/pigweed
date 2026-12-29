@@ -58,6 +58,11 @@
           type: "u32",
           value: 43
         },
+        {
+          name: "test_flag",
+          type: "bool",
+          value: true
+        },
 
       ],
     },

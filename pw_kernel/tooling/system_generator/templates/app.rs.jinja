@@ -64,6 +64,7 @@ pub mod constants {
     pub const {{constant.name | to_upper_ident }}: {{type}} =
         {% if constant.type == "string" %}"{{constant.value}}"
         {% elif constant.type == "char" %}'{{constant.value}}'
+        {% elif constant.type == "bool" %}{{ "true" if constant.value else "false" }}
         {% else %}{{constant.value}}{% endif %};
     {% endfor %}
 }

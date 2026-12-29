@@ -2,7 +2,7 @@
   "binary_crates": [
     "protoc-gen-prost 0.5.0"
   ],
-  "checksum": "4cd7cd5b1f76683038dcf636fbdaae0f3daf3887717c12d0ae5fc7a910a00bd1",
+  "checksum": "c52d05070b71cd4d184f8535fb586867dbe91e1ca351698d096481fe7361056d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1553,7 +1553,7 @@
             "target": "libc"
           },
           {
-            "id": "minijinja 2.24.0",
+            "id": "minijinja 3.1.0",
             "target": "minijinja"
           },
           {
@@ -3476,34 +3476,6 @@
       ],
       "version": "2.8.3"
     },
-    "memo-map 0.3.3": {
-      "common_attrs": {
-        "edition": "2018"
-      },
-      "library_target_name": "memo_map",
-      "license": "Apache-2.0",
-      "license_file": "LICENSE",
-      "license_ids": [
-        "Apache-2.0"
-      ],
-      "name": "memo-map",
-      "package_url": "https://github.com/mitsuhiko/memo-map",
-      "repository": {
-        "Http": {
-          "sha256": "38d1115007560874e373613744c6fba374c17688327a71c1476d1a5954cc857b",
-          "url": "https://static.crates.io/crates/memo-map/0.3.3/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "memo_map",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.3.3"
-    },
     "mime 0.3.17": {
       "common_attrs": {
         "edition": "2015"
@@ -3592,25 +3564,19 @@
       ],
       "version": "2.0.5"
     },
-    "minijinja 2.24.0": {
+    "minijinja 3.1.0": {
       "common_attrs": {
         "crate_features": [
           "adjacent_loop_items",
           "builtins",
           "debug",
           "default",
-          "deserialization",
-          "loader",
           "macros",
           "multi_template",
           "serde",
           "std_collections"
         ],
         "deps": [
-          {
-            "id": "memo-map 0.3.3",
-            "target": "memo_map"
-          },
           {
             "id": "serde 1.0.229",
             "target": "serde"
@@ -3628,8 +3594,8 @@
       "package_url": "https://github.com/mitsuhiko/minijinja",
       "repository": {
         "Http": {
-          "sha256": "86886cf6dbf4e614b19c9a1eec9775f021869d7eadde0fc73921a81b90c9b4c9",
-          "url": "https://static.crates.io/crates/minijinja/2.24.0/download"
+          "sha256": "509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4",
+          "url": "https://static.crates.io/crates/minijinja/3.1.0/download"
         }
       },
       "targets": [
@@ -3640,7 +3606,7 @@
           }
         }
       ],
-      "version": "2.24.0"
+      "version": "3.1.0"
     },
     "minimal-lexical 0.2.1": {
       "common_attrs": {
@@ -8183,7 +8149,7 @@
     "futures 0.3.34",
     "hex 0.4.3",
     "libc 0.2.189",
-    "minijinja 2.24.0",
+    "minijinja 3.1.0",
     "nix 0.31.3",
     "nom 8.0.0",
     "object 0.40.0",
