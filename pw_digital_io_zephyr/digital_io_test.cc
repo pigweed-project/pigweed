@@ -20,7 +20,9 @@
 #include <type_traits>
 
 #include "pw_digital_io_zephyr/digital_io.h"
+#include "pw_polyfill/language_feature_macros.h"
 #include "pw_unit_test/framework.h"
+#include "pw_unit_test/status_macros.h"
 
 namespace pw::digital_io {
 namespace {
@@ -30,6 +32,22 @@ constexpr const struct gpio_dt_spec kZephyrGpio = {
     .pin = 0,
     .dt_flags = 0,
 };
+
+PW_CONSTINIT ZephyrDigitalIn kConstinitIn(kZephyrGpio);
+PW_CONSTINIT ZephyrDigitalInInterrupt kConstinitInInterrupt(kZephyrGpio);
+[[maybe_unused]] PW_CONSTINIT ZephyrDigitalInOut kConstinitInOut(kZephyrGpio);
+[[maybe_unused]] PW_CONSTINIT ZephyrDigitalInOutInterrupt
+    kConstinitInOutInterrupt(kZephyrGpio);
+[[maybe_unused]] PW_CONSTINIT ZephyrDigitalInterrupt
+    kConstinitInterrupt(kZephyrGpio);
+PW_CONSTINIT ZephyrDigitalOut kConstinitOut(kZephyrGpio);
+[[maybe_unused]] PW_CONSTINIT ZephyrDigitalOutInterrupt
+    kConstinitOutInterrupt(kZephyrGpio);
+
+static_assert(!std::is_copy_constructible_v<gpio_callback_and_handler>);
+static_assert(!std::is_copy_assignable_v<gpio_callback_and_handler>);
+static_assert(!std::is_move_constructible_v<gpio_callback_and_handler>);
+static_assert(!std::is_move_assignable_v<gpio_callback_and_handler>);
 
 static_assert(!std::is_copy_constructible_v<GenericZephyrDigitalInOut>);
 static_assert(!std::is_copy_assignable_v<GenericZephyrDigitalInOut>);
@@ -300,5 +318,56 @@ TEST(DigitalIoTest, TriggerDigitalOutInterrupt) {
   ASSERT_EQ(gpio.ClearInterruptHandler(), pw::OkStatus());
   ASSERT_EQ(gpio.Disable(), pw::OkStatus());
 }
+
+TEST(DigitalIoTest, ConstinitDigitalIn) {
+  PW_TEST_ASSERT_OK(kConstinitIn.Enable());
+
+  ASSERT_EQ(gpio_emul_input_set(kZephyrGpio.port, kZephyrGpio.pin, 1), 0);
+  PW_TEST_ASSERT_OK_AND_ASSIGN(State state, kConstinitIn.GetState());
+  EXPECT_EQ(state, State::kActive);
+
+  ASSERT_EQ(gpio_emul_input_set(kZephyrGpio.port, kZephyrGpio.pin, 0), 0);
+  PW_TEST_ASSERT_OK_AND_ASSIGN(state, kConstinitIn.GetState());
+  EXPECT_EQ(state, State::kInactive);
+
+  PW_TEST_ASSERT_OK(kConstinitIn.Disable());
+}
+
+TEST(DigitalIoTest, ConstinitDigitalOut) {
+  PW_TEST_ASSERT_OK(kConstinitOut.Enable());
+  PW_TEST_ASSERT_OK(kConstinitOut.SetStateActive());
+  EXPECT_EQ(gpio_emul_output_get(kZephyrGpio.port, kZephyrGpio.pin), 1);
+  PW_TEST_ASSERT_OK(kConstinitOut.SetStateInactive());
+  EXPECT_EQ(gpio_emul_output_get(kZephyrGpio.port, kZephyrGpio.pin), 0);
+  PW_TEST_ASSERT_OK(kConstinitOut.Disable());
+}
+
+TEST(DigitalIoTest, ConstinitDigitalInInterrupt) {
+  int trigger_count = 0;
+  PW_TEST_ASSERT_OK(kConstinitInInterrupt.Enable());
+  ASSERT_EQ(gpio_emul_input_set(kZephyrGpio.port, kZephyrGpio.pin, 0), 0);
+  PW_TEST_ASSERT_OK(kConstinitInInterrupt.SetInterruptHandler(
+      InterruptTrigger::kBothEdges, [&trigger_count](State sampled_state) {
+        if (trigger_count == 0 && sampled_state == State::kActive) {
+          trigger_count++;
+        } else if (trigger_count == 1 && sampled_state == State::kInactive) {
+          trigger_count++;
+        }
+      }));
+  PW_TEST_ASSERT_OK(kConstinitInInterrupt.EnableInterruptHandler());
+  ASSERT_EQ(gpio_emul_input_set(kZephyrGpio.port, kZephyrGpio.pin, 1), 0);
+  ASSERT_EQ(gpio_emul_input_set(kZephyrGpio.port, kZephyrGpio.pin, 0), 0);
+  EXPECT_EQ(trigger_count, 2);
+
+  trigger_count = 0;
+  PW_TEST_ASSERT_OK(kConstinitInInterrupt.DisableInterruptHandler());
+  ASSERT_EQ(gpio_emul_input_set(kZephyrGpio.port, kZephyrGpio.pin, 1), 0);
+  ASSERT_EQ(gpio_emul_input_set(kZephyrGpio.port, kZephyrGpio.pin, 0), 0);
+  EXPECT_EQ(trigger_count, 0);
+
+  PW_TEST_ASSERT_OK(kConstinitInInterrupt.ClearInterruptHandler());
+  PW_TEST_ASSERT_OK(kConstinitInInterrupt.Disable());
+}
+
 }  // namespace
 }  // namespace pw::digital_io

@@ -60,6 +60,29 @@ constexpr gpio_flags_t InterruptTriggerToZephyrFlags(InterruptTrigger trigger) {
 /// Used to map the Zephyr interrupt callback function to the Pigweed
 /// InterruptHandler
 struct gpio_callback_and_handler {
+  /// @brief Default-construct an empty callback wrapper.
+  constexpr gpio_callback_and_handler() : data{}, handler(nullptr) {}
+
+  /// @brief Construct a callback wrapper for a Zephyr GPIO interrupt.
+  ///
+  /// @param[in] callback_handler Zephyr C callback function pointer.
+  /// @param[in] pin_mask Bitmask of GPIO pins monitored by the callback.
+  constexpr gpio_callback_and_handler(gpio_callback_handler_t callback_handler,
+                                      gpio_port_pins_t pin_mask)
+      : data{}, handler(nullptr) {
+    // Equivalent to Zephyr's non-constexpr gpio_init_callback().
+    data.handler = callback_handler;
+    data.pin_mask = pin_mask;
+  }
+
+  ~gpio_callback_and_handler() = default;
+
+  gpio_callback_and_handler(const gpio_callback_and_handler&) = delete;
+  gpio_callback_and_handler& operator=(const gpio_callback_and_handler&) =
+      delete;
+  gpio_callback_and_handler(gpio_callback_and_handler&&) = delete;
+  gpio_callback_and_handler& operator=(gpio_callback_and_handler&&) = delete;
+
   struct gpio_callback data;  //< Zephyr gpio_callback data structure
   InterruptHandler handler;   //< Pigweed InterruptHandler to call
 };
@@ -71,7 +94,8 @@ namespace internal {
 // destruction on non-interrupt input/output lines.
 class BaseZephyrDigitalInOut {
  public:
-  BaseZephyrDigitalInOut(const struct gpio_dt_spec dt_spec, gpio_flags_t flags)
+  constexpr BaseZephyrDigitalInOut(const struct gpio_dt_spec dt_spec,
+                                   gpio_flags_t flags)
       : gpio_spec_(dt_spec), flags_(flags) {}
 
   BaseZephyrDigitalInOut(const BaseZephyrDigitalInOut&) = delete;
@@ -147,19 +171,18 @@ class GenericZephyrDigitalInOut : protected internal::BaseZephyrDigitalInOut {
   /// @param[in] dt_spec The spec to use, usually from GPIO_DT_SPEC_GET()
   /// @param[in] flags Flags used to configure the GPIO
   /// @param[in] supported Allow pin to be configured as an interrupt
-  GenericZephyrDigitalInOut(const struct gpio_dt_spec dt_spec,
-                            gpio_flags_t flags,
-                            InterruptSupport supported)
+  constexpr GenericZephyrDigitalInOut(const struct gpio_dt_spec dt_spec,
+                                      gpio_flags_t flags,
+                                      InterruptSupport supported)
       : internal::BaseZephyrDigitalInOut(dt_spec, flags),
         interrupt_supported_(supported),
-        trigger_(InterruptTrigger::kActivatingEdge) {
-    if (interrupt_supported_ == InterruptSupport::kAllowed) {
-      // We're using interrupts, init the callback object
-      gpio_init_callback(&callback_.data,
-                         pw_digital_io_ZephyrCallbackHandler,
-                         BIT(gpio_spec_.pin));
-    }
-  }
+        trigger_(InterruptTrigger::kActivatingEdge),
+        callback_(supported == InterruptSupport::kAllowed
+                      ? pw_digital_io_ZephyrCallbackHandler
+                      : nullptr,
+                  supported == InterruptSupport::kAllowed
+                      ? static_cast<gpio_port_pins_t>(BIT(dt_spec.pin))
+                      : gpio_port_pins_t{0}) {}
 
   ~GenericZephyrDigitalInOut() = default;
 
@@ -234,8 +257,8 @@ class ZephyrDigitalIn : public DigitalIn,
   ///
   /// @param[in] dt_spec The spec to use, usually from GPIO_DT_SPEC_GET()
   /// @param[in] extra_flags Additional flags used to configure the GPIO
-  ZephyrDigitalIn(const struct gpio_dt_spec dt_spec,
-                  gpio_flags_t extra_flags = 0)
+  constexpr ZephyrDigitalIn(const struct gpio_dt_spec dt_spec,
+                            gpio_flags_t extra_flags = 0)
       : internal::BaseZephyrDigitalInOut(dt_spec, GPIO_INPUT | extra_flags) {}
 
  private:
@@ -256,8 +279,8 @@ class ZephyrDigitalInInterrupt : public DigitalInInterrupt,
   ///
   /// @param[in] dt_spec The spec to use, usually from GPIO_DT_SPEC_GET()
   /// @param[in] extra_flags Additional flags used to configure the GPIO
-  ZephyrDigitalInInterrupt(const struct gpio_dt_spec dt_spec,
-                           gpio_flags_t extra_flags = 0)
+  constexpr ZephyrDigitalInInterrupt(const struct gpio_dt_spec dt_spec,
+                                     gpio_flags_t extra_flags = 0)
       : GenericZephyrDigitalInOut(
             dt_spec, GPIO_INPUT | extra_flags, InterruptSupport::kAllowed) {}
 
@@ -289,8 +312,8 @@ class ZephyrDigitalInOut : public DigitalInOut,
   ///
   /// @param[in] dt_spec The spec to use, usually from GPIO_DT_SPEC_GET()
   /// @param[in] extra_flags Additional flags used to configure the GPIO
-  ZephyrDigitalInOut(const struct gpio_dt_spec dt_spec,
-                     gpio_flags_t extra_flags = 0)
+  constexpr ZephyrDigitalInOut(const struct gpio_dt_spec dt_spec,
+                               gpio_flags_t extra_flags = 0)
       : internal::BaseZephyrDigitalInOut(
             dt_spec, GPIO_INPUT | GPIO_OUTPUT | extra_flags) {}
 
@@ -316,8 +339,8 @@ class ZephyrDigitalInOutInterrupt : public DigitalInOutInterrupt,
   ///
   /// @param[in] dt_spec The spec to use, usually from GPIO_DT_SPEC_GET()
   /// @param[in] extra_flags Additional flags used to configure the GPIO
-  ZephyrDigitalInOutInterrupt(const struct gpio_dt_spec dt_spec,
-                              gpio_flags_t extra_flags = 0)
+  constexpr ZephyrDigitalInOutInterrupt(const struct gpio_dt_spec dt_spec,
+                                        gpio_flags_t extra_flags = 0)
       : GenericZephyrDigitalInOut(dt_spec,
                                   GPIO_INPUT | GPIO_OUTPUT | extra_flags,
                                   InterruptSupport::kAllowed) {}
@@ -354,8 +377,8 @@ class ZephyrDigitalInterrupt : public DigitalInterrupt,
   ///
   /// @param[in] dt_spec The spec to use, usually from GPIO_DT_SPEC_GET()
   /// @param[in] extra_flags Additional flags used to configure the GPIO
-  ZephyrDigitalInterrupt(const struct gpio_dt_spec dt_spec,
-                         gpio_flags_t extra_flags = 0)
+  constexpr ZephyrDigitalInterrupt(const struct gpio_dt_spec dt_spec,
+                                   gpio_flags_t extra_flags = 0)
       : GenericZephyrDigitalInOut(
             dt_spec, GPIO_INPUT | extra_flags, InterruptSupport::kAllowed) {}
 
@@ -383,8 +406,8 @@ class ZephyrDigitalOut : public DigitalOut,
   ///
   /// @param[in] dt_spec The spec to use, usually from GPIO_DT_SPEC_GET()
   /// @param[in] extra_flags Additional flags used to configure the GPIO
-  ZephyrDigitalOut(const struct gpio_dt_spec dt_spec,
-                   gpio_flags_t extra_flags = 0)
+  constexpr ZephyrDigitalOut(const struct gpio_dt_spec dt_spec,
+                             gpio_flags_t extra_flags = 0)
       : internal::BaseZephyrDigitalInOut(dt_spec, GPIO_OUTPUT | extra_flags) {}
 
  private:
@@ -405,8 +428,8 @@ class ZephyrDigitalOutInterrupt : public DigitalOutInterrupt,
   ///
   /// @param[in] dt_spec The spec to use, usually from GPIO_DT_SPEC_GET()
   /// @param[in] extra_flags Additional flags used to configure the GPIO
-  ZephyrDigitalOutInterrupt(const struct gpio_dt_spec dt_spec,
-                            gpio_flags_t extra_flags = 0)
+  constexpr ZephyrDigitalOutInterrupt(const struct gpio_dt_spec dt_spec,
+                                      gpio_flags_t extra_flags = 0)
       : GenericZephyrDigitalInOut(dt_spec,
                                   GPIO_INPUT | GPIO_OUTPUT | extra_flags,
                                   InterruptSupport::kAllowed) {}

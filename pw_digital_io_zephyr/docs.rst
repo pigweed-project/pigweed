@@ -30,8 +30,9 @@ Then in your application:
 
 .. code-block:: cpp
 
-   #include "pw_digital_io_zephyr/digital_io.h"
-   #include "zephyr/gpio.h"
+   #include <zephyr/drivers/gpio.h>
 
-   constexpr pw::digital_io::ZephyrDigitalInInterrupt kNodeGpio(
+   #include "pw_digital_io_zephyr/digital_io.h"
+
+   constinit pw::digital_io::ZephyrDigitalInInterrupt kNodeGpio(
        GPIO_DT_SPEC_GET(DT_NODELABEL(my_node), gpios));

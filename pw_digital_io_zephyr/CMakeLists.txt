@@ -42,6 +42,8 @@ pw_add_test(pw_digital_io_zephyr.digital_io_test
   PRIVATE_DEPS
     pw_digital_io
     pw_digital_io_zephyr
+    pw_polyfill
+    pw_unit_test.status_macros
     zephyr_interface
   GROUPS
     modules
