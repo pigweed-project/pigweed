@@ -168,7 +168,7 @@ TEST(GeneratedPwpbClientTest, ClientStreamWritesMessagesAndReceivesResponse) {
       test::RunToCompletion(dispatcher, stream->writer().Finish()));
   EXPECT_TRUE(call.client_stream_finished());
 
-  async2::FutureTask response(std::move(*stream).response());
+  async2::FutureTask response(stream->ReadResponse());
   dispatcher.Post(response);
   dispatcher.RunUntilStalled();
   EXPECT_FALSE(response.has_value());
@@ -488,7 +488,7 @@ TEST(GeneratedRawClientTest, ClientStreamWritesMessagesAndReceivesResponse) {
       test::RunToCompletion(dispatcher, stream->writer().Finish()));
   EXPECT_TRUE(invocation.client_stream_finished());
 
-  async2::FutureTask response(std::move(*stream).response());
+  async2::FutureTask response(stream->ReadResponse());
   dispatcher.Post(response);
   dispatcher.RunUntilStalled();
   EXPECT_FALSE(response.has_value());

@@ -91,7 +91,7 @@ Coro<pw::rpc2::RpcStatus> CallCollect(CoroContext, EchoClient client) {
   }
   PW_CO_TRY(co_await writer.Finish());
 
-  PW_CO_TRY_ASSIGN(EchoMessage response, co_await call.response());
+  PW_CO_TRY_ASSIGN(EchoMessage response, co_await call.ReadResponse());
   PW_LOG_INFO("Collect: %s", response.msg.c_str());
   co_return pw::rpc2::RpcStatus();
 }

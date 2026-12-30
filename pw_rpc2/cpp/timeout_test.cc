@@ -354,25 +354,24 @@ class SilentStreamService : public TestEcho::Service<SilentStreamService> {
 };
 
 TEST(RpcTimeout, WithTimeoutResponseFutureCancelsCall) {
-  TestHarness<SilentStreamService> harness;
+  TestHarness<EchoService> harness(/*respond=*/false);
   SimulatedTime time;
 
-  auto call =
-      harness.RunToCompletion(harness.pwpb_client().AccumulateClientStream());
-  ASSERT_TRUE(call.ok()) << call.status().str();
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto reservation,
+      harness.RunToCompletion(harness.raw_client().EchoUnary(0)));
+  PW_TEST_ASSERT_OK_AND_ASSIGN(auto response, reservation.Commit(0));
   harness.RunUntilStalled();
   EXPECT_EQ(harness.service().active_calls(), 1);
 
-  auto future =
-      pw::rpc2::WithTimeout(std::move(call->response()), time, kTimeout);
+  auto future = pw::rpc2::WithTimeout(std::move(response), time, kTimeout);
   EXPECT_TRUE(harness.RunInTaskUntilStalled(future).IsPending());
   time.AdvanceTime(kTimeout + SystemClock::duration(1));
-  async2::Poll<RpcResult<EchoResponse>> poll =
+  async2::Poll<RpcResult<pw::ConstBuf>> poll =
       harness.RunInTaskUntilStalled(future);
   ASSERT_TRUE(poll.IsReady());
   EXPECT_TRUE(poll->status().IsDeadlineExceeded()) << poll->status().str();
 
-  // Timing out a ResponseFuture cancels the call on the server.
   harness.RunUntilStalled();
   EXPECT_EQ(harness.service().active_calls(), 0);
 }
@@ -988,7 +987,7 @@ TEST(StreamTimeout, WritesBeforeTimeout) {
   EXPECT_TRUE(writer.is_closed());
 
   RpcResult<EchoResponse> response =
-      harness.RunToCompletion(std::move(call.response()));
+      harness.RunToCompletion(call.ReadResponse());
   ASSERT_TRUE(response.ok()) << response.status().str();
   EXPECT_EQ(response->val, 1u + 2u + 21u + 21u);
 }
@@ -1024,7 +1023,7 @@ TEST(StreamTimeout, WriteTimesOutThenWritesAgain) {
   // The server got only the requests whose writes succeeded: the writes that
   // timed out sent nothing.
   RpcResult<EchoResponse> response =
-      harness.RunToCompletion(std::move(call.response()));
+      harness.RunToCompletion(call.ReadResponse());
   ASSERT_TRUE(response.ok()) << response.status().str();
   EXPECT_EQ(response->val, requests_sent);
 }
@@ -1063,7 +1062,7 @@ TEST(StreamTimeout, FinishTimesOutThenFinishesAgain) {
   EXPECT_TRUE(writer.is_closed());
 
   RpcResult<EchoResponse> response =
-      harness.RunToCompletion(std::move(call.response()));
+      harness.RunToCompletion(call.ReadResponse());
   ASSERT_TRUE(response.ok()) << response.status().str();
   EXPECT_EQ(response->val, requests_sent);
 }
@@ -1445,17 +1444,83 @@ TEST(StreamTimeout, ClientStreamResponseBeforeTimeout) {
   EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
 
   auto response_future =
-      pw::rpc2::WithTimeout(std::move(call.response()), time, kTimeout);
+      pw::rpc2::WithTimeout(call.ReadResponse(), time, kTimeout);
   RpcResult<EchoResponse> response = harness.RunToCompletion(response_future);
   ASSERT_TRUE(response.ok()) << response.status().str();
   EXPECT_EQ(response->val, 3u);
 }
 
-TEST(StreamTimeout, ClientStreamResponseTimesOutAndCancelsCall) {
+TEST(StreamTimeout, ClientStreamResponseTimesOutThenReceivesResponse) {
   TestHarness<StreamService> harness;
   SimulatedTime time;
 
-  // The service never reads the requests, so it never responds.
+  // The service does not read requests yet, so it does not respond.
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto call,
+      harness.RunToCompletion(harness.pwpb_client().AccumulateClientStream()));
+  EXPECT_TRUE(
+      harness.RunToCompletion(call.writer().Write(EchoRequest{.val = 5})).ok());
+  EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 1);
+
+  ExpectTimesOut(harness,
+                 time,
+                 pw::rpc2::WithTimeout(call.ReadResponse(), time, kTimeout));
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 1);
+
+  // The call stays open; calling ReadResponse() again receives the reply.
+  harness.service().ReadRequests();
+  RpcResult<EchoResponse> response = harness.RunToCompletion(
+      pw::rpc2::WithTimeout(call.ReadResponse(), time, kTimeout));
+  ASSERT_TRUE(response.ok()) << response.status().str();
+  EXPECT_EQ(response->val, 5u);
+}
+
+TEST(StreamTimeout, ClientStreamResponseArrivesBeforeReadResponse) {
+  TestHarness<StreamService> harness;
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto call,
+      harness.RunToCompletion(harness.pwpb_client().AccumulateClientStream()));
+  EXPECT_TRUE(
+      harness.RunToCompletion(call.writer().Write(EchoRequest{.val = 5})).ok());
+  EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
+
+  // Let the server send the response before any ReadResponse() wait starts.
+  harness.service().ReadRequests();
+  harness.RunUntilStalled();
+
+  RpcResult<EchoResponse> response =
+      harness.RunToCompletion(call.ReadResponse());
+  ASSERT_TRUE(response.ok()) << response.status().str();
+  EXPECT_EQ(response->val, 5u);
+}
+
+TEST(StreamTimeout, ClientStreamReadResponseAfterReadReturnsEndOfStream) {
+  TestHarness<StreamService> harness;
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto call,
+      harness.RunToCompletion(harness.pwpb_client().AccumulateClientStream()));
+  EXPECT_TRUE(
+      harness.RunToCompletion(call.writer().Write(EchoRequest{.val = 5})).ok());
+  EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
+  harness.service().ReadRequests();
+
+  RpcResult<EchoResponse> first = harness.RunToCompletion(call.ReadResponse());
+  ASSERT_TRUE(first.ok()) << first.status().str();
+  EXPECT_EQ(first->val, 5u);
+
+  RpcResult<EchoResponse> second = harness.RunToCompletion(call.ReadResponse());
+  EXPECT_TRUE(second.status().IsEndOfStream()) << second.status().str();
+}
+
+TEST(StreamTimeout, ClientStreamResponseTimesOutThenCancelEndsCall) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+
   PW_TEST_ASSERT_OK_AND_ASSIGN(
       auto call,
       harness.RunToCompletion(harness.pwpb_client().AccumulateClientStream()));
@@ -1463,21 +1528,67 @@ TEST(StreamTimeout, ClientStreamResponseTimesOutAndCancelsCall) {
   harness.RunUntilStalled();
   EXPECT_EQ(harness.service().active_calls(), 1);
 
-  auto response_future =
-      pw::rpc2::WithTimeout(std::move(call.response()), time, kTimeout);
-  EXPECT_TRUE(harness.RunInTaskUntilStalled(response_future).IsPending());
-  time.AdvanceTime(kTimeout + SystemClock::duration(1));
-  async2::Poll<RpcResult<EchoResponse>> poll =
-      harness.RunInTaskUntilStalled(response_future);
-  ASSERT_TRUE(poll.IsReady());
-  EXPECT_TRUE(poll->status().IsDeadlineExceeded()) << poll->status().str();
+  ExpectTimesOut(harness,
+                 time,
+                 pw::rpc2::WithTimeout(call.ReadResponse(), time, kTimeout));
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 1);
 
-  // The timeout cancelled the call, so the server stopped running it.
+  call.Cancel();
   harness.RunUntilStalled();
   EXPECT_EQ(harness.service().active_calls(), 0);
 }
 
-TEST(StreamTimeout, RawClientStreamResponseTimesOutAndCancelsCall) {
+TEST(StreamTimeout, ClientStreamResponseTimesOutThenDestroyCancelsCall) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+
+  {
+    PW_TEST_ASSERT_OK_AND_ASSIGN(
+        auto call,
+        harness.RunToCompletion(
+            harness.pwpb_client().AccumulateClientStream()));
+    EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
+    harness.RunUntilStalled();
+    EXPECT_EQ(harness.service().active_calls(), 1);
+
+    ExpectTimesOut(harness,
+                   time,
+                   pw::rpc2::WithTimeout(call.ReadResponse(), time, kTimeout));
+    harness.RunUntilStalled();
+    EXPECT_EQ(harness.service().active_calls(), 1);
+  }
+
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 0);
+}
+
+TEST(StreamTimeout, ClientStreamResponseFutureOutlivesCallAndCancelsOnTimeout) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+
+  pw::rpc2::ReadFuture<EchoResponse> response_future;
+  {
+    PW_TEST_ASSERT_OK_AND_ASSIGN(
+        auto call,
+        harness.RunToCompletion(
+            harness.pwpb_client().AccumulateClientStream()));
+    EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
+    response_future = call.ReadResponse();
+  }
+
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 1);
+
+  ExpectTimesOut(
+      harness,
+      time,
+      pw::rpc2::WithTimeout(std::move(response_future), time, kTimeout));
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 0);
+}
+
+TEST(StreamTimeout, RawClientStreamResponseTimesOutAndLeavesCallOpen) {
   TestHarness<StreamService> harness;
   SimulatedTime time;
 
@@ -1487,10 +1598,13 @@ TEST(StreamTimeout, RawClientStreamResponseTimesOutAndCancelsCall) {
   harness.RunUntilStalled();
   EXPECT_EQ(harness.service().active_calls(), 1);
 
-  ExpectTimesOut(
-      harness,
-      time,
-      pw::rpc2::WithTimeout(std::move(call.response()), time, kTimeout));
+  ExpectTimesOut(harness,
+                 time,
+                 pw::rpc2::WithTimeout(call.ReadResponse(), time, kTimeout));
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 1);
+
+  call.Cancel();
   harness.RunUntilStalled();
   EXPECT_EQ(harness.service().active_calls(), 0);
 }

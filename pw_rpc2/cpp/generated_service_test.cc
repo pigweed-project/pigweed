@@ -536,7 +536,7 @@ class PwpbServiceTest : public ServiceTest<ServiceImpl> {
     PW_TEST_EXPECT_OK(this->RunToCompletion(call->writer().Finish()));
 
     ::pw::rpc2::RpcResult<EchoResponse> response =
-        this->RunToCompletion(std::move(*call).response());
+        this->RunToCompletion(call->ReadResponse());
     PW_TEST_ASSERT_OK(response);
     EXPECT_EQ(response->val, 60u);
   }
@@ -607,7 +607,7 @@ class RawServiceTest : public ServiceTest<ServiceImpl> {
     PW_TEST_EXPECT_OK(this->RunToCompletion(call->writer().Finish()));
 
     ::pw::rpc2::RpcResult<pw::ConstBuf> response =
-        this->RunToCompletion(std::move(*call).response());
+        this->RunToCompletion(call->ReadResponse());
     PW_TEST_ASSERT_OK(response);
     constexpr std::byte kExpectedCount[] = {std::byte{3}};
     ExpectBytes(*response, kExpectedCount);

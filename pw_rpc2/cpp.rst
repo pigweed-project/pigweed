@@ -127,12 +127,13 @@ the logs to debug.
      - Nothing fixes it at runtime: reconnecting and retrying won't help. Log
        or report it; it needs a code or deployment fix.
    * - ``kDeadlineExceeded``
-     - A timeout expired before the operation completed. Unary calls and
-       client-stream responses cancel the call (the method may have partly run);
-       a stream start timeout leaves the call unstarted; a read or write timeout
-       gives up only that operation and leaves the call open.
-     - Retry unary calls only if idempotent, or call ``Read()`` / ``Write()``
-       again (or cancel the call) on a stream, possibly with a longer timeout.
+     - A timeout expired before the operation completed. Unary calls cancel the
+       call (the method may have partly run); a stream start timeout leaves the
+       call unstarted; a read, write, or client-stream response timeout gives up
+       only that operation and leaves the call open.
+     - Retry unary calls only if idempotent, or call ``Read()``, ``Write()``, or
+       ``ReadResponse()`` again (or cancel the call) on a stream, possibly with
+       a longer timeout.
 
 Codes that look similar call for different responses:
 
@@ -260,17 +261,18 @@ expires only if the client cannot send.
 
 The response to a client stream
 -------------------------------
-A client-streaming call's ``response()`` is a future. Wrap it with
-:cc:`WithTimeout <pw::rpc2::WithTimeout>`, like the response of a unary call.
-If the timeout expires first, the call is cancelled and the future resolves to
-``kDeadlineExceeded``.
+Wrap a client-streaming call's response read with
+:cc:`WithTimeout <pw::rpc2::WithTimeout>`. Because the call owns the read side,
+an expired timeout abandons only that wait and leaves the call open. You can
+wait again, cancel the call, or destroy it to end the RPC.
 
 .. code-block:: c++
 
    auto response =
-       co_await pw::rpc2::WithTimeout(std::move(plain_call.response()), kTimeout);
+       co_await pw::rpc2::WithTimeout(plain_call.ReadResponse(), kTimeout);
    if (response.status().IsDeadlineExceeded()) {
-     // Timed out; the call was cancelled.
+     // Only this wait timed out; the call stays open.
+     // Call plain_call.ReadResponse() again, or plain_call.Cancel() to end it.
    }
 
 Errors from the peer

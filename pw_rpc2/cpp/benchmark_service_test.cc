@@ -146,7 +146,7 @@ TEST(BenchmarkServiceTest, UploadCountsMessagesWithDelay) {
   }
   EXPECT_TRUE(tester->RunToCompletion(call->writer().Finish()).ok());
 
-  RpcResult<ConstBuf> resp = tester->RunToCompletion(call->response());
+  RpcResult<ConstBuf> resp = tester->RunToCompletion(call->ReadResponse());
   ASSERT_TRUE(resp.ok());
   ASSERT_EQ(resp->size(), sizeof(BenchmarkResponse));
 
@@ -179,7 +179,7 @@ TEST(BenchmarkServiceTest, UploadShortPayloadAndClientCancel) {
         tester->RunToCompletion(call->writer().WriteCopy(ConstBuf())).ok());
     EXPECT_TRUE(tester->RunToCompletion(call->writer().Finish()).ok());
 
-    RpcResult<ConstBuf> resp = tester->RunToCompletion(call->response());
+    RpcResult<ConstBuf> resp = tester->RunToCompletion(call->ReadResponse());
     ASSERT_TRUE(resp.ok());
     ASSERT_EQ(resp->size(), sizeof(BenchmarkResponse));
     std::optional<StreamControlHeader> summary =

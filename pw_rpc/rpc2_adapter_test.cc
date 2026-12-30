@@ -817,7 +817,7 @@ TEST_F(Rpc2AdapterNonOkResponseTest,
        .status_code = static_cast<uint32_t>(pw::Status::NotFound().code())})));
 
   PW_TEST_ASSERT_OK_AND_ASSIGN(TestStreamResponse response,
-                               RunToCompletion(std::move(call).response()));
+                               RunToCompletion(call.ReadResponse()));
   EXPECT_EQ(response.number, 15u);
 }
 
@@ -832,7 +832,7 @@ TEST_F(Rpc2AdapterNonOkResponseTest,
            static_cast<uint32_t>(pw::Status::FailedPrecondition().code())})));
 
   PW_TEST_ASSERT_OK_AND_ASSIGN(TestStreamResponse response,
-                               RunToCompletion(std::move(call).response()));
+                               RunToCompletion(call.ReadResponse()));
   EXPECT_EQ(response.number, 0u);
 }
 
@@ -906,9 +906,8 @@ TEST_F(Rpc2AdapterAllNonOkResponsesTest,
   PW_TEST_ASSERT_OK(RunToCompletion(client_stream.writer().Write(
       {.integer = 0,
        .status_code = static_cast<uint32_t>(pw::Status::NotFound().code())})));
-  PW_TEST_ASSERT_OK_AND_ASSIGN(
-      TestStreamResponse stream_response,
-      RunToCompletion(std::move(client_stream).response()));
+  PW_TEST_ASSERT_OK_AND_ASSIGN(TestStreamResponse stream_response,
+                               RunToCompletion(client_stream.ReadResponse()));
   EXPECT_EQ(stream_response.number, 15u);
 
   // Server streaming methods still cancel on a non-OK status.
@@ -1100,7 +1099,7 @@ TEST_F(Rpc2AdapterTest, ClientStream) {
   PW_TEST_ASSERT_OK(RunToCompletion(call.writer().Write({.integer = 0})));
 
   PW_TEST_ASSERT_OK_AND_ASSIGN(TestStreamResponse response,
-                               RunToCompletion(std::move(call).response()));
+                               RunToCompletion(call.ReadResponse()));
   EXPECT_EQ(response.number, 45u);
 }
 
@@ -1112,7 +1111,7 @@ TEST_F(Rpc2AdapterTest, ClientStreamWithErrorStatusCancelsCall) {
       {.integer = 0,
        .status_code = static_cast<uint32_t>(pw::Status::NotFound().code())})));
 
-  EXPECT_EQ(RunToCompletion(std::move(call).response()).status(),
+  EXPECT_EQ(RunToCompletion(call.ReadResponse()).status(),
             pw::rpc2::RpcStatus::Cancelled());
 }
 
@@ -1126,7 +1125,7 @@ TEST_F(Rpc2AdapterTest, ClientStreamAllocationFailureAbortsCall) {
   // The adapter cannot queue the next message for the legacy server.
   h().adapter_allocator().DisableAllocate();
   PW_TEST_ASSERT_OK(RunToCompletion(call.writer().Write({.integer = 6})));
-  EXPECT_EQ(RunToCompletion(std::move(call).response()).status(),
+  EXPECT_EQ(RunToCompletion(call.ReadResponse()).status(),
             pw::rpc2::RpcStatus::Aborted());
   h().adapter_allocator().EnableAllocate();
 
@@ -1400,7 +1399,7 @@ TEST_F(Rpc2AdapterTest, InvalidClientStreamPayloadEndsWithDataError) {
   PW_TEST_ASSERT_OK(RunToCompletion(
       call.writer().WriteCopy(pw::ConstBuf::Unowned(kCorruptProto))));
 
-  EXPECT_EQ(RunToCompletion(std::move(call).response()).status(),
+  EXPECT_EQ(RunToCompletion(call.ReadResponse()).status(),
             pw::rpc2::RpcStatus::DataError());
 }
 
@@ -1418,7 +1417,7 @@ TEST_F(Rpc2AdapterTest, ClientStreamHalfClose) {
 #endif  // !PW_RPC_COMPLETION_REQUEST_CALLBACK
 
   PW_TEST_ASSERT_OK_AND_ASSIGN(TestStreamResponse response,
-                               RunToCompletion(std::move(call).response()));
+                               RunToCompletion(call.ReadResponse()));
   EXPECT_EQ(response.number, 12u);
 }
 

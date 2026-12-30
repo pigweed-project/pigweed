@@ -200,6 +200,7 @@ class UploadBenchmarkTask : public async2::Task {
     stream_.reset();
     res_fut_ = ReserveWriteFuture();
     close_fut_ = WriteFuture<>();
+    response_fut_ = pw::rpc2::RawReadFuture();
   }
 
   bool done() const { return done_; }
@@ -216,7 +217,6 @@ class UploadBenchmarkTask : public async2::Task {
     }
 
     auto& writer = stream_->writer();
-    auto& response_future = stream_->response();
 
     while (sent_count_ < num_packets_) {
       if (!res_fut_.is_pendable()) {
@@ -245,7 +245,10 @@ class UploadBenchmarkTask : public async2::Task {
       PW_CHECK(status.ok());
     }
 
-    PW_AWAIT(RpcResult<pw::ConstBuf> resp, response_future, cx);
+    if (!response_fut_.is_pendable()) {
+      response_fut_ = stream_->ReadResponse();
+    }
+    PW_AWAIT(RpcResult<pw::ConstBuf> resp, response_fut_, cx);
     PW_CHECK(resp.ok());
     std::optional<StreamControlHeader> resp_header =
         StreamControlHeader::Decode(ConstByteSpan(resp->data(), resp->size()));
@@ -265,6 +268,7 @@ class UploadBenchmarkTask : public async2::Task {
   std::optional<ClientStreamCall<pw::ConstBuf, pw::ConstBuf>> stream_;
   ReserveWriteFuture res_fut_;
   WriteFuture<> close_fut_;
+  pw::rpc2::RawReadFuture response_fut_;
 };
 
 void BenchmarkUploadGoodputSmallBurst(pw::perf_test::State& state) {

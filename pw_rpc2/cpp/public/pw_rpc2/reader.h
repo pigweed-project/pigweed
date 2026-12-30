@@ -224,11 +224,10 @@ static_assert(async2::Future<ReadFuture<ConstBuf>>);
 
 using RawReadFuture = ReadFuture<ConstBuf>;
 
-/// Future that resolves to the server's single response to a client unary or
-/// client-streaming RPC (`RpcResult<Response>`).
+/// Future that resolves to the server's single response to a client unary RPC
+/// (`RpcResult<Response>`).
 ///
-/// Returned by `UnaryReservation::Commit()` and
-/// `ClientStreamCall::response()`. `UnaryFuture` uses one internally.
+/// Returned by `UnaryReservation::Commit()`. `UnaryFuture` uses one internally.
 ///
 /// A `ResponseFuture` is its call's only reader. Destroying it before it
 /// resolves cancels the call (`kCancelled`) so the server can stop work.

@@ -221,7 +221,7 @@ future that starts the RPC and resolves to:
    * - Client streaming
      - :cc:`pw::rpc2::RpcResult<pw::rpc2::ClientStreamCall<Request, Response>>
        <pw::rpc2::ClientStreamCall>`, which provides a ``writer()`` for the
-       requests and a ``response()`` future
+       requests and ``ReadResponse()`` for the response
    * - Bidirectional streaming
      - :cc:`pw::rpc2::RpcResult<pw::rpc2::BidiStreamCall<Request, Response>>
        <pw::rpc2::BidiStreamCall>`, which provides a ``writer()`` and a

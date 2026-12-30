@@ -431,12 +431,15 @@ using ServerStreamFuture = RequestFuture<Reader<Response>, Request>;
 ///
 /// Obtained by awaiting `ClientStreamFuture`. Use `writer()` to stream request
 /// messages to the server, call `writer().Finish()` when all requests have been
-/// sent, and await `response()` to receive the server's single response.
+/// sent, and await `ReadResponse()` to receive the server's single response.
+///
+/// `ClientStreamCall` owns the call's read side via an internal `Reader`.
+/// Destroying it before the server responds cancels the call (`kCancelled`).
 template <typename Request = ConstBuf, typename Response = ConstBuf>
 class ClientStreamCall {
  public:
   using Writer = rpc2::Writer<Request>;
-  using ResponseFuture = rpc2::ResponseFuture<Response>;
+  using ResponseFuture = rpc2::ReadFuture<Response>;
 
   constexpr ClientStreamCall() = default;
 
@@ -445,23 +448,50 @@ class ClientStreamCall {
   [[nodiscard]] Writer&& writer() && { return std::move(writer_); }
   [[nodiscard]] const Writer&& writer() const&& { return std::move(writer_); }
 
-  [[nodiscard]] ResponseFuture& response() & { return response_; }
-  [[nodiscard]] const ResponseFuture& response() const& { return response_; }
-  [[nodiscard]] ResponseFuture&& response() && { return std::move(response_); }
-  [[nodiscard]] const ResponseFuture&& response() const&& {
-    return std::move(response_);
+  /// Returns a future that resolves to the server's single response.
+  ///
+  /// Only one `ResponseFuture` may be pending at a time. If the returned future
+  /// is destroyed before it resolves (for example, because a `WithTimeout()`
+  /// expires), only that wait is abandoned: the call stays open and
+  /// `ReadResponse()` can be called again.
+  ///
+  /// The returned future holds a shared reference to the underlying call, so it
+  /// stays valid even if this `ClientStreamCall` is destroyed first (in which
+  /// case dropping the future before it resolves cancels the call).
+  ///
+  /// Calling `ReadResponse()` again after the response has already been read
+  /// resolves to `kEndOfStream` (or the call's error status if it failed).
+  [[nodiscard]] ResponseFuture ReadResponse() { return reader_.Read(); }
+
+  // TODO: b/601839565 - Remove once downstream callers migrate to
+  // ReadResponse().
+  /// Temporary forwarding alias for `ReadResponse()` during downstream
+  /// migration (safe for `co_await`; do not re-call on each poll such as in
+  /// `PW_AWAIT()`, and note dropping the returned future no longer cancels the
+  /// call).
+  ///
+  /// @deprecated Use `ReadResponse()` instead.
+  [[deprecated(
+      "Use ReadResponse() instead; returns a fresh future by value (store it "
+      "across polls) and dropping it no longer cancels the call.")]]
+  [[nodiscard]] ResponseFuture
+  response() {
+    return ReadResponse();
   }
+
+  /// Cancels the call. See `Reader::Cancel()`.
+  void Cancel() { reader_.Cancel(); }
 
  private:
   friend struct internal::CallAccess;
 
   explicit ClientStreamCall(IntrusivePtr<internal::Call>&& call)
       : writer_(internal::CallAccess::Create<Writer>(call)),
-        response_(
-            internal::CallAccess::Create<ResponseFuture>(std::move(call))) {}
+        reader_(internal::CallAccess::Create<rpc2::Reader<Response>>(
+            std::move(call))) {}
 
   Writer writer_;
-  ResponseFuture response_;
+  rpc2::Reader<Response> reader_;
 };
 
 /// Future that opens a client-streaming RPC and resolves to a

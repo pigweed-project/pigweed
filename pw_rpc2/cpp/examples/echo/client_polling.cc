@@ -197,8 +197,11 @@ class CollectCall {
         }
 
         case State::kReceiving: {
+          if (!response_future_.is_pendable()) {
+            response_future_ = call_.ReadResponse();
+          }
           PW_AWAIT(
-              pw::rpc2::RpcResult<EchoMessage> response, call_.response(), cx);
+              pw::rpc2::RpcResult<EchoMessage> response, response_future_, cx);
           if (!response.ok()) {
             return Complete(response.status());
           }
@@ -238,6 +241,7 @@ class CollectCall {
   pw::rpc2::ClientStreamCall<EchoMessage, EchoMessage> call_;
   pw::rpc2::WriteFuture<EchoMessage> write_future_;
   pw::rpc2::WriteFuture<> finish_future_;
+  pw::rpc2::ReadFuture<EchoMessage> response_future_;
 };
 
 // Bidirectional streaming RPC: streams requests and reads the server's stream

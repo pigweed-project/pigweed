@@ -102,7 +102,7 @@ static_assert(std::is_same_v<
 static_assert(
     std::is_same_v<ClientStreamCall<pw::ConstBuf>::Writer, RawWriter>);
 static_assert(std::is_same_v<ClientStreamCall<pw::ConstBuf>::ResponseFuture,
-                             RawResponseFuture>);
+                             RawReadFuture>);
 static_assert(std::is_same_v<BidiStreamCall<pw::ConstBuf>::Writer, RawWriter>);
 static_assert(
     std::is_same_v<BidiStreamCall<pw::ConstBuf>::Reader, Reader<pw::ConstBuf>>);
@@ -138,17 +138,10 @@ constexpr bool kReaderPreservesQualifiers =
                    const typename Call::Reader&&>;
 static_assert(kReaderPreservesQualifiers<BidiStreamCall<pw::ConstBuf>>);
 
-template <typename Call>
-constexpr bool kResponsePreservesQualifiers =
-    std::is_same_v<decltype(std::declval<Call&>().response()),
-                   typename Call::ResponseFuture&> &&
-    std::is_same_v<decltype(std::declval<const Call&>().response()),
-                   const typename Call::ResponseFuture&> &&
-    std::is_same_v<decltype(std::declval<Call&&>().response()),
-                   typename Call::ResponseFuture&&> &&
-    std::is_same_v<decltype(std::declval<const Call&&>().response()),
-                   const typename Call::ResponseFuture&&>;
-static_assert(kResponsePreservesQualifiers<ClientStreamCall<pw::ConstBuf>>);
+static_assert(
+    std::is_same_v<decltype(std::declval<ClientStreamCall<pw::ConstBuf>&>()
+                                .ReadResponse()),
+                   RawReadFuture>);
 
 static_assert(std::is_default_constructible_v<RawUnaryReserveFuture>);
 static_assert(std::is_default_constructible_v<RawServerStreamReserveFuture>);
@@ -435,7 +428,7 @@ TEST(ServiceClientTest, ClientStreamingSendsChunksThenReadsResponse) {
   ASSERT_TRUE(finish_task.has_value());
   PW_TEST_ASSERT_OK(finish_task.value());
 
-  async2::FutureTask resp_task(std::move(call.response()));
+  async2::FutureTask resp_task(call.ReadResponse());
   dispatcher.Post(resp_task);
   dispatcher.RunUntilStalled();
   EXPECT_FALSE(resp_task.has_value());
@@ -732,7 +725,7 @@ TEST(ServiceClientTest, ClientStreamingCallRejectsStreamedResponse) {
   ClientStreamCall<> call = std::move(*call_task.value());
   const uint32_t call_id = LastSentCallId(*raw_conn);
 
-  async2::FutureTask resp_task(std::move(call.response()));
+  async2::FutureTask resp_task(call.ReadResponse());
   dispatcher.Post(resp_task);
 
   std::byte srv_msg[3] = {std::byte{1}, std::byte{2}, std::byte{3}};
@@ -948,8 +941,9 @@ TEST(ServiceClientTest, ClientDropHandleEndsClientStream) {
 
   size_t initial_commits = raw_conn->commit_count();
 
-  // Keep the response future alive: dropping it would cancel the call.
-  std::optional<RawResponseFuture> response;
+  // Keep the response future alive: dropping it would cancel the call once
+  // `stream` leaves scope.
+  std::optional<RawReadFuture> response;
   uint32_t call_id = 0;
   {
     async2::FutureTask call_task(
@@ -961,7 +955,7 @@ TEST(ServiceClientTest, ClientDropHandleEndsClientStream) {
     PW_TEST_ASSERT_OK(call_task.value());
     ClientStreamCall<pw::ConstBuf, pw::ConstBuf> stream =
         std::move(*call_task.value());
-    response.emplace(std::move(stream).response());
+    response.emplace(stream.ReadResponse());
     call_id = LastSentCallId(*raw_conn);
 
     EXPECT_EQ(raw_conn->commit_count(), initial_commits + 1u);  // +1 request
@@ -1042,7 +1036,7 @@ TEST(ServiceClientTest, ClientStreamWriterCancelResolvesResponse) {
   PW_TEST_ASSERT_OK(call_task.value());
   ClientStreamCall<> call = std::move(*call_task.value());
 
-  async2::FutureTask resp_task(std::move(call.response()));
+  async2::FutureTask resp_task(call.ReadResponse());
   dispatcher.Post(resp_task);
   dispatcher.RunUntilStalled();
   EXPECT_FALSE(resp_task.has_value());
@@ -1716,13 +1710,13 @@ TEST(ServiceClientTest, CancelClientStreamResponseCancelsOnServer) {
   PW_TEST_ASSERT_OK(call_task.value());
   const uint32_t call_id = LastSentCallId(*raw_conn);
 
-  auto response_future = std::move(*call_task.value()).response();
+  auto response_future = call_task.value()->ReadResponse();
   async2::FutureTask task(response_future);
   dispatcher.Post(task);
   dispatcher.RunUntilStalled();
   ASSERT_FALSE(task.has_value());
 
-  response_future.Cancel();
+  call_task.value()->Cancel();
   dispatcher.RunUntilStalled();
 
   ASSERT_TRUE(task.has_value());

@@ -279,7 +279,7 @@ TEST(TestHarnessTest, ClientStreamingCoroClient) {
     PW_TEST_EXPECT_OK(co_await call->writer().Write(EchoRequest{.val = 30}));
     PW_TEST_EXPECT_OK(co_await call->writer().Finish());
 
-    RpcResult<EchoResponse> resp = co_await call->response();
+    RpcResult<EchoResponse> resp = co_await call->ReadResponse();
     PW_TEST_EXPECT_OK(resp);
     if (resp.ok()) {
       EXPECT_EQ(resp->val, 60u);
@@ -406,8 +406,6 @@ class AccumulateClientTask : public async2::Task {
   const RpcResult<EchoResponse>& result() const { return result_; }
 
  private:
-  struct Receiving {};
-
   async2::Poll<> DoPend(async2::Context& cx) override {
     if (std::holds_alternative<std::monostate>(curr_fut_)) {
       curr_fut_ = client_.AccumulateClientStream();
@@ -441,9 +439,10 @@ class AccumulateClientTask : public async2::Task {
         result_ = status;
         return async2::Ready();
       }
-      curr_fut_ = Receiving{};
+      curr_fut_ = call_.ReadResponse();
     }
-    PW_AWAIT(result_, call_.response(), cx);
+    PW_AWAIT(
+        result_, std::get<pw::rpc2::ReadFuture<EchoResponse>>(curr_fut_), cx);
     return async2::Ready();
   }
 
@@ -455,7 +454,7 @@ class AccumulateClientTask : public async2::Task {
                ClientStreamFuture<EchoRequest, EchoResponse>,
                WriteFuture<EchoRequest>,
                WriteFuture<>,
-               Receiving>
+               pw::rpc2::ReadFuture<EchoResponse>>
       curr_fut_;
   RpcResult<EchoResponse> result_ = RpcStatus::Aborted();
 };
@@ -570,7 +569,7 @@ TEST(TestHarnessTest, StalledCallResumedWhenStreamFinishes) {
       tester.RunToCompletion(tester.pwpb_client().AccumulateClientStream());
   PW_TEST_ASSERT_OK(call);
 
-  auto& response_fut = call->response();
+  auto response_fut = call->ReadResponse();
   // First run stalls because the client has not finished the request stream.
   EXPECT_TRUE(tester.RunInTaskUntilStalled(response_fut).IsPending());
 

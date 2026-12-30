@@ -761,7 +761,7 @@ TEST_F(E2ETest, RawClientStream) {
   PW_TEST_ASSERT_OK(RunToCompletion(call.writer().Finish()));
 
   PW_TEST_ASSERT_OK_AND_ASSIGN(ConstBuf response,
-                               RunToCompletion(std::move(call).response()));
+                               RunToCompletion(call.ReadResponse()));
   ASSERT_EQ(response.size(), sizeof(SumStreamResponse));
   SumStreamResponse actual;
   std::memcpy(&actual, response.data(), sizeof(actual));
@@ -843,7 +843,7 @@ TEST_F(PwpbE2ETest, PwpbClientStream) {
   }
   PW_TEST_ASSERT_OK(RunToCompletion(call.writer().Finish()));
   PW_TEST_ASSERT_OK_AND_ASSIGN(EchoResponse response,
-                               RunToCompletion(std::move(call).response()));
+                               RunToCompletion(call.ReadResponse()));
   EXPECT_EQ(response.val, 45u);
 }
 

@@ -511,7 +511,7 @@ class MixedApisTest : public ::testing::Test {
           RunToCompletion(call->writer().Write(MixedRequest{.value = value})));
     }
     PW_TRY(RunToCompletion(call->writer().Finish()));
-    return RunToCompletion(std::move(*call).response());
+    return RunToCompletion(call->ReadResponse());
   }
 
   // Checks that a bidirectional echo RPC returns every request, including
