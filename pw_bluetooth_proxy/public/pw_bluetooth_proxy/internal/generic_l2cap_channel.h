@@ -144,6 +144,7 @@ class GenericL2capChannel {
   /// * @OK: The packet was sent.
   /// * @UNAVAILABLE: Send could not be queued due to lack of memory in the
   ///   client-provided rx_multibuf_allocator (transient error).
+  /// * @INVALID_ARGUMENT: `additional_rx_credits` is zero.
   /// * @FAILED_PRECONDITION: Channel is not `State::kRunning`.
   Status SendAdditionalRxCredits(uint16_t additional_rx_credits) {
     return impl_.SendAdditionalRxCredits(additional_rx_credits);

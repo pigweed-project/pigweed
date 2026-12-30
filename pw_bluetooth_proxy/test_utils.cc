@@ -601,6 +601,37 @@ Status ProxyHostTest::SendL2capDisconnectRsp(ProxyHost& proxy,
   return OkStatus();
 }
 
+Status ProxyHostTest::SendL2capFlowControlCreditInd(ProxyHost& proxy,
+                                                    uint16_t handle,
+                                                    uint16_t cid,
+                                                    uint16_t credits) {
+  constexpr size_t kCreditIndLen =
+      emboss::L2capFlowControlCreditInd::IntrinsicSizeInBytes();
+  PW_TRY_ASSIGN(
+      CFrameWithStorage cframe,
+      SetupCFrame(handle,
+                  cpp23::to_underlying(emboss::L2capFixedCid::LE_U_SIGNALING),
+                  kCreditIndLen));
+  emboss::L2capFlowControlCreditIndWriter ind =
+      emboss::MakeL2capFlowControlCreditIndView(
+          cframe.writer.payload().BackingStorage().data(),
+          cframe.writer.payload().SizeInBytes());
+  ind.command_header().code().Write(
+      emboss::L2capSignalingPacketCode::FLOW_CONTROL_CREDIT_IND);
+  ind.command_header().identifier().Write(1);
+  ind.command_header().data_length().Write(
+      kCreditIndLen -
+      emboss::L2capSignalingCommandHeader::IntrinsicSizeInBytes());
+  ind.cid().Write(cid);
+  // Use an unchecked write so that tests can send an invalid value of zero.
+  ind.credits().UncheckedWrite(credits);
+
+  H4PacketWithHci packet{emboss::H4PacketType::ACL_DATA, cframe.acl.hci_span()};
+  proxy.HandleH4HciFromController(std::move(packet));
+  RunDispatcher();
+  return OkStatus();
+}
+
 Status ProxyHostTest::SendL2capSignalingCommand(
     ProxyHost& proxy,
     Direction direction,

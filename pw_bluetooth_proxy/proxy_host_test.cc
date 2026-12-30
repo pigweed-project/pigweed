@@ -3701,6 +3701,97 @@ TEST_F(L2capSignalingTest, FlowControlCreditIndDrainsQueue) {
   EXPECT_EQ(sends_called, L2capCoc::QueueCapacity());
 }
 
+// Verifies that an L2CAP_FLOW_CONTROL_CREDIT_IND with zero credits is ignored,
+// and is not forwarded to the host.
+TEST_F(L2capSignalingTest, FlowControlCreditIndWithZeroCreditsIsIgnored) {
+  size_t host_packets = 0;
+  size_t sends_called = 0;
+  ProxyHost proxy([&host_packets](H4PacketWithHci&&) { ++host_packets; },
+                  [&sends_called](H4PacketWithH4&&) { ++sends_called; },
+                  /*le_acl_credits_to_reserve=*/1,
+                  /*br_edr_acl_credits_to_reserve=*/0,
+                  GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendLeReadBufferResponseFromController(proxy, 1));
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  constexpr uint16_t kRemoteCid = 456;
+  int events_received = 0;
+  L2capCoc channel =
+      BuildCoc(proxy,
+               CocParameters{.handle = kConnectionHandle,
+                             .remote_cid = kRemoteCid,
+                             .tx_credits = 0,
+                             .event_fn = [&events_received](L2capChannelEvent) {
+                               ++events_received;
+                             }});
+  PW_TEST_ASSERT_OK(channel.Write(MakeEmptyMultiBuf()).status);
+  RunDispatcher();
+  EXPECT_EQ(sends_called, 0u);
+
+  const size_t host_packets_before = host_packets;
+  PW_TEST_ASSERT_OK(SendL2capFlowControlCreditInd(
+      proxy, kConnectionHandle, kRemoteCid, /*credits=*/0));
+
+  EXPECT_EQ(host_packets, host_packets_before);
+  EXPECT_EQ(sends_called, 0u);
+  EXPECT_EQ(events_received, 0);
+}
+
+// Verifies that dispensing zero credits is rejected without sending a packet.
+TEST_F(L2capSignalingTest, SendAdditionalRxCreditsRejectsZeroCredits) {
+  size_t sends_called = 0;
+  ProxyHost proxy([](H4PacketWithHci&&) {},
+                  [&sends_called](H4PacketWithH4&&) { ++sends_called; },
+                  /*le_acl_credits_to_reserve=*/1,
+                  /*br_edr_acl_credits_to_reserve=*/0,
+                  GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendLeReadBufferResponseFromController(proxy, 1));
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  L2capCoc channel =
+      BuildCoc(proxy, CocParameters{.handle = kConnectionHandle});
+  EXPECT_EQ(channel.SendAdditionalRxCredits(0), Status::InvalidArgument());
+  RunDispatcher();
+  EXPECT_EQ(sends_called, 0u);
+}
+
+#if PW_THREAD_JOINING_ENABLED
+// Verifies that dispensing zero credits off the dispatcher thread is rejected
+// without sending a packet.
+TEST_F(L2capSignalingTest,
+       SendAdditionalRxCreditsOffDispatcherThreadRejectsZeroCredits) {
+  size_t sends_called = 0;
+  ProxyHost proxy([](H4PacketWithHci&&) {},
+                  [&sends_called](H4PacketWithH4&&) { ++sends_called; },
+                  /*le_acl_credits_to_reserve=*/1,
+                  /*br_edr_acl_credits_to_reserve=*/0,
+                  GetProxyHostAllocator());
+  StartDispatcherOnCurrentThread(proxy);
+  PW_TEST_ASSERT_OK(SendLeReadBufferResponseFromController(proxy, 1));
+  PW_TEST_ASSERT_OK(SendLeConnectionCompleteEvent(
+      proxy, kConnectionHandle, emboss::StatusCode::SUCCESS));
+
+  L2capCoc channel =
+      BuildCoc(proxy, CocParameters{.handle = kConnectionHandle});
+  struct {
+    L2capCoc& channel;
+    Status status;
+  } thread_ctx{channel, OkStatus()};
+  thread::test::TestThreadContext context;
+  Thread thread(context.options(), [&thread_ctx] {
+    thread_ctx.status = thread_ctx.channel.SendAdditionalRxCredits(0);
+  });
+  thread.join();
+  EXPECT_EQ(thread_ctx.status, Status::InvalidArgument());
+  RunDispatcher();
+  EXPECT_EQ(sends_called, 0u);
+}
+#endif  // PW_THREAD_JOINING_ENABLED
+
 TEST_F(L2capSignalingTest, ChannelClosedWithErrorIfCreditsExceeded) {
   pw::Function<void(H4PacketWithHci && packet)>&& send_to_host_fn(
       []([[maybe_unused]] H4PacketWithHci&& packet) {});

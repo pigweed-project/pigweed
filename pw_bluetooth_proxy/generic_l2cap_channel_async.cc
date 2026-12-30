@@ -146,6 +146,11 @@ Status GenericL2capChannelImpl::SendAdditionalRxCredits(
   if (this_thread::get_id() == dispatcher_thread_id_) {
     return channel_->SendAdditionalRxCredits(additional_rx_credits);
   }
+  // Check this before queueing, since the status of a queued request is not
+  // reported to the caller.
+  if (additional_rx_credits == 0) {
+    return Status::InvalidArgument();
+  }
   Request request;
   request.type = Request::Type::kSendAdditionalRxCredits;
   request.additional_rx_credits = additional_rx_credits;

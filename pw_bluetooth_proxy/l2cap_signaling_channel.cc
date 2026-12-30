@@ -483,6 +483,13 @@ bool L2capSignalingChannel::HandleFlowControlCreditInd(
       l2cap_channel_manager_.FindChannelByRemoteCid(
           channel_->connection_handle(), cmd.cid().Read());
   if (found_channel) {
+    // Core Spec v7.0, Vol 3, Part A, Section 10.1: "If a device receives an
+    // L2CAP_FLOW_CONTROL_CREDIT_IND packet with credit value set to zero, the
+    // packet shall be ignored."
+    if (!cmd.credits().Ok()) {
+      return true;
+    }
+
     // Release `channels_mutex_` before `AddTxCredits`, which can call the
     // client's event callback (e.g. `kRxInvalid` on credit overflow). That
     // callback may write to a channel, which also acquires `channels_mutex_`.
@@ -507,6 +514,10 @@ Status L2capSignalingChannel::SendFlowControlCreditInd(
     multibuf::MultiBufAllocator& multibuf_allocator) {
   if (cid == 0) {
     PW_LOG_ERROR("Tried to send signaling packet on invalid CID 0x0.");
+    return Status::InvalidArgument();
+  }
+  if (credits == 0) {
+    PW_LOG_ERROR("Tried to send L2CAP_FLOW_CONTROL_CREDIT_IND with 0 credits.");
     return Status::InvalidArgument();
   }
 

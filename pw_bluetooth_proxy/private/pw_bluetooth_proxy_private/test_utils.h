@@ -395,6 +395,15 @@ class ProxyHostTest : public testing::Test {
                                 uint16_t source_cid,
                                 uint16_t destination_cid);
 
+  /// Sends an L2CAP_FLOW_CONTROL_CREDIT_IND from the controller on the LE-U
+  /// signaling channel.
+  ///
+  /// `cid` is the peer's endpoint, i.e. the remote CID of the channel.
+  Status SendL2capFlowControlCreditInd(ProxyHost& proxy,
+                                       uint16_t handle,
+                                       uint16_t cid,
+                                       uint16_t credits);
+
   /// Sends a raw L2CAP signaling command on the ACL-U signaling channel.
   ///
   /// `payload` contains the command data following the 4-byte signaling command

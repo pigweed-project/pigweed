@@ -93,6 +93,7 @@ class L2capSignalingChannel final {
   // * @OK: `L2CAP_FLOW_CONTROL_CREDIT_IND` was sent.
   // * @UNAVAILABLE: Send could not be queued due to lack of memory in the
   //   client-provided `multibuf_allocator` (transient error).
+  // * @INVALID_ARGUMENT: `cid` or `credits` is zero.
   // * @FAILED_PRECONDITION: Channel is not `State::kRunning`.
   Status SendFlowControlCreditInd(
       uint16_t cid,
