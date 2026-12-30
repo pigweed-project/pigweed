@@ -232,14 +232,15 @@ struct L2capConnectionReq:
 
 enum L2capConnectionRspResultCode:
   -- Reported in L2CAP_CONNECTION_RSP packets.
+  -- Core Spec v7.0, Vol 3, Part A, Section 4.3 (Table 4.6)
   [maximum_bits: 16]
   SUCCESSFUL                   = 0x0000
   PENDING                      = 0x0001
   PSM_NOT_SUPPORTED            = 0x0002
   SECURITY_BLOCK               = 0x0003
   NO_RESOURCES_AVAILABLE       = 0x0004
-  INVALID_SOURCE_CID           = 0x0005
-  SOURCE_CID_ALREADY_ALLOCATED = 0x0006
+  INVALID_SOURCE_CID           = 0x0006
+  SOURCE_CID_ALREADY_ALLOCATED = 0x0007
 
 
 enum L2capConnectionRspStatusCode:
