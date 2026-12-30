@@ -40,20 +40,6 @@ struct BFrame:
   $next [+pdu_length]                       UInt:8[pdu_length]  payload
 
 
-struct BFrameHeader:
-  # TODO: b/364711772 - Migrate clients to `BFrame` & delete.
-  -- 3.1
-  -- A frame header for a B-Frame.
-  -- In basic L2CAP mode, the L2CAP PDU on a connection-oriented channel is also
-  -- referred to as a "B-frame".
-  0     [+2]  UInt  pdu_length
-    -- For B-frames, the PDU Length equals the payload size.
-
-  $next [+2]  UInt  channel_id
-    -- The channel ID (CID) identifies the destination channel endpoint of the
-    -- packet.
-
-
 struct FirstKFrame:
   -- Defined in Core Spec v6.0, Vol 3, Part A, Section 3.4.
   [requires: 0 <= payload_size <= 65533]
@@ -80,18 +66,9 @@ struct SubsequentKFrame:
 
 
 struct KFrameSduHeader:
-  #  TODO: b/364711772 - Migrate clients to `FirstKFrame` & delete.
   -- 3.4.2
   -- A frame header for a K-Frame (credit based flow control) SDU.
   0 [+2]  UInt  sdu_length
-
-
-struct KFramePduHeader:
-  # TODO: b/364711772 - Migrate clients to `SubsequentKFrame` & delete.
-  -- 3.4.1
-  -- A frame header for a K-Frame (credit based flow control) PDU.
-  0     [+2]  UInt  pdu_length
-  $next [+2]  UInt  channel_id
 
 # ====================== Signaling Packet Formats ==============================
 # Core Spec v6.0, Vol 3, Part A, Section 4
