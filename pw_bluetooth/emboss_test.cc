@@ -26,6 +26,7 @@
 #include "pw_bluetooth/a2dp_sbc.emb.h"  // IWYU pragma: keep
 #include "pw_bluetooth/a2dp_vendor_codec.emb.h"  // IWYU pragma: keep
 #include "pw_bluetooth/att.emb.h"  // IWYU pragma: keep
+#include "pw_bluetooth/gatt.emb.h"  // IWYU pragma: keep
 #include "pw_bluetooth/hci_commands.emb.h"  // IWYU pragma: keep
 #include "pw_bluetooth/hci_common.emb.h"
 #include "pw_bluetooth/hci_data.emb.h"

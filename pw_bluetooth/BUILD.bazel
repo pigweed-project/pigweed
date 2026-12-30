@@ -364,6 +364,20 @@ cc_library(
 )
 
 emboss_cc_library(
+    name = "_emboss_gatt",
+    srcs = ["public/pw_bluetooth/gatt.emb"],
+    enable_enum_traits = False,
+    visibility = ["//visibility:private"],
+)
+
+cc_library(
+    name = "emboss_gatt",
+    features = ["system_include_paths"],
+    includes = ["public"],
+    deps = [":_emboss_gatt"],
+)
+
+emboss_cc_library(
     name = "_emboss_hci_android",
     srcs = ["public/pw_bluetooth/hci_android.emb"],
     enable_enum_traits = False,
@@ -554,6 +568,7 @@ pw_cc_test(
         ":emboss_att",
         ":emboss_avctp_avrcp",
         ":emboss_avdtp",
+        ":emboss_gatt",
         ":emboss_hci",
         ":emboss_hci_test",
         ":emboss_l2cap_frames",

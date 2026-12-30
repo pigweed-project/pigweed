@@ -274,6 +274,11 @@ emboss_cc_library(pw_bluetooth.emboss_att
     pw_bluetooth.emboss_l2cap_frames
 )
 
+emboss_cc_library(pw_bluetooth.emboss_gatt
+  SOURCES
+    public/pw_bluetooth/gatt.emb
+)
+
 emboss_cc_library(pw_bluetooth.emboss_hci_test
   SOURCES
     public/pw_bluetooth/hci_test.emb
@@ -347,6 +352,7 @@ pw_target_link_targets(pw_bluetooth
   INTERFACE
     pw_bluetooth.emboss_att
     pw_bluetooth.emboss_avctp_avrcp
+    pw_bluetooth.emboss_gatt
     pw_bluetooth.emboss_hci_android
     pw_bluetooth.emboss_hci_commands
     pw_bluetooth.emboss_hci_common
@@ -371,6 +377,7 @@ pw_add_test(pw_bluetooth.emboss_test
     pw_bluetooth.emboss_att
     pw_bluetooth.emboss_avctp_avrcp
     pw_bluetooth.emboss_avdtp
+    pw_bluetooth.emboss_gatt
     pw_bluetooth.emboss_hci_group
     pw_bluetooth.emboss_hci_test
     pw_bluetooth.emboss_l2cap_frames

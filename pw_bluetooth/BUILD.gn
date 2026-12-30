@@ -247,6 +247,11 @@ if (dir_pw_third_party_emboss != "") {
     ]
   }
 
+  emboss_cc_library("emboss_gatt") {
+    public_configs = [ ":emboss_include_path" ]
+    source = "public/pw_bluetooth/gatt.emb"
+  }
+
   emboss_cc_library("emboss_hci_android") {
     public_configs = [ ":emboss_include_path" ]
     source = "public/pw_bluetooth/hci_android.emb"
@@ -337,6 +342,9 @@ if (dir_pw_third_party_emboss != "") {
   }
 
   group("emboss_avdtp") {
+  }
+
+  group("emboss_gatt") {
   }
 
   group("emboss_hci_android") {
@@ -437,6 +445,7 @@ pw_test("emboss_test") {
     ":emboss_att",
     ":emboss_avctp_avrcp",
     ":emboss_avdtp",
+    ":emboss_gatt",
     ":emboss_hci_group",
     ":emboss_hci_test",
     ":emboss_l2cap_frames",
