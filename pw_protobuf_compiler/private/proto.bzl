@@ -251,6 +251,7 @@ def _proto_compiler_aspect_impl(target, ctx):
     for path in proto_info.transitive_proto_path.to_list():
         args.add("-I{}".format(path))
 
+    args.add_all(ctx.attr._protoc_options)
     args.add("--plugin=protoc-gen-custom={}".format(ctx.executable._protoc_plugin.path))
     args.add("--custom_opt=-I{}".format(paths.join(out_path, relative_proto_source_root)))
 
@@ -321,7 +322,8 @@ def proto_compiler_aspect(
         protoc_plugin,
         plugin_options = [],
         excluded_targets = [],
-        unexported_extensions = []):
+        unexported_extensions = [],
+        protoc_options = []):
     """Returns an aspect that runs the proto compiler.
 
     The aspect propagates through the deps of proto_library targets, running
@@ -338,6 +340,10 @@ def proto_compiler_aspect(
     Files with `unexported_extensions` are also generated, but are neither
     compiled nor exported as headers. They are listed in the provider's
     `unexported_files` for the proto_library's own sources only.
+
+    `protoc_options` are passed to protoc itself (not the plugin), e.g.
+    `--experimental_editions` for plugins that don't declare editions
+    support.
     """
     return aspect(
         attr_aspects = ["deps"],
@@ -356,6 +362,10 @@ def proto_compiler_aspect(
                 executable = True,
                 doc = "Path to the protoc binary.",
                 cfg = "exec",
+            ),
+            "_protoc_options": attr.string_list(
+                default = protoc_options,
+                doc = "List of options to pass to protoc.",
             ),
             "_protoc_plugin": attr.label(
                 default = Label(protoc_plugin),

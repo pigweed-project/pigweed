@@ -54,6 +54,10 @@ _nanopb_proto_compiler_aspect = proto_compiler_aspect(
     protoc_plugin = Label("@nanopb//:protoc-gen-nanopb"),
     plugin_options = [_custom_opt_for_library_include_format()],
     excluded_targets = [Label("@nanopb//:nanopb_proto"), Label("@com_google_protobuf//:descriptor_proto")],
+    # The nanopb generator doesn't declare editions support, so protoc
+    # refuses edition files without this. GN's generate_protos.py passes it
+    # to every generator by default.
+    protoc_options = ["--experimental_editions"],
 )
 
 _nanopb_proto_library = rule(
