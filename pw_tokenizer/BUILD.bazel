@@ -82,6 +82,12 @@ cc_library(
     strip_include_prefix = ".",
 )
 
+cc_library(
+    name = "pw_tokenizer_zephyr_ld",
+    hdrs = ["pw_tokenizer_zephyr.ld"],
+    strip_include_prefix = ".",
+)
+
 pw_linker_script(
     name = "tokenizer_linker_sections",
     linker_script = "pw_tokenizer_linker_sections.ld",
