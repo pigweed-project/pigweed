@@ -189,9 +189,10 @@ Generated unary overloads and ``Method::Copy()`` accept a
 
 A request written in place with ``client.Method(max_message_size)`` is sent in
 several steps, so it takes no timeout argument. Wrap its response future with
-:cc:`WithTimeout <pw::rpc2::WithTimeout>` instead, passing ``WithTimeout(future, timeout)``
-or ``WithTimeout(future, time_provider, timeout)`` (where ``time_provider`` is
-the second argument and may use any clock type).
+:cc:`WithTimeout <pw::rpc2::WithTimeout>` instead, passing
+``WithTimeout(future, timeout)`` or ``WithTimeout(future, time_provider,
+timeout)`` (where ``time_provider`` is the second argument and may use any
+clock type).
 
 A streaming call has three separate timeouts: one for starting the call, one
 for its reads and writes, and one for the response to a client stream. Each is
@@ -274,6 +275,54 @@ wait again, cancel the call, or destroy it to end the RPC.
      // Only this wait timed out; the call stays open.
      // Call plain_call.ReadResponse() again, or plain_call.Cancel() to end it.
    }
+
+Default timeouts on a service client
+------------------------------------
+To apply default timeouts across a service client without repeating them at
+each call site, construct the service's generated ``TimeoutClient`` or wrap an
+existing client with :cc:`WithTimeout <pw::rpc2::WithTimeout>` and
+:cc:`ClientTimeouts <pw::rpc2::ClientTimeouts>`:
+
+.. code-block:: c++
+
+   pw::rpc2::ClientTimeouts timeouts{
+       .unary = kTimeout,
+       .read = kTimeout,
+       .write = kTimeout,
+       .client_stream_response = kTimeout,
+   };
+
+   auto echo_client = Echo::TimeoutClient(client, timeouts);
+
+   // Uses timeouts.unary by default, or an explicit per-call override.
+   auto response = co_await echo_client.Echo({.msg = "hi"});
+   auto fast = co_await echo_client.Echo({.msg = "hi"}, kShortTimeout);
+
+   // Bypass defaults with the underlying Client.
+   auto untimed = co_await echo_client.service_client().Echo({.msg = "hi"});
+
+Unset fields in :cc:`ClientTimeouts <pw::rpc2::ClientTimeouts>` default to
+``std::nullopt``, leaving those operations untimed:
+
+* ``unary``: unary calls (and, in-place reservation, reserving the outbound
+  buffer only).
+* ``write``: starting any streaming call, and each ``Write()``, ``WriteCopy()``,
+  ``ReserveWrite()``, and ``Finish()`` on the returned
+  :cc:`TimeoutWriter <pw::rpc2::TimeoutWriter>`.
+* ``read``: each ``Read()`` on the :cc:`TimeoutReader <pw::rpc2::TimeoutReader>`
+  returned by server- and bidirectional-streaming calls.
+* ``client_stream_response``: awaiting ``ReadResponse()`` on a
+  :cc:`TimeoutClientStreamCall <pw::rpc2::TimeoutClientStreamCall>`. The timer
+  starts when ``ReadResponse()`` is called, so streaming requests do not count
+  toward the response wait. If it times out, the call stays open and
+  ``ReadResponse()`` can be called again.
+
+Individual operations on returned stream handles can also override their
+default timeout by passing a duration (or ``std::nullopt`` to disable the
+timeout for that single operation without starting a timer), for example
+``reader.Read(timeout)``, ``writer.Write(request, timeout)``, or
+``call.ReadResponse(std::nullopt)``, without changing the wrapper's default or
+:cc:`chrono::SystemClock <pw::chrono::SystemClock>` ``TimeProvider``.
 
 Errors from the peer
 ====================

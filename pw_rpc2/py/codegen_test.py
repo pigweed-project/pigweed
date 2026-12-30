@@ -194,6 +194,7 @@ class ReservedNameTest(unittest.TestCase):
         for name in (
             'Client',
             'Service',
+            'TimeoutClient',
             'pw_rpc2_internal',
             'PwInternal',
             'PwInternal_',
@@ -395,6 +396,8 @@ class PwInternal_ClientCopyMethods
 
 }}  // namespace pw_rpc2_internal
 
+class TimeoutClient;
+
 class Client final : public ::pw::rpc2::internal::GeneratedServiceClient,
                      public pw_rpc2_internal::PwInternal_ClientCopyMethods {{
 """
@@ -560,14 +563,65 @@ class CommonOutputTest(unittest.TestCase):
     def test_client_constructors(self) -> None:
         header, _ = _raw(_file(services=[_service('Svc', [_method('Get')])]))
         service_id = f'{rpc_id("pkg.Svc"):#010x}'
-        self.assertEqual(len(re.findall(r'\bClient\(', header)), 2)
-        self.assertIn('  constexpr Client() = default;\n', header)
+        client_class = header[
+            header.index('class Client final') : header.index(
+                'class TimeoutClient final'
+            )
+        ]
+        self.assertEqual(len(re.findall(r'\bClient\(', client_class)), 2)
+        self.assertIn('  constexpr Client() = default;\n', client_class)
         self.assertIn(
             '  explicit Client(const ::pw::rpc2::Client& client)\n'
             '      : ::pw::rpc2::internal::GeneratedServiceClient('
             f'client, {service_id}) {{}}',
-            header,
+            client_class,
         )
+
+    def test_timeout_client_constructors(self) -> None:
+        """Tests generated TimeoutClient constructors and wrapper calls."""
+        for process in (_raw, _pwpb):
+            header, _ = process(_file(services=[_all_kinds()]))
+            with self.subTest(process=process):
+                timeout_client = header[
+                    header.index('class TimeoutClient final') :
+                ]
+                timeout_client = timeout_client[: timeout_client.index('\n};')]
+                self.assertIn(
+                    '  constexpr TimeoutClient() = default;\n', timeout_client
+                )
+                self.assertIn(
+                    '  TimeoutClient(\n'
+                    '      const ::pw::rpc2::Client& client,\n'
+                    '      const ::pw::rpc2::ClientTimeouts& timeouts,\n',
+                    timeout_client,
+                )
+                self.assertIn(
+                    '  TimeoutClient(\n'
+                    '      const Client& client,\n'
+                    '      const ::pw::rpc2::ClientTimeouts& timeouts,\n',
+                    timeout_client,
+                )
+                self.assertIn(
+                    'PwInternal_TimeoutClientBase::WrapClientStream(',
+                    timeout_client,
+                )
+                self.assertIn(
+                    'PwInternal_TimeoutClientBase::WrapBidiStream(',
+                    timeout_client,
+                )
+                self.assertIn(
+                    'PwInternal_TimeoutClientBase::template WrapReserve<',
+                    timeout_client,
+                )
+                if process is _pwpb:
+                    self.assertIn(
+                        'PwInternal_TimeoutClientBase::WrapUnary(',
+                        timeout_client,
+                    )
+                    self.assertIn(
+                        'PwInternal_TimeoutClientBase::WrapServerStream(',
+                        timeout_client,
+                    )
 
     def test_service_contract_errors(self) -> None:
         header, _ = _raw(_file(services=[_service('Svc', [_method('Get')])]))
@@ -745,6 +799,11 @@ class CommonOutputTest(unittest.TestCase):
                 self.assertIn(
                     'class Client final : public '
                     '::pw::rpc2::internal::GeneratedServiceClient {',
+                    header,
+                )
+                self.assertIn(
+                    'class TimeoutClient final : public '
+                    '::pw::rpc2::internal::GeneratedTimeoutClient<Client> {',
                     header,
                 )
 

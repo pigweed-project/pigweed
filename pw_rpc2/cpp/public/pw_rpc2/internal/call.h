@@ -620,6 +620,11 @@ struct CallAccess {
   static Call& call(const HandleType& handle) {
     return handle.call();
   }
+
+  template <typename ClientStreamCallType>
+  static auto TakeReader(ClientStreamCallType&& call) {
+    return std::move(call.reader_);
+  }
 };
 
 }  // namespace pw::rpc2::internal

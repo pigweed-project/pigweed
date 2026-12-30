@@ -35,6 +35,8 @@ from pw_rpc2.codegen_common import (
     hex_id,
     write_reserve_method,
     write_start_timeout_method,
+    write_timeout_reserve_method,
+    write_timeout_start_methods,
 )
 
 
@@ -218,6 +220,104 @@ class PwpbCodeGenerator(CodeGenerator):
         output.write_line()
 
         write_start_timeout_method(output, name)
+
+    def write_timeout_client_method(
+        self, output: OutputFile, method: Method
+    ) -> None:
+        if method.has_single_request:
+            _write_timeout_client_request_methods(
+                output, method, self.request_type(method)
+            )
+            write_timeout_reserve_method(output, method)
+            return
+        write_timeout_start_methods(output, method)
+
+
+def _write_timeout_client_request_methods(
+    output: OutputFile, method: Method, req: str
+) -> None:
+    """Writes `TimeoutClient::Method(...)` for a single-request pwpb method.
+
+    Each copy and move overload comes in three forms: using the client's default
+    timeouts, overriding the unary/start timeout while keeping the client's time
+    provider and stream timeouts, and overriding both the unary/start timeout
+    and time provider.
+    """
+    name = method.cpp_name
+    wrap = (
+        'WrapUnary' if method.type is MethodType.UNARY else 'WrapServerStream'
+    )
+    copy_arg = 'static_cast<const PwInternal_Request&>(request)'
+    move_arg = '::std::move(request)'
+
+    def write_copy_template() -> None:
+        output.write_line('template <')
+        with output.indent(4):
+            output.write_line(f'typename PwInternal_Request = {req},')
+            output.write_line(
+                'typename = ::pw::rpc2::internal::EnableIfCopyableMessage<'
+            )
+            output.write_line('    PwInternal_Request>>')
+
+    def write_overload(
+        copyable: bool,
+        request_param: str,
+        request_arg: str,
+        extra_params: Sequence[str],
+        extra_args: Sequence[str],
+    ) -> None:
+        if copyable:
+            write_copy_template()
+        output.write_line(f'[[nodiscard]] auto {name}(')
+        with output.indent(4):
+            params = [request_param, *extra_params]
+            for i, param in enumerate(params):
+                suffix = ',' if i < len(params) - 1 else ') const {'
+                output.write_line(f'{param}{suffix}')
+        call = (
+            f'PwInternal_TimeoutClientBase::service_client().{name}'
+            f'({request_arg})'
+        )
+        with output.indent():
+            if not extra_args:
+                output.write_line(
+                    f'return PwInternal_TimeoutClientBase::{wrap}({call});'
+                )
+            else:
+                output.write_line(
+                    f'return PwInternal_TimeoutClientBase::{wrap}('
+                )
+                with output.indent(4):
+                    args = [call, *extra_args]
+                    for i, arg in enumerate(args):
+                        suffix = ',' if i < len(args) - 1 else ');'
+                        output.write_line(f'{arg}{suffix}')
+        output.write_line('}')
+        output.write_line()
+
+    for copyable, request_param, request_arg in (
+        (True, f'const {req}& request', copy_arg),
+        (False, f'{req}&& request', move_arg),
+    ):
+        write_overload(copyable, request_param, request_arg, (), ())
+        write_overload(
+            copyable,
+            request_param,
+            request_arg,
+            ('::pw::chrono::SystemClock::duration timeout',),
+            ('timeout',),
+        )
+        write_overload(
+            copyable,
+            request_param,
+            request_arg,
+            (
+                '::pw::chrono::SystemClock::duration timeout',
+                '::pw::async2::TimeProvider<::pw::chrono::SystemClock>& '
+                'time_provider',
+            ),
+            ('timeout', 'time_provider'),
+        )
 
 
 def _write_request_timeout_methods(

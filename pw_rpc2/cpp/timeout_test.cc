@@ -820,9 +820,13 @@ static_assert(std::is_same_v<
 static_assert(std::is_same_v<
               decltype(pw::rpc2::WithTimeout(Writer<EchoRequest>(), kTimeout)),
               TimeoutWriter<EchoRequest>>);
-static_assert(std::is_same_v<decltype(pw::rpc2::WithTimeout(
-                                 ReadFuture<EchoResponse>(), kTimeout)),
-                             TimeoutReader<EchoResponse>::ReadFuture>);
+static_assert(
+    std::is_same_v<decltype(pw::rpc2::WithTimeout(ReadFuture<EchoResponse>(),
+                                                  kTimeout)),
+                   pw::rpc2::TimeoutFuture<ReadFuture<EchoResponse>>>);
+static_assert(
+    std::is_same_v<TimeoutReader<EchoResponse>::ReadFuture,
+                   pw::rpc2::OptionalTimeoutFuture<ReadFuture<EchoResponse>>>);
 static_assert(
     std::is_same_v<TimeoutReader<EchoResponse>::ReadFuture::value_type,
                    RpcResult<EchoResponse>>,
@@ -1608,5 +1612,565 @@ TEST(StreamTimeout, RawClientStreamResponseTimesOutAndLeavesCallOpen) {
   harness.RunUntilStalled();
   EXPECT_EQ(harness.service().active_calls(), 0);
 }
+
+// =============================================================================
+// Per-client default timeouts (`TimeoutClient` / `WithTimeout(client, ...)`)
+// =============================================================================
+
+TEST(StreamTimeout, TimeoutReaderAndWriterAllowNulloptTimeout) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto call,
+      harness.RunToCompletion(harness.pwpb_client().EchoBidiStream()));
+  auto reader = pw::rpc2::WithTimeout(std::move(call.reader()), time, kTimeout);
+  auto writer = pw::rpc2::WithTimeout(std::move(call.writer()), time, kTimeout);
+
+  reader.set_timeout(std::nullopt);
+  writer.set_timeout(std::nullopt);
+  EXPECT_FALSE(reader.timeout().has_value());
+  EXPECT_FALSE(writer.timeout().has_value());
+
+  auto read = reader.Read();
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(read).IsPending());
+  time.AdvanceTime(10 * kTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(read).IsPending());
+
+  EXPECT_TRUE(
+      harness.RunToCompletion(writer.Write(EchoRequest{.val = 4})).ok());
+  harness.service().ReadRequests();
+  harness.service().SendResponse();
+  RpcResult<EchoResponse> response = harness.RunToCompletion(read);
+  ASSERT_TRUE(response.ok()) << response.status().str();
+  EXPECT_EQ(response->val, 4u);
+}
+
+TEST(TimeoutClientTest, UnarySucceedsBeforeDefaultTimeout) {
+  TestHarness<EchoService> harness(/*respond=*/true);
+  SimulatedTime time;
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.unary = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+  EXPECT_TRUE(echo.is_open());
+  EXPECT_EQ(echo.timeouts().unary, kTimeout);
+  EXPECT_FALSE(echo.timeouts().read.has_value());
+  EXPECT_FALSE(echo.timeouts().write.has_value());
+  EXPECT_FALSE(echo.timeouts().client_stream_response.has_value());
+
+  const EchoRequest request{.val = 21};
+  auto copy_result = harness.RunToCompletion(echo.EchoUnary(request));
+  ASSERT_TRUE(copy_result.ok()) << copy_result.status().str();
+  EXPECT_EQ(copy_result->val, 42u);
+
+  auto move_result =
+      harness.RunToCompletion(echo.EchoUnary(EchoRequest{.val = 5}));
+  ASSERT_TRUE(move_result.ok()) << move_result.status().str();
+  EXPECT_EQ(move_result->val, 10u);
+}
+
+TEST(TimeoutClientTest, UnaryTimesOutWithDefaultTimeout) {
+  TestHarness<EchoService> harness(/*respond=*/false);
+  SimulatedTime time;
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.unary = kTimeout;
+  TestEcho::TimeoutClient echo(harness.client(), timeouts, time);
+  auto future = echo.EchoUnary(EchoRequest{.val = 21});
+
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(future).IsPending());
+  time.AdvanceTime(kTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(future).IsPending());
+  EXPECT_EQ(harness.service().active_calls(), 1);
+
+  time.AdvanceTime(SystemClock::duration(1));
+  async2::Poll<RpcResult<EchoResponse>> poll =
+      harness.RunInTaskUntilStalled(future);
+  ASSERT_TRUE(poll.IsReady());
+  EXPECT_TRUE(poll->status().IsDeadlineExceeded()) << poll->status().str();
+
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 0);
+}
+
+TEST(TimeoutClientTest, EmptyClientTimeoutsDoNotTimeOut) {
+  TestHarness<EchoService> harness(/*respond=*/false);
+  SimulatedTime time;
+
+  auto untimed = pw::rpc2::WithTimeout(
+      harness.pwpb_client(), time, pw::rpc2::ClientTimeouts{});
+  auto unary_fut = untimed.EchoUnary(EchoRequest{.val = 1});
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(unary_fut).IsPending());
+  time.AdvanceTime(10 * kTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(unary_fut).IsPending());
+}
+
+TEST(TimeoutClientTest, UnaryOnlyTimeoutLeavesStreamsUntimed) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+
+  pw::rpc2::ClientTimeouts unary_only;
+  unary_only.unary = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, unary_only);
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto reader,
+      harness.RunToCompletion(echo.CountUpServerStream(EchoRequest{.val = 3})));
+  EXPECT_FALSE(reader.timeout().has_value());
+  auto read = reader.Read();
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(read).IsPending());
+  time.AdvanceTime(10 * kTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(read).IsPending());
+  harness.service().SendResponse();
+  ASSERT_TRUE(harness.RunToCompletion(read).ok());
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto call, harness.RunToCompletion(echo.AccumulateClientStream()));
+  EXPECT_FALSE(call.writer().timeout().has_value());
+  EXPECT_FALSE(call.response_timeout().has_value());
+  EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
+  auto resp = call.ReadResponse();
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(resp).IsPending());
+  time.AdvanceTime(10 * kTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(resp).IsPending());
+}
+
+TEST(TimeoutClientTest, ShorterPerCallTimeoutOverridesDefault) {
+  TestHarness<EchoService> harness(/*respond=*/false);
+  SimulatedTime time;
+
+  constexpr SystemClock::duration kShortTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(1));
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.unary = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  auto short_future = echo.EchoUnary(EchoRequest{.val = 1}, kShortTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(short_future).IsPending());
+  time.AdvanceTime(kShortTimeout + SystemClock::duration(1));
+  async2::Poll<RpcResult<EchoResponse>> short_poll =
+      harness.RunInTaskUntilStalled(short_future);
+  ASSERT_TRUE(short_poll.IsReady());
+  EXPECT_TRUE(short_poll->status().IsDeadlineExceeded())
+      << short_poll->status().str();
+}
+
+TEST(TimeoutClientTest, LongerPerCallTimeoutOutlivesDefault) {
+  TestHarness<EchoService> harness(/*respond=*/false);
+  SimulatedTime time;
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.unary = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  constexpr SystemClock::duration kLongTimeout = 2 * kTimeout;
+  auto long_future = echo.EchoUnary(EchoRequest{.val = 2}, kLongTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(long_future).IsPending());
+  time.AdvanceTime(kTimeout + SystemClock::duration(1));
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(long_future).IsPending());
+
+  time.AdvanceTime(kTimeout);
+  async2::Poll<RpcResult<EchoResponse>> long_poll =
+      harness.RunInTaskUntilStalled(long_future);
+  ASSERT_TRUE(long_poll.IsReady());
+  EXPECT_TRUE(long_poll->status().IsDeadlineExceeded())
+      << long_poll->status().str();
+}
+
+TEST(TimeoutClientTest, PerCallTimeProviderOverride) {
+  TestHarness<EchoService> harness(/*respond=*/false);
+  SimulatedTime default_time;
+  SimulatedTime override_time;
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.unary = kTimeout;
+  auto echo =
+      pw::rpc2::WithTimeout(harness.pwpb_client(), default_time, timeouts);
+  auto future = echo.EchoUnary(EchoRequest{.val = 1}, kTimeout, override_time);
+
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(future).IsPending());
+  default_time.AdvanceTime(10 * kTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(future).IsPending());
+
+  override_time.AdvanceTime(kTimeout + SystemClock::duration(1));
+  async2::Poll<RpcResult<EchoResponse>> poll =
+      harness.RunInTaskUntilStalled(future);
+  ASSERT_TRUE(poll.IsReady());
+  EXPECT_TRUE(poll->status().IsDeadlineExceeded()) << poll->status().str();
+}
+
+TEST(TimeoutClientTest, SetTimeoutsUpdatesSubsequentCalls) {
+  TestHarness<EchoService> harness(/*respond=*/false);
+  SimulatedTime time;
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.unary = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  constexpr SystemClock::duration kNewTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(2));
+  timeouts.unary = kNewTimeout;
+  echo.set_timeouts(timeouts);
+  EXPECT_EQ(echo.timeouts().unary, kNewTimeout);
+
+  ExpectTimesOut(
+      harness, time, echo.EchoUnary(EchoRequest{.val = 1}), kNewTimeout);
+}
+
+TEST(TimeoutClientTest, ServiceClientCallsHaveNoTimeout) {
+  TestHarness<EchoService> harness(/*respond=*/false);
+  SimulatedTime time;
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.unary = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+  auto future = echo.service_client().EchoUnary(EchoRequest{.val = 1});
+
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(future).IsPending());
+  time.AdvanceTime(10 * kTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(future).IsPending());
+}
+
+TEST(TimeoutClientTest, RawCopyUsesDefaultAndOverrideTimeout) {
+  TestHarness<EchoService> harness(/*respond=*/false);
+  SimulatedTime time;
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.unary = kTimeout;
+  auto raw_echo = pw::rpc2::WithTimeout(harness.raw_client(), time, timeouts);
+  const std::byte request[] = {std::byte{0x08}, std::byte{0x15}};
+
+  ExpectTimesOut(
+      harness, time, raw_echo.EchoUnary::Copy(pw::ConstBuf::Unowned(request)));
+
+  constexpr SystemClock::duration kShortTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(1));
+  ExpectTimesOut(
+      harness,
+      time,
+      raw_echo.EchoUnary::Copy(pw::ConstBuf::Unowned(request), kShortTimeout),
+      kShortTimeout);
+}
+
+TEST(TimeoutClientTest, StreamStartUsesDefaultWriteTimeout) {
+  TestHarness<EchoService> harness(/*respond=*/true);
+  SimulatedTime time;
+
+  // Fill the transport with unread requests so the next stream start pends.
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto blocker,
+      harness.RunToCompletion(harness.pwpb_client().AccumulateClientStream()));
+  decltype(blocker.writer().Write(EchoRequest{})) write;
+  bool blocked = false;
+  for (uint32_t i = 0; i < 16 && !blocked; ++i) {
+    write = blocker.writer().Write(EchoRequest{.val = i});
+    blocked = harness.RunInTaskUntilStalled(write).IsPending();
+  }
+  ASSERT_TRUE(blocked);
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.write = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+  ExpectTimesOut(
+      harness, time, echo.CountUpServerStream(EchoRequest{.val = 1}));
+  ExpectTimesOut(harness, time, echo.AccumulateClientStream());
+  ExpectTimesOut(harness, time, echo.EchoBidiStream());
+
+  auto raw_echo = pw::rpc2::WithTimeout(harness.raw_client(), time, timeouts);
+  ExpectTimesOut(harness, time, raw_echo.EchoBidiStream());
+
+  timeouts.unary = kTimeout;
+  raw_echo.set_timeouts(timeouts);
+  ExpectTimesOut(harness, time, raw_echo.EchoUnary(16));
+
+  harness.service().ReadRequests();
+}
+
+TEST(TimeoutClientTest, ServerStreamUsesReadTimeoutAndOverrideStartTimeout) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+
+  constexpr SystemClock::duration kReadTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(2));
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.write = kTimeout;
+  timeouts.read = kReadTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto reader,
+      harness.RunToCompletion(echo.CountUpServerStream(
+          EchoRequest{.val = 10},
+          SystemClock::for_at_least(std::chrono::seconds(1)))));
+  EXPECT_EQ(reader.timeout(), kReadTimeout);
+
+  // Read times out after `kReadTimeout`, leaving the stream open.
+  ExpectTimesOut(harness, time, reader.Read(), kReadTimeout);
+  EXPECT_EQ(harness.service().active_calls(), 1);
+
+  harness.service().SendResponse();
+  RpcResult<EchoResponse> response = harness.RunToCompletion(reader.Read());
+  ASSERT_TRUE(response.ok()) << response.status().str();
+  EXPECT_EQ(response->val, 10u);
+}
+
+TEST(TimeoutClientTest, ClientStreamWriteTimesOutAfterDefaultWrite) {
+  constexpr SystemClock::duration kWriteTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(2));
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.write = kWriteTimeout;
+
+  TestHarness<SilentStreamService> harness;
+  SimulatedTime time;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto call, harness.RunToCompletion(echo.AccumulateClientStream()));
+  EXPECT_EQ(call.writer().timeout(), kWriteTimeout);
+
+  bool timed_out = false;
+  for (uint32_t i = 0; i < 16 && !timed_out; ++i) {
+    auto write = call.writer().Write(EchoRequest{.val = i});
+    if (harness.RunInTaskUntilStalled(write).IsPending()) {
+      time.AdvanceTime(kWriteTimeout + SystemClock::duration(1));
+      async2::Poll<RpcStatus> poll = harness.RunInTaskUntilStalled(write);
+      ASSERT_TRUE(poll.IsReady());
+      EXPECT_TRUE(poll->IsDeadlineExceeded()) << poll->str();
+      timed_out = true;
+    }
+  }
+  ASSERT_TRUE(timed_out);
+}
+
+TEST(TimeoutClientTest, ClientStreamResponseTimerStartsOnResponseAccess) {
+  constexpr SystemClock::duration kResponseTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(3));
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.client_stream_response = kResponseTimeout;
+
+  TestHarness<SilentStreamService> harness;
+  SimulatedTime time;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  {
+    PW_TEST_ASSERT_OK_AND_ASSIGN(
+        auto call, harness.RunToCompletion(echo.AccumulateClientStream()));
+    EXPECT_EQ(call.response_timeout(), kResponseTimeout);
+    time.AdvanceTime(2 * kResponseTimeout);
+    EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
+    harness.RunUntilStalled();
+    EXPECT_EQ(harness.service().active_calls(), 1);
+
+    ExpectTimesOut(harness, time, call.ReadResponse(), kResponseTimeout);
+
+    // Timing out only ends that wait; the call stays open until cancelled or
+    // the handle is destroyed.
+    harness.RunUntilStalled();
+    EXPECT_EQ(harness.service().active_calls(), 1);
+  }
+
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 0);
+}
+
+TEST(TimeoutClientTest, BidiStreamUsesWriteAndReadTimeouts) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+
+  constexpr SystemClock::duration kWriteTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(2));
+  constexpr SystemClock::duration kReadTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(3));
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.read = kReadTimeout;
+  timeouts.write = kWriteTimeout;
+  auto raw_echo = pw::rpc2::WithTimeout(harness.raw_client(), time, timeouts);
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto call, harness.RunToCompletion(raw_echo.EchoBidiStream()));
+  EXPECT_EQ(call.writer().timeout(), kWriteTimeout);
+  EXPECT_EQ(call.reader().timeout(), kReadTimeout);
+
+  ExpectTimesOut(harness, time, call.reader().Read(), kReadTimeout);
+
+  // The stream is still open: write a request and read the echoed response.
+  EXPECT_TRUE(harness
+                  .RunToCompletion(call.writer().WriteCopy(
+                      pw::ConstBuf::Unowned(kRawRequest)))
+                  .ok());
+  RpcResult<pw::ConstBuf> echoed =
+      harness.RunToCompletion(call.reader().Read());
+  ASSERT_TRUE(echoed.ok()) << echoed.status().str();
+  EXPECT_EQ(echoed->size(), kRawRequest.size());
+}
+
+TEST(TimeoutClientTest, EmptyTimeoutClientFailsWithClosed) {
+  TestHarness<EchoService> harness(/*respond=*/true);
+  TestEcho::TimeoutClient empty;
+  EXPECT_FALSE(empty.is_open());
+
+  RpcResult<EchoResponse> result =
+      harness.RunToCompletion(empty.EchoUnary(EchoRequest{.val = 1}));
+  EXPECT_TRUE(result.status().IsClosed()) << result.status().str();
+}
+
+TEST(TimeoutClientTest, PerCallReadOverrideAppliesWhenDefaultUnset) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+  auto echo = pw::rpc2::WithTimeout(
+      harness.pwpb_client(), time, pw::rpc2::ClientTimeouts{});
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(auto call,
+                               harness.RunToCompletion(echo.EchoBidiStream()));
+  EXPECT_FALSE(call.reader().timeout().has_value());
+
+  constexpr SystemClock::duration kShortTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(1));
+  ExpectTimesOut(
+      harness, time, call.reader().Read(kShortTimeout), kShortTimeout);
+  EXPECT_FALSE(call.reader().timeout().has_value());
+}
+
+TEST(TimeoutClientTest, ClientStreamResponseOverrideLeavesDefaultUnchanged) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.client_stream_response = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto call, harness.RunToCompletion(echo.AccumulateClientStream()));
+  EXPECT_TRUE(
+      harness.RunToCompletion(call.writer().Write(EchoRequest{.val = 4})).ok());
+  EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
+
+  constexpr SystemClock::duration kShortTimeout =
+      SystemClock::for_at_least(std::chrono::seconds(1));
+  ExpectTimesOut(
+      harness, time, call.ReadResponse(kShortTimeout), kShortTimeout);
+  EXPECT_EQ(call.response_timeout(), kTimeout);
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 1);
+
+  // Calling ReadResponse() again waits on the still-open call and gets the
+  // reply.
+  harness.service().ReadRequests();
+  RpcResult<EchoResponse> response =
+      harness.RunToCompletion(call.ReadResponse());
+  ASSERT_TRUE(response.ok()) << response.status().str();
+  EXPECT_EQ(response->val, 4u);
+}
+
+TEST(TimeoutClientTest,
+     ClientStreamMovedResponseOutlivesCallAndCancelsOnTimeout) {
+  TestHarness<SilentStreamService> harness;
+  SimulatedTime time;
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.client_stream_response = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  pw::rpc2::TimeoutClientStreamCall<EchoRequest, EchoResponse>::ResponseFuture
+      response_future;
+  {
+    PW_TEST_ASSERT_OK_AND_ASSIGN(
+        auto call, harness.RunToCompletion(echo.AccumulateClientStream()));
+    EXPECT_TRUE(harness.RunToCompletion(call.writer().Finish()).ok());
+    response_future = call.ReadResponse();
+  }
+
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 1);
+
+  ExpectTimesOut(harness, time, std::move(response_future), kTimeout);
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 0);
+}
+
+template <typename T, typename = void>
+struct HasCancel : std::false_type {};
+
+template <typename T>
+struct HasCancel<T, std::void_t<decltype(std::declval<T&>().Cancel())>>
+    : std::true_type {};
+
+static_assert(HasCancel<pw::rpc2::OptionalTimeoutFuture<
+                  pw::rpc2::UnaryFuture<EchoRequest, EchoResponse>>>::value);
+static_assert(!HasCancel<pw::rpc2::OptionalTimeoutFuture<
+                  pw::rpc2::ReadFuture<EchoResponse>>>::value);
+
+TEST(TimeoutClientTest, OptionalTimeoutFutureCancelForwardsToUnaryFuture) {
+  TestHarness<EchoService> harness(/*respond=*/false);
+  SimulatedTime time;
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.unary = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  auto future = echo.EchoUnary(EchoRequest{.val = 1});
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(future).IsPending());
+
+  future.Cancel();
+  RpcResult<EchoResponse> result = harness.RunToCompletion(future);
+  EXPECT_TRUE(result.status().IsCancelled()) << result.status().str();
+}
+
+TEST(TimeoutClientTest, TimeoutClientStreamCallCancelEndsCall) {
+  TestHarness<SilentStreamService> harness;
+  SimulatedTime time;
+  auto echo = pw::rpc2::WithTimeout(
+      harness.pwpb_client(), time, pw::rpc2::ClientTimeouts{});
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto call, harness.RunToCompletion(echo.AccumulateClientStream()));
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 1);
+
+  call.Cancel();
+  harness.RunUntilStalled();
+  EXPECT_EQ(harness.service().active_calls(), 0);
+}
+
+TEST(TimeoutClientTest, PerOperationNulloptDisablesDefaultTimeout) {
+  TestHarness<StreamService> harness;
+  SimulatedTime time;
+
+  pw::rpc2::ClientTimeouts timeouts;
+  timeouts.read = kTimeout;
+  timeouts.write = kTimeout;
+  timeouts.client_stream_response = kTimeout;
+  auto echo = pw::rpc2::WithTimeout(harness.pwpb_client(), time, timeouts);
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(auto bidi,
+                               harness.RunToCompletion(echo.EchoBidiStream()));
+  auto read = bidi.reader().Read(std::nullopt);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(read).IsPending());
+  time.AdvanceTime(10 * kTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(read).IsPending());
+
+  PW_TEST_ASSERT_OK_AND_ASSIGN(
+      auto client_stream,
+      harness.RunToCompletion(echo.AccumulateClientStream()));
+  EXPECT_TRUE(
+      harness.RunToCompletion(client_stream.writer().Finish(std::nullopt))
+          .ok());
+  auto response_wait = client_stream.ReadResponse(std::nullopt);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(response_wait).IsPending());
+  time.AdvanceTime(10 * kTimeout);
+  EXPECT_TRUE(harness.RunInTaskUntilStalled(response_wait).IsPending());
+}
+
+template <typename T, typename = void>
+struct CanWrapClientWithOtherClock : std::false_type {};
+
+template <typename T>
+struct CanWrapClientWithOtherClock<
+    T,
+    std::void_t<decltype(pw::rpc2::WithTimeout(
+        std::declval<T>(),
+        std::declval<async2::TimeProvider<OtherClock>&>(),
+        pw::rpc2::ClientTimeouts{}))>> : std::true_type {};
+
+static_assert(!CanWrapClientWithOtherClock<const TestEcho::Client&>::value);
 
 }  // namespace

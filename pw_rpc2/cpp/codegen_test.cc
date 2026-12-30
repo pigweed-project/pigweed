@@ -734,6 +734,207 @@ static_assert(kIsTimeoutFuture<
               decltype(std::declval<const other_timeout_raw::Client&>()
                            .time_provider::Copy(pw::ConstBuf(), Timeout()))>);
 
+// Generated `TimeoutClient` and `pw::rpc2::WithTimeout(client, ...)` cover all
+// method kinds, parameter-shadowing names, and move-only callback messages.
+template <typename Future>
+constexpr bool kIsOptionalTimeoutFuture = false;
+template <typename Future>
+constexpr bool
+    kIsOptionalTimeoutFuture<::pw::rpc2::OptionalTimeoutFuture<Future>> = true;
+
+template <typename Future>
+constexpr bool kIsTimeoutServerStreamFuture = false;
+template <typename Req, typename Resp>
+constexpr bool kIsTimeoutServerStreamFuture<
+    ::pw::rpc2::TimeoutServerStreamFuture<Req, Resp>> = true;
+
+template <typename Future>
+constexpr bool kIsTimeoutClientStreamFuture = false;
+template <typename Req, typename Resp>
+constexpr bool kIsTimeoutClientStreamFuture<
+    ::pw::rpc2::TimeoutClientStreamFuture<Req, Resp>> = true;
+
+template <typename Future>
+constexpr bool kIsTimeoutBidiStreamFuture = false;
+template <typename Req, typename Resp>
+constexpr bool
+    kIsTimeoutBidiStreamFuture<::pw::rpc2::TimeoutBidiStreamFuture<Req, Resp>> =
+        true;
+
+static_assert(
+    std::is_default_constructible_v<names_pwpb::Names::TimeoutClient>);
+static_assert(std::is_default_constructible_v<names_raw::Names::TimeoutClient>);
+static_assert(
+    std::is_same_v<decltype(pw::rpc2::WithTimeout(
+                       std::declval<const names_pwpb::Names::Client&>(),
+                       pw::rpc2::ClientTimeouts{})),
+                   names_pwpb::Names::TimeoutClient>);
+static_assert(
+    std::is_same_v<decltype(pw::rpc2::WithTimeout(names_pwpb::Names::Client(),
+                                                  pw::rpc2::ClientTimeouts{})),
+                   names_pwpb::Names::TimeoutClient>);
+static_assert(
+    std::is_same_v<decltype(pw::rpc2::WithTimeout(
+                       std::declval<const names_raw::Names::Client&>(),
+                       pw::rpc2::ClientTimeouts{})),
+                   names_raw::Names::TimeoutClient>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const timeout_pwpb::TimeoutClient&>()
+                           .request(std::declval<const PingMsg&>()))>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const timeout_pwpb::TimeoutClient&>()
+                           .request(PingMsg{}))>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const timeout_pwpb::TimeoutClient&>()
+                           .request(PingMsg{}, Timeout()))>);
+static_assert(kIsTimeoutServerStreamFuture<
+              decltype(std::declval<const timeout_pwpb::TimeoutClient&>()
+                           .timeout(std::declval<const PingMsg&>()))>);
+static_assert(kIsTimeoutBidiStreamFuture<
+              decltype(std::declval<const timeout_pwpb::TimeoutClient&>()
+                           .time_provider())>);
+static_assert(kIsTimeoutBidiStreamFuture<
+              decltype(std::declval<const timeout_pwpb::TimeoutClient&>()
+                           .time_provider(Timeout()))>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const timeout_raw::TimeoutClient&>()
+                           .request::Copy(pw::ConstBuf()))>);
+static_assert(kIsTimeoutServerStreamFuture<
+              decltype(std::declval<const timeout_raw::TimeoutClient&>()
+                           .timeout::Copy(pw::ConstBuf(), Timeout()))>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const timeout_raw::TimeoutClient&>()
+                           .request(0))>);
+static_assert(kIsTimeoutBidiStreamFuture<
+              decltype(std::declval<const timeout_raw::TimeoutClient&>()
+                           .time_provider())>);
+static_assert(
+    kIsOptionalTimeoutFuture<
+        decltype(std::declval<const names_pwpb::Callbacks::TimeoutClient&>()
+                     .DirectUnary(std::declval<WithCallbackMsg&&>()))>);
+static_assert(
+    kIsOptionalTimeoutFuture<
+        decltype(std::declval<const names_pwpb::Callbacks::TimeoutClient&>()
+                     .DirectUnary(std::declval<WithCallbackMsg&&>(),
+                                  Timeout()))>);
+static_assert(
+    kIsTimeoutServerStreamFuture<
+        decltype(std::declval<const names_pwpb::Callbacks::TimeoutClient&>()
+                     .NestedServerStream(
+                         std::declval<NestedCallbackMsg&&>()))>);
+
+// `TimeoutClient` is nothrow move-constructible and move-assignable.
+static_assert(
+    std::is_nothrow_move_constructible_v<names_pwpb::Names::TimeoutClient>);
+static_assert(
+    std::is_nothrow_move_assignable_v<names_pwpb::Names::TimeoutClient>);
+static_assert(
+    std::is_nothrow_move_constructible_v<names_raw::Names::TimeoutClient>);
+static_assert(
+    std::is_nothrow_move_assignable_v<names_raw::Names::TimeoutClient>);
+
+// Exercise pwpb reserve, 3-arg `(..., timeout, time_provider)` overloads,
+// streaming-only `TimeoutClient`, and negative SFINAE for callback messages.
+using TimeProviderRef = ::pw::async2::TimeProvider<::pw::chrono::SystemClock>&;
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const timeout_pwpb::TimeoutClient&>()
+                           .request(0))>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const timeout_pwpb::TimeoutClient&>()
+                           .request(std::declval<const PingMsg&>(),
+                                    Timeout(),
+                                    std::declval<TimeProviderRef>()))>);
+static_assert(kIsTimeoutBidiStreamFuture<
+              decltype(std::declval<const timeout_pwpb::TimeoutClient&>()
+                           .time_provider(Timeout(),
+                                          std::declval<TimeProviderRef>()))>);
+static_assert(kIsTimeoutBidiStreamFuture<
+              decltype(std::declval<const timeout_raw::TimeoutClient&>()
+                           .time_provider(Timeout(),
+                                          std::declval<TimeProviderRef>()))>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const timeout_raw::TimeoutClient&>()
+                           .request::Copy(pw::ConstBuf(),
+                                          Timeout(),
+                                          std::declval<TimeProviderRef>()))>);
+
+static_assert(
+    kIsTimeoutClientStreamFuture<
+        decltype(std::declval<const names_pwpb::StreamingOnly::TimeoutClient&>()
+                     .Upload())>);
+static_assert(
+    kIsTimeoutBidiStreamFuture<
+        decltype(std::declval<const names_raw::StreamingOnly::TimeoutClient&>()
+                     .Chat())>);
+
+template <typename Arg, typename = void>
+constexpr bool kTimeoutClientDirectUnaryAccepts = false;
+template <typename Arg>
+constexpr bool kTimeoutClientDirectUnaryAccepts<
+    Arg,
+    std::void_t<
+        decltype(std::declval<const names_pwpb::Callbacks::TimeoutClient&>()
+                     .DirectUnary(std::declval<Arg>()))>> = true;
+
+template <typename Arg, typename = void>
+constexpr bool kTimeoutClientDirectUnaryOverrideAccepts = false;
+template <typename Arg>
+constexpr bool kTimeoutClientDirectUnaryOverrideAccepts<
+    Arg,
+    std::void_t<
+        decltype(std::declval<const names_pwpb::Callbacks::TimeoutClient&>()
+                     .DirectUnary(std::declval<Arg>(), Timeout()))>> = true;
+
+template <typename Arg, typename = void>
+constexpr bool kTimeoutClientDirectUnaryFullOverrideAccepts = false;
+template <typename Arg>
+constexpr bool kTimeoutClientDirectUnaryFullOverrideAccepts<
+    Arg,
+    std::void_t<
+        decltype(std::declval<const names_pwpb::Callbacks::TimeoutClient&>()
+                     .DirectUnary(std::declval<Arg>(),
+                                  Timeout(),
+                                  std::declval<TimeProviderRef>()))>> = true;
+
+static_assert(kTimeoutClientDirectUnaryAccepts<WithCallbackMsg&&>);
+static_assert(!kTimeoutClientDirectUnaryAccepts<const WithCallbackMsg&>);
+static_assert(!kTimeoutClientDirectUnaryAccepts<WithCallbackMsg&>);
+static_assert(kTimeoutClientDirectUnaryOverrideAccepts<WithCallbackMsg&&>);
+static_assert(
+    !kTimeoutClientDirectUnaryOverrideAccepts<const WithCallbackMsg&>);
+static_assert(!kTimeoutClientDirectUnaryOverrideAccepts<WithCallbackMsg&>);
+static_assert(kTimeoutClientDirectUnaryFullOverrideAccepts<WithCallbackMsg&&>);
+static_assert(
+    !kTimeoutClientDirectUnaryFullOverrideAccepts<const WithCallbackMsg&>);
+static_assert(!kTimeoutClientDirectUnaryFullOverrideAccepts<WithCallbackMsg&>);
+
+// `ClientApiNames::TimeoutClient`, braced-initializer selection, and negative
+// SFINAE for `bool`/`ConstBuf` on `TimeoutClient`.
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const api_pwpb::TimeoutClient&>().client(
+                  PingMsg{}))>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const api_pwpb::TimeoutClient&>().is_open(
+                  PingMsg{}))>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const api_raw::TimeoutClient&>()
+                           .client::Copy(pw::ConstBuf()))>);
+static_assert(kIsOptionalTimeoutFuture<
+              decltype(std::declval<const names_pwpb::Names::TimeoutClient&>()
+                           .Ping({}))>);
+
+template <typename Arg, typename = void>
+constexpr bool kTimeoutClientPingAccepts = false;
+template <typename Arg>
+constexpr bool kTimeoutClientPingAccepts<
+    Arg,
+    std::void_t<decltype(std::declval<const names_pwpb::Names::TimeoutClient&>()
+                             .Ping(std::declval<Arg>()))>> = true;
+
+static_assert(kTimeoutClientPingAccepts<size_t>);
+static_assert(!kTimeoutClientPingAccepts<bool>);
+static_assert(!kTimeoutClientPingAccepts<pw::ConstBuf>);
+
 // `client.Method()` reserves a buffer for writing the request in
 // place, for both raw and pwpb clients.
 static_assert(std::is_same_v<
@@ -1584,6 +1785,15 @@ TEST(CodegenClient, CallbackMessagesMovedPreserveEncoders) {
       std::byte{'i'},
   };
   test::ExpectBytes(*stream_req, kExpectedNested);
+}
+
+TEST(CodegenClient, TimeoutClientBaseAccessorsWithShadowingMethodNames) {
+  const api_pwpb::TimeoutClient timeout_client;
+  const auto& base = static_cast<
+      const ::pw::rpc2::internal::GeneratedTimeoutClient<api_pwpb::Client>&>(
+      timeout_client);
+  EXPECT_FALSE(base.is_open());
+  EXPECT_FALSE(base.client().is_open());
 }
 
 }  // namespace

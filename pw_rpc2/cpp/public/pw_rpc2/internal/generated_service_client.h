@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -148,6 +149,8 @@ class GeneratedServiceClient : public ServiceClient {
  private:
   template <typename, uint32_t, MethodType, typename>
   friend class CopyMethod;
+  template <typename, typename, uint32_t, MethodType, typename>
+  friend class TimeoutCopyMethod;
 
   /// Returns the number of bytes to reserve for `request`, given the largest
   /// message a start packet can carry.
@@ -250,5 +253,264 @@ using ServerStreamCopyMethod = CopyMethod<DerivedClient,
                                           kMethodId,
                                           MethodType::kServerStreaming,
                                           Response>;
+
+/// Base class for generated per-service clients with per-operation default
+/// timeouts.
+///
+/// Wraps a service's `Client` together with a `ClientTimeouts` configuration
+/// and `TimeProvider`. Operations without an explicit timeout use the
+/// corresponding field in `timeouts()` (or no timeout if unset) and
+/// `time_provider()`.
+template <typename ServiceClientT>
+class GeneratedTimeoutClient {
+ public:
+  const Client& client() const {
+    return static_cast<const ServiceClient&>(service_client_).client();
+  }
+
+  [[nodiscard]] bool is_open() const {
+    return static_cast<const ServiceClient&>(service_client_).is_open();
+  }
+
+  /// The wrapped generated `Client`. Calls on it directly have no default
+  /// timeouts.
+  const ServiceClientT& service_client() const { return service_client_; }
+
+  /// The per-operation default timeouts applied when no override is passed.
+  [[nodiscard]] const ClientTimeouts& timeouts() const { return timeouts_; }
+  void set_timeouts(const ClientTimeouts& timeouts) { timeouts_ = timeouts; }
+
+  /// The time provider used for the default timeouts, returned streams, and
+  /// per-call timeout overrides that do not pass a time provider.
+  [[nodiscard]] async2::TimeProvider<chrono::SystemClock>& time_provider()
+      const {
+    return time_provider_ != nullptr ? *time_provider_
+                                     : async2::GetSystemTimeProvider();
+  }
+
+ protected:
+  constexpr GeneratedTimeoutClient() = default;
+
+  GeneratedTimeoutClient(
+      ServiceClientT service_client,
+      const ClientTimeouts& timeouts,
+      async2::TimeProvider<chrono::SystemClock>& time_provider)
+      : timeouts_(timeouts),
+        service_client_(std::move(service_client)),
+        time_provider_(&time_provider) {}
+
+  GeneratedTimeoutClient(const GeneratedTimeoutClient&) = default;
+  GeneratedTimeoutClient& operator=(const GeneratedTimeoutClient&) = default;
+  GeneratedTimeoutClient(GeneratedTimeoutClient&&) noexcept = default;
+  GeneratedTimeoutClient& operator=(GeneratedTimeoutClient&&) noexcept =
+      default;
+
+  template <typename FutureT>
+  [[nodiscard]] auto WrapUnary(FutureT&& future) const {
+    return internal::WithOptionalTimeout(
+        std::forward<FutureT>(future), time_provider(), timeouts_.unary);
+  }
+
+  template <typename FutureT>
+  [[nodiscard]] auto WrapUnary(FutureT&& future,
+                               chrono::SystemClock::duration timeout) const {
+    return WrapUnary(std::forward<FutureT>(future), timeout, time_provider());
+  }
+
+  template <typename FutureT>
+  [[nodiscard]] auto WrapUnary(
+      FutureT&& future,
+      chrono::SystemClock::duration timeout,
+      async2::TimeProvider<chrono::SystemClock>& tp) const {
+    return internal::WithOptionalTimeout(
+        std::forward<FutureT>(future), tp, timeout);
+  }
+
+  template <MethodType kType, typename FutureT>
+  [[nodiscard]] auto WrapReserve(FutureT&& future) const {
+    constexpr std::optional<chrono::SystemClock::duration> ClientTimeouts::*
+        kField = kType == MethodType::kUnary ? &ClientTimeouts::unary
+                                             : &ClientTimeouts::write;
+    return internal::WithOptionalTimeout(
+        std::forward<FutureT>(future), time_provider(), timeouts_.*kField);
+  }
+
+  template <typename Req, typename Resp>
+  [[nodiscard]] TimeoutServerStreamFuture<Req, Resp> WrapServerStream(
+      ServerStreamFuture<Req, Resp>&& future,
+      std::optional<chrono::SystemClock::duration> start_timeout,
+      async2::TimeProvider<chrono::SystemClock>& start_tp) const {
+    return TimeoutServerStreamFuture<Req, Resp>(
+        std::in_place,
+        std::move(future),
+        start_tp,
+        start_timeout,
+        WrapServerStreamTransform<Resp>{&time_provider(), timeouts_.read});
+  }
+
+  template <typename Req, typename Resp>
+  [[nodiscard]] TimeoutServerStreamFuture<Req, Resp> WrapServerStream(
+      ServerStreamFuture<Req, Resp>&& future) const {
+    return WrapServerStream(
+        std::move(future), timeouts_.write, time_provider());
+  }
+
+  template <typename Req, typename Resp>
+  [[nodiscard]] TimeoutServerStreamFuture<Req, Resp> WrapServerStream(
+      ServerStreamFuture<Req, Resp>&& future,
+      chrono::SystemClock::duration timeout) const {
+    return WrapServerStream(std::move(future), timeout, time_provider());
+  }
+
+  template <typename Req, typename Resp>
+  [[nodiscard]] TimeoutClientStreamFuture<Req, Resp> WrapClientStream(
+      ClientStreamFuture<Req, Resp>&& future,
+      std::optional<chrono::SystemClock::duration> start_timeout,
+      async2::TimeProvider<chrono::SystemClock>& start_tp) const {
+    return TimeoutClientStreamFuture<Req, Resp>(
+        std::in_place,
+        std::move(future),
+        start_tp,
+        start_timeout,
+        WrapClientStreamTransform<Req, Resp>{&time_provider(),
+                                             timeouts_.write,
+                                             timeouts_.client_stream_response});
+  }
+
+  template <typename Req, typename Resp>
+  [[nodiscard]] TimeoutClientStreamFuture<Req, Resp> WrapClientStream(
+      ClientStreamFuture<Req, Resp>&& future) const {
+    return WrapClientStream(
+        std::move(future), timeouts_.write, time_provider());
+  }
+
+  template <typename Req, typename Resp>
+  [[nodiscard]] TimeoutClientStreamFuture<Req, Resp> WrapClientStream(
+      ClientStreamFuture<Req, Resp>&& future,
+      chrono::SystemClock::duration timeout) const {
+    return WrapClientStream(std::move(future), timeout, time_provider());
+  }
+
+  template <typename Req, typename Resp>
+  [[nodiscard]] TimeoutBidiStreamFuture<Req, Resp> WrapBidiStream(
+      BidiStreamFuture<Req, Resp>&& future,
+      std::optional<chrono::SystemClock::duration> start_timeout,
+      async2::TimeProvider<chrono::SystemClock>& start_tp) const {
+    return TimeoutBidiStreamFuture<Req, Resp>(
+        std::in_place,
+        std::move(future),
+        start_tp,
+        start_timeout,
+        WrapBidiStreamTransform<Req, Resp>{
+            &time_provider(), timeouts_.write, timeouts_.read});
+  }
+
+  template <typename Req, typename Resp>
+  [[nodiscard]] TimeoutBidiStreamFuture<Req, Resp> WrapBidiStream(
+      BidiStreamFuture<Req, Resp>&& future) const {
+    return WrapBidiStream(std::move(future), timeouts_.write, time_provider());
+  }
+
+  template <typename Req, typename Resp>
+  [[nodiscard]] TimeoutBidiStreamFuture<Req, Resp> WrapBidiStream(
+      BidiStreamFuture<Req, Resp>&& future,
+      chrono::SystemClock::duration timeout) const {
+    return WrapBidiStream(std::move(future), timeout, time_provider());
+  }
+
+ private:
+  template <typename, typename, uint32_t, MethodType, typename>
+  friend class TimeoutCopyMethod;
+
+  ClientTimeouts timeouts_;
+  ServiceClientT service_client_;
+  async2::TimeProvider<chrono::SystemClock>* time_provider_ = nullptr;
+};
+
+/// Provides `timeout_client.Method::Copy(request)` for a unary or
+/// server-streaming method on a generated `TimeoutClient`.
+template <typename DerivedTimeoutClient,
+          typename ServiceClientT,
+          uint32_t kMethodId,
+          MethodType kType,
+          typename Response>
+class TimeoutCopyMethod {
+ public:
+  /// Starts a call that copies `request` into the outbound buffer, using the
+  /// client's default timeouts.
+  [[nodiscard]] auto Copy(ConstBuf&& request) const {
+    const GeneratedServiceClient& service_client = Base().service_client();
+    if constexpr (kType == MethodType::kUnary) {
+      return Base().WrapUnary(service_client.CallUnary<ConstBuf, Response>(
+          kMethodId, std::move(request)));
+    } else {
+      return Base().WrapServerStream(
+          service_client.CallServerStream<ConstBuf, Response>(
+              kMethodId, std::move(request)));
+    }
+  }
+
+  /// Like `Copy(request)`, overriding the default unary or start timeout while
+  /// keeping the client's time provider and stream timeouts.
+  [[nodiscard]] auto Copy(ConstBuf&& request,
+                          chrono::SystemClock::duration timeout) const {
+    return Copy(std::move(request), timeout, Base().time_provider());
+  }
+
+  /// Like `Copy(request)`, overriding both the timeout and time provider for
+  /// unary completion or starting a server stream.
+  [[nodiscard]] auto Copy(
+      ConstBuf&& request,
+      chrono::SystemClock::duration timeout,
+      async2::TimeProvider<chrono::SystemClock>& time_provider) const {
+    const GeneratedServiceClient& service_client = Base().service_client();
+    if constexpr (kType == MethodType::kUnary) {
+      return Base().WrapUnary(service_client.CallUnary<ConstBuf, Response>(
+                                  kMethodId, std::move(request)),
+                              timeout,
+                              time_provider);
+    } else {
+      return Base().WrapServerStream(
+          service_client.CallServerStream<ConstBuf, Response>(
+              kMethodId, std::move(request)),
+          timeout,
+          time_provider);
+    }
+  }
+
+ protected:
+  constexpr TimeoutCopyMethod() = default;
+  constexpr TimeoutCopyMethod(const TimeoutCopyMethod&) = default;
+  constexpr TimeoutCopyMethod& operator=(const TimeoutCopyMethod&) = default;
+  constexpr TimeoutCopyMethod(TimeoutCopyMethod&&) noexcept = default;
+  constexpr TimeoutCopyMethod& operator=(TimeoutCopyMethod&&) noexcept =
+      default;
+
+ private:
+  const GeneratedTimeoutClient<ServiceClientT>& Base() const {
+    return static_cast<const DerivedTimeoutClient&>(*this);
+  }
+};
+
+template <typename DerivedTimeoutClient,
+          typename ServiceClientT,
+          uint32_t kMethodId,
+          typename Response>
+using UnaryTimeoutCopyMethod = TimeoutCopyMethod<DerivedTimeoutClient,
+                                                 ServiceClientT,
+                                                 kMethodId,
+                                                 MethodType::kUnary,
+                                                 Response>;
+
+template <typename DerivedTimeoutClient,
+          typename ServiceClientT,
+          uint32_t kMethodId,
+          typename Response>
+using ServerStreamTimeoutCopyMethod =
+    TimeoutCopyMethod<DerivedTimeoutClient,
+                      ServiceClientT,
+                      kMethodId,
+                      MethodType::kServerStreaming,
+                      Response>;
 
 }  // namespace pw::rpc2::internal

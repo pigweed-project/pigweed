@@ -79,6 +79,7 @@ service ClientApiNames {
   rpc Size(Ping) returns (Pong);
   rpc kServiceId(Ping) returns (Pong);
   rpc CallUnary(Ping) returns (Pong);
+  rpc ServiceClient(Ping) returns (Pong);
   rpc client(Ping) returns (Pong);
   rpc is_open(Ping) returns (Pong);
   rpc FindMethod(Ping) returns (Pong);
@@ -114,4 +115,10 @@ service Callbacks {
       returns (stream pw.rpc2.codegen_test.common.WithCallback);
   rpc NestedServerStream(pw.rpc2.codegen_test.common.NestedCallback)
       returns (stream pw.rpc2.codegen_test.common.NestedCallback);
+}
+
+// Service with no single-request methods (omits CopyMethods bases).
+service StreamingOnly {
+  rpc Upload(stream Ping) returns (Pong);
+  rpc Chat(stream Ping) returns (stream Pong);
 }

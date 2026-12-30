@@ -185,21 +185,23 @@ def _check_ids(services: Sequence[Service]) -> None:
             seen_methods[method.id] = method
 
 
-# Internal subnamespace and base class of Client that provides
-# `client.Method::Copy()`.
+# Internal subnamespace and base classes of Client and TimeoutClient that
+# provide `client.Method::Copy()`.
 INTERNAL_NAMESPACE = 'pw_rpc2_internal'
 COPY_METHODS = 'PwInternal_ClientCopyMethods'
+TIMEOUT_COPY_METHODS = 'PwInternal_TimeoutClientCopyMethods'
 
 # Identifiers that generated code declares in a service's namespace, which a
 # method of the same name would conflict with. Internal identifiers in the
 # generated classes are prefixed with `PwInternal_` or `kPwInternal_`.
-# Names from base classes (e.g. ServiceClient, GeneratedServiceClient, and
-# pw::rpc2::Service) are not reserved because user methods may safely shadow
-# them.
+# Names from base classes (e.g. ServiceClient, GeneratedServiceClient,
+# GeneratedTimeoutClient, and pw::rpc2::Service) are not reserved because user
+# methods may safely shadow them.
 _RESERVED_NAMES = frozenset(
     [
         'Client',
         'Service',
+        'TimeoutClient',
         INTERNAL_NAMESPACE,
     ]
 )
@@ -301,6 +303,12 @@ class CodeGenerator(abc.ABC):
     def write_client_method(self, output: OutputFile, method: Method) -> None:
         """Writes the Client member function for a method."""
 
+    @abc.abstractmethod
+    def write_timeout_client_method(
+        self, output: OutputFile, method: Method
+    ) -> None:
+        """Writes the TimeoutClient member function for a method."""
+
     def service_namespace(self, service: Service) -> str:
         return flavor_namespace(service, self.flavor)
 
@@ -314,6 +322,7 @@ def flavor_namespace(service: Service, flavor: str) -> str:
 
 
 CLIENT_BASE = '::pw::rpc2::internal::GeneratedServiceClient'
+TIMEOUT_CLIENT_BASE = '::pw::rpc2::internal::GeneratedTimeoutClient'
 
 _COMMON_INCLUDES = (
     '<array>',
@@ -389,6 +398,87 @@ def write_start_timeout_method(output: OutputFile, name: str) -> None:
     with output.indent():
         output.write_line('return ::pw::rpc2::WithTimeout(')
         output.write_line(f'    this->{name}(), time_provider, timeout);')
+    output.write_line('}')
+
+
+def _timeout_wrap_helper(method_type: MethodType) -> str:
+    return {
+        MethodType.UNARY: 'WrapUnary',
+        MethodType.SERVER_STREAMING: 'WrapServerStream',
+        MethodType.CLIENT_STREAMING: 'WrapClientStream',
+        MethodType.BIDIRECTIONAL_STREAMING: 'WrapBidiStream',
+    }[method_type]
+
+
+def write_timeout_start_methods(output: OutputFile, method: Method) -> None:
+    """Writes `TimeoutClient::Method(...)` for a method with a request stream.
+
+    Provides default-timeout, duration-override (keeping the client's time
+    provider and stream timeouts), and duration+time_provider-override
+    overloads.
+    """
+    name = method.cpp_name
+    wrap = _timeout_wrap_helper(method.type)
+    call_base = f'PwInternal_TimeoutClientBase::service_client().{name}()'
+
+    output.write_line(f'[[nodiscard]] auto {name}() const {{')
+    with output.indent():
+        output.write_line(
+            f'return PwInternal_TimeoutClientBase::{wrap}({call_base});'
+        )
+    output.write_line('}')
+    output.write_line()
+
+    output.write_line(f'[[nodiscard]] auto {name}(')
+    with output.indent(4):
+        output.write_line(
+            '::pw::chrono::SystemClock::duration timeout) const {'
+        )
+    with output.indent():
+        output.write_line(f'return PwInternal_TimeoutClientBase::{wrap}(')
+        with output.indent(4):
+            output.write_line(f'{call_base},')
+            output.write_line('timeout);')
+    output.write_line('}')
+    output.write_line()
+
+    output.write_line(f'[[nodiscard]] auto {name}(')
+    with output.indent(4):
+        output.write_line('::pw::chrono::SystemClock::duration timeout,')
+        output.write_line(
+            '::pw::async2::TimeProvider<::pw::chrono::SystemClock>& '
+            'time_provider) const {'
+        )
+    with output.indent():
+        output.write_line(f'return PwInternal_TimeoutClientBase::{wrap}(')
+        with output.indent(4):
+            output.write_line(f'{call_base},')
+            output.write_line('timeout,')
+            output.write_line('time_provider);')
+    output.write_line('}')
+
+
+def write_timeout_reserve_method(output: OutputFile, method: Method) -> None:
+    """Writes `TimeoutClient::Method(max_message_size)` with default timeout."""
+    name = method.cpp_name
+    output.write_line('template <typename PwInternal_Size,')
+    output.write_line(
+        '          typename = ::pw::rpc2::internal::EnableIfMessageSize<'
+    )
+    output.write_line('              PwInternal_Size>>')
+    output.write_line(f'[[nodiscard]] auto {name}(')
+    with output.indent(4):
+        output.write_line('PwInternal_Size max_message_size) const {')
+    with output.indent():
+        output.write_line(
+            'return PwInternal_TimeoutClientBase::template WrapReserve<'
+        )
+        with output.indent(4):
+            output.write_line(f'{method.type.cpp()}>(')
+            output.write_line(
+                f'PwInternal_TimeoutClientBase::service_client().{name}('
+                'max_message_size));'
+            )
     output.write_line('}')
 
 
@@ -547,12 +637,134 @@ def _write_copy_methods(
     output.write_line()
 
 
+def _write_timeout_copy_methods(
+    output: OutputFile, gen: CodeGenerator, service: Service
+) -> None:
+    """Writes the base of `TimeoutClient` that provides `Method::Copy()`."""
+    namespace = gen.service_namespace(service)
+    client = f'::{namespace}::Client'
+    timeout_client = f'::{namespace}::TimeoutClient'
+    methods = [m for m in service.methods if m.has_single_request]
+
+    def write_copy_method(
+        prefix: str, method: Method, suffix: str, indent: int = 4
+    ) -> None:
+        template = (
+            'UnaryTimeoutCopyMethod'
+            if method.type is MethodType.UNARY
+            else 'ServerStreamTimeoutCopyMethod'
+        )
+        output.write_line(f'{prefix}::pw::rpc2::internal::{template}<')
+        with output.indent(indent):
+            output.write_line(f'{timeout_client},')
+            output.write_line(f'{client},')
+            output.write_line(f'{hex_id(method.id)},')
+            output.write_line(f'{gen.response_type(method)}>{suffix}')
+
+    with cpp.namespace(output, INTERNAL_NAMESPACE):
+        output.write_line(
+            '// Provides `timeout_client.Method::Copy(buf)` for unary and '
+            'server'
+        )
+        output.write_line('// streaming methods.')
+        output.write_line(f'class {TIMEOUT_COPY_METHODS}')
+        for i, method in enumerate(methods):
+            prefix = '    : public ' if i == 0 else '      public '
+            suffix = ',' if i < len(methods) - 1 else ' {'
+            write_copy_method(prefix, method, suffix, indent=10)
+        output.write_line(' public:')
+        with output.indent():
+            for method in methods:
+                write_copy_method(f'using {method.cpp_name} = ', method, ';')
+        output.write_line()
+        output.write_line(' protected:')
+        with output.indent():
+            output.write_line(f'constexpr {TIMEOUT_COPY_METHODS}() = default;')
+            output.write_line(f'constexpr {TIMEOUT_COPY_METHODS}(')
+            output.write_line(f'    const {TIMEOUT_COPY_METHODS}&) = default;')
+            output.write_line(f'constexpr {TIMEOUT_COPY_METHODS}& operator=(')
+            output.write_line(f'    const {TIMEOUT_COPY_METHODS}&) = default;')
+            output.write_line(f'constexpr {TIMEOUT_COPY_METHODS}(')
+            output.write_line(
+                f'    {TIMEOUT_COPY_METHODS}&&) noexcept = default;'
+            )
+            output.write_line(f'constexpr {TIMEOUT_COPY_METHODS}& operator=(')
+            output.write_line(
+                f'    {TIMEOUT_COPY_METHODS}&&) noexcept = default;'
+            )
+        output.write_line('};')
+    output.write_line()
+
+
+def _write_timeout_client(
+    output: OutputFile, gen: CodeGenerator, service: Service
+) -> None:
+    has_copy_methods = any(m.has_single_request for m in service.methods)
+    if has_copy_methods:
+        _write_timeout_copy_methods(output, gen, service)
+        output.write_line(
+            f'class TimeoutClient final : public {TIMEOUT_CLIENT_BASE}<Client>,'
+        )
+        output.write_line(
+            f'                            public {INTERNAL_NAMESPACE}::'
+            f'{TIMEOUT_COPY_METHODS} {{'
+        )
+    else:
+        output.write_line(
+            f'class TimeoutClient final : public {TIMEOUT_CLIENT_BASE}<Client>'
+            ' {'
+        )
+    output.write_line(' private:')
+    with output.indent():
+        output.write_line('using PwInternal_TimeoutClientBase =')
+        output.write_line(f'    {TIMEOUT_CLIENT_BASE}<Client>;')
+    output.write_line()
+    output.write_line(' public:')
+    with output.indent():
+        output.write_line('constexpr TimeoutClient() = default;')
+        output.write_line()
+        output.write_line('TimeoutClient(')
+        with output.indent(4):
+            output.write_line('const ::pw::rpc2::Client& client,')
+            output.write_line('const ::pw::rpc2::ClientTimeouts& timeouts,')
+            output.write_line(
+                '::pw::async2::TimeProvider<::pw::chrono::SystemClock>& '
+                'time_provider ='
+            )
+            output.write_line('    ::pw::async2::GetSystemTimeProvider())')
+            output.write_line(
+                ': PwInternal_TimeoutClientBase('
+                'Client(client), timeouts, time_provider) {}'
+            )
+        output.write_line()
+        output.write_line('TimeoutClient(')
+        with output.indent(4):
+            output.write_line('const Client& client,')
+            output.write_line('const ::pw::rpc2::ClientTimeouts& timeouts,')
+            output.write_line(
+                '::pw::async2::TimeProvider<::pw::chrono::SystemClock>& '
+                'time_provider ='
+            )
+            output.write_line('    ::pw::async2::GetSystemTimeProvider())')
+            output.write_line(
+                ': PwInternal_TimeoutClientBase('
+                'client, timeouts, time_provider) {}'
+            )
+        for method in service.methods:
+            output.write_line()
+            gen.write_timeout_client_method(output, method)
+    output.write_line('};')
+
+
 def _write_client(
     output: OutputFile, gen: CodeGenerator, service: Service
 ) -> None:
     has_copy_methods = any(m.has_single_request for m in service.methods)
     if has_copy_methods:
         _write_copy_methods(output, gen, service)
+    output.write_line('class TimeoutClient;')
+    output.write_line()
+    if has_copy_methods:
         output.write_line(f'class Client final : public {CLIENT_BASE},')
         output.write_line(
             f'                     public {INTERNAL_NAMESPACE}::'
@@ -562,6 +774,8 @@ def _write_client(
         output.write_line(f'class Client final : public {CLIENT_BASE} {{')
     output.write_line(' public:')
     with output.indent():
+        output.write_line('using PwInternal_TimeoutClient = TimeoutClient;')
+        output.write_line()
         output.write_line('constexpr Client() = default;')
         output.write_line()
         output.write_line('explicit Client(const ::pw::rpc2::Client& client)')
@@ -572,6 +786,8 @@ def _write_client(
             output.write_line()
             gen.write_client_method(output, method)
     output.write_line('};')
+    output.write_line()
+    _write_timeout_client(output, gen, service)
 
 
 def _write_invoker_selection(
