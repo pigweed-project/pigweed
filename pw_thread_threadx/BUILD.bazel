@@ -169,16 +169,18 @@ cc_library(
     hdrs = [
         "public/pw_thread_threadx/snapshot.h",
     ],
-    # TODO: b/257321712 - This target doesn't build.
+    strip_include_prefix = "public",
     tags = ["manual"],
     deps = [
+        ":thread",
         ":util",
         "//pw_bytes",
         "//pw_function",
         "//pw_log",
         "//pw_protobuf",
         "//pw_status",
-        "//pw_thread:thread_cc.pwpb",
+        "//pw_thread:snapshot",
+        "//pw_thread:thread_pwpb",
     ],
 )
 

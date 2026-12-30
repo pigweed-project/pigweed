@@ -34,7 +34,7 @@ namespace pw::thread::threadx {
 ///   void* stack_ptr = 0;
 ///   asm volatile("mrs %0, psp\n" : "=r"(stack_ptr));
 ///   pw::thread::ProcessThreadStackCallback cb =
-///       [](pw::thread::proto::Thread::StreamEncoder& encoder,
+///       [](pw::thread::proto::pwpb::Thread::StreamEncoder& encoder,
 ///          pw::ConstByteSpan stack) -> pw::Status {
 ///     return encoder.WriteRawStack(stack);
 ///   };
@@ -56,7 +56,7 @@ namespace pw::thread::threadx {
 /// * @OUT_OF_RANGE: A thread's stack pointer underflowed past the stack start.
 /// * Any error status returned by `thread_stack_callback` or `encoder`.
 Status SnapshotThreads(void* running_thread_stack_pointer,
-                       proto::SnapshotThreadInfo::StreamEncoder& encoder,
+                       proto::pwpb::SnapshotThreadInfo::StreamEncoder& encoder,
                        ProcessThreadStackCallback& thread_stack_callback);
 
 /// Captures only the provided thread handle as a `pw.thread.Thread` proto
@@ -95,7 +95,7 @@ Status SnapshotThreads(void* running_thread_stack_pointer,
 /// * Any error status returned by `thread_stack_callback` or `encoder`.
 Status SnapshotThread(const TX_THREAD& thread,
                       void* running_thread_stack_pointer,
-                      proto::Thread::StreamEncoder& encoder,
+                      proto::pwpb::Thread::StreamEncoder& encoder,
                       ProcessThreadStackCallback& thread_stack_callback);
 
 /// @endmodule
