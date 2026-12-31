@@ -37,3 +37,14 @@ export {
   START_PACKET_HEADER_SIZE_BYTES,
 } from './packet';
 export type { PacketInit } from './packet';
+export {
+  DEFAULT_HANDSHAKE_TIMEOUT_MS,
+  HANDSHAKE_MAGIC,
+  HANDSHAKE_WIRE_SIZE_BYTES,
+  HandshakePacket,
+  HandshakeType,
+  performClientHandshake,
+  performServerHandshake,
+  PROTOCOL_VERSION,
+} from './handshake';
+export type { DecodedHandshakePacket, HandshakeOptions } from './handshake';

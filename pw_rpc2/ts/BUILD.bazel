@@ -21,14 +21,25 @@ licenses(["notice"])
 pw_ts_library(
     name = "js_files",
     srcs = [
+        "handshake.ts",
         "index.ts",
         "packet.ts",
         "status.ts",
     ],
+    deps = ["//pw_transport/ts:js_files"],
 )
 
 pw_ts_test(
     name = "packet_test",
     srcs = ["packet_test.ts"],
     deps = [":js_files"],
+)
+
+pw_ts_test(
+    name = "handshake_test",
+    srcs = ["handshake_test.ts"],
+    deps = [
+        ":js_files",
+        "//pw_transport/ts:js_files",
+    ],
 )
