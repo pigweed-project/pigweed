@@ -48,3 +48,22 @@ export {
   PROTOCOL_VERSION,
 } from './handshake';
 export type { DecodedHandshakePacket, HandshakeOptions } from './handshake';
+export { hash65599, rpcId } from './hash';
+export {
+  defineService,
+  isClientStreaming,
+  isServerStreaming,
+  jspbCodec,
+  MethodDescriptor,
+  MethodType,
+  methodTypeFromStreaming,
+  RAW_CODEC,
+  ServiceDescriptor,
+  ServiceRegistry,
+} from './descriptors';
+export type {
+  JspbMessageCtor,
+  MessageCodec,
+  MethodDefinition,
+  MethodDefinitionMap,
+} from './descriptors';

@@ -21,12 +21,18 @@ licenses(["notice"])
 pw_ts_library(
     name = "js_files",
     srcs = [
+        "descriptors.ts",
         "handshake.ts",
+        "hash.ts",
         "index.ts",
+        "jspb_bootstrap.ts",
         "packet.ts",
         "status.ts",
     ],
-    deps = ["//pw_transport/ts:js_files"],
+    deps = [
+        "//pw_protobuf_compiler/ts:js_files",
+        "//pw_transport/ts:js_files",
+    ],
 )
 
 pw_ts_test(
@@ -41,5 +47,15 @@ pw_ts_test(
     deps = [
         ":js_files",
         "//pw_transport/ts:js_files",
+    ],
+)
+
+pw_ts_test(
+    name = "descriptors_test",
+    srcs = ["descriptors_test.ts"],
+    deps = [
+        ":js_files",
+        "//pw_protobuf_compiler/ts:js_files",
+        "//pw_web:protos_lib",
     ],
 )
